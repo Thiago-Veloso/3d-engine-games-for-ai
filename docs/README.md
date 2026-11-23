@@ -8,6 +8,7 @@ Read only the page you need:
 |---|---|
 | [scene.md](scene.md) | arrange a game: `game.js`, environment, terrain, water, placing assets, player |
 | [assets.md](assets.md) | build an asset: meshes, materials, procedural textures, vegetation |
+| [gameplay.md](gameplay.md) | build the game loop: UI (bars, dialogue, menus, inventory), items, stats, day clock, objectives, save/load |
 | [tools.md](tools.md) | run, look at or measure anything: CLI, screenshots, contact sheets, debug API |
 | [internals.md](internals.md) | change the engine itself: renderer, shaders, systems, adding features |
 | [roadmap.md](roadmap.md) | need something the engine may not have yet: what exists, what is planned, in which order |

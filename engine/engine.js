@@ -7,6 +7,8 @@ import { TexturePool } from './assets/textures.js';
 import { AssetLibrary, kit } from './assets/library.js';
 import { Camera, Input, Player } from './scene/player.js';
 import { Interaction } from './scene/interaction.js';
+import { UI } from './ui/ui.js';
+import { Events, Inventory, Stats, Clock, Objectives, SaveGame } from './gameplay/gameplay.js';
 import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
 import { DEG, m4 } from './core/math.js';
@@ -40,6 +42,7 @@ export class Engine {
     this.input.onKey = (ev) => this.onKey(ev);
     this.player = new Player(this);
     this.interaction = new Interaction(this);
+    this.events = new Events();
     canvas.addEventListener('mousedown', (ev) => { if (ev.button === 0 && document.pointerLockElement === canvas) this.interaction.trigger(); });
     this.colliders = [];
     this.heightAt = null;
@@ -104,6 +107,9 @@ export class Engine {
   frame(dt) {
     this.world.update(dt, this.renderer.time);
     this.player.update(dt, this.input);
+    if (this.clock) this.clock.update(dt);
+    if (this.stats && !this.ui?.open) this.stats.update(dt);
+    if (this.objectives) this.objectives.update();
     this.interaction.update();
     this.renderer.render(this.world, this.camera, this.env, this.canvas, dt);
     this.frames++;
@@ -282,4 +288,24 @@ export class SceneAPI {
   /** Adds a per-frame system: fn(world, dt, time). */
   system(fn, order = 0) { this.engine.world.addSystem(fn, order); }
   get world() { return this.engine.world; }
+
+  // ---------- game UI and gameplay kit (docs/gameplay.md) ----------
+  /** Game UI overlay: bars, toasts, objective, dialogue, menus, inventory panel, fades. Created on first use. */
+  get ui() { return this.engine.ui || (this.engine.ui = new UI(this.engine)); }
+  /** Event bus shared by the gameplay kit and the game: scene.events.on('inventory', fn), emit(name, data). */
+  get events() { return this.engine.events; }
+  /** Creates the player's inventory. defs: { id: { name, icon, stack } }. Key I opens the panel. */
+  inventory(defs = {}, opts) {
+    const inv = this.engine.inventory = new Inventory(defs, this.engine.events, opts);
+    addEventListener('keydown', (e) => { if (e.code === 'KeyI' && !this.ui.open) this.ui.inventory(inv); });
+    return inv;
+  }
+  /** Stats that change every second: { hunger: { value, max, rate } }. */
+  stats(defs = {}) { return (this.engine.stats = new Stats(defs, this.engine.events)); }
+  /** Day clock that moves the sun: { start: hour, dayMinutes: real minutes per day }. */
+  clock(opts = {}) { return (this.engine.clock = new Clock(this.engine.env, this.engine.events, opts)); }
+  /** Objective chain shown at the top right: [{ id, text, check?, onDone? }]. */
+  objectives(steps) { return (this.engine.objectives = new Objectives(steps, this.ui, this.engine.events)); }
+  /** Save and load in the browser. Register parts with save.register(name, obj). */
+  get save() { return this.engine.saveGame || (this.engine.saveGame = new SaveGame(this.engine.gameName || 'game')); }
 }

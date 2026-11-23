@@ -6,14 +6,14 @@ Format: `- [ ] <date> <game> <what is needed, in one line> (why: <what it unbloc
 
 ## Open
 
-- [ ] 2026-11-23 survival HUD widgets, interaction prompts and story/dialogue text (why: needs bars, "press E", the story).
-- [ ] 2026-11-23 survival Items, inventory, stats that change over time, save/load (why: survival loop).
 
 ## In progress
 
 - lakeside B3 (engine-developer, running): audio.
 
 ## Done
+
+- [x] 2026-11-23 survival Game UI and gameplay kit → `scene.ui` (bars, toasts, objective, dialogue, menu, inventory panel, fade), `scene.inventory`, `scene.stats`, `scene.clock`, `scene.objectives`, `scene.save`, `scene.events` (docs/gameplay.md).
 
 - [x] 2026-11-23 survival Remove or change one instance at runtime → `scene.removeInstance`, `restoreInstance`, `updateInstance`, `interactableInstances` (docs/scene.md, Changing the world at runtime).
 

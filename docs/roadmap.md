@@ -8,7 +8,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 |---|---|---|---|
 | Rendering | PBR, sun, sky, shadows, fog, water, bloom | ✅ | all |
 | Rendering | Local lights (point, spot), ambient volumes for interiors | ✅ (no local shadows yet) | interiors, night, torches, any indoor game |
-| Rendering | Night sky (moon, stars), day-night cycle over time | 🟡 (time exists, no night sky) | survival, open world |
+| Rendering | Night sky (moon, stars), day-night cycle over time | 🟡 (clock exists, nights fully dark) | survival, open world |
 | Rendering | Particles (fire, smoke, dust, rain, sparks, splashes) | ⬜ | almost all |
 | Rendering | Ambient occlusion / interior ambient | ⬜ | interiors, cities |
 | Rendering | LOD and impostors for far objects | ⬜ | open world, forests |
@@ -24,12 +24,12 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Physics | Raycasts, triggers, rigid bodies, character controller | 🟡 (player colliders only) | action, puzzle, vehicles |
 | Physics | Vehicles | ⬜ | racing |
 | Interaction | Look-at interaction, prompts, use key | ✅ | most games |
-| Gameplay | Inventory, items, crafting data model | ⬜ | survival, RPG |
-| Gameplay | Needs/stats (health, hunger, stamina), timers, events | ⬜ | survival, RPG, action |
-| Gameplay | Save and load | ⬜ | all longer games |
+| Gameplay | Inventory, items, crafting data model | ✅ | survival, RPG |
+| Gameplay | Needs/stats (health, hunger, stamina), timers, events | ✅ | survival, RPG, action |
+| Gameplay | Save and load | ✅ | all longer games |
 | AI | NPC behaviors (state machines), pathfinding on terrain | ⬜ | RPG, action, strategy |
 | Audio | Positional sound, ambience, music, procedural sound synthesis | ⬜ (planned, lakeside B3) | all |
-| UI | HUD, prompts, dialogue and story text, menus, inventory screen | 🟡 (debug HUD only) | all |
+| UI | HUD, prompts, dialogue and story text, menus, inventory screen | ✅ | all |
 | Input | Action mapping, gamepad, touch | 🟡 (keyboard and mouse) | all |
 | Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ⬜ | gameplay, reviewer |
 | Tools | Persistent texture cache, progressive textures | ✅ |
