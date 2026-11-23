@@ -278,6 +278,7 @@ export class Renderer {
     const tex = (w2, h2, format, usage, samples = 1, label) => d.createTexture({ size: [w2, h2], format, usage, sampleCount: samples, label });
     this.color = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, this.q.msaa, 'color msaa');
     this.resolved = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'color');
+    this.resolvedView = this.resolved.createView(); this.toneBG = null;
     this.depth = tex(this.w, this.h, DEPTH, U.RENDER_ATTACHMENT, this.q.msaa, 'depth');
     const rs = this.q.reflection;
     if (rs > 0) {
@@ -464,7 +465,7 @@ export class Renderer {
     // main pass
     const S = this.q.msaa;
     const main = enc.beginRenderPass({ label: 'main',
-      colorAttachments: [{ ...(S > 1 ? { view: this.color.createView(), resolveTarget: this.resolved.createView(), storeOp: 'discard' } : { view: this.resolved.createView(), storeOp: 'store' }), loadOp: 'clear', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
+      colorAttachments: [{ ...(S > 1 ? { view: this.color.createView(), resolveTarget: this.resolvedView, storeOp: 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: 'clear', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
       depthStencilAttachment: { view: this.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
     main.setBindGroup(0, this.frameBindGroups.main);
     this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m), stats, null, 1, 'main');
@@ -480,8 +481,9 @@ export class Renderer {
     this.gpu.write(this.toneBuf, new Float32Array([
       env.exposure ?? 1.2, bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0.25, env.saturation ?? 1.05,
       env.contrast ?? 1.04, env.warmth ?? 0.3, this.time % 100, 0]));
-    const toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
-      { binding: 0, resource: this.resolved.createView() }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
+    if (!this.toneBG) this.toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
+      { binding: 0, resource: this.resolvedView }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
+    const toneBG = this.toneBG;
     const effects = (this.effects || []).filter((fx) => fx.enabled !== false);
     const screen = this.gpu.context.getCurrentTexture().createView();
     const ldr = effects.length ? this.effectTargets() : null;
@@ -637,13 +639,21 @@ export class Renderer {
 
   drawGroups(pass, planes, camPos, pipelineFor, stats, filter, distanceScale = 1, passName = '') {
     let lastPipe = null, lastMat = null, lastMesh = null;
-    const groups = this.dynamicGroups.length ? this.staticGroups.concat(this.dynamicGroups) : this.staticGroups;
+    const lists = this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups];
+    // consecutive visible cells of the same mesh and material are contiguous in the instance buffer: one draw covers them
+    let pend = null;
+    const flush = () => {
+      if (!pend) return;
+      pass.drawIndexed(pend.mesh.indexCount, pend.count, 0, 0, pend.first);
+      stats.draws++; stats.triangles += pend.mesh.triangles * pend.count; stats.instances += pend.count;
+      pend = null;
+    };
     // passes that only need coarse detail (shadows, reflections) switch to simpler meshes sooner
     const lodBias = passName === 'main' ? 1 : 2, q = this.q;
     const pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);
     const occlusion = passName === 'main' && this.occluder && !this.skip.has('occlusion');
     const occCache = occlusion ? (this.occCache = this.occCache?.frame === this.frameNo && this.occCache.pass === passName ? this.occCache : { frame: this.frameNo, pass: passName, map: new Map() }) : null;
-    for (const g of groups) {
+    for (const groups of lists) for (const g of groups) {
       const m = g.material;
       if (filter && !filter(m)) continue;
       if (this.skip.size && ((this.skip.has('foliage') && m.alpha) || (this.skip.has('grass') && m.maxDistance) || (this.skip.has('terrain') && m.kind === 'terrain') || (this.skip.has('opaque') && !m.alpha && m.kind !== 'terrain'))) continue;
@@ -661,17 +671,21 @@ export class Renderer {
       let mesh = g.mesh;
       if (mesh.lods && !this.skip.has('lod')) for (const l of mesh.lods) if (near * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
       const pipe = pipelineFor(m);
-      if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
-      if (m !== lastMat) { pass.setBindGroup(1, m.bindGroup); lastMat = m; }
-      if (mesh !== lastMesh) { pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(mesh.ib, 'uint32'); lastMesh = mesh; }
-      pass.drawIndexed(mesh.indexCount, g.count, 0, 0, g.first);
-      stats.draws++; stats.triangles += mesh.triangles * g.count; stats.instances += g.count;
+      if (pend && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === g.first) { pend.count += g.count; }
+      else {
+        flush();
+        if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
+        if (m !== lastMat) { pass.setBindGroup(1, m.bindGroup); lastMat = m; }
+        if (mesh !== lastMesh) { pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(mesh.ib, 'uint32'); lastMesh = mesh; }
+        pend = { pipe, mat: m, mesh, first: g.first, count: g.count };
+      }
       if (stats.byMaterial) {
         const key = passName + ':' + (m.spec.name || 'material#' + m.id);
         const e = stats.byMaterial[key] || (stats.byMaterial[key] = { pass: passName, material: m.spec.name || 'material#' + m.id, draws: 0, triangles: 0, instances: 0, alpha: m.alpha });
         e.draws++; e.triangles += g.mesh.triangles * g.count; e.instances += g.count;
       }
     }
+    flush();
   }
 
   drawWater(pass, water, samples, reflOn, stats) {
@@ -716,20 +730,20 @@ export class Renderer {
   drawBloom(enc, env) {
     const levels = this.bloom;
     const run = (pipeline, src, srcW, srcH, dst, params, load = 'clear') => {
-      this.gpu.write(dst.buf, new Float32Array(params));
-      const bg = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.buf } }] });
+      const pk = params.join();
+      if (dst.paramKey !== pk) { this.gpu.write(dst.buf, new Float32Array(params)); dst.paramKey = pk; }
+      const bg = dst.downBG || (dst.downBG = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.buf } }] }));
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: load, storeOp: 'store', clearValue: [0, 0, 0, 0] }], timestampWrites: this.tsw('bloom') });
       pass.setPipeline(pipeline); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     };
     const down = this.postPipeline('down', HDR), up = this.postPipeline('up', HDR, true);
-    run(down, this.resolved.createView(), this.w, this.h, levels[0], [1 / this.w, 1 / this.h, env.bloomThreshold ?? 1.2, 1]);
+    run(down, this.resolvedView, this.w, this.h, levels[0], [1 / this.w, 1 / this.h, env.bloomThreshold ?? 1.2, 1]);
     for (let i = 1; i < levels.length; i++) run(down, levels[i - 1].view, levels[i - 1].w, levels[i - 1].h, levels[i], [1 / levels[i - 1].w, 1 / levels[i - 1].h, 0, 0]);
     for (let i = levels.length - 1; i > 0; i--) {
       // separate uniform per upsample step to avoid overwriting the downsample params mid-frame
       const dst = levels[i - 1];
-      dst.upBuf = dst.upBuf || this.gpu.uniform(16);
-      this.gpu.write(dst.upBuf, new Float32Array([1 / levels[i].w, 1 / levels[i].h, 0, 0]));
-      const bg = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: levels[i].view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.upBuf } }] });
+      if (!dst.upBuf) { dst.upBuf = this.gpu.uniform(16); this.gpu.write(dst.upBuf, new Float32Array([1 / levels[i].w, 1 / levels[i].h, 0, 0])); }
+      const bg = dst.upBG || (dst.upBG = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: levels[i].view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.upBuf } }] }));
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: 'load', storeOp: 'store' }], timestampWrites: this.tsw('bloom') });
       pass.setPipeline(up); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     }
