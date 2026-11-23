@@ -15,7 +15,8 @@ const args = parseArgs(rest);
 
 const HELP = `motor <command> [options]
 
-  serve [--port 8080]                      Serve the engine at http://localhost:<port> (open /?game=<name>)
+  serve [--port 8080] [--public <game>]    Serve the engine at http://localhost:<port> (open /?game=<name>).
+                                           --public: only the files needed to play that game (for sharing)
   doctor                                   Check that headless Chrome can render with WebGPU
   shot --game <g> [--out f.png]            Render a screenshot of a game
        [--cam x,y,z] [--look x,y,z]        Camera position and target (or --cam x,y,z,yaw,pitch)
@@ -32,8 +33,10 @@ Images go to out/ by default. Every render command prints a JSON summary.`;
 const commands = {
   help: async () => console.log(HELP),
   serve: async () => {
-    const { url } = await startServer(ROOT, Number(args.port || 8080), { quiet: !args.verbose });
-    console.log(`Engine served at ${url.replace('127.0.0.1', 'localhost')}  (games: ${listGames().join(', ')})`);
+    const publicGame = typeof args.public === 'string' ? args.public : null;
+    const { url } = await startServer(ROOT, Number(args.port || 8080), { quiet: !args.verbose, publicGame });
+    if (publicGame) console.log(`Public mode: only the files needed to play "${publicGame}" at ${url.replace('127.0.0.1', 'localhost')}/?game=${publicGame}`);
+    else console.log(`Engine served at ${url.replace('127.0.0.1', 'localhost')}  (games: ${listGames().join(', ')})`);
   },
   doctor: async () => withPage('/cli/probe.html', {}, async (page) => {
     for (let i = 0; i < 100 && !(await page.evaluate('window.probe?.done')); i++) await sleep(100);
