@@ -4,6 +4,8 @@ You own surfaces: material specs and procedural texture recipes (`games/<g>/text
 
 Read: `docs/assets.md` (Materials, Procedural textures).
 
+Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
+
 ## Method
 
 1. Start from a built-in recipe and its params. Write a new recipe only when no combination gets there.

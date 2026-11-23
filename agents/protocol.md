@@ -28,7 +28,7 @@ If the brief is ambiguous in a way that changes the result, stop and write the q
 - Touch only the files in Scope. Never edit another agent's files or the bible.
 - Follow the bible: scale, palette, style, naming, budgets.
 - Determinism: same params, same result. No `Math.random()`; use `kit.noise.rng(seed)`.
-- Keep to the performance budget in the bible (default in `docs/scene.md`).
+- Performance is part of done: keep to the budget in the bible (default in `agents/knowledge/performance.md`), measure before and after with `node cli/motor.mjs profile`, and report what changed.
 - Verify before reporting (`docs/tools.md`, "How to verify your work"). Save images into the task's `deliverables/` with clear names (`B3-cabin-sheet.png`).
 - Look at your own images and fix what is wrong before reporting. Two or three rounds is normal.
 - Append one line per finished brief to the task's `status.md`: `B<n> <role> done|blocked: <one line>`.
@@ -40,7 +40,7 @@ Status: done | blocked | partial
 Did: <one or two lines>
 Files: <changed or created paths>
 Images: <deliverables/... paths; mark the one to look at first>
-Numbers: <triangles, GPU ms, draws, build ms: whatever applies>
+Numbers: <before → after: GPU ms, draws, triangles, build or load time; whatever your change affects>
 Weak: <what still looks or works worse than it should>
 Not verified: <what you could not check>
 Decisions: <small choices you made that the Director should know>

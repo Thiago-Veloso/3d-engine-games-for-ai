@@ -9,6 +9,7 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | `shot --game <g> [--cam x,y,z] [--look x,y,z] [--time h] [--q low\|medium\|high\|ultra] [--size WxH] [--env '{json}'] [--out f.png]` | Screenshot of the game. Without `--cam` it uses the player start. Prints performance as JSON. |
 | `view --game <g> --asset <name> [--params '{json}'] [--out f.png]` | Contact sheet of one asset: 4 views in one image, with triangle count and size. |
 | `stats --game <g> [--cam ...] [--seconds 3]` | fps, GPU ms, draws, triangles, instances. |
+| `profile --game <g> [--cam ...] [--q medium] [--out f.json]` | total GPU ms, `cost` = how many ms each feature takes (measured by turning shadows, reflection, water, foliage, grass and bloom off one at a time), the 12 materials with most triangles per pass, load time, and a budget check (`ok` or what is over). Use it before and after every change. |
 | `eval --game <g> "<js>"` | Runs JS in the page; `window.engine` is the debug API. Returns JSON. |
 | `task new --game <g> "<title>"` | Creates `games/<g>/tasks/NNN-slug/` from the template. |
 | `context-hook` | Claude Code hook that reports context usage (configured in `.claude/settings.json`). |
@@ -21,11 +22,32 @@ In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles 
 
 `ready`, `error`, `info()`, `await idle(frames)`, `getCamera()`, `setCamera({ position, target } | { position, yaw, pitch })`, `setEnv(partial)`, `setQuality(name)`, `pause(bool)`, `screenshot()` (PNG data URL), `await contactSheet(views, opts)`, `list()` (entities), `assets()` (built assets with triangles and build time), `heightAt(x, z)`.
 
+Walking and interaction (scripted, headless):
+
+| Call | Returns |
+|---|---|
+| `placePlayer(x, z, { yaw, pitch, maxY })` | Walk mode, standing on the highest floor at x,z (below `maxY`). |
+| `simulate({ seconds, keys, yaw, pitch, dt, every, interact })` | Runs the game for `seconds` with `keys` held (e.g. `['KeyW', 'ShiftLeft']`), synchronously and without rendering, so the result is deterministic. `every`: trace interval in seconds. `interact: true` presses E at the end. Returns the player state (+ `focused`, `trace`, `fired`). |
+| `player()` | `{ mode, position, feet, grounded, on, vel, yaw, pitch }`; `on` is the collider name, `'box'`, `'terrain'` or null in the air. |
+| `floorAt(x, z, maxY)` | Highest floor height there. |
+| `interaction()` | `{ focused: { id, name, hint, distance } \| null, hintVisible, count }`. |
+| `interact()` | Uses the focused item (like E); its id or null. |
+| `colliders()` | Every world collider (type, name, walkable, enabled, extents). |
+
+Pause first (`pause(true)`) so the live loop does not move the player between calls. Example walk test:
+
+```sh
+node cli/motor.mjs eval --game sandbox "(() => { const E = window.engine; E.pause(true);
+  E.placePlayer(14, 19.5, { yaw: 0 }); return E.simulate({ seconds: 1.6, keys: ['KeyW'], every: 0.4 }); })()"
+```
+
+`games/sandbox/walk-test.js` is a small rig (deck, steps, wall, button) for checking these features.
+
 ## How to verify your work
 
 1. Assets: `view` and look at the image yourself. Check silhouette, proportions, scale against the 1.8 m player, texture scale, seams, floating or sunken parts, the underside.
 2. Scenes: at least 3 `shot`s: the player start, one far establishing view, one close-up at eye level (y about 1.7 above the ground, use `eval "window.engine.heightAt(x,z)"`). Plus one at a different `--time` when light matters.
-3. Performance: `stats` at `--q medium`. Report GPU ms, draws and triangles.
+3. Performance: `profile` at `--q medium`, before and after your change. Report GPU ms (and the pass that changed), draws, triangles and load time. See `agents/knowledge/performance.md`.
 4. Determinism: building twice with the same params must give the same triangle count.
 5. Errors: every command prints console errors; there must be none.
 

@@ -4,6 +4,8 @@ You build mechanics: rules, interactions, controls, game state, simple UI feedba
 
 Read: `docs/scene.md` (Gameplay), `agents/knowledge/game-design.md`.
 
+Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
+
 ## Method
 
 1. Data as components (`world.create({ ..., myComponent: {...} })`), logic as systems (`scene.system((world, dt, time) => ...)`). Small systems, one concern each.

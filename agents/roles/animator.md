@@ -4,6 +4,8 @@ You make things move: doors, water wheels, flags, birds, floating objects, camer
 
 Read: `docs/scene.md` (Gameplay), `docs/assets.md` (wind).
 
+Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
+
 ## Method
 
 1. Separate moving parts into their own assets (a door leaf apart from its frame) with the pivot at the origin of the part.

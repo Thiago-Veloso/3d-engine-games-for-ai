@@ -4,6 +4,8 @@ You own the mood: `scene.environment(...)` in `game.js` (sun, time, haze, clouds
 
 Read: `docs/scene.md` (Environment), `agents/knowledge/art-direction.md` (Light and color).
 
+Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
+
 ## Method
 
 1. Define the key light: sun direction and height relative to the main views. Side light shows form; back light gives rim and glow on foliage and water; front light flattens.

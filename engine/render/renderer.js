@@ -1,7 +1,7 @@
 // Renderer: shadow cascades, planar water reflection, main HDR pass (MSAA), sky, bloom and tone mapping.
 // Scene data comes from the World: `model` (+ `transform`) and `instances` components, plus one optional `water`.
 import { m4, v3, frustumPlanes, sphereInFrustum, linearColor, quat, DEG } from '../core/math.js';
-import { FRAME_FLOATS } from './shaders/common.js';
+import { FRAME_FLOATS, MAX_LIGHTS, MAX_VOLUMES } from './shaders/common.js';
 import { MESH_WGSL, TERRAIN_WGSL, SHADOW_WGSL } from './shaders/mesh.js';
 import { SKY_DRAW_WGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
@@ -38,6 +38,10 @@ export class Renderer {
     this.frameRefl = gpu.uniform(FRAME_FLOATS * 4, 'frame reflection');
     this.shadowViews = [0, 1, 2, 3].map((i) => gpu.uniform(112, 'shadow view ' + i));
     this.instanceBuffer = null; this.instanceCapacity = 0;
+    this.lightBuffer = gpu.device.createBuffer({ size: MAX_LIGHTS * 64, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'lights' });
+    this.volumeBuffer = gpu.device.createBuffer({ size: MAX_VOLUMES * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'ambient volumes' });
+    this.lightCount = 0; this.volumeCount = 0;
+    this.skip = new Set(); // profiling: 'shadows' | 'reflection' | 'bloom' | 'foliage' | 'water' | 'grass'
     this.initTimestamps();
     this.size = [0, 0];
   }
@@ -52,7 +56,9 @@ export class Renderer {
       { binding: 3, visibility: F, texture: { sampleType: 'float' } },
       { binding: 4, visibility: F, texture: { sampleType: 'float' } },
       { binding: 5, visibility: F, sampler: { type: 'filtering' } },
-      { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } }] });
+      { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
+      { binding: 7, visibility: F, buffer: { type: 'read-only-storage' } },
+      { binding: 8, visibility: F, buffer: { type: 'read-only-storage' } }] });
     this.matLayout = d.createBindGroupLayout({ label: 'material', entries: [
       { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
       { binding: 1, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
@@ -105,9 +111,10 @@ export class Renderer {
   initTimestamps() {
     if (!this.gpu.features.has('timestamp-query')) return;
     const d = this.device;
-    this.tsQuery = d.createQuerySet({ type: 'timestamp', count: 2 });
-    this.tsResolve = d.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
-    this.tsRead = d.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    this.tsQuery = d.createQuerySet({ type: 'timestamp', count: 64 });
+    this.tsResolve = d.createBuffer({ size: 512, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    this.tsRead = d.createBuffer({ size: 512, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    this.stats.passes = {};
     this.tsBusy = false;
   }
 
@@ -270,7 +277,8 @@ export class Renderer {
       { binding: 0, resource: { buffer: buf } }, { binding: 1, resource: this.shadowTex.createView({ dimension: '2d-array' }) },
       { binding: 2, resource: this.samplerShadow }, { binding: 3, resource: this.sky.texture.createView() },
       { binding: 4, resource: this.sky.irradiance.createView() }, { binding: 5, resource: this.samplerSky },
-      { binding: 6, resource: { buffer: this.instanceBuffer } }] });
+      { binding: 6, resource: { buffer: this.instanceBuffer } },
+      { binding: 7, resource: { buffer: this.lightBuffer } }, { binding: 8, resource: { buffer: this.volumeBuffer } }] });
     this.frameBindGroups = { main: mk(this.frameMain), refl: mk(this.frameRefl) };
     this.shadowBindGroups = this.shadowViews.map((buf) => d.createBindGroup({ layout: this.shadowLayout, entries: [
       { binding: 0, resource: { buffer: buf } }, { binding: 6, resource: { buffer: this.instanceBuffer } }] }));
@@ -374,31 +382,28 @@ export class Renderer {
     const planes = frustumPlanes(cullVP);
     const water = [...world.query('water')][0]?.[1];
 
+    this.uploadLights(world, camera.position);
+
     // shadows
     const cascades = this.computeCascades(camera, fwd, fov, aspect, near, sunDir);
     const frame = this.frameData(env, viewProj, view, camera.position, sunDir, sunCol, cascades, null);
     this.gpu.write(this.frameMain, frame);
     const stats = { draws: 0, triangles: 0, instances: 0 };
-    const tsIndex = (which) => this.tsQuery && !this.tsBusy ? { querySet: this.tsQuery, [which]: which === 'beginningOfPassWriteIndex' ? 0 : 1 } : undefined;
-    let first = true;
-    for (let c = 0; c < this.q.cascades; c++) {
+    this.tsActive = !!this.tsQuery && !this.tsBusy; this.tsNames = [];
+    if (this.profiling) stats.byMaterial = {};
+    for (let c = 0; c < (this.skip.has('shadows') ? 0 : this.q.cascades); c++) {
       const cs = cascades.list[c];
       this.gpu.write(this.shadowViews[c], new Float32Array([...cs.viewProj, ...camera.position, this.time, ...this.windVec(env), 0, 0, 0, 0]));
       const pass = enc.beginRenderPass({ label: 'shadow ' + c, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[c], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
-        timestampWrites: first ? tsIndex('beginningOfPassWriteIndex') : undefined });
-      first = false;
+        timestampWrites: this.tsw('shadows') });
       pass.setBindGroup(0, this.shadowBindGroups[c]);
       const cplanes = frustumPlanes(cs.viewProj);
-      this.drawGroups(pass, cplanes, camera.position, (m) => this.shadowPipeline(m.alpha), stats, (m) => m.spec.castShadow !== false);
-      pass.end();
-    }
-    if (first) { // no cascades: still need a pass to start the timer
-      const pass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[0], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' }, timestampWrites: tsIndex('beginningOfPassWriteIndex') });
+      this.drawGroups(pass, cplanes, camera.position, (m) => this.shadowPipeline(m.alpha), stats, (m) => m.spec.castShadow !== false, 1, 'shadows');
       pass.end();
     }
 
     // planar reflection
-    const reflOn = water && this.q.reflection > 0 && this.reflDepth;
+    const reflOn = water && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection');
     if (reflOn) {
       const R = m4.reflectY(water.level);
       const rView = m4.mul(view, R);
@@ -407,10 +412,10 @@ export class Renderer {
       const rFrame = this.frameData(env, rVP, rView, rPos, sunDir, sunCol, cascades, [0, 1, 0, -water.level + 0.02]);
       this.gpu.write(this.frameRefl, rFrame);
       const pass = enc.beginRenderPass({ label: 'reflection', colorAttachments: [{ view: this.refl.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
-        depthStencilAttachment: { view: this.reflDepth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' } });
+        depthStencilAttachment: { view: this.reflDepth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' }, timestampWrites: this.tsw('reflection') });
       pass.setBindGroup(0, this.frameBindGroups.refl);
       const rPlanes = frustumPlanes(m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), rView));
-      this.drawGroups(pass, rPlanes, rPos, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true), stats, (m) => m.spec.reflect !== false, 0.5);
+      this.drawGroups(pass, rPlanes, rPos, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true), stats, (m) => m.spec.reflect !== false, 0.5, 'reflection');
       pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.refl); pass.draw(3);
       pass.end();
     }
@@ -419,46 +424,61 @@ export class Renderer {
     const S = this.q.msaa;
     const main = enc.beginRenderPass({ label: 'main',
       colorAttachments: [{ view: this.color.createView(), resolveTarget: this.resolved.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] }],
-      depthStencilAttachment: { view: this.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' } });
+      depthStencilAttachment: { view: this.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
     main.setBindGroup(0, this.frameBindGroups.main);
-    this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false), stats);
-    if (water) this.drawWater(main, water, S, reflOn, stats);
+    this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false), stats, null, 1, 'main');
+    if (water && !this.skip.has('water')) this.drawWater(main, water, S, reflOn, stats);
     main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3);
     main.end();
 
     // bloom
-    if (this.q.bloom) this.drawBloom(enc, env);
+    const bloomOn = this.q.bloom && !this.skip.has('bloom');
+    if (bloomOn) this.drawBloom(enc, env);
     // tone map
     this.gpu.write(this.toneBuf, new Float32Array([
-      env.exposure ?? 1.2, this.q.bloom ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0.25, env.saturation ?? 1.05,
+      env.exposure ?? 1.2, bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0.25, env.saturation ?? 1.05,
       env.contrast ?? 1.04, env.warmth ?? 0.3, this.time % 100, 0]));
     const toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
       { binding: 0, resource: this.resolved.createView() }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
     const out = enc.beginRenderPass({ label: 'tonemap', colorAttachments: [{ view: this.gpu.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
-      timestampWrites: tsIndex('endOfPassWriteIndex') });
+      timestampWrites: this.tsw('tonemap') });
     out.setPipeline(this.postPipeline('tone', this.gpu.format)); out.setBindGroup(0, toneBG); out.draw(3); out.end();
 
-    const doTs = this.tsQuery && !this.tsBusy;
-    if (doTs) { enc.resolveQuerySet(this.tsQuery, 0, 2, this.tsResolve, 0); enc.copyBufferToBuffer(this.tsResolve, 0, this.tsRead, 0, 16); }
+    const names = this.tsActive ? this.tsNames.slice() : [];
+    if (names.length) { enc.resolveQuerySet(this.tsQuery, 0, names.length * 2, this.tsResolve, 0); enc.copyBufferToBuffer(this.tsResolve, 0, this.tsRead, 0, names.length * 16); }
     d.queue.submit([enc.finish()]);
-    if (doTs) {
+    if (names.length) {
       this.tsBusy = true;
       this.tsRead.mapAsync(GPUMapMode.READ).then(() => {
         const t = new BigInt64Array(this.tsRead.getMappedRange());
-        const ms = Number(t[1] - t[0]) / 1e6;
-        if (ms > 0 && ms < 1000) this.stats.gpuMs = this.stats.gpuMs * 0.9 + ms * 0.1;
+        const per = {};
+        let t0n = t[0], t1n = t[1];
+        names.forEach((n, i) => { const a = t[i * 2], b = t[i * 2 + 1]; if (a < t0n) t0n = a; if (b > t1n) t1n = b; per[n] = (per[n] || 0) + Number(b - a) / 1e6; });
+        const total = Number(t1n - t0n) / 1e6;
+        if (total > 0 && total < 1000) {
+          this.stats.gpuMs = this.stats.gpuMs * 0.9 + total * 0.1;
+          for (const [n, ms] of Object.entries(per)) this.stats.passes[n] = (this.stats.passes[n] ?? ms) * 0.9 + ms * 0.1;
+        }
         this.tsRead.unmap(); this.tsBusy = false;
       }).catch(() => { this.tsBusy = false; });
     }
     Object.assign(this.stats, stats, { cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
   }
 
-  drawGroups(pass, planes, camPos, pipelineFor, stats, filter, distanceScale = 1) {
+  /** Timestamp writes for one render pass (per-pass GPU timing in stats.passes). */
+  tsw(name) {
+    if (!this.tsActive || this.tsNames.length >= 32) return undefined;
+    const k = this.tsNames.length; this.tsNames.push(name);
+    return { querySet: this.tsQuery, beginningOfPassWriteIndex: k * 2, endOfPassWriteIndex: k * 2 + 1 };
+  }
+
+  drawGroups(pass, planes, camPos, pipelineFor, stats, filter, distanceScale = 1, passName = '') {
     let lastPipe = null, lastMat = null, lastMesh = null;
     const groups = this.dynamicGroups.length ? this.staticGroups.concat(this.dynamicGroups) : this.staticGroups;
     for (const g of groups) {
       const m = g.material;
       if (filter && !filter(m)) continue;
+      if (this.skip.size && ((this.skip.has('foliage') && m.alpha) || (this.skip.has('grass') && m.maxDistance))) continue;
       if (!sphereInFrustum(planes, g.center, g.radius)) continue;
       if (m.maxDistance && v3.dist(camPos, g.center) - g.radius > m.maxDistance * distanceScale) continue;
       const pipe = pipelineFor(m);
@@ -467,6 +487,11 @@ export class Renderer {
       if (g.mesh !== lastMesh) { pass.setVertexBuffer(0, g.mesh.vb); pass.setIndexBuffer(g.mesh.ib, 'uint32'); lastMesh = g.mesh; }
       pass.drawIndexed(g.mesh.indexCount, g.count, 0, 0, g.first);
       stats.draws++; stats.triangles += g.mesh.triangles * g.count; stats.instances += g.count;
+      if (stats.byMaterial) {
+        const key = passName + ':' + (m.spec.name || 'material#' + m.id);
+        const e = stats.byMaterial[key] || (stats.byMaterial[key] = { pass: passName, material: m.spec.name || 'material#' + m.id, draws: 0, triangles: 0, instances: 0, alpha: m.alpha });
+        e.draws++; e.triangles += g.mesh.triangles * g.count; e.instances += g.count;
+      }
     }
   }
 
@@ -514,7 +539,7 @@ export class Renderer {
     const run = (pipeline, src, srcW, srcH, dst, params, load = 'clear') => {
       this.gpu.write(dst.buf, new Float32Array(params));
       const bg = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.buf } }] });
-      const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: load, storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: load, storeOp: 'store', clearValue: [0, 0, 0, 0] }], timestampWrites: this.tsw('bloom') });
       pass.setPipeline(pipeline); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     };
     const down = this.postPipeline('down', HDR), up = this.postPipeline('up', HDR, true);
@@ -526,9 +551,41 @@ export class Renderer {
       dst.upBuf = dst.upBuf || this.gpu.uniform(16);
       this.gpu.write(dst.upBuf, new Float32Array([1 / levels[i].w, 1 / levels[i].h, 0, 0]));
       const bg = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: levels[i].view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.upBuf } }] });
-      const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: 'load', storeOp: 'store' }] });
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: 'load', storeOp: 'store' }], timestampWrites: this.tsw('bloom') });
       pass.setPipeline(up); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     }
+  }
+
+  /** Local lights and ambient volumes from the world: `light` + `transform`, `ambientVolume`. Nearest lights win when over the limit. */
+  uploadLights(world, camPos) {
+    const list = [];
+    for (const [, t, l] of world.query('transform', 'light')) {
+      if (l.enabled === false) continue;
+      const p = t.position || [0, 0, 0], off = l.offset || [0, 0, 0];
+      const pos = [p[0] + off[0], p[1] + off[1], p[2] + off[2]];
+      list.push({ l, pos, d: v3.dist(pos, camPos) - (l.range || 8) });
+    }
+    list.sort((a, b) => a.d - b.d);
+    const n = Math.min(list.length, MAX_LIGHTS), data = new Float32Array(Math.max(1, n) * 16);
+    for (let i = 0; i < n; i++) {
+      const { l, pos } = list[i];
+      const c = linearColor(l.color || '#ffd9a0');
+      let intensity = l.intensity ?? 3;
+      if (l.flicker) intensity *= 1 - l.flicker * (0.5 + 0.5 * Math.sin(this.time * 13.1 + i * 7) * Math.sin(this.time * 7.3 + i));
+      const dir = v3.norm(l.direction || [0, -1, 0]);
+      const outer = Math.cos(((l.angle ?? 45) / 2) * DEG), inner = Math.cos(((l.angle ?? 45) / 2) * DEG * (1 - (l.softness ?? 0.3)));
+      data.set([...pos, l.range || 8, ...c, intensity, ...dir, outer, inner, 0, l.type === 'spot' ? 1 : 0, 0], i * 16);
+    }
+    if (n) this.gpu.write(this.lightBuffer, data);
+    this.lightCount = n;
+    const vols = [];
+    for (const [, v] of world.query('ambientVolume')) if (vols.length < MAX_VOLUMES) vols.push(v);
+    if (vols.length) {
+      const vd = new Float32Array(vols.length * 8);
+      vols.forEach((v, i) => vd.set([...v.center, v.ambient ?? 0.15, v.size[0] / 2, v.size[1] / 2, v.size[2] / 2, v.softness ?? 0.6], i * 8));
+      this.gpu.write(this.volumeBuffer, vd);
+    }
+    this.volumeCount = vols.length;
   }
 
   windVec(env) {
@@ -585,6 +642,7 @@ export class Renderer {
     f.set([env.clouds ?? 0.45, env.cloudSpeed ?? 4, sky.ambient ?? 1.5, sky.reflections ?? 1], 148);
     const ct = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (ct[i] = c.texel));
     f.set(ct, 152);
+    f.set([this.lightCount || 0, this.volumeCount || 0, 0, 0], 156);
     return f;
   }
 }

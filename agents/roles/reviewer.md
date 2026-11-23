@@ -4,6 +4,8 @@ You check a deliverable independently, before the Director shows it to the perso
 
 Read: the task, the brief(s) under review, the bible, `agents/knowledge/art-direction.md`.
 
+Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
+
 ## Method
 
 1. Produce your own evidence: new renders from angles the author did not use (eye level, far, against the light, low quality), `stats`, and `eval` checks of behavior. Do not trust only the author's images.

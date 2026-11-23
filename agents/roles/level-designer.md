@@ -4,6 +4,8 @@ You arrange the world in `games/<g>/game.js`: terrain shape, where assets go, sc
 
 Read: `docs/scene.md`. `games/lakeside/game.js` is a complete example.
 
+Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
+
 ## Method
 
 1. Composition first, with grey or existing assets: a clear focal point (landmark), a foreground, a middle ground and a background. Leading lines (shores, paths, fences) toward the focal point.

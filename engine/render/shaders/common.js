@@ -1,5 +1,6 @@
 // Shared WGSL: frame uniforms, sky lookup, atmosphere, fog, shadows, PBR.
-export const FRAME_FLOATS = 156; // keep in sync with struct Frame (624 bytes)
+export const FRAME_FLOATS = 160; // keep in sync with struct Frame (640 bytes)
+export const MAX_LIGHTS = 64, MAX_VOLUMES = 16;
 
 export const FRAME = /* wgsl */ `
 const PI = 3.14159265;
@@ -19,7 +20,10 @@ struct Frame {
   wind: vec4f,       // x,y direction (xz), z strength, w gust
   sky: vec4f,        // x cloud coverage, y cloud speed, z ambient intensity, w reflection intensity
   cascadeTexel: vec4f, // world size of one shadow texel per cascade
+  counts: vec4f,     // x local lights, y ambient volumes
 };
+struct Light { posRange: vec4f, colorInt: vec4f, dirCos: vec4f, params: vec4f }; // params: x cos inner, z spot
+struct Volume { center: vec4f, half: vec4f }; // center.w ambient factor inside, half.w edge softness (m)
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(2) var shadowSampler: sampler_comparison;
@@ -27,6 +31,20 @@ struct Frame {
 @group(0) @binding(4) var irrTex: texture_2d<f32>;
 @group(0) @binding(5) var skySampler: sampler;
 @group(0) @binding(6) var<storage, read> instances: array<mat4x4f>;
+@group(0) @binding(7) var<storage, read> lights: array<Light>;
+@group(0) @binding(8) var<storage, read> volumes: array<Volume>;
+
+/** Ambient multiplier from ambient volumes (interiors get less sky light). */
+fn ambientFactor(p: vec3f) -> f32 {
+  var f = 1.0;
+  for (var i = 0u; i < u32(frame.counts.y); i++) {
+    let v = volumes[i];
+    let q = abs(p - v.center.xyz) - v.half.xyz;
+    let outside = length(max(q, vec3f(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+    f = min(f, mix(v.center.w, 1.0, smoothstep(-v.half.w, 0.0, outside)));
+  }
+  return f;
+}
 
 fn dirToEquirect(d: vec3f) -> vec2f {
   return vec2f(atan2(d.z, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI);
@@ -116,17 +134,37 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
     col += diffuseCol * s.translucency * back * frame.sunColor.rgb * shadow / PI;
   }
   // sky light
-  let skyAO = s.ao;
+  let amb = ambientFactor(wpos);
+  let skyAO = s.ao * amb;
   col += diffuseCol * skyIrradiance(N) / PI * skyAO;
   // light bounced off the ground: uniform ground radiance seen by the lower hemisphere
   let groundRad = frame.sunDir.w * (frame.sunColor.rgb * max(L.y, 0.0) * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
   col += diffuseCol * groundRad * (0.5 - 0.5 * N.y) * skyAO;
   let R = reflect(-V, N);
   let lod = s.rough * 6.0;
-  var env = skyRadiance(normalize(vec3f(R.x, max(R.y, 0.0), R.z)), lod) * frame.sky.w;
+  var env = skyRadiance(normalize(vec3f(R.x, max(R.y, 0.0), R.z)), lod) * frame.sky.w * amb;
   env *= mix(0.35, 1.0, smoothstep(-0.3, 0.15, R.y)); // the ground occludes low reflections
   let specOcc = clamp(pow(NoV + skyAO, exp2(-16.0 * a - 1.0)) - 1.0 + skyAO, 0.0, 1.0);
   col += env * envBRDF(F0, s.rough, NoV) * specOcc * mix(0.6, 1.0, shadow);
+  // local lights (point and spot), no shadows; smooth inverse-square falloff to zero at range
+  for (var i = 0u; i < u32(frame.counts.x); i++) {
+    let lt = lights[i];
+    let toL = lt.posRange.xyz - wpos;
+    let d2 = dot(toL, toL);
+    let r = lt.posRange.w;
+    if (d2 > r * r) { continue; }
+    let Ll = toL * inverseSqrt(max(d2, 1e-6));
+    let fall = clamp(1.0 - pow(d2 / (r * r), 2.0), 0.0, 1.0);
+    var att = fall * fall / (d2 + 0.3);
+    if (lt.params.z > 0.5) { att *= smoothstep(lt.dirCos.w, lt.params.x, dot(-Ll, lt.dirCos.xyz)); }
+    let radiance = lt.colorInt.rgb * lt.colorInt.w * att;
+    let NoLl = max(dot(N, Ll), 0.0);
+    let Hl = normalize(V + Ll);
+    let Fl = F_Schlick(F0, max(dot(V, Hl), 0.0));
+    let specL = D_GGX(max(dot(N, Hl), 0.0), a) * V_Smith(NoV, NoLl, a) * Fl;
+    col += (diffuseCol / PI * (1.0 - Fl) + specL) * radiance * NoLl;
+    if (s.translucency > 0.0) { col += diffuseCol * s.translucency * max(dot(-N, Ll), 0.0) * radiance / PI; }
+  }
   col += s.emissive;
   return col;
 }

@@ -4,6 +4,8 @@ You build assets by code: `games/<g>/assets/<name>.js` exporting `build(params, 
 
 Read: `docs/assets.md`. Look at `games/lakeside/assets/rock.js` and `tree.js` as examples of the pattern.
 
+Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
+
 ## Method
 
 1. Block out first: main volumes at real size with plain materials. Render with `view`. Check proportions against a 1.8 m person before adding detail.

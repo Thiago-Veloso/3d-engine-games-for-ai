@@ -24,6 +24,8 @@ const HELP = `motor <command> [options]
   view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count)
        [--params '{json}'] [--out f.png]
   stats --game <g> [--cam ...] [--seconds 3] Performance numbers as JSON
+  profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, foliage, grass, bloom), top materials, load time, budget check
+       [--seconds 3] [--budget-gpu 12] [--out f.json]
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
@@ -74,6 +76,46 @@ const commands = {
       await page.evaluate('window.engine.idle(10)');
       await sleep(Number(args.seconds || 3) * 1000);
       console.log(JSON.stringify(summary(await page.evaluate('window.engine.info()')), null, 2));
+    });
+  },
+  profile: async () => {
+    const game = need('game');
+    const budget = { gpuMs: Number(args['budget-gpu'] || 12), cpuMs: 4, draws: 2500, triangles: 5e6 };
+    await withPage(gameUrl(game), sizeOf(), async (page) => {
+      const t0 = Date.now();
+      await readyPage(page);
+      await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
+      const loadMs = Date.now() - t0;
+      await page.evaluate('window.engine.engine.renderer.profiling = true');
+      await sleep(Number(args.seconds || 3) * 1000);
+      // differential cost: turn one feature off, see how much the frame gets cheaper (robust on tile-based GPUs)
+      const gpu = () => page.evaluate('window.engine.engine.renderer.stats.gpuMs');
+      const base = await gpu(), cost = {};
+      for (const f of ['shadows', 'reflection', 'water', 'foliage', 'grass', 'bloom']) {
+        await page.evaluate(`window.engine.engine.renderer.skip = new Set(['${f}'])`);
+        await sleep(1500);
+        cost[f] = Math.max(0, Math.round((base - (await gpu())) * 100) / 100);
+      }
+      await page.evaluate('window.engine.engine.renderer.skip = new Set()');
+      await sleep(1500);
+      const r = await page.evaluate(`(() => {
+        const e = window.engine.engine, s = e.renderer.stats, r2 = (x) => Math.round(x * 100) / 100;
+        const passes = Object.fromEntries(Object.entries(s.passes || {}).map(([k, v]) => [k, r2(v)])); // raw timestamps; overlap on tile GPUs
+        const top = Object.values(s.byMaterial || {}).sort((a, b) => b.triangles - a.triangles).slice(0, 12);
+        return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], fps: Math.round(e.fps), gpuMs: r2(s.gpuMs), cpuMs: r2(s.cpuMs),
+          passes, draws: s.draws, triangles: s.triangles, instances: s.instances, lights: e.renderer.lightCount, textures: e.textures.done, camera: window.engine.getCamera(), top };
+      })()`);
+      const over = [];
+      if (r.gpuMs > budget.gpuMs) over.push(`GPU ${r.gpuMs} ms > ${budget.gpuMs}`);
+      if (r.cpuMs > budget.cpuMs) over.push(`CPU ${r.cpuMs} ms > ${budget.cpuMs}`);
+      if (r.draws > budget.draws) over.push(`draws ${r.draws} > ${budget.draws}`);
+      if (r.triangles > budget.triangles) over.push(`triangles ${(r.triangles / 1e6).toFixed(2)} M > 5 M`);
+      const costly = Object.entries(cost).sort((a, b) => b[1] - a[1])[0];
+      const { passes, ...rest } = r;
+      const out = { ...rest, loadMs, cost, budget: over.length ? { ok: false, over } : { ok: true },
+        hint: costly && costly[1] > 0 ? `biggest cost: ${costly[0]} (${costly[1]} ms of ${r.gpuMs}); see top for what fills it` : undefined, rawPassTimes: passes };
+      if (args.out) fs.writeFileSync(outPath(args.out, 'profile.json'), JSON.stringify(out, null, 2));
+      console.log(JSON.stringify(out, null, 2));
     });
   },
   eval: async () => {
