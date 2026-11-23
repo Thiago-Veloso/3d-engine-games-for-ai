@@ -6,6 +6,7 @@ import { Renderer, QUALITY } from './render/renderer.js';
 import { TexturePool } from './assets/textures.js';
 import { AssetLibrary, kit } from './assets/library.js';
 import { Camera, Input, Player } from './scene/player.js';
+import { Interaction } from './scene/interaction.js';
 import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
 import { DEG } from './core/math.js';
@@ -37,6 +38,8 @@ export class Engine {
     this.input = new Input(canvas);
     this.input.onKey = (ev) => this.onKey(ev);
     this.player = new Player(this);
+    this.interaction = new Interaction(this);
+    canvas.addEventListener('mousedown', (ev) => { if (ev.button === 0 && document.pointerLockElement === canvas) this.interaction.trigger(); });
     this.colliders = [];
     this.heightAt = null;
     this.env = { time: 15, clouds: 0.45, fog: { density: 0.0025, heightFalloff: 0.05, height: 0 } };
@@ -57,6 +60,9 @@ export class Engine {
     const setup = mod.setup || mod.default;
     if (typeof setup !== 'function') throw new Error(`games/${name}/game.js must export setup(scene, kit)`);
     await setup(this.scene, kit);
+    // colliders added after scene.player() may put a floor under the start point: settle the player on it
+    const st = this.player.start;
+    if (st && this.player.mode === 'walk') this.player.place(st.x, st.z, st.yaw);
   }
 
   applyUrl(p) {
@@ -74,6 +80,7 @@ export class Engine {
   }
 
   onKey(ev) {
+    if (ev.code === this.interaction.key && !ev.repeat && this.player.mode === 'walk') this.interaction.trigger();
     if (ev.code === 'KeyF') { this.player.mode = this.player.mode === 'fly' ? 'walk' : 'fly'; this.player.vel = [0, 0, 0]; }
     if (ev.code === 'KeyH') this.hud.toggle();
     if (ev.code === 'BracketRight') this.env.time = (this.env.time ?? 12) + 0.25;
@@ -96,6 +103,7 @@ export class Engine {
   frame(dt) {
     this.world.update(dt, this.renderer.time);
     this.player.update(dt, this.input);
+    this.interaction.update();
     this.renderer.render(this.world, this.camera, this.env, this.canvas, dt);
     this.frames++;
     this.fps = this.fps ? this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05 : 60;
@@ -128,7 +136,10 @@ export class SceneAPI {
   /** Places one asset. opts: position, rotation [x,y,z] degrees, scale, static (default true), name, collider (default true). */
   add(asset, { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true } = {}) {
     const id = this.engine.world.create({ transform: { position, rotation, scale }, model: { asset, static: isStatic }, name: name || asset.name });
-    if (collider && asset.collider) this.addCollider(asset.collider, { position, rotation, scale });
+    if (collider && asset.collider) {
+      const cols = this.addCollider(asset.collider, { position, rotation, scale });
+      this.engine.world.add(id, 'colliders', cols);
+    }
     return id;
   }
   /** Places many copies of one asset efficiently. list: [{ position, rotation, scale }]. */
@@ -137,17 +148,43 @@ export class SceneAPI {
     if (collider && asset.collider) for (const t of list) this.addCollider(asset.collider, t);
     return id;
   }
-  addCollider(c, t) {
+  /**
+   * Adds collider(s) in world space for a transform. c: one collider or an array:
+   * { type: 'box', size: [w, h, d], center: [x, baseY, z], walkable, name } or { type: 'cylinder', radius, height, base, walkable, name }.
+   * Returns the live world records (set .enabled = false to switch one off).
+   */
+  addCollider(c, t = {}) {
+    if (Array.isArray(c)) return c.flatMap((one) => this.addCollider(one, t));
     const s = typeof t.scale === 'number' ? t.scale : t.scale ? Math.max(t.scale[0], t.scale[2]) : 1;
     const sy = typeof t.scale === 'number' ? t.scale : t.scale ? t.scale[1] : 1;
     const p = t.position || [0, 0, 0], yaw = ((t.rotation && t.rotation[1]) || 0) * DEG;
-    if (c.type === 'cylinder') this.engine.colliders.push({ type: 'cylinder', x: p[0], z: p[2], radius: c.radius * s, bottom: p[1] - 1, top: p[1] + (c.height ?? 10) * sy });
-    else if (c.type === 'box') {
-      const off = c.center || [0, 0, 0];
+    let rec = null;
+    if (c.type === 'cylinder') {
+      const base = c.base || 0;
+      rec = { type: 'cylinder', x: p[0], z: p[2], radius: c.radius * s, bottom: p[1] + base * sy - (base > 0 ? 0 : 1), top: p[1] + (base + (c.height ?? 10)) * sy };
+    } else if (c.type === 'box') {
+      const off = c.center || [0, 0, 0], base = off[1] || 0;
       const cx = p[0] + (off[0] * Math.cos(yaw) + off[2] * Math.sin(yaw)) * s, cz = p[2] + (-off[0] * Math.sin(yaw) + off[2] * Math.cos(yaw)) * s;
-      this.engine.colliders.push({ type: 'box', x: cx, z: cz, hx: (c.size[0] / 2) * s, hz: (c.size[2] / 2) * s, yaw, bottom: p[1] - 1, top: p[1] + c.size[1] * sy });
+      // boxes resting on the ground reach 1 m below it, so slopes never leave a gap under them
+      rec = { type: 'box', x: cx, z: cz, hx: (c.size[0] / 2) * s, hz: (c.size[2] / 2) * s, yaw: yaw + (c.yaw || 0) * DEG, bottom: p[1] + base * sy - (base > 0 ? 0 : 1), top: p[1] + (base + c.size[1]) * sy };
     }
+    if (!rec) return [];
+    if (c.walkable) rec.walkable = true;
+    if (c.name) rec.name = c.name;
+    rec.enabled = true;
+    this.engine.colliders.push(rec);
+    return [rec];
   }
+  /** World collider records of an entity placed with add() (optionally only the one with that name). */
+  colliders(entity, name) {
+    const list = this.engine.world.get(entity, 'colliders') || [];
+    return name === undefined ? list : list.filter((c) => c.name === name);
+  }
+  /**
+   * Something the player can use. opts: position [x,y,z] or entity (+ offset [x,y,z] in its local space), radius (target
+   * size, m), reach (max distance from the eye, m), hint (text shown while looked at), onInteract(it, engine), enabled.
+   */
+  interactable(opts) { return this.engine.interaction.add(opts); }
   /** Adds a terrain built with kit.terrain(): renders its chunks, enables walking on it and water depth. */
   async terrain(t, material) {
     const asset = this.engine.assets.fromParts({ parts: t.chunks.map((mesh) => ({ mesh, material })) }, 'terrain');

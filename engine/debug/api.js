@@ -81,6 +81,58 @@ export function installDebugApi(e) {
     assets() { return e.assets.info; },
     /** Ground height at x,z (terrain), or null. */
     heightAt(x, z) { return e.heightAt ? e.heightAt(x, z) : null; },
+    /** Highest floor at x,z (terrain or walkable collider tops), at most maxY. */
+    floorAt(x, z, maxY = Infinity) { return +e.player.groundAt(x, z, maxY).toFixed(4); },
+
+    /** Player state: mode, feet height, grounded, what it stands on, velocity. */
+    player() {
+      const p = e.player, c = e.camera;
+      return { mode: p.mode, position: c.position.map((v) => +v.toFixed(3)), feet: +p.feet.toFixed(3), grounded: p.grounded,
+        on: p.grounded ? (p.ground ? p.ground.name || p.ground.type : 'terrain') : null, vel: p.vel.map((v) => +v.toFixed(3)), yaw: +(c.yaw / DEG).toFixed(2), pitch: +(c.pitch / DEG).toFixed(2) };
+    },
+    /** Puts the player in walk mode standing at x,z (on the highest floor there, or the floor below maxY). */
+    placePlayer(x, z, { yaw, pitch = 0, maxY = Infinity } = {}) {
+      const p = e.player, c = e.camera;
+      p.mode = 'walk'; p.vel = [0, 0, 0]; p.smoothY = 0;
+      const floor = p.floorAt(x, z, maxY);
+      c.position = [x, floor.y + p.eye, z];
+      p.ground = floor.collider;
+      if (yaw !== undefined) c.yaw = yaw * DEG;
+      c.pitch = pitch * DEG;
+      p.grounded = true;
+      return api.player();
+    },
+    /**
+     * Scripted input, simulated synchronously without rendering (deterministic). keys: KeyboardEvent codes held the whole
+     * time, e.g. ['KeyW']. yaw/pitch in degrees (optional). Returns the player state, plus a trace every `every` seconds.
+     */
+    simulate({ seconds = 1, keys = [], yaw, pitch, dt = 1 / 60, every = 0, interact = false } = {}) {
+      const held = new Set(keys), input = { down: (k) => held.has(k), consumeMouse: () => [0, 0] };
+      if (yaw !== undefined) e.camera.yaw = yaw * DEG;
+      if (pitch !== undefined) e.camera.pitch = pitch * DEG;
+      const trace = [], n = Math.round(seconds / dt);
+      let nextSample = 0, fired = null;
+      for (let i = 0; i <= n; i++) {
+        const t = i * dt;
+        if (every && t >= nextSample - 1e-9) { const s = api.player(); trace.push({ t: +t.toFixed(2), x: s.position[0], z: s.position[2], feet: s.feet, on: s.on }); nextSample += every; }
+        if (i === n) break;
+        e.world.update(dt, e.renderer.time);
+        e.player.update(dt, input);
+        e.interaction.update();
+      }
+      if (interact) fired = e.interaction.trigger();
+      return { ...api.player(), focused: api.interaction().focused, ...(interact ? { fired } : {}), ...(every ? { trace } : {}) };
+    },
+    /** What the player looks at: { focused: { id, name, hint, distance } | null, hintVisible, count }. */
+    interaction() {
+      e.interaction.update();
+      const f = e.interaction.focused;
+      return { focused: f ? { id: f.id, name: f.name || null, hint: f.hint, distance: f.distance } : null, hintVisible: e.interaction.hintVisible, count: e.interaction.items.length };
+    },
+    /** Uses the focused interactable as if E were pressed. Returns its id or null. */
+    interact() { e.interaction.update(); return e.interaction.trigger(); },
+    /** World colliders: [{ type, name, walkable, enabled, x, z, bottom, top, ... }]. */
+    colliders() { return e.colliders.map((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v]))); },
   };
   return api;
 }

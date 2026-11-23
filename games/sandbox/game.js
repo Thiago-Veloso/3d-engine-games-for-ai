@@ -1,4 +1,6 @@
 // Sandbox: material and lighting test scene. Not a game; used to check the renderer.
+import { addWalkTest } from './walk-test.js';
+
 export async function setup(scene, kit) {
   scene.environment({ time: 16.5, clouds: 0.4, fog: { density: 0.004, heightFalloff: 0.08 } });
 
@@ -32,6 +34,8 @@ export async function setup(scene, kit) {
     { mesh: t.leaves, material: { name: 'leaves', texture: kit.tex('leaves'), alphaTest: 0.5, doubleSided: true, wind: 1, translucency: 0.6 } }],
     collider: t.collider }));
   scene.add(tree, { position: [-8, 0, -10] });
+
+  await addWalkTest(scene, kit);
 
   scene.player({ position: [0, 6], yaw: 0 });
 }

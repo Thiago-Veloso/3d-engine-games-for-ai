@@ -18,7 +18,9 @@ export async function setup(scene, kit) {
 | `environment(env)` | Merges sky, sun, fog, wind and grading settings (see below). |
 | `await asset(name, params)` | Loads and builds `assets/<name>.js`. Cached by name + params. |
 | `await build(fn, params)` | Builds an inline asset from `fn(params, kit)`. |
-| `add(asset, { position, rotation, scale, static, name, collider })` | Places one copy. `static: false` for things that move (their transform is uploaded every frame). Adds the asset's collider unless `collider: false`. |
+| `add(asset, { position, rotation, scale, static, name, collider })` | Places one copy. `static: false` for things that move (their transform is uploaded every frame). Adds the asset's collider(s) unless `collider: false`. Returns the entity id. |
+| `colliders(id, name?)` | The live world colliders of an entity placed with `add` (all, or the ones with that name). Set `.enabled = false` to switch one off (an open door). |
+| `interactable({ position \| entity, offset, radius, reach, hint, onInteract, name })` | Something the player can use with E or a click. See Interaction below. |
 | `instances(asset, list, { collider })` | Places many copies cheaply. `list` = `[{ position, rotation, scale }]` (what `kit.scatter` returns). Use this for vegetation, rocks, props in numbers. |
 | `await terrain(t, material)` | Adds a terrain from `kit.terrain(...)`. Enables walking on it and water depth. |
 | `water({ level, size, center, deep, shallow, clarity, waveScale, waveStrength, foam })` | Water plane. Depth color, transparency and foam come from the terrain heightmap. |
@@ -74,6 +76,33 @@ Use a few variants of an asset (different seeds) and split the spots between the
 ## Gameplay
 
 Systems run every frame: `scene.system((world, dt, time) => { ... })`. Components are plain objects: `world.create({ transform: { position, rotation, scale }, model: { asset, static: false }, myThing: {...} })`, `world.query('transform', 'myThing')` yields `[id, transform, myThing]`. Moving entities must use `static: false`. Input: `scene.engine.input.down('KeyE')`. The player is `scene.engine.player`, the camera `scene.engine.camera`.
+
+## Walking and interaction
+
+The player (walk mode) stands on the terrain and on the top of `walkable` colliders (assets.md, Colliders), walks up rises of up to 0.35 m (`scene.engine.player.stepHeight`), sticks to stairs going down, falls off edges and is blocked by every other collider. Add placed assets before `scene.player()` or after: the start is re-settled on the highest floor once `setup` returns. `scene.engine.player.ground` is the collider the player stands on (null on terrain); use its `name` for footstep sounds.
+
+Interaction: each frame, in walk mode, the engine picks the interactable the camera looks at (the view ray passes within `radius` of its point), within `reach` meters of the eye and not hidden behind a box collider. It shows that item's `hint` under the screen center and calls `onInteract(item, engine)` when the player presses E or clicks (while the mouse is captured). The hint is a page overlay, so it does not appear in `motor shot` images; check it with `window.engine.interaction()`.
+
+```js
+const cabin = await scene.asset('cabin');
+const id = scene.add(cabin, { position: [40, h, -12], rotation: [0, 200, 0] });
+const door = await scene.asset('cabin-door');
+const doorId = scene.add(door, { position: [...], rotation: [0, 200, 0], static: false });   // moves: static false
+const [doorCol] = scene.colliders(id, 'door');
+let open = false;
+scene.interactable({
+  entity: doorId, offset: [0.45, 1.0, 0],   // point in the door's local space (follows its transform; yaw and uniform scale)
+  radius: 0.5, reach: 2.2, hint: 'E  Open', name: 'cabin-door',
+  onInteract: (it) => {
+    open = !open;
+    it.hint = open ? 'E  Close' : 'E  Open';
+    doorCol.enabled = !open;                  // doorway passable while open
+    // animate the door's transform.rotation in a system
+  },
+});
+```
+
+Returned item: change `hint`, `enabled`, `reach`, `radius`, `position` at any time; `remove()` unregisters it. The key is `scene.engine.interaction.key` (default `'KeyE'`; in fly mode E still moves up and nothing is focused).
 
 ## Performance budget (medium quality, a laptop GPU)
 

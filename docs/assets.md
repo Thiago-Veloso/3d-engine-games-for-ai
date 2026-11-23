@@ -19,6 +19,35 @@ export function build({ seed = 1, width = 4 } = {}, kit) {
 
 Rules: origin at the base center, resting on y = 0, real size in meters, front facing +Z. One part per material. Params with defaults; randomness only from `seed`. Check it with `motor view` before reporting (tools.md).
 
+## Colliders
+
+`collider` is one collider or an array. Coordinates are in the asset's local space (meters); the placement transform (position, yaw, scale) is applied when the asset is added.
+
+| Field | Meaning |
+|---|---|
+| `type` | `'box'` or `'cylinder'` |
+| `size: [w, h, d]` | Box size. |
+| `center: [x, y, z]` | Box offset: x and z of its center, **y of its bottom** (default `[0, 0, 0]`). |
+| `yaw` | Extra box rotation about Y in degrees (an angled wall). |
+| `radius`, `height`, `base` | Cylinder size; `base` is the y of its bottom. |
+| `walkable: true` | Its top is a floor: the player stands and walks on it, steps up onto it (rise up to 0.35 m) and falls off its edges. |
+| `name` | Lets game code find it (`scene.colliders(id, 'door')`). |
+
+Without `walkable` a collider is a wall: it blocks the player at any height from its bottom to its top (ledges under 0.35 m are stepped over without being stood on). A collider resting on the ground (bottom y = 0) reaches 1 m below it, so slopes leave no gap.
+
+```js
+collider: [
+  { type: 'box', size: [3, 0.6, 2], walkable: true, name: 'porch' },                 // porch deck, top 0.6 m
+  { type: 'box', size: [1.2, 0.4, 0.3], center: [0, 0, 1.15], walkable: true },       // upper step, top 0.4 m
+  { type: 'box', size: [1.2, 0.2, 0.3], center: [0, 0, 1.45], walkable: true },       // lower step, top 0.2 m (solid from the ground)
+  { type: 'box', size: [5, 0.6, 4], center: [0, 0, -3], walkable: true, name: 'floor' }, // cabin floor
+  { type: 'box', size: [5, 2.6, 0.15], center: [0, 0.6, -5], name: 'wall-back' },     // wall standing on the floor
+  { type: 'box', size: [1.0, 2.0, 0.08], center: [0, 0.6, -1], name: 'door' },        // switch off when the door opens
+]
+```
+
+Tips: make floors solid boxes from the ground up (or slabs with a real `center[1]`); keep step rises 0.15 to 0.3 m; leave the doorway between two wall boxes and give the door its own named box. A deck lower than the player's head blocks walking under it.
+
 ## Mesh kit (`kit`)
 
 Primitives (return a `Mesh`):

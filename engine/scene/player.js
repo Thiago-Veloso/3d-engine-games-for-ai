@@ -34,16 +34,32 @@ export class Player {
     this.engine = engine;
     this.mode = 'walk';
     this.eye = 1.7; this.radius = 0.35;
+    this.stepHeight = 0.35; // highest ledge the player walks up (and snaps down) without jumping
     this.vel = [0, 0, 0]; this.grounded = false;
     this.walkSpeed = 4.2; this.runSpeed = 8.5; this.flySpeed = 14;
     this.enabled = true;
+    this.smoothY = 0; // camera lag after a step up/down (visual only), decays to 0
+    this.ground = null; // what the player stands on: null (terrain) or a collider record
   }
-  groundAt(x, z) { return this.engine.heightAt ? this.engine.heightAt(x, z) : 0; }
+  terrainAt(x, z) { return this.engine.heightAt ? this.engine.heightAt(x, z) : 0; }
+  /** Highest floor under x,z whose top is at most `maxY` (terrain or a walkable collider). pad: footprint radius. */
+  groundAt(x, z, maxY = Infinity, pad = 0) { return this.floorAt(x, z, maxY, pad).y; }
+  floorAt(x, z, maxY = Infinity, pad = 0) {
+    let y = this.terrainAt(x, z), hit = null;
+    for (const col of this.engine.colliders) {
+      if (!col.walkable || col.enabled === false || col.top > maxY || col.top <= y) continue;
+      if (inside(col, x, z, pad)) { y = col.top; hit = col; }
+    }
+    return { y, collider: hit };
+  }
   place(x, z, yawDeg) {
     const c = this.engine.camera;
     c.position = [x, this.groundAt(x, z) + this.eye, z];
     if (yawDeg !== undefined) c.yaw = yawDeg * DEG;
+    this.vel = [0, 0, 0]; this.smoothY = 0; this.start = { x, z, yaw: yawDeg };
   }
+  /** Feet height (walk mode). */
+  get feet() { return this.engine.camera.position[1] - this.eye - this.smoothY; }
   update(dt, input) {
     if (!this.enabled) return;
     const c = this.engine.camera;
@@ -60,6 +76,7 @@ export class Player {
     const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
     const fwd = [-sy, 0, -cy], right = [cy, 0, -sy];
     if (this.mode === 'fly') {
+      this.smoothY = 0;
       const sp = this.flySpeed * (run ? 3 : 1) * dt, fw = c.forward();
       for (let k = 0; k < 3; k++) c.position[k] += (fw[k] * f + right[k] * s) * sp;
       c.position[1] += u * sp;
@@ -71,20 +88,33 @@ export class Player {
     const accel = this.grounded ? 14 : 3;
     this.vel[0] += (mvx * speed - this.vel[0]) * Math.min(1, accel * dt);
     this.vel[2] += (mvz * speed - this.vel[2]) * Math.min(1, accel * dt);
+    const wasGrounded = this.grounded;
     if (this.grounded && input.down('Space')) { this.vel[1] = 5.5; this.grounded = false; }
     this.vel[1] -= 18 * dt;
-    let feet = c.position[1] - this.eye;
+    const feet0 = this.feet;
     let x = c.position[0] + this.vel[0] * dt, z = c.position[2] + this.vel[2] * dt;
-    [x, z] = this.collide(x, z, feet);
-    feet += this.vel[1] * dt;
-    const g = this.groundAt(x, z);
-    if (feet <= g) { feet = g; this.vel[1] = 0; this.grounded = true; } else this.grounded = feet - g < 0.05;
-    c.position = [x, feet + this.eye, z];
+    [x, z] = this.collide(x, z, feet0);
+    let feet = feet0 + this.vel[1] * dt;
+    // floors reachable from where the feet were: a step up, or anything below (never a deck above the head)
+    // the whole footprint counts (like a capsule): steps narrower than the player still work, edges are left at one radius
+    const floor = this.floorAt(x, z, feet0 + this.stepHeight, this.radius * 0.9);
+    const g = floor.y;
+    if (feet <= g) {
+      if (wasGrounded && g > feet0) this.smoothY -= g - feet0; // stepped up: the camera follows smoothly
+      feet = g; this.vel[1] = 0; this.grounded = true;
+    } else if (wasGrounded && this.vel[1] <= 0 && feet0 - g <= this.stepHeight) {
+      this.smoothY += feet0 - g; // stepped down: stick to the floor instead of hopping
+      feet = g; this.vel[1] = 0; this.grounded = true;
+    } else this.grounded = feet - g < 0.05;
+    this.ground = this.grounded ? floor.collider : null;
+    this.smoothY *= Math.exp(-dt * 14);
+    if (Math.abs(this.smoothY) < 1e-4) this.smoothY = 0;
+    c.position = [x, feet + this.eye + this.smoothY, z];
   }
-  /** Pushes the player out of cylinder and box colliders on the XZ plane. */
+  /** Pushes the player out of cylinder and box colliders on the XZ plane. Ledges up to stepHeight are walked onto. */
   collide(x, z, feet) {
     for (const col of this.engine.colliders) {
-      if (feet > col.top - 0.3 || feet + this.eye < col.bottom) continue;
+      if (col.enabled === false || feet > col.top - this.stepHeight || feet + this.eye < col.bottom) continue;
       if (col.type === 'cylinder') {
         const dx = x - col.x, dz = z - col.z, d = Math.hypot(dx, dz), r = col.radius + this.radius;
         if (d < r && d > 1e-5) { x = col.x + (dx / d) * r; z = col.z + (dz / d) * r; }
@@ -103,4 +133,12 @@ export class Player {
     }
     return [x, z];
   }
+}
+
+/** Is the point x,z inside the collider footprint grown by `pad`? */
+export function inside(col, x, z, pad = 0) {
+  if (col.type === 'cylinder') return Math.hypot(x - col.x, z - col.z) < col.radius + pad;
+  const c = Math.cos(col.yaw), s = Math.sin(col.yaw);
+  const lx = (x - col.x) * c - (z - col.z) * s, lz = (x - col.x) * s + (z - col.z) * c;
+  return Math.abs(lx) <= col.hx + pad && Math.abs(lz) <= col.hz + pad;
 }
