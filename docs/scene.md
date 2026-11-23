@@ -52,6 +52,8 @@ scene.environment({
 });
 ```
 
+Animate it: `await scene.transition({ fog: { density: 0.02 }, saturation: 0.4, clouds: 0.9 }, 5)` blends any numeric field or color over seconds. `scene.envKeyframes([{ hour: 6, env: {...} }, { hour: 18, env: {...} }])` blends settings over the game clock (add `day` to keys for changes over several days).
+
 Golden hour is about `time` 16 to 17.5 with `haze` 1.2 to 1.5 and `warmth` 0.4 to 0.6. Very low sun (time above 17.5) puts hills in shadow; check the foreground.
 
 Optional sky and sun (space, caves, indoor or abstract games):
@@ -154,7 +156,9 @@ scene.restoreInstance(trees, index);      // brings it back (regrowth, respawn)
 scene.updateInstance(trees, index, { rotation: [85, 0, 0] });     // move, tilt or scale one copy
 ```
 
-Each change rebuilds the static batches once (a few ms); fine for player actions, not for every frame. Things that move every frame should be `add(..., { static: false })` models instead.
+Each change rebuilds the static batches once (a few ms); fine for player actions, not for every frame.
+
+State changes of one placed object (roof mended, woodpile filling up, stove lit): `await scene.setAsset(entity, 'woodpile', { logs: 8 })` (or pass a built asset). Its model, colliders and lights are replaced. Things that move every frame should be `add(..., { static: false })` models instead.
 
 ## Gameplay
 

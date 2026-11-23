@@ -6,6 +6,7 @@ import { Renderer, QUALITY } from './render/renderer.js';
 import { TexturePool } from './assets/textures.js';
 import { AssetLibrary, kit } from './assets/library.js';
 import { Camera, Input, Player } from './scene/player.js';
+import { EnvAnimator } from './scene/environment.js';
 import { Wheel, Pointer, ThirdPersonController, TopDownController, OrbitController, PathController, screenRay, pickGround, pickCollider } from './scene/controllers.js';
 import { Interaction } from './scene/interaction.js';
 import { AudioSystem } from './audio/audio.js';
@@ -44,6 +45,7 @@ export class Engine {
     this.input.onKey = (ev) => this.onKey(ev);
     this.player = new Player(this);
     this.wheel = new Wheel(canvas); this.pointer = new Pointer(canvas);
+    this.envAnim = new EnvAnimator(this);
     this.controller = null; // null = the built-in first-person walker/flyer (player.js)
     this.debugKeys = { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', quality: true };
     this.interaction = new Interaction(this);
@@ -114,6 +116,7 @@ export class Engine {
     this.world.update(dt, this.renderer.time);
     if (this.controller) { if (this.player.enabled) this.controller.update(dt, this.input, this); } else this.player.update(dt, this.input);
     if (this.clock) this.clock.update(dt);
+    this.envAnim.update(dt);
     if (this.stats && !this.ui?.open) this.stats.update(dt);
     if (this.objectives) this.objectives.update();
     this.interaction.update();
@@ -342,6 +345,26 @@ export class SceneAPI {
     const inv = this.engine.inventory = new Inventory(defs, this.engine.events, opts);
     if (key) addEventListener('keydown', (e) => { if (e.code === key && !this.ui.open) this.ui.inventory(inv); });
     return inv;
+  }
+  /** Smoothly changes the environment (any numeric field or color, at any depth) over `seconds`. Resolves when done. */
+  transition(env, seconds = 3, opts) { return this.engine.envAnim.transition(env, seconds, opts); }
+  /** Environment keyframes over game time: [{ day?, hour, env }]. Without `day` they repeat every day. Blended in between. */
+  envKeyframes(list) { this.engine.envAnim.keyframes(list); }
+  /**
+   * Swaps what a placed entity looks like (state changes: broken -> mended roof, empty -> full woodpile).
+   * Replaces its model, colliders and lights. Pass an asset, or a name + params to build one.
+   */
+  async setAsset(entity, assetOrName, params) {
+    const w = this.engine.world, asset = typeof assetOrName === 'string' ? await this.asset(assetOrName, params) : assetOrName;
+    const model = w.get(entity, 'model'), t = w.get(entity, 'transform');
+    if (!model || !t) throw new Error('setAsset: entity has no model');
+    for (const c of w.get(entity, 'colliders') || []) c.enabled = false;
+    for (const lid of w.get(entity, 'lightIds') || []) w.destroy(lid);
+    model.asset = asset;
+    if (asset.collider) w.add(entity, 'colliders', this.addCollider(asset.collider, t)); else w.remove(entity, 'colliders');
+    if (asset.lights) w.add(entity, 'lightIds', this.placeLights(asset.lights, t)); else w.remove(entity, 'lightIds');
+    w.version++;
+    return asset;
   }
   /** Shows or hides the engine's debug stats overlay (the game's own UI is separate). */
   debugHud(on) { const h = this.engine.hud; if (h && h.visible !== on) h.toggle(); }
