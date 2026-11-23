@@ -62,6 +62,8 @@ Pre-defined roles in `agents/roles/`:
 | `reviewer` | Independent check of a deliverable against the brief, the bible and the budgets |
 | `optimizer` | Finds the biggest frame or load cost and removes it without visible loss |
 
+**The engine serves every kind of game.** When you ask for engine work, ask for the general capability, not your game's case ("camera that can follow any entity at any distance and angle", not "camera for my cabin"). Your game's look, rules and content live in the game folder. See the principle in `docs/README.md`.
+
 **When the engine cannot do something yet.** Check `docs/roadmap.md`. If it is not there or not done, add a line to `agents/engine-requests.md` (what, which game, what it unblocks) and plan around it: build the parts that do not depend on it first. Small and urgent engine work can still go to your own `engine-developer` brief, but only one engine change runs at a time across all sessions: before starting one, check `agents/engine-requests.md` "In progress" and `git status --short engine tools cli docs` (nothing uncommitted), and add your item to "In progress" while it runs. Run one specialist at a time unless the person says the machine can take more.
 
 **Custom agents.** If a task needs something no role covers (a vehicle specialist, a weather specialist, a sound designer), start a specialist with an ad hoc brief that states the mission, what to read, which files it may touch and how it must verify. If it proves useful and will be needed again, write it as `games/<g>/roles/<name>.md` (game-specific) or propose adding it to `agents/roles/` (any game).
