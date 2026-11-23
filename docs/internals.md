@@ -1,0 +1,30 @@
+# Engine internals (for the engine developer)
+
+## Frame
+
+`engine/engine.js` owns the loop: `world.update(dt)` (systems), `player.update`, `renderer.render(world, camera, env)`, HUD. `engine/debug/api.js` is `window.engine`, the stable contract the CLI and agents use: extend it, never break it.
+
+`engine/render/renderer.js` per frame:
+1. Rebuild static batches when `world.version` changed: every `model` (static) and `instances` entity is grouped by (mesh, material) and by 24 m world cells; all matrices go into one storage buffer. Dynamic models (`static: false`) are appended every frame.
+2. Sky (`render/sky.js`): when the sun moves, compute passes render the atmosphere into a 256x128 equirect (with mips) and a 32x16 irradiance map.
+3. Shadow cascades (`computeCascades`): 2-4 stable, texel-snapped ortho cascades in a depth array.
+4. Planar reflection (when there is water and quality allows): the scene with `view * reflectY(level)`, clip plane, mirrored winding.
+5. Main pass: MSAA HDR (rgba16f), reversed-Z infinite projection (depth clear 0, compare `greater`), opaque groups in sorted order, water (premultiplied blend), sky last (`depth == 0`).
+6. Bloom (6-level down/up chain), then tone map (ACES, grading, vignette, dithering) to the canvas.
+
+Culling: cell bounding spheres against frustum planes (main, reflection, each cascade); `maxDistance` per material.
+
+## Shaders
+
+`render/shaders/common.js`: `Frame` uniform (keep `FRAME_FLOATS` and `frameData()` in sync), sky lookups, fog, shadows, PBR (`shade()`). `mesh.js`: standard material, terrain (4 layers, vertex color weights), shadow pass. `sky.js`, `water.js`, `post.js`. Bind groups: 0 frame (+ instances storage), 1 material. Pipelines are cached by key in `Renderer.*Pipeline()`.
+
+Vertex format (48 bytes): position 3f, normal 3f, uv 2f, color 4f (rgb tint, a = wind weight).
+
+## Adding a feature
+
+1. Smallest change that a game needs now. Data first (component or env field), then the system or render pass.
+2. Keep authoring APIs declarative and documented in `docs/` in the same change.
+3. New per-frame logic: a system (`world.addSystem`). New render effect: a pass in `render()` and a quality flag in `QUALITY`.
+4. Verify on `games/sandbox` (materials) and `games/lakeside` (full scene) with `shot` and `stats` before and after; report the GPU ms difference.
+
+Planned next (build when a game asks): skeletal animation (skin + clips + blend tree as a system and a vertex path), physics (character controller and simple rigid bodies), audio (WebAudio positional), in-game UI layer, LOD meshes, SSAO, glTF import for externally made assets.

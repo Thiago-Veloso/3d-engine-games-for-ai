@@ -57,7 +57,7 @@ export async function setup(scene, kit) {
       if (!onLand(x, z, 1.2) || slope(x, z) < 0.8) return 0;
       const forest = fbm2(x * 0.015, z * 0.015, { seed: 31 }) * 0.5 + 0.5;
       const clearing = kit.math.smoothstep(14, 30, Math.hypot(x - 8, z - 12)); // keep the start area open
-      return kit.math.smoothstep(0.35, 0.6, forest) * clearing * scene.density;
+      return kit.math.smoothstep(0.35, 0.6, forest) * clearing; // never scale big things by quality: the world must be the same on every machine
     },
   });
   variants.forEach((v, i) => scene.instances(v, treeSpots.filter((_, k) => k % variants.length === i)));

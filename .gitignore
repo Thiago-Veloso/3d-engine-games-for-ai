@@ -1,3 +1,4 @@
 out/
 node_modules/
 .DS_Store
+games/*/tasks/*/deliverables/*.png

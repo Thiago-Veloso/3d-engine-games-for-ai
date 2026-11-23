@@ -1,0 +1,32 @@
+# Motor 3D
+
+A browser game engine with zero dependencies (WebGPU), built to be operated by LLM agents, and the agents that operate it.
+
+You talk to your own coding agent (Claude Code, Codex or another) in this folder. It reads `AGENTS.md` and becomes the **Director** of your game: it discusses the game with you, splits the work into tasks and delegates each piece to specialist agents (modeler, texture artist, lighting artist, level designer, gameplay programmer, animator, engine developer, researcher, reviewer). The agents run on your own plan and tokens. Everything they make is code and text in this repository.
+
+## Quick start
+
+Requirements: Node 22+, a desktop browser with WebGPU (Chrome, Edge, Safari) and Chrome installed for headless renders.
+
+```bash
+node cli/motor.mjs doctor                  # checks headless WebGPU rendering
+node cli/motor.mjs serve --port 8080       # then open http://localhost:8080/?game=lakeside
+```
+
+Then open your agent in this folder and say what you want to make.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `AGENTS.md` | The Director's guide (Claude Code reads it through `CLAUDE.md`) |
+| `agents/` | Specialist roles, the brief/report protocol, knowledge, templates |
+| `engine/` | Runtime: renderer, scene, player, debug API |
+| `tools/` | Authoring kits: procedural meshes, textures, noise |
+| `games/` | Games: `lakeside` (reference scene), `sandbox` (material test) |
+| `cli/` | `motor` command line: serve, shot, view, stats, eval, task, context-hook |
+| `docs/` | Engine reference for agents |
+
+## Status
+
+MVP. Rendering, procedural authoring, the CLI and the agent layer work. Skeletal animation, physics, audio and in-game UI are not built yet; the engine-developer role adds them when a game needs them.

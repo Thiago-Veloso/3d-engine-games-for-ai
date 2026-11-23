@@ -199,8 +199,10 @@ export function needles(t, { color = '#2f4a2a', light = '#5c7a3a', twigs = 7 } =
       const d = Math.abs(perp);
       if (d > width) continue;
       // needles: stripes slanted towards the tip
-      const stripe = (along * w.len * 140 + d * 90) % 1;
-      const a = d < 0.006 ? 1 : (stripe < 0.55 ? 1 : 0) * (d < width * 0.92 ? 1 : 0);
+      const jitter = t.noise(u, v, { freq: 64, seed: 5 }) * 0.35 + t.noise(u, v, { freq: 16, seed: 6 }) * 0.25;
+      const stripe = (((along * w.len * 120 + d * 80 + jitter) % 1) + 1) % 1;
+      const tipRagged = width * (0.75 + 0.25 * (t.noise(u, v, { freq: 48, seed: 9 }) * 0.5 + 0.5));
+      const a = d < 0.006 ? 1 : (stripe < 0.5 ? 1 : 0) * (d < tipRagged ? 1 : 0);
       if (a > bestA) { bestA = a; best = { w, d: d / width, along }; }
     }
     if (!best) return { alpha: 0, color: c };

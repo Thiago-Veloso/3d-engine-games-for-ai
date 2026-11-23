@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/cli/motor.mjs\" context-hook" } ] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Task|Agent", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/cli/motor.mjs\" context-hook" } ] }
+    ]
+  }
+}
