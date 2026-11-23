@@ -10,7 +10,7 @@ Requirements: Node 22+, a desktop browser with WebGPU (Chrome, Edge, Safari) and
 
 ```bash
 node cli/motor.mjs doctor                  # checks headless WebGPU rendering
-node cli/motor.mjs serve --port 8080       # then open http://localhost:8080/?game=lakeside
+node cli/motor.mjs serve --port 8080       # then open http://localhost:8080/?game=sandbox
 ```
 
 Then open your agent in this folder and say what you want to make.
@@ -23,7 +23,7 @@ Then open your agent in this folder and say what you want to make.
 | `agents/` | Specialist roles, the brief/report protocol, knowledge, templates |
 | `engine/` | Runtime: renderer, scene, player, debug API |
 | `tools/` | Authoring kits: procedural meshes, textures, noise |
-| `games/` | Games: `lakeside` (reference scene), `sandbox` (material test) |
+| `games/` | One folder per game. `sandbox` is the engine's own test scene |
 | `cli/` | `motor` command line: serve, shot, view, stats, eval, task, context-hook |
 | `docs/` | Engine reference for agents |
 

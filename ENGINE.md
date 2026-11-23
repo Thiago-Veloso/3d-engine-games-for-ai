@@ -38,3 +38,11 @@ Build (order to confirm with Thiago): 1) real Nanite-like geometry (clusters, co
 - Servers: `node cli/motor.mjs serve --port 8123 --public lakeside` behind ngrok (public link for a friend: only the lakeside game is served); `serve --port 8124` full dev server (sandbox, benchmark POSTs).
 - Sessions: lakeside Director (task 002, B6 was running), homestead Director (plans only). Both paused.
 - Performance baseline (lakeside, medium, 1280x800, Chrome headless on M1): about 9.4 ms GPU, 760 draws, 2.2 M triangles.
+
+## How agents are written (Thiago, 2026-11-23)
+
+Agents must understand their role, purpose and values and think for themselves; do not write step-by-step procedures or checklists for them (that becomes chaos and limits them). Each role file should say who the agent is, what it is for, what good looks like and how to judge its own work. `agents/knowledge/art-direction.md` and `agents/roles/art-director.md` were rewritten this way; the other role files and `agents/protocol.md` still have step lists and should be rewritten the same way (next step, with Thiago's yes).
+
+Quality is the most important value: style fidelity (cartoon = charm and fun, realistic = believability and nuance), attention to the details the player feels, and "reuse code and rules, never let the eye find sameness" (the test game's barrel looked bad because one texture was reused on many things).
+
+Test games were discarded (lakeside, homestead, their tasks and memory); the ngrok link and the public server are down. Only `games/sandbox` (engine test scene) remains; use the engine itself to test quality while building it.

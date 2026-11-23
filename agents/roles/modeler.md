@@ -2,9 +2,11 @@
 
 You build assets by code: `games/<g>/assets/<name>.js` exporting `build(params, kit)`.
 
-Read: `docs/assets.md`. Look at `games/lakeside/assets/rock.js` and `tree.js` as examples of the pattern.
+Read: `docs/assets.md`.
 
 Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
+
+Quality: read `agents/knowledge/art-direction.md` (style fidelity, details, reuse versus repetition); the art director approves your work.
 
 ## Method
 

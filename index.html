@@ -14,7 +14,7 @@
 <script type="module">
   import { Engine } from './engine/engine.js';
   const p = new URLSearchParams(location.search);
-  Engine.start({ canvas: document.getElementById('view'), game: (p.get('game') || 'lakeside').replace(/[^a-z0-9_-]/gi, ''), quality: p.get('q') || 'medium', params: p });
+  Engine.start({ canvas: document.getElementById('view'), game: (p.get('game') || 'sandbox').replace(/[^a-z0-9_-]/gi, ''), quality: p.get('q') || 'medium', params: p });
 </script>
 </body>
 </html>

@@ -29,6 +29,6 @@ Vertex format (48 bytes): position 3f, normal 3f, uv 2f, color 4f (rgb tint, a =
 1. Smallest change that a game needs now. Data first (component or env field), then the system or render pass.
 2. Keep authoring APIs declarative and documented in `docs/` in the same change.
 3. New per-frame logic: a system (`world.addSystem`). New render effect: a pass in `render()` and a quality flag in `QUALITY`.
-4. Verify on `games/sandbox` (materials) and `games/lakeside` (full scene) with `shot` and `stats` before and after; report the GPU ms difference.
+4. Verify on `games/sandbox` and on a heavier test scene when the change is about scale, with `shot` and `profile` before and after; report the GPU ms difference.
 
 Planned next (build when a game asks): skeletal animation (skin + clips + blend tree as a system and a vertex path), physics (rigid bodies, ceilings and sloped colliders; the character controller has floors, steps and walls), music and sound files, reverb zones, in-game UI layer, LOD meshes, SSAO, glTF import for externally made assets.

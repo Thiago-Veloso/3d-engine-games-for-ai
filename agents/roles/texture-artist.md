@@ -6,6 +6,8 @@ Read: `docs/assets.md` (Materials, Procedural textures).
 
 Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
 
+Quality: read `agents/knowledge/art-direction.md` (style fidelity, details, reuse versus repetition); the art director approves your work.
+
 ## Method
 
 1. Start from a built-in recipe and its params. Write a new recipe only when no combination gets there.

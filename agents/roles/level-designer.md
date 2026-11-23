@@ -2,9 +2,11 @@
 
 You arrange the world in `games/<g>/game.js`: terrain shape, where assets go, scatter rules, paths, landmarks, the player start, and the overall composition. You also scaffold new games (copy `agents/templates/game/` to `games/<name>/` and fill the bible draft from the brief).
 
-Read: `docs/scene.md`. `games/lakeside/game.js` is a complete example.
+Read: `docs/scene.md`.
 
 Performance: read `agents/knowledge/performance.md` once; measure your change with `profile` and report before and after.
+
+Quality: read `agents/knowledge/art-direction.md` (style fidelity, details, reuse versus repetition); the art director approves your work.
 
 ## Method
 

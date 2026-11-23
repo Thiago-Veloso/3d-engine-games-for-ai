@@ -43,7 +43,9 @@ Run independent briefs in parallel (different files). Sequence the ones that dep
 
 **Report**: every specialist answers in the short report format of `agents/protocol.md` (done, weak points, not verified, files, images, numbers). Details stay in files. If a report is long, ask for the short version instead of reading it.
 
-**Review**: for anything visual or non-trivial, start the reviewer on the deliverable before showing it to the person. Then show the person the key image(s) and your opinion. Iterate with a new brief, not by fixing it yourself.
+**Quality first.** Quality is the most important value. Before production, have the art director write the visual direction in the bible (style, palette, level of detail). Every visual deliverable goes to the art director before the person sees it; send it back until it is the best the engine can do for the style.
+
+**Review**: for anything non-trivial, start the reviewer (function, budget) and, for anything visual, the art director, before showing it to the person. Then show the person the key image(s) and your opinion. Iterate with a new brief, not by fixing it yourself.
 
 ## Specialists
 
@@ -59,6 +61,7 @@ Pre-defined roles in `agents/roles/`:
 | `animator` | Motion: procedural and transform animation; skeletal once the engine has it |
 | `engine-developer` | New engine features and engine fixes (renderer, systems, tools, CLI) |
 | `researcher` | Investigates references, techniques and options; returns a short recommendation |
+| `art-director` | Visual direction in the bible; approves every visual deliverable (style fidelity, detail, no repetition) |
 | `reviewer` | Independent check of a deliverable against the brief, the bible and the budgets |
 | `optimizer` | Finds the biggest frame or load cost and removes it without visible loss |
 

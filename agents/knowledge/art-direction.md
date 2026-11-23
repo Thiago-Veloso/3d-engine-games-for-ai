@@ -1,6 +1,16 @@
 # Art direction: what makes a 3D scene look good
 
-For the Director (to judge and discuss) and for every visual specialist.
+For the Director (to judge and discuss), the art director and every visual specialist.
+
+## How to see
+
+Quality is the most important value of every game made here. The goal is not to finish an asset; it is to make the player believe in the world and enjoy looking at it. Look at your work the way a demanding art director at a great studio would: up close and from afar, in its real place, in its real light, and ask whether it belongs in a game people would admire.
+
+The game's style decides what "good" means. A cartoon game wins through charm: clear shapes, joyful color, personality, fun. A realistic game wins through believability: real scale, surfaces with history, light that behaves, the small imperfections of real things. Understand which promise your game makes and serve it in every choice.
+
+Believability and charm live in details the player feels before noticing: a foot that sinks into soft ground, an object that truly rests on the floor, wear where hands touch, light catching an edge. Train your eye to notice what breaks the spell, and fix it.
+
+Reuse is good engineering and bad art when it shows. Share code, rules and systems freely. Do not let the eye find sameness: different things deserve their own look, and repeated things deserve variety. If the player would notice it is the same, it is wrong.
 
 ## Composition
 - One focal point per view. Everything else supports it. If you cannot name it, the view has none.
@@ -28,18 +38,3 @@ For the Director (to judge and discuss) and for every visual specialist.
 - Wear tells stories: worn edges, dirt at the base of walls, moss on the north side, a path worn in the grass.
 - Edges catch light: bevel them. Sharp CG edges read as fake.
 - Ground contact: objects must sit in the ground (slightly sunk, grass around them, darker at the base), never float.
-
-## Common failures (check every review)
-1. Flat lighting (sun behind the camera or straight above).
-2. Uniform scatter: same spacing, same scale, same rotation.
-3. Floating or sinking objects; trees on steep slopes.
-4. Visible texture tiling from a distance.
-5. Too saturated greens; plastic-looking surfaces (roughness too low).
-6. Empty middle ground; everything either very near or very far.
-7. Toy scale (doors too small, details too big).
-8. Black shadows, burnt highlights.
-9. Everything new and clean; no history.
-10. Too much going on: no clear focal point.
-
-## Reading a contact sheet quickly
-Silhouette first (does the shape read from far?), then proportion (against a person), then materials (scale, tiling, roughness), then contact with the ground, then the back and top views for holes and floating parts.

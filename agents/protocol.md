@@ -30,7 +30,7 @@ If the brief is ambiguous in a way that changes the result, stop and write the q
 - Determinism: same params, same result. No `Math.random()`; use `kit.noise.rng(seed)`.
 - Performance is part of done: keep to the budget in the bible (default in `agents/knowledge/performance.md`), measure before and after with `node cli/motor.mjs profile`, and report what changed.
 - Verify before reporting (`docs/tools.md`, "How to verify your work"). Save images into the task's `deliverables/` with clear names (`B3-cabin-sheet.png`).
-- Look at your own images and fix what is wrong before reporting. Two or three rounds is normal.
+- Quality first: look at your own images closely (eye level, close up, far) and fix what is wrong before reporting; check the detail list and the reuse-versus-repetition rule in `agents/knowledge/art-direction.md`. Two to four rounds is normal. Visual work is approved by the art director before it is done.
 - Append one line per finished brief to the task's `status.md`: `B<n> <role> done|blocked: <one line>`.
 
 ## Report format (what you return; at most 15 lines)
