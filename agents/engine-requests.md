@@ -6,13 +6,14 @@ Format: `- [ ] <date> <game> <what is needed, in one line> (why: <what it unbloc
 
 ## Open
 
-- [ ] 2026-11-23 homestead Procedural sounds after the audio system lands: axe hit on wood, tree creak and fall, pickup, logs stacked, fire crackle loop, wind on open grassland, footsteps on grass/dirt/wood (why: the gathering loop; homestead task 005 B3). Game-specific ones can live in the game if the engine gives a recipe API.
 
 
 ## In progress
 
 
 ## Done
+
+- [x] 2026-11-23 homestead General sounds → `hit-wood`, `hit-stone`, `hit-metal`, `thud`, `whoosh`, `pickup`, `ui-click`, `ui-confirm`, `fire-crackle`, `rain`, `splash`, `step-dirt`, `step-stone`, `step-snow` (docs/scene.md, Audio). Game-specific sounds: `scene.audio.define`.
 
 - [x] 2026-11-23 homestead Scripted playtests → `node cli/motor.mjs play --game <g> --script games/<g>/playtests/x.json` (docs/tools.md, Playtests).
 

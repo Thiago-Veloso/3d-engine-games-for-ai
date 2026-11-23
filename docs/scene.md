@@ -218,6 +218,14 @@ Built-in recipes (params in parentheses; every recipe also takes `seed`, `varian
 | `door-creak-close` | 1.35 s | short creak, thump on the frame, latch click (`seconds`, `pitch`) |
 | `step-wood` | 0.35 s | heel and toe on hollow boards (`pitch`; `variant` 0..3 for takes) |
 | `step-grass` | 0.32 s | soft crunch and rustle (`pitch`, `variant`) |
+| `step-dirt`, `step-stone`, `step-snow` | 0.12-0.28 s | footsteps on other surfaces (`pitch`, `variant`) |
+| `hit-wood`, `hit-stone`, `hit-metal` | 0.25-0.9 s | impacts: axe on a trunk, pickaxe on rock, sword on armor (`pitch`, `hardness`) |
+| `thud` | 0.8 s | heavy fall: a tree hitting the ground, a body, a crate (`pitch`, `weight`) |
+| `whoosh` | 0.35 s | swing, throw, dash (`pitch`, `seconds`) |
+| `pickup`, `ui-click`, `ui-confirm` | 0.05-0.3 s | item collected, interface click, confirm (`pitch`) |
+| `fire-crackle` | loop 8 s | fireplace or campfire (`pops`) |
+| `rain` | loop 10 s | rain with droplets (`intensity`) |
+| `splash` | 0.9 s | something falling into water (`size`) |
 
 Footsteps: `scene.footsteps({ surfaces: { wood: 'step-wood', stone: 'step-wood' }, terrain: 'step-grass', other: 'step-wood', stride: 1.8, volume: 0.35 })`. A step plays every `stride` meters walked on the ground (1.35x when running) and on landing; the recipe comes from the `surface` (or `name`) of the collider the player stands on (assets.md, Colliders), `terrain` on the ground, `other` on colliders with no match. `sound: (ground, x, z) => name` decides it yourself. Takes rotate through `variant` 0..3 with a slight pitch change. `scene.footsteps(false)` turns them off.
 

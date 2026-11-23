@@ -1,6 +1,7 @@
 // Procedural sound synthesis: pure functions that render sounds into Float32Arrays. No Web Audio needed (they also run
 // in Node and workers), deterministic for the same params. Recipes are the sound equivalent of texture recipes.
 import { rng as makeRng } from '../../tools/noise.js';
+import { COMMON_RECIPES } from './recipes-common.js';
 
 export const SR = 32000; // sample rate of every generated sound (Web Audio resamples to the device rate)
 const TAU = Math.PI * 2;
@@ -214,6 +215,7 @@ export const RECIPES = {
   'door-creak-close': { level: { peak: 0.85 }, defaults: { seconds: 0.85, pitch: 1 }, render: doorClose },
   'step-wood': { level: { peak: 0.7 }, defaults: { pitch: 1 }, render: stepWood },
   'step-grass': { level: { peak: 0.55 }, defaults: { pitch: 1 }, render: stepGrass },
+  ...COMMON_RECIPES,
 };
 
 /** DSP helpers handed to custom recipes as their third argument. */
