@@ -1,0 +1,596 @@
+// Renderer: shadow cascades, planar water reflection, main HDR pass (MSAA), sky, bloom and tone mapping.
+// Scene data comes from the World: `model` (+ `transform`) and `instances` components, plus one optional `water`.
+import { m4, v3, frustumPlanes, sphereInFrustum, linearColor, quat, DEG } from '../core/math.js';
+import { FRAME_FLOATS } from './shaders/common.js';
+import { MESH_WGSL, TERRAIN_WGSL, SHADOW_WGSL } from './shaders/mesh.js';
+import { SKY_DRAW_WGSL } from './shaders/sky.js';
+import { WATER_WGSL } from './shaders/water.js';
+import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
+import { Sky, sunDirection, sunColor } from './sky.js';
+import { toHalf } from '../gpu/gpu.js';
+
+const HDR = 'rgba16float', DEPTH = 'depth32float';
+const VERTEX_LAYOUT = [{ arrayStride: 48, attributes: [
+  { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' },
+  { shaderLocation: 2, offset: 24, format: 'float32x2' }, { shaderLocation: 3, offset: 32, format: 'float32x4' }] }];
+const CELL = 24;
+
+export const QUALITY = {
+  low: { renderScale: 0.75, maxDpr: 1, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureSize: 512, density: 0.35, bloom: true },
+  medium: { renderScale: 1, maxDpr: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureSize: 1024, density: 0.6, bloom: true },
+  high: { renderScale: 1, maxDpr: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureSize: 1024, density: 1, bloom: true },
+  ultra: { renderScale: 1, maxDpr: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureSize: 2048, density: 1.5, bloom: true },
+};
+
+export class Renderer {
+  constructor(gpu, textures, quality = 'medium') {
+    this.gpu = gpu; this.device = gpu.device; this.textures = textures;
+    this.q = { ...QUALITY[quality] }; this.qualityName = quality;
+    this.pipelines = new Map();
+    this.meshId = 1; this.matId = 1;
+    this.stats = { draws: 0, triangles: 0, instances: 0, gpuMs: 0, cpuMs: 0 };
+    this.staticVersion = -1;
+    this.sky = new Sky(gpu);
+    this.time = 0;
+    this.initLayouts();
+    this.initDefaults();
+    this.frameMain = gpu.uniform(FRAME_FLOATS * 4, 'frame main');
+    this.frameRefl = gpu.uniform(FRAME_FLOATS * 4, 'frame reflection');
+    this.shadowViews = [0, 1, 2, 3].map((i) => gpu.uniform(112, 'shadow view ' + i));
+    this.instanceBuffer = null; this.instanceCapacity = 0;
+    this.initTimestamps();
+    this.size = [0, 0];
+  }
+
+  // ---------------- setup ----------------
+  initLayouts() {
+    const d = this.device, VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, F = GPUShaderStage.FRAGMENT, V = GPUShaderStage.VERTEX;
+    this.frameLayout = d.createBindGroupLayout({ label: 'frame', entries: [
+      { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: F, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
+      { binding: 2, visibility: F, sampler: { type: 'comparison' } },
+      { binding: 3, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 4, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 5, visibility: F, sampler: { type: 'filtering' } },
+      { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } }] });
+    this.matLayout = d.createBindGroupLayout({ label: 'material', entries: [
+      { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 2, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 3, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 4, visibility: F, sampler: { type: 'filtering' } }] });
+    this.shadowLayout = d.createBindGroupLayout({ label: 'shadow view', entries: [
+      { binding: 0, visibility: V, buffer: { type: 'uniform' } },
+      { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } }] });
+    this.waterLayout = d.createBindGroupLayout({ label: 'water', entries: [
+      { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 2, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 3, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 4, visibility: F, sampler: { type: 'filtering' } }] });
+    this.postLayout = d.createBindGroupLayout({ label: 'post', entries: [
+      { binding: 0, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 1, visibility: F, sampler: { type: 'filtering' } },
+      { binding: 2, visibility: F, buffer: { type: 'uniform' } }] });
+    this.toneLayout = d.createBindGroupLayout({ label: 'tonemap', entries: [
+      { binding: 0, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 1, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 2, visibility: F, sampler: { type: 'filtering' } },
+      { binding: 3, visibility: F, buffer: { type: 'uniform' } }] });
+    this.mainPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.matLayout] });
+    this.shadowPL = d.createPipelineLayout({ bindGroupLayouts: [this.shadowLayout, this.matLayout] });
+    this.waterPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.waterLayout] });
+    this.skyPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout] });
+    this.modules = {
+      mesh: d.createShaderModule({ code: MESH_WGSL, label: 'mesh' }), terrain: d.createShaderModule({ code: TERRAIN_WGSL, label: 'terrain' }),
+      shadow: d.createShaderModule({ code: SHADOW_WGSL, label: 'shadow' }), sky: d.createShaderModule({ code: SKY_DRAW_WGSL, label: 'sky' }),
+      water: d.createShaderModule({ code: WATER_WGSL, label: 'water' }), down: d.createShaderModule({ code: BLOOM_DOWN_WGSL }),
+      up: d.createShaderModule({ code: BLOOM_UP_WGSL }), tone: d.createShaderModule({ code: TONEMAP_WGSL }),
+    };
+    for (const [name, mod] of Object.entries(this.modules)) {
+      mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[shader ${name}] ${m.lineNum}:${m.linePos} ${m.message}`); });
+    }
+  }
+  initDefaults() {
+    const g = this.gpu;
+    this.defaults = { albedo: g.solidTexture([255, 255, 255, 255], 'rgba8unorm-srgb'), normal: g.solidTexture([128, 128, 255, 255]), orm: g.solidTexture([255, 255, 0, 255]) };
+    this.samplerRepeat = g.sampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 8 });
+    this.samplerClamp = g.sampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
+    this.samplerSky = g.sampler({ addressModeU: 'repeat', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
+    this.samplerShadow = g.sampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
+    this.waveTex = null;
+    this.flatHeight = this.device.createTexture({ size: [1, 1], format: 'r16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    this.device.queue.writeTexture({ texture: this.flatHeight }, new Uint16Array([0xd640]), { bytesPerRow: 2 }, [1, 1]);
+  }
+  initTimestamps() {
+    if (!this.gpu.features.has('timestamp-query')) return;
+    const d = this.device;
+    this.tsQuery = d.createQuerySet({ type: 'timestamp', count: 2 });
+    this.tsResolve = d.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    this.tsRead = d.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    this.tsBusy = false;
+  }
+
+  setQuality(name) {
+    if (!QUALITY[name]) throw new Error('unknown quality ' + name);
+    this.q = { ...QUALITY[name] }; this.qualityName = name;
+    this.size = [0, 0]; this.shadowTex = null; this.staticVersion = -1;
+  }
+
+  // ---------------- resources ----------------
+  createMesh(data, label) {
+    const g = this.gpu;
+    return {
+      id: this.meshId++, label,
+      vb: g.buffer(data.vertices, GPUBufferUsage.VERTEX, label), ib: g.buffer(data.indices, GPUBufferUsage.INDEX, label),
+      indexCount: data.indices.length, triangles: data.triangles, bounds: data.bounds,
+    };
+  }
+
+  /** Material spec -> GPU material. Textures are generated asynchronously; the material renders untextured meanwhile. */
+  createMaterial(spec = {}) {
+    const g = this.gpu;
+    const mat = { id: this.matId++, spec, buffer: g.uniform(80, 'material ' + (spec.name || '')), hasTexture: false };
+    mat.kind = spec.layers ? 'terrain' : 'std';
+    mat.alpha = (spec.alphaTest || 0) > 0;
+    mat.doubleSided = !!spec.doubleSided || mat.alpha;
+    mat.maxDistance = spec.maxDistance || 0;
+    this.writeMaterial(mat);
+    this.bindMaterial(mat, this.defaults.albedo, this.defaults.normal, this.defaults.orm);
+    const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
+    const sets = spec.layers || (spec.texture ? [spec.texture] : null);
+    if (sets) {
+      mat.ready = Promise.all(sets.map((s) => this.textures.get(s, size))).then((baked) => {
+        const s = baked[0].size, n = baked.length;
+        const mk = (fmt, key) => { const t = g.textureFromMips(baked[0][key], s, fmt, (spec.name || '') + key, n); baked.forEach((b, i) => g.uploadMips(t, b[key], s, i)); return t; };
+        this.bindMaterial(mat, mk('rgba8unorm-srgb', 'albedo'), mk('rgba8unorm', 'normal'), mk('rgba8unorm', 'orm'));
+        mat.hasTexture = true; this.writeMaterial(mat);
+      }).catch((e) => { console.error('texture failed for material', spec.name, e); });
+    } else mat.ready = Promise.resolve();
+    return mat;
+  }
+  writeMaterial(mat) {
+    const s = mat.spec, c = linearColor(s.color || '#ffffff');
+    const tiles = 1 / (s.scale || 1);
+    const layerScale = (s.layerScales || [1, 1, 1, 1]).map((x) => 1 / x);
+    const em = s.emissive ? linearColor(s.emissive).map((x) => x * (s.emissiveStrength ?? 1)) : [0, 0, 0];
+    this.gpu.write(mat.buffer, new Float32Array([
+      ...c, s.alphaTest || 0,
+      s.roughness ?? 1, s.metallic || 0, s.normalScale ?? 1, tiles,
+      s.triplanar ? 1 : 0, s.wind || 0, s.translucency || 0, s.maxDistance || 0,
+      ...em, mat.hasTexture ? 1 : 0,
+      ...layerScale]));
+  }
+  bindMaterial(mat, albedo, normal, orm) {
+    const view = (t) => t.createView({ dimension: '2d-array' });
+    mat.bindGroup = this.device.createBindGroup({ layout: this.matLayout, entries: [
+      { binding: 0, resource: { buffer: mat.buffer } }, { binding: 1, resource: view(albedo) }, { binding: 2, resource: view(normal) },
+      { binding: 3, resource: view(orm) }, { binding: 4, resource: this.samplerRepeat }] });
+  }
+
+  // ---------------- pipelines ----------------
+  meshPipeline(kind, doubleSided, alpha, samples, mirrored) {
+    const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}`;
+    if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const mod = kind === 'terrain' ? this.modules.terrain : this.modules.mesh;
+    const p = this.device.createRenderPipeline({
+      label: key, layout: this.mainPL,
+      vertex: { module: mod, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
+      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
+      primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
+      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
+      multisample: { count: samples, alphaToCoverageEnabled: alpha && samples > 1 },
+    });
+    this.pipelines.set(key, p); return p;
+  }
+  shadowPipeline(alpha) {
+    const key = `shadow|${alpha}`;
+    if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const p = this.device.createRenderPipeline({
+      label: key, layout: this.shadowPL,
+      vertex: { module: this.modules.shadow, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
+      fragment: alpha ? { module: this.modules.shadow, entryPoint: 'fsAlpha', targets: [] } : undefined,
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0, depthBiasClamp: 0.01 },
+    });
+    this.pipelines.set(key, p); return p;
+  }
+  skyPipeline(samples) {
+    const key = `sky|${samples}`;
+    if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const p = this.device.createRenderPipeline({
+      label: key, layout: this.skyPL,
+      vertex: { module: this.modules.sky, entryPoint: 'vs' }, fragment: { module: this.modules.sky, entryPoint: 'fs', targets: [{ format: HDR }] },
+      depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'equal' }, multisample: { count: samples },
+    });
+    this.pipelines.set(key, p); return p;
+  }
+  waterPipeline(samples) {
+    const key = `water|${samples}`;
+    if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const p = this.device.createRenderPipeline({
+      label: key, layout: this.waterPL,
+      vertex: { module: this.modules.water, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
+      fragment: { module: this.modules.water, entryPoint: 'fs', targets: [{ format: HDR, blend: {
+        color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: samples },
+    });
+    this.pipelines.set(key, p); return p;
+  }
+  postPipeline(name, format, additive = false) {
+    const key = `post|${name}|${format}|${additive}`;
+    if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const mod = this.modules[name];
+    const blend = additive ? { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } } : undefined;
+    const p = this.device.createRenderPipeline({
+      label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [name === 'tone' ? this.toneLayout : this.postLayout] }),
+      vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format, blend }] },
+    });
+    this.pipelines.set(key, p); return p;
+  }
+
+  // ---------------- targets ----------------
+  ensureTargets(canvas) {
+    const dpr = Math.min(window.devicePixelRatio || 1, this.q.maxDpr);
+    const w = Math.max(1, Math.round(canvas.clientWidth * dpr * this.q.renderScale)), h = Math.max(1, Math.round(canvas.clientHeight * dpr * this.q.renderScale));
+    if (this.fixedSize) [this.w, this.h] = this.fixedSize; else [this.w, this.h] = [w, h];
+    if (canvas.width !== this.w || canvas.height !== this.h) { canvas.width = this.w; canvas.height = this.h; }
+    if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex) return;
+    this.size = [this.w, this.h];
+    const d = this.device, U = GPUTextureUsage;
+    const tex = (w2, h2, format, usage, samples = 1, label) => d.createTexture({ size: [w2, h2], format, usage, sampleCount: samples, label });
+    this.color = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, this.q.msaa, 'color msaa');
+    this.resolved = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'color');
+    this.depth = tex(this.w, this.h, DEPTH, U.RENDER_ATTACHMENT, this.q.msaa, 'depth');
+    const rs = this.q.reflection;
+    if (rs > 0) {
+      const rw = Math.max(1, Math.round(this.w * rs)), rh = Math.max(1, Math.round(this.h * rs));
+      this.refl = tex(rw, rh, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'reflection');
+      this.reflDepth = tex(rw, rh, DEPTH, U.RENDER_ATTACHMENT, 1, 'reflection depth');
+    } else { this.refl = tex(1, 1, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1); this.reflDepth = null; }
+    const ss = this.q.shadowSize;
+    this.shadowTex = d.createTexture({ size: [ss, ss, 4], format: DEPTH, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, label: 'shadows' });
+    this.shadowLayers = [0, 1, 2, 3].map((i) => this.shadowTex.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
+    // bloom chain
+    this.bloom = [];
+    let bw = this.w, bh = this.h;
+    for (let i = 0; i < 6; i++) {
+      bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1);
+      const t = tex(bw, bh, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'bloom' + i);
+      const buf = this.gpu.uniform(16);
+      this.bloom.push({ tex: t, view: t.createView(), w: bw, h: bh, buf });
+    }
+    this.toneBuf = this.toneBuf || this.gpu.uniform(32, 'tone');
+    this.frameBindGroups = null; this.waterBindGroup = null;
+  }
+  makeFrameBindGroups() {
+    const d = this.device;
+    const mk = (buf) => d.createBindGroup({ layout: this.frameLayout, entries: [
+      { binding: 0, resource: { buffer: buf } }, { binding: 1, resource: this.shadowTex.createView({ dimension: '2d-array' }) },
+      { binding: 2, resource: this.samplerShadow }, { binding: 3, resource: this.sky.texture.createView() },
+      { binding: 4, resource: this.sky.irradiance.createView() }, { binding: 5, resource: this.samplerSky },
+      { binding: 6, resource: { buffer: this.instanceBuffer } }] });
+    this.frameBindGroups = { main: mk(this.frameMain), refl: mk(this.frameRefl) };
+    this.shadowBindGroups = this.shadowViews.map((buf) => d.createBindGroup({ layout: this.shadowLayout, entries: [
+      { binding: 0, resource: { buffer: buf } }, { binding: 6, resource: { buffer: this.instanceBuffer } }] }));
+  }
+
+  // ---------------- scene batching ----------------
+  /** Rebuilds static instance batches when the world structure changed. */
+  rebuildStatic(world) {
+    const groups = new Map();
+    const add = (asset, matrix, scaleMax) => {
+      for (const part of asset.parts) {
+        const key = part.mesh.id + ':' + part.material.id;
+        if (!groups.has(key)) groups.set(key, { mesh: part.mesh, material: part.material, cells: new Map() });
+        const g = groups.get(key);
+        const pos = m4.point(matrix, part.mesh.bounds.center);
+        const r = part.mesh.bounds.radius * scaleMax;
+        const ck = Math.floor(pos[0] / CELL) + ',' + Math.floor(pos[2] / CELL);
+        if (!g.cells.has(ck)) g.cells.set(ck, { mats: [], min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] });
+        const c = g.cells.get(ck);
+        c.mats.push(matrix);
+        for (let k = 0; k < 3; k++) { c.min[k] = Math.min(c.min[k], pos[k] - r); c.max[k] = Math.max(c.max[k], pos[k] + r); }
+      }
+    };
+    for (const [, t, m] of world.query('transform', 'model')) if (m.static !== false && m.asset?.parts) add(m.asset, matrixOf(t), maxScale(t.scale));
+    for (const [, inst] of world.query('instances')) {
+      if (!inst.asset?.parts) continue;
+      for (const t of inst.list) add(inst.asset, matrixOf(t), maxScale(t.scale));
+    }
+    const list = [];
+    let total = 0;
+    for (const g of groups.values()) for (const c of g.cells.values()) total += c.mats.length;
+    const data = new Float32Array(Math.max(1, total) * 16);
+    let off = 0;
+    for (const g of groups.values()) {
+      for (const c of g.cells.values()) {
+        c.mats.forEach((mm, i) => data.set(mm, (off + i) * 16));
+        const center = [(c.min[0] + c.max[0]) / 2, (c.min[1] + c.max[1]) / 2, (c.min[2] + c.max[2]) / 2];
+        list.push({ mesh: g.mesh, material: g.material, first: off, count: c.mats.length, center, radius: v3.dist(c.min, c.max) / 2 });
+        off += c.mats.length;
+      }
+    }
+    list.sort((a, b) => (a.material.kind + a.material.doubleSided + a.material.alpha).localeCompare(b.material.kind + b.material.doubleSided + b.material.alpha) || a.material.id - b.material.id || a.mesh.id - b.mesh.id);
+    this.staticGroups = list;
+    this.staticData = data;
+    this.staticCount = total;
+    this.staticVersion = world.version;
+  }
+  uploadInstances(world) {
+    const dyn = [];
+    for (const [, t, m] of world.query('transform', 'model')) if (m.static === false && m.asset?.parts) dyn.push([t, m]);
+    let dynCount = 0; for (const [, m] of dyn) dynCount += m.asset.parts.length;
+    const need = this.staticCount + dynCount;
+    if (!this.instanceBuffer || need > this.instanceCapacity || this.staticDirty) {
+      if (need > this.instanceCapacity || !this.instanceBuffer) {
+        this.instanceCapacity = Math.max(64, Math.ceil(need * 1.5));
+        this.instanceBuffer?.destroy();
+        this.instanceBuffer = this.device.createBuffer({ size: this.instanceCapacity * 64, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'instances' });
+        this.frameBindGroups = null;
+      }
+      this.gpu.write(this.instanceBuffer, this.staticData.subarray(0, this.staticCount * 16));
+      this.staticDirty = false;
+    }
+    this.dynamicGroups = [];
+    if (dynCount) {
+      const data = new Float32Array(dynCount * 16);
+      let i = 0;
+      for (const [t, m] of dyn) {
+        const mm = matrixOf(t);
+        for (const part of m.asset.parts) {
+          data.set(mm, i * 16);
+          const center = m4.point(mm, part.mesh.bounds.center);
+          this.dynamicGroups.push({ mesh: part.mesh, material: part.material, first: this.staticCount + i, count: 1, center, radius: part.mesh.bounds.radius * maxScale(t.scale) });
+          i++;
+        }
+      }
+      this.gpu.write(this.instanceBuffer, data, this.staticCount * 64);
+    }
+  }
+
+  // ---------------- frame ----------------
+  render(world, camera, env, canvas, dt) {
+    const t0 = performance.now();
+    this.time += dt;
+    this.ensureTargets(canvas);
+    if (world.version !== this.staticVersion) { this.rebuildStatic(world); this.staticDirty = true; }
+    this.uploadInstances(world);
+    if (!this.frameBindGroups) this.makeFrameBindGroups();
+    const d = this.device, enc = d.createCommandEncoder();
+    const sunDir = sunDirection(env);
+    const haze = env.haze ?? 1;
+    this.sky.update(enc, sunDir, haze);
+    const sunCol = sunColor(sunDir, haze).map((x) => x * (env.sunIntensity ?? 1));
+
+    // camera
+    const aspect = this.w / this.h, fov = camera.fov || 60 * DEG, near = camera.near || 0.1;
+    const fwd = camera.forward();
+    const view = m4.lookAt(camera.position, v3.add(camera.position, fwd));
+    const proj = m4.perspectiveRevInf(fov, aspect, near);
+    const viewProj = m4.mul(proj, view);
+    const cullVP = m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), view);
+    const planes = frustumPlanes(cullVP);
+    const water = [...world.query('water')][0]?.[1];
+
+    // shadows
+    const cascades = this.computeCascades(camera, fwd, fov, aspect, near, sunDir);
+    const frame = this.frameData(env, viewProj, view, camera.position, sunDir, sunCol, cascades, null);
+    this.gpu.write(this.frameMain, frame);
+    const stats = { draws: 0, triangles: 0, instances: 0 };
+    const tsIndex = (which) => this.tsQuery && !this.tsBusy ? { querySet: this.tsQuery, [which]: which === 'beginningOfPassWriteIndex' ? 0 : 1 } : undefined;
+    let first = true;
+    for (let c = 0; c < this.q.cascades; c++) {
+      const cs = cascades.list[c];
+      this.gpu.write(this.shadowViews[c], new Float32Array([...cs.viewProj, ...camera.position, this.time, ...this.windVec(env), 0, 0, 0, 0]));
+      const pass = enc.beginRenderPass({ label: 'shadow ' + c, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[c], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+        timestampWrites: first ? tsIndex('beginningOfPassWriteIndex') : undefined });
+      first = false;
+      pass.setBindGroup(0, this.shadowBindGroups[c]);
+      const cplanes = frustumPlanes(cs.viewProj);
+      this.drawGroups(pass, cplanes, camera.position, (m) => this.shadowPipeline(m.alpha), stats, (m) => m.spec.castShadow !== false);
+      pass.end();
+    }
+    if (first) { // no cascades: still need a pass to start the timer
+      const pass = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[0], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' }, timestampWrites: tsIndex('beginningOfPassWriteIndex') });
+      pass.end();
+    }
+
+    // planar reflection
+    const reflOn = water && this.q.reflection > 0 && this.reflDepth;
+    if (reflOn) {
+      const R = m4.reflectY(water.level);
+      const rView = m4.mul(view, R);
+      const rVP = m4.mul(proj, rView);
+      const rPos = [camera.position[0], 2 * water.level - camera.position[1], camera.position[2]];
+      const rFrame = this.frameData(env, rVP, rView, rPos, sunDir, sunCol, cascades, [0, 1, 0, -water.level + 0.02]);
+      this.gpu.write(this.frameRefl, rFrame);
+      const pass = enc.beginRenderPass({ label: 'reflection', colorAttachments: [{ view: this.refl.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+        depthStencilAttachment: { view: this.reflDepth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' } });
+      pass.setBindGroup(0, this.frameBindGroups.refl);
+      const rPlanes = frustumPlanes(m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), rView));
+      this.drawGroups(pass, rPlanes, rPos, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true), stats, (m) => m.spec.reflect !== false, 0.5);
+      pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.refl); pass.draw(3);
+      pass.end();
+    }
+
+    // main pass
+    const S = this.q.msaa;
+    const main = enc.beginRenderPass({ label: 'main',
+      colorAttachments: [{ view: this.color.createView(), resolveTarget: this.resolved.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] }],
+      depthStencilAttachment: { view: this.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' } });
+    main.setBindGroup(0, this.frameBindGroups.main);
+    this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false), stats);
+    if (water) this.drawWater(main, water, S, reflOn, stats);
+    main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3);
+    main.end();
+
+    // bloom
+    if (this.q.bloom) this.drawBloom(enc, env);
+    // tone map
+    this.gpu.write(this.toneBuf, new Float32Array([
+      env.exposure ?? 1.2, this.q.bloom ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0.25, env.saturation ?? 1.05,
+      env.contrast ?? 1.04, env.warmth ?? 0.3, this.time % 100, 0]));
+    const toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
+      { binding: 0, resource: this.resolved.createView() }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
+    const out = enc.beginRenderPass({ label: 'tonemap', colorAttachments: [{ view: this.gpu.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+      timestampWrites: tsIndex('endOfPassWriteIndex') });
+    out.setPipeline(this.postPipeline('tone', this.gpu.format)); out.setBindGroup(0, toneBG); out.draw(3); out.end();
+
+    const doTs = this.tsQuery && !this.tsBusy;
+    if (doTs) { enc.resolveQuerySet(this.tsQuery, 0, 2, this.tsResolve, 0); enc.copyBufferToBuffer(this.tsResolve, 0, this.tsRead, 0, 16); }
+    d.queue.submit([enc.finish()]);
+    if (doTs) {
+      this.tsBusy = true;
+      this.tsRead.mapAsync(GPUMapMode.READ).then(() => {
+        const t = new BigInt64Array(this.tsRead.getMappedRange());
+        const ms = Number(t[1] - t[0]) / 1e6;
+        if (ms > 0 && ms < 1000) this.stats.gpuMs = this.stats.gpuMs * 0.9 + ms * 0.1;
+        this.tsRead.unmap(); this.tsBusy = false;
+      }).catch(() => { this.tsBusy = false; });
+    }
+    Object.assign(this.stats, stats, { cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
+  }
+
+  drawGroups(pass, planes, camPos, pipelineFor, stats, filter, distanceScale = 1) {
+    let lastPipe = null, lastMat = null, lastMesh = null;
+    const groups = this.dynamicGroups.length ? this.staticGroups.concat(this.dynamicGroups) : this.staticGroups;
+    for (const g of groups) {
+      const m = g.material;
+      if (filter && !filter(m)) continue;
+      if (!sphereInFrustum(planes, g.center, g.radius)) continue;
+      if (m.maxDistance && v3.dist(camPos, g.center) - g.radius > m.maxDistance * distanceScale) continue;
+      const pipe = pipelineFor(m);
+      if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
+      if (m !== lastMat) { pass.setBindGroup(1, m.bindGroup); lastMat = m; }
+      if (g.mesh !== lastMesh) { pass.setVertexBuffer(0, g.mesh.vb); pass.setIndexBuffer(g.mesh.ib, 'uint32'); lastMesh = g.mesh; }
+      pass.drawIndexed(g.mesh.indexCount, g.count, 0, 0, g.first);
+      stats.draws++; stats.triangles += g.mesh.triangles * g.count; stats.instances += g.count;
+    }
+  }
+
+  drawWater(pass, water, samples, reflOn, stats) {
+    if (!water.gpu) {
+      const g = this.gpu;
+      const size = water.size || 2000, n = 64;
+      const verts = [], idx = [];
+      const cx = water.center?.[0] || 0, cz = water.center?.[1] || 0;
+      for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) verts.push(cx - size / 2 + (size * i) / n, 0, cz - size / 2 + (size * j) / n, 0, 1, 0, 0, 0, 1, 1, 1, 1);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; idx.push(a, a + n + 1, a + n + 2, a, a + n + 2, a + 1); }
+      water.gpu = { mesh: this.createMesh({ vertices: new Float32Array(verts), indices: new Uint32Array(idx), triangles: idx.length / 3, bounds: { center: [cx, water.level, cz], radius: size } }, 'water'), buf: g.uniform(64, 'water') };
+      let height = this.flatHeight, area = [0, 0, 1, 0];
+      if (water.heightmap) {
+        const hm = water.heightmap;
+        height = this.device.createTexture({ size: [hm.res, hm.res], format: 'r16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+        this.device.queue.writeTexture({ texture: height }, toHalf(hm.data), { bytesPerRow: hm.res * 2 }, [hm.res, hm.res]);
+        area = [-hm.size / 2, -hm.size / 2, hm.size, 1];
+      }
+      water.gpu.height = height; water.gpu.area = area;
+      water.gpu.wave = this.textures.get({ recipe: 'waterNormal', seed: 3 }, 512).then((b) => {
+        const t = g.textureFromMips(b.normal, b.size, 'rgba8unorm', 'water waves'); g.uploadMips(t, b.normal, b.size); water.gpu.waveTex = t; water.gpu.bg = null;
+      });
+    }
+    const wg = water.gpu;
+    const deep = linearColor(water.deep || '#0e2a33'), shallow = linearColor(water.shallow || '#2f6f6a');
+    this.gpu.write(wg.buf, new Float32Array([...deep, water.level, ...shallow, water.clarity ?? 1.2, ...wg.area, water.waveScale ?? 1, water.waveStrength ?? 0.35, reflOn ? 1 : 0, water.foam ?? 0.6]));
+    const reflKey = reflOn ? this.refl : null;
+    if (!wg.bg || wg.bgRefl !== reflKey || wg.bgSize !== this.size.join()) {
+      wg.bg = this.device.createBindGroup({ layout: this.waterLayout, entries: [
+        { binding: 0, resource: { buffer: wg.buf } }, { binding: 1, resource: (wg.waveTex || this.defaults.normal).createView() },
+        { binding: 2, resource: wg.height.createView() }, { binding: 3, resource: this.refl.createView() }, { binding: 4, resource: this.samplerRepeatClampless() }] });
+      wg.bgRefl = reflKey; wg.bgSize = this.size.join();
+    }
+    pass.setPipeline(this.waterPipeline(samples));
+    pass.setBindGroup(1, wg.bg);
+    pass.setVertexBuffer(0, wg.mesh.vb); pass.setIndexBuffer(wg.mesh.ib, 'uint32');
+    pass.drawIndexed(wg.mesh.indexCount);
+    stats.draws++; stats.triangles += wg.mesh.triangles;
+  }
+  samplerRepeatClampless() { return this.gpu.sampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 4 }); }
+
+  drawBloom(enc, env) {
+    const levels = this.bloom;
+    const run = (pipeline, src, srcW, srcH, dst, params, load = 'clear') => {
+      this.gpu.write(dst.buf, new Float32Array(params));
+      const bg = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.buf } }] });
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: load, storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+      pass.setPipeline(pipeline); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+    };
+    const down = this.postPipeline('down', HDR), up = this.postPipeline('up', HDR, true);
+    run(down, this.resolved.createView(), this.w, this.h, levels[0], [1 / this.w, 1 / this.h, env.bloomThreshold ?? 1.2, 1]);
+    for (let i = 1; i < levels.length; i++) run(down, levels[i - 1].view, levels[i - 1].w, levels[i - 1].h, levels[i], [1 / levels[i - 1].w, 1 / levels[i - 1].h, 0, 0]);
+    for (let i = levels.length - 1; i > 0; i--) {
+      // separate uniform per upsample step to avoid overwriting the downsample params mid-frame
+      const dst = levels[i - 1];
+      dst.upBuf = dst.upBuf || this.gpu.uniform(16);
+      this.gpu.write(dst.upBuf, new Float32Array([1 / levels[i].w, 1 / levels[i].h, 0, 0]));
+      const bg = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: levels[i].view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.upBuf } }] });
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: 'load', storeOp: 'store' }] });
+      pass.setPipeline(up); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+    }
+  }
+
+  windVec(env) {
+    const w = env.wind || {}, a = (w.direction ?? 60) * DEG, s = w.strength ?? 0.25;
+    const gust = Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11) * (w.gust ?? 0.4);
+    return [Math.cos(a), Math.sin(a), s, gust];
+  }
+
+  computeCascades(camera, fwd, fov, aspect, near, sunDir) {
+    const n = this.q.cascades, far = this.q.shadowDistance, size = this.q.shadowSize;
+    const splits = [];
+    for (let i = 1; i <= n; i++) { const t = i / n; splits.push(0.6 * near * Math.pow(far / near, t) + 0.4 * (near + (far - near) * t)); }
+    const up = Math.abs(sunDir[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
+    const lightView = m4.lookAt(sunDir, [0, 0, 0], up);
+    const right = v3.norm(v3.cross(fwd, [0, 1, 0])), camUp = v3.cross(right, fwd);
+    const th = Math.tan(fov / 2);
+    const list = [];
+    let prev = near;
+    for (let i = 0; i < n; i++) {
+      const dn = prev, df = splits[i];
+      const corners = [];
+      for (const dd of [dn, df]) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        corners.push(v3.add(camera.position, v3.add(v3.scale(fwd, dd), v3.add(v3.scale(right, sx * th * aspect * dd), v3.scale(camUp, sy * th * dd)))));
+      }
+      const center = corners.reduce((a, c) => v3.add(a, c), [0, 0, 0]).map((x) => x / 8);
+      let r = 0; for (const c of corners) r = Math.max(r, v3.dist(c, center));
+      r = Math.ceil(r * 16) / 16;
+      const lc = m4.point(lightView, center);
+      const texel = (2 * r) / size;
+      const sx = Math.floor(lc[0] / texel) * texel, sy = Math.floor(lc[1] / texel) * texel;
+      const proj = m4.ortho(sx - r, sx + r, sy - r, sy + r, -lc[2] - r - 400, -lc[2] + r);
+      list.push({ viewProj: m4.mul(proj, lightView), split: df, texel });
+      prev = df;
+    }
+    return { list, splits };
+  }
+
+  frameData(env, viewProj, view, camPos, sunDir, sunCol, cascades, clip) {
+    const f = new Float32Array(FRAME_FLOATS);
+    f.set(viewProj, 0); f.set(view, 16); f.set(m4.invert(viewProj), 32);
+    cascades.list.forEach((c, i) => f.set(c.viewProj, 48 + i * 16));
+    f.set([...camPos, this.time], 112);
+    f.set([...sunDir, env.groundAlbedo ?? 0.22], 116);
+    f.set([...sunCol, env.exposure ?? 1], 120);
+    const fog = env.fog || {};
+    f.set([fog.density ?? 0.0025, fog.heightFalloff ?? 0.05, fog.height ?? 0, fog.max ?? 0.92], 124);
+    const sp = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (sp[i] = c.split));
+    f.set(sp, 128);
+    f.set([1 / this.q.shadowSize, 0.0004, 1.5, this.q.cascades], 132);
+    f.set(clip || [0, 0, 0, 0], 136);
+    f.set([this.w, this.h, 1 / this.w, 1 / this.h], 140);
+    f.set(this.windVec(env), 144);
+    const sky = env.sky || {};
+    f.set([env.clouds ?? 0.45, env.cloudSpeed ?? 4, sky.ambient ?? 1.5, sky.reflections ?? 1], 148);
+    const ct = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (ct[i] = c.texel));
+    f.set(ct, 152);
+    return f;
+  }
+}
+
+export function matrixOf(t) {
+  const r = t.rotation ? (t.rotation.length === 4 ? t.rotation : quat.euler(t.rotation[0] * DEG, t.rotation[1] * DEG, t.rotation[2] * DEG)) : undefined;
+  return m4.trs(t.position || [0, 0, 0], r, t.scale ?? 1);
+}
+function maxScale(s) { return s === undefined ? 1 : typeof s === 'number' ? Math.abs(s) : Math.max(...s.map(Math.abs)); }

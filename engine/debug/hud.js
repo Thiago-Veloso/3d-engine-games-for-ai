@@ -1,0 +1,31 @@
+// On-screen stats, loading and error overlay.
+export class Hud {
+  constructor(parent, visible = true) {
+    this.el = document.createElement('div');
+    this.el.style.cssText = 'position:fixed;left:10px;top:10px;font:12px/1.45 ui-monospace,Menlo,monospace;color:#e8ecef;background:rgba(10,14,18,.55);padding:8px 10px;border-radius:6px;pointer-events:none;white-space:pre;z-index:5';
+    this.msg = document.createElement('div');
+    this.msg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:15px system-ui;color:#dfe6ea;background:#0b0f12;z-index:6;transition:opacity .6s';
+    parent.append(this.el, this.msg);
+    this.visible = visible;
+    this.el.style.display = visible ? '' : 'none';
+    this.t = 0;
+  }
+  toggle() { this.visible = !this.visible; this.el.style.display = this.visible ? '' : 'none'; }
+  loading(text) { this.msg.textContent = text; this.msg.style.opacity = 1; this.msg.style.display = 'flex'; }
+  error(text) { this.msg.style.display = 'flex'; this.msg.style.opacity = 1; this.msg.style.color = '#ff9b8a'; this.msg.style.whiteSpace = 'pre-wrap'; this.msg.style.padding = '40px'; this.msg.textContent = 'Error\n\n' + text; }
+  update(e) {
+    if (this.msg.style.display !== 'none' && !e.failed && e.frames > 2) {
+      const tp = e.textures;
+      if (tp.busy) this.msg.textContent = `Generating textures ${tp.done}/${tp.done + tp.pending}`;
+      else { this.msg.style.opacity = 0; setTimeout(() => (this.msg.style.display = 'none'), 600); }
+    }
+    if (!this.visible || performance.now() - this.t < 250) return;
+    this.t = performance.now();
+    const s = e.renderer.stats, c = e.camera.position;
+    this.el.textContent =
+      `${e.fps.toFixed(0)} fps   gpu ${s.gpuMs.toFixed(1)} ms   cpu ${s.cpuMs.toFixed(1)} ms\n` +
+      `${s.width}x${s.height}  ${e.renderer.qualityName}   draws ${s.draws}   tris ${(s.triangles / 1e6).toFixed(2)}M\n` +
+      `pos ${c.map((v) => v.toFixed(1)).join(', ')}   ${e.player.mode}   time ${(e.env.time ?? 0).toFixed(2)}h\n` +
+      `click: mouse look  WASD/shift/space  F fly(Q/E)  [ ] time  1-4 quality  H hud`;
+  }
+}

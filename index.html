@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motor 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f12; overflow: hidden; }
+  canvas { width: 100vw; height: 100vh; display: block; outline: none; }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0"></canvas>
+<script type="module">
+  import { Engine } from './engine/engine.js';
+  const p = new URLSearchParams(location.search);
+  Engine.start({ canvas: document.getElementById('view'), game: p.get('game') || 'lakeside', quality: p.get('q') || 'medium', params: p });
+</script>
+</body>
+</html>

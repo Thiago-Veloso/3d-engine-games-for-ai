@@ -1,0 +1,211 @@
+// Mesh shaders: standard PBR material and the terrain variant (4 blended layers).
+import { FRAME } from './common.js';
+
+export const MATERIAL = /* wgsl */ `
+struct Material {
+  color: vec4f,     // rgb tint (linear), a: alpha test threshold
+  pbr: vec4f,       // x roughness multiplier, y metallic, z normal strength, w uv scale (tiles per meter)
+  extra: vec4f,     // x triplanar, y wind, z translucency, w max draw distance (0 = unlimited)
+  emissive: vec4f,  // rgb emissive, w: has texture
+  layers: vec4f,    // terrain: tiles per meter of each layer
+};
+@group(1) @binding(0) var<uniform> mat: Material;
+@group(1) @binding(1) var albedoTex: texture_2d_array<f32>;
+@group(1) @binding(2) var normalTex: texture_2d_array<f32>;
+@group(1) @binding(3) var ormTex: texture_2d_array<f32>;
+@group(1) @binding(4) var matSampler: sampler;
+`;
+
+export const VERTEX = /* wgsl */ `
+struct VIn {
+  @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
+  @builtin(instance_index) ii: u32,
+};
+struct VOut {
+  @builtin(position) clip: vec4f,
+  @location(0) wpos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
+  @location(4) lpos: vec3f, @location(5) lnrm: vec3f,
+};
+fn windOffset(wp: vec3f, origin: vec3f, weight: f32) -> vec3f {
+  if (weight <= 0.0 || mat.extra.y <= 0.0) { return vec3f(0.0); }
+  let t = frame.camPos.w;
+  let dir = vec3f(frame.wind.x, 0.0, frame.wind.y);
+  let phase = dot(origin.xz, vec2f(0.21, 0.17));
+  let sway = sin(t * 1.1 + phase) * 0.6 + sin(t * 2.3 + phase * 1.7) * 0.3 + frame.wind.w;
+  let flutter = sin(t * 7.0 + dot(wp, vec3f(2.1, 1.7, 2.9))) * 0.12;
+  let s = frame.wind.z * mat.extra.y * weight;
+  return (dir * (0.5 + sway * 0.5) + vec3f(flutter, flutter * 0.4, flutter * 0.7)) * s;
+}
+fn transformVertex(v: VIn) -> VOut {
+  let m = instances[v.ii];
+  let origin = m[3].xyz;
+  var local = v.pos;
+  if (mat.extra.w > 0.0) { // shrink with distance so far instances fade out smoothly
+    let d = distance(origin, frame.camPos.xyz);
+    local *= 1.0 - smoothstep(mat.extra.w * 0.65, mat.extra.w, d);
+  }
+  var wp = (m * vec4f(local, 1.0)).xyz;
+  wp += windOffset(wp, origin, v.col.a);
+  var o: VOut;
+  o.wpos = wp;
+  o.clip = frame.viewProj * vec4f(wp, 1.0);
+  o.nrm = normalize((m * vec4f(v.nrm, 0.0)).xyz);
+  o.uv = v.uv;
+  o.col = v.col;
+  o.lpos = v.pos * length(m[0].xyz);
+  o.lnrm = v.nrm;
+  return o;
+}
+`;
+
+const FRAGMENT_COMMON = /* wgsl */ `
+override MSAA: bool = true;
+fn perturb(N: vec3f, p: vec3f, uv: vec2f, tn: vec3f) -> vec3f {
+  // normal mapping without tangents: cotangent frame from screen-space derivatives
+  let dp1 = dpdx(p); let dp2 = dpdy(p); let du1 = dpdx(uv); let du2 = dpdy(uv);
+  let dp2perp = cross(dp2, N); let dp1perp = cross(N, dp1);
+  let T = dp2perp * du1.x + dp1perp * du2.x;
+  let B = dp2perp * du1.y + dp1perp * du2.y;
+  let inv = inverseSqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
+  return normalize(T * inv * tn.x + B * inv * tn.y + N * tn.z);
+}
+fn unpackN(c: vec4f, strength: f32) -> vec3f { let n = c.xyz * 2.0 - 1.0; return normalize(vec3f(n.xy * strength, max(n.z, 0.1))); }
+fn clipTest(wpos: vec3f) {
+  if (dot(frame.clip.xyz, frame.clip.xyz) > 0.0 && dot(frame.clip.xyz, wpos) + frame.clip.w < 0.0) { discard; }
+}
+`;
+
+/** Standard material fragment shader. */
+export const MESH_WGSL = FRAME + MATERIAL + VERTEX + FRAGMENT_COMMON + /* wgsl */ `
+@vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
+
+struct Tri { albedo: vec4f, normal: vec3f, orm: vec3f };
+fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
+  var w = pow(abs(n), vec3f(4.0)); w /= (w.x + w.y + w.z);
+  let ux = p.zy * scale; let uy = p.xz * scale; let uz = p.xy * scale;
+  var t: Tri;
+  t.albedo = textureSample(albedoTex, matSampler, ux, 0) * w.x + textureSample(albedoTex, matSampler, uy, 0) * w.y + textureSample(albedoTex, matSampler, uz, 0) * w.z;
+  t.orm = (textureSample(ormTex, matSampler, ux, 0) * w.x + textureSample(ormTex, matSampler, uy, 0) * w.y + textureSample(ormTex, matSampler, uz, 0) * w.z).xyz;
+  // whiteout blend of the three tangent-space normals into world space
+  let s = mat.pbr.z;
+  let nx = unpackN(textureSample(normalTex, matSampler, ux, 0), s);
+  let ny = unpackN(textureSample(normalTex, matSampler, uy, 0), s);
+  let nz = unpackN(textureSample(normalTex, matSampler, uz, 0), s);
+  let ax = vec3f(nx.xy + N.zy, abs(nx.z) * N.x);
+  let ay = vec3f(ny.xy + N.xz, abs(ny.z) * N.y);
+  let az = vec3f(nz.xy + N.xy, abs(nz.z) * N.z);
+  t.normal = normalize(ax.zyx * w.x + ay.xzy * w.y + az.xyz * w.z);
+  return t;
+}
+
+@fragment fn fs(in: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  clipTest(in.wpos);
+  var geoN = normalize(in.nrm);
+  if (!front) { geoN = -geoN; }
+  var albedo = vec4f(1.0);
+  var orm = vec3f(1.0, 1.0, 0.0);
+  var N = geoN;
+  if (mat.emissive.w > 0.5) {
+    if (mat.extra.x > 0.5) {
+      var ln = normalize(in.lnrm);
+      let t = sampleTriplanar(in.lpos, ln, geoN, mat.pbr.w);
+      albedo = t.albedo; orm = t.orm;
+      N = normalize(mix(geoN, t.normal, 0.85));
+    } else {
+      let uv = in.uv * mat.pbr.w;
+      albedo = textureSample(albedoTex, matSampler, uv, 0);
+      orm = textureSample(ormTex, matSampler, uv, 0).xyz;
+      let tn = unpackN(textureSample(normalTex, matSampler, uv, 0), mat.pbr.z);
+      N = perturb(geoN, in.wpos, uv, tn);
+    }
+  }
+  let cutoff = mat.color.a;
+  var alpha = albedo.a;
+  if (cutoff > 0.0) {
+    if (MSAA) {
+      alpha = (alpha - cutoff) / max(fwidth(alpha), 1e-4) + 0.5; // sharp alpha-to-coverage
+      if (alpha <= 0.0) { discard; }
+    } else if (alpha < cutoff) { discard; }
+  }
+  var s: Surface;
+  s.albedo = albedo.rgb * mat.color.rgb * in.col.rgb;
+  s.N = N;
+  s.rough = clamp(orm.y * mat.pbr.x, 0.02, 1.0);
+  s.metal = clamp(orm.z + mat.pbr.y, 0.0, 1.0);
+  s.ao = orm.x * mix(1.0, in.col.r, 0.0);
+  s.translucency = mat.extra.z;
+  s.emissive = mat.emissive.rgb;
+  let col = applyFog(shade(s, in.wpos, geoN), in.wpos);
+  return vec4f(col, select(1.0, clamp(alpha, 0.0, 1.0), cutoff > 0.0));
+}
+`;
+
+/** Terrain: vertex color rgb are the weights of layers 1..3 (layer 0 fills the rest). Layer 2 is sampled triplanar (rock). */
+export const TERRAIN_WGSL = FRAME + MATERIAL + VERTEX + FRAGMENT_COMMON + /* wgsl */ `
+@vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
+
+fn layerPlanar(uv: vec2f, l: i32) -> mat3x4f {
+  // returns albedo, normal (packed), orm with a second, larger scale mixed in to break up tiling
+  let a = textureSample(albedoTex, matSampler, uv, l) * 0.65 + textureSample(albedoTex, matSampler, uv * 0.23, l) * 0.35;
+  let n = textureSample(normalTex, matSampler, uv, l);
+  let o = textureSample(ormTex, matSampler, uv, l);
+  return mat3x4f(a, n, o);
+}
+@fragment fn fs(in: VOut) -> @location(0) vec4f {
+  clipTest(in.wpos);
+  let geoN = normalize(in.nrm);
+  let w3 = clamp(in.col.rgb, vec3f(0.0), vec3f(1.0));
+  let w0 = max(0.0, 1.0 - (w3.x + w3.y + w3.z));
+  let wsum = w0 + w3.x + w3.y + w3.z;
+  let wts = vec4f(w0, w3.x, w3.y, w3.z) / wsum;
+  var albedo = vec3f(0.0); var orm = vec3f(0.0); var tn = vec3f(0.0);
+  let xz = in.wpos.xz;
+  for (var l = 0; l < 4; l++) {
+    let wl = wts[l];
+    let uvs = xz * mat.layers[l];
+    let s = layerPlanar(uvs, l);
+    albedo += s[0].rgb * wl; tn += unpackN(s[1], mat.pbr.z) * wl; orm += s[2].xyz * wl;
+  }
+  var N = perturb(geoN, in.wpos, xz * mat.layers[0], normalize(tn));
+  // large-scale brightness variation
+  let largeVar = fbmN(xz * 0.02, 4);
+  albedo *= mix(0.82, 1.12, largeVar);
+  var s: Surface;
+  s.albedo = albedo * mat.color.rgb;
+  s.N = N;
+  s.rough = clamp(orm.y * mat.pbr.x, 0.02, 1.0);
+  s.metal = 0.0;
+  s.ao = orm.x;
+  s.translucency = 0.0;
+  s.emissive = vec3f(0.0);
+  return vec4f(applyFog(shade(s, in.wpos, geoN), in.wpos), 1.0);
+}
+`;
+
+/** Shadow depth pass (wind and alpha test included so shadows match the surfaces). */
+export const SHADOW_WGSL = MATERIAL + /* wgsl */ `
+struct ShadowView { viewProj: mat4x4f, camPos: vec4f, wind: vec4f, misc: vec4f };
+@group(0) @binding(0) var<uniform> sv: ShadowView;
+@group(0) @binding(6) var<storage, read> instances: array<mat4x4f>;
+struct VIn { @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f, @builtin(instance_index) ii: u32 };
+struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
+@vertex fn vs(v: VIn) -> VOut {
+  let m = instances[v.ii];
+  let origin = m[3].xyz;
+  var local = v.pos;
+  if (mat.extra.w > 0.0) { let d = distance(origin, sv.camPos.xyz); local *= 1.0 - smoothstep(mat.extra.w * 0.65, mat.extra.w, d); }
+  var wp = (m * vec4f(local, 1.0)).xyz;
+  if (v.col.a > 0.0 && mat.extra.y > 0.0) {
+    let t = sv.camPos.w; let phase = dot(origin.xz, vec2f(0.21, 0.17));
+    let sway = sin(t * 1.1 + phase) * 0.6 + sin(t * 2.3 + phase * 1.7) * 0.3 + sv.wind.w;
+    wp += vec3f(sv.wind.x, 0.0, sv.wind.y) * (0.5 + sway * 0.5) * sv.wind.z * mat.extra.y * v.col.a;
+  }
+  var o: VOut;
+  o.clip = sv.viewProj * vec4f(wp, 1.0);
+  o.uv = v.uv * mat.pbr.w;
+  return o;
+}
+@fragment fn fsAlpha(in: VOut) {
+  if (textureSample(albedoTex, matSampler, in.uv, 0).a < mat.color.a) { discard; }
+}
+`;

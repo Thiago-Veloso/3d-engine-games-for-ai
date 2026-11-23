@@ -1,0 +1,34 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>WebGPU probe</title>
+<style>html,body{margin:0;background:#000}canvas{width:100vw;height:100vh;display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+// Minimal WebGPU check used by `motor doctor`: draws a colored triangle and exposes window.probe.
+const out = { ok: false };
+window.probe = out;
+try {
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) throw new Error('no WebGPU adapter');
+  out.adapter = { vendor: adapter.info?.vendor, architecture: adapter.info?.architecture, description: adapter.info?.description };
+  out.features = [...adapter.features];
+  const device = await adapter.requestDevice();
+  const canvas = document.getElementById('c');
+  canvas.width = innerWidth; canvas.height = innerHeight;
+  const ctx = canvas.getContext('webgpu');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+  const mod = device.createShaderModule({ code: `
+    @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+      var p = array<vec2f,3>(vec2f(0,.7), vec2f(-.7,-.6), vec2f(.7,-.6)); return vec4f(p[i],0,1); }
+    @fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(1.0, .55, .1, 1); }` });
+  const pipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: .1, g: .2, b: .35, a: 1 } }] });
+  pass.setPipeline(pipe); pass.draw(3); pass.end();
+  device.queue.submit([enc.finish()]);
+  out.png = canvas.toDataURL('image/png');
+  await device.queue.onSubmittedWorkDone();
+  out.ok = true;
+} catch (e) { out.error = String(e); }
+out.done = true;
+</script></body></html>

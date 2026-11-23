@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asset viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f12; overflow: hidden; }
+  canvas { width: 100vw; height: 100vh; display: block; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<script type="module">
+// Asset viewer: /view.html?game=<g>&asset=<name>&params={json}
+// Shows one asset on a neutral ground under daylight. window.viewer.sheet() renders a 4-view contact sheet.
+import { Engine } from './engine/engine.js';
+const p = new URLSearchParams(location.search);
+const game = p.get('game'), name = p.get('asset');
+let params = {};
+try { params = JSON.parse(p.get('params') || '{}'); } catch (e) { window.viewerError = 'bad params JSON: ' + e.message; }
+let info = {};
+
+const studio = async (scene, kit) => {
+  scene.environment({ time: p.get('time') ? Number(p.get('time')) : 14, clouds: 0.25, fog: { density: 0.0005 } });
+  const asset = await scene.asset(name, params);
+  const [min, max] = [asset.bounds.min, asset.bounds.max];
+  const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+  const r = Math.max(0.5, Math.hypot(...size) / 2);
+  const ground = await scene.build((pp, k) => ({ mesh: k.plane(r * 30, r * 30), material: { name: 'studio-floor', texture: k.tex('solid', { color: '#7f8a86', noise: 0.08 }), roughness: 0.9, scale: r } }));
+  scene.add(ground, { position: [0, min[1] - 0.001, 0] });
+  scene.add(asset);
+  const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+  info = { asset: name, params, triangles: asset.triangles, parts: asset.parts.length, size: size.map((v) => +v.toFixed(2)), buildMs: Math.round(asset.buildMs), materials: asset.parts.map((pt) => pt.material.spec.name || 'unnamed') };
+  const d = r * 2.6;
+  window.viewer.views = [
+    { label: 'front 3/4', position: [c[0] + d * 0.7, c[1] + d * 0.35, c[2] + d * 0.7], target: c },
+    { label: 'back 3/4', position: [c[0] - d * 0.7, c[1] + d * 0.25, c[2] - d * 0.7], target: c },
+    { label: 'side', position: [c[0] + d, c[1], c[2]], target: c },
+    { label: 'top', position: [c[0] + 0.01, c[1] + d * 1.1, c[2] + d * 0.25], target: c },
+  ];
+  scene.camera(window.viewer.views[0]);
+  scene.player({ mode: 'fly' });
+  scene.camera(window.viewer.views[0]);
+};
+
+window.viewer = {
+  async sheet() {
+    await window.viewer.loaded;
+    await window.engine.idle(4);
+    const image = await window.engine.contactSheet(this.views, { title: `${name}  ${JSON.stringify(params)}  ${info.triangles} tris  size ${info.size?.join(' x ')} m` });
+    return { image, info };
+  },
+};
+
+// register the studio as an inline game
+const e = await Engine.start({ canvas: document.getElementById('view'), game: null, quality: p.get('q') || 'high', params: p });
+e.assets.game = game;
+window.viewer.loaded = studio(e.scene, (await import('./engine/assets/library.js')).kit).catch((err) => { window.viewerError = String(err.stack || err); e.fail(err); });
+</script>
+</body>
+</html>

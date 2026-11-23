@@ -1,0 +1,185 @@
+// Engine entry point: owns the world, renderer, assets, player and the frame loop, and exposes the scene API to games
+// and the debug API (window.engine) to tools and agents.
+import { GPU } from './gpu/gpu.js';
+import { World } from './core/world.js';
+import { Renderer, QUALITY } from './render/renderer.js';
+import { TexturePool } from './assets/textures.js';
+import { AssetLibrary, kit } from './assets/library.js';
+import { Camera, Input, Player } from './scene/player.js';
+import { Hud } from './debug/hud.js';
+import { installDebugApi } from './debug/api.js';
+import { DEG } from './core/math.js';
+
+export class Engine {
+  static async start({ canvas, game, quality = 'medium', params = new URLSearchParams(location.search), hud = true } = {}) {
+    const e = new Engine();
+    window.engine = installDebugApi(e);
+    try {
+      await e.init(canvas, game, quality, params, hud);
+    } catch (err) {
+      e.fail(err);
+    }
+    return e;
+  }
+
+  async init(canvas, game, quality, params, hudOn) {
+    this.canvas = canvas;
+    this.params = params;
+    this.gameName = game;
+    this.hud = new Hud(document.body, hudOn && params.get('hud') !== '0');
+    this.gpu = await GPU.create(canvas);
+    this.textures = new TexturePool();
+    this.renderer = new Renderer(this.gpu, this.textures, QUALITY[quality] ? quality : 'medium');
+    const size = params.get('size');
+    if (size) this.renderer.fixedSize = size.split('x').map(Number);
+    this.world = new World();
+    this.camera = new Camera();
+    this.input = new Input(canvas);
+    this.input.onKey = (ev) => this.onKey(ev);
+    this.player = new Player(this);
+    this.colliders = [];
+    this.heightAt = null;
+    this.env = { time: 15, clouds: 0.45, fog: { density: 0.0025, heightFalloff: 0.05, height: 0 } };
+    this.assets = new AssetLibrary(this.renderer, game);
+    this.scene = new SceneAPI(this);
+    this.frames = 0;
+    if (game) await this.loadGame(game);
+    this.applyUrl(params);
+    this.lastT = performance.now();
+    this.running = params.get('paused') !== '1';
+    this.ready = true;
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  async loadGame(name) {
+    this.hud.loading('Loading ' + name + '...');
+    const mod = await import(`/games/${name}/game.js`);
+    const setup = mod.setup || mod.default;
+    if (typeof setup !== 'function') throw new Error(`games/${name}/game.js must export setup(scene, kit)`);
+    await setup(this.scene, kit);
+  }
+
+  applyUrl(p) {
+    if (p.get('q') && QUALITY[p.get('q')]) this.renderer.setQuality(p.get('q'));
+    if (p.get('time')) this.env.time = Number(p.get('time'));
+    if (p.get('fly') === '1') this.player.mode = 'fly';
+    const cam = p.get('cam');
+    if (cam) {
+      const v = cam.split(',').map(Number);
+      this.camera.position = v.slice(0, 3);
+      if (p.get('look')) this.camera.lookAt(p.get('look').split(',').map(Number));
+      else if (v.length >= 5) { this.camera.yaw = v[3] * DEG; this.camera.pitch = v[4] * DEG; }
+      this.player.mode = 'fly';
+    }
+  }
+
+  onKey(ev) {
+    if (ev.code === 'KeyF') { this.player.mode = this.player.mode === 'fly' ? 'walk' : 'fly'; this.player.vel = [0, 0, 0]; }
+    if (ev.code === 'KeyH') this.hud.toggle();
+    if (ev.code === 'BracketRight') this.env.time = (this.env.time ?? 12) + 0.25;
+    if (ev.code === 'BracketLeft') this.env.time = (this.env.time ?? 12) - 0.25;
+    if (ev.code === 'Digit1') this.renderer.setQuality('low');
+    if (ev.code === 'Digit2') this.renderer.setQuality('medium');
+    if (ev.code === 'Digit3') this.renderer.setQuality('high');
+    if (ev.code === 'Digit4') this.renderer.setQuality('ultra');
+  }
+
+  loop(t) {
+    requestAnimationFrame((tt) => this.loop(tt));
+    if (!this.running || this.failed) return;
+    const dt = Math.min(0.1, (t - this.lastT) / 1000);
+    this.lastT = t;
+    this.frame(dt);
+  }
+
+  /** Simulates and renders one frame. */
+  frame(dt) {
+    this.world.update(dt, this.renderer.time);
+    this.player.update(dt, this.input);
+    this.renderer.render(this.world, this.camera, this.env, this.canvas, dt);
+    this.frames++;
+    this.fps = this.fps ? this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05 : 60;
+    this.hud.update(this);
+  }
+
+  fail(err) {
+    this.failed = true;
+    this.error = String(err && err.stack || err);
+    console.error(err);
+    this.hud?.error(this.error);
+  }
+}
+
+/** The API a game's setup(scene, kit) receives. */
+export class SceneAPI {
+  constructor(engine) { this.engine = engine; }
+  get kit() { return kit; }
+  get quality() { return this.engine.renderer.qualityName; }
+  /** Density multiplier for the current quality (scale scatter counts by it). */
+  get density() { return this.engine.renderer.q.density; }
+
+  /** Sky, sun, fog, wind, clouds, exposure and color grading. Merged into the current environment. */
+  environment(env) { Object.assign(this.engine.env, env); return this.engine.env; }
+  /** Loads a game asset: games/<game>/assets/<name>.js. */
+  asset(name, params) { return this.engine.assets.load(name, params); }
+  /** Builds an asset from an inline function (params, kit) => parts. */
+  build(fn, params) { return this.engine.assets.load(fn, params); }
+
+  /** Places one asset. opts: position, rotation [x,y,z] degrees, scale, static (default true), name, collider (default true). */
+  add(asset, { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true } = {}) {
+    const id = this.engine.world.create({ transform: { position, rotation, scale }, model: { asset, static: isStatic }, name: name || asset.name });
+    if (collider && asset.collider) this.addCollider(asset.collider, { position, rotation, scale });
+    return id;
+  }
+  /** Places many copies of one asset efficiently. list: [{ position, rotation, scale }]. */
+  instances(asset, list, { collider = true, name } = {}) {
+    const id = this.engine.world.create({ instances: { asset, list }, name: name || asset.name + ' x' + list.length });
+    if (collider && asset.collider) for (const t of list) this.addCollider(asset.collider, t);
+    return id;
+  }
+  addCollider(c, t) {
+    const s = typeof t.scale === 'number' ? t.scale : t.scale ? Math.max(t.scale[0], t.scale[2]) : 1;
+    const sy = typeof t.scale === 'number' ? t.scale : t.scale ? t.scale[1] : 1;
+    const p = t.position || [0, 0, 0], yaw = ((t.rotation && t.rotation[1]) || 0) * DEG;
+    if (c.type === 'cylinder') this.engine.colliders.push({ type: 'cylinder', x: p[0], z: p[2], radius: c.radius * s, bottom: p[1] - 1, top: p[1] + (c.height ?? 10) * sy });
+    else if (c.type === 'box') {
+      const off = c.center || [0, 0, 0];
+      const cx = p[0] + (off[0] * Math.cos(yaw) + off[2] * Math.sin(yaw)) * s, cz = p[2] + (-off[0] * Math.sin(yaw) + off[2] * Math.cos(yaw)) * s;
+      this.engine.colliders.push({ type: 'box', x: cx, z: cz, hx: (c.size[0] / 2) * s, hz: (c.size[2] / 2) * s, yaw, bottom: p[1] - 1, top: p[1] + c.size[1] * sy });
+    }
+  }
+  /** Adds a terrain built with kit.terrain(): renders its chunks, enables walking on it and water depth. */
+  async terrain(t, material) {
+    const asset = this.engine.assets.fromParts({ parts: t.chunks.map((mesh) => ({ mesh, material })) }, 'terrain');
+    this.engine.heightAt = t.heightAt;
+    this.engine.terrainData = t;
+    this.engine.world.create({ transform: { position: [0, 0, 0] }, model: { asset, static: true }, name: 'terrain' });
+    return asset;
+  }
+  /** Water plane at a height. opts: level, size, center [x,z], deep, shallow, clarity, waveScale, waveStrength, foam. */
+  water(opts) {
+    const w = { level: 0, ...opts };
+    if (!w.heightmap && this.engine.terrainData) w.heightmap = this.engine.terrainData.heightmap;
+    this.engine.world.create({ water: w, name: 'water' });
+    return w;
+  }
+  /** Where the player starts. position [x, z] (or [x, y, z]), yaw in degrees, mode 'walk' | 'fly'. */
+  player({ position = [0, 0], yaw = 0, mode = 'walk' } = {}) {
+    const p = this.engine.player;
+    p.mode = mode;
+    const [x, z] = position.length === 3 ? [position[0], position[2]] : position;
+    p.place(x, z, yaw);
+    if (position.length === 3 && mode === 'fly') this.engine.camera.position = position.slice();
+  }
+  /** Sets the camera directly (useful for fly-through views). */
+  camera({ position, target, yaw, pitch }) {
+    const c = this.engine.camera;
+    if (position) c.position = position.slice();
+    if (target) c.lookAt(target);
+    if (yaw !== undefined) c.yaw = yaw * DEG;
+    if (pitch !== undefined) c.pitch = pitch * DEG;
+  }
+  /** Adds a per-frame system: fn(world, dt, time). */
+  system(fn, order = 0) { this.engine.world.addSystem(fn, order); }
+  get world() { return this.engine.world; }
+}
