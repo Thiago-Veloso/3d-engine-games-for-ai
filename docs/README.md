@@ -10,6 +10,7 @@ Read only the page you need:
 | [assets.md](assets.md) | build an asset: meshes, materials, procedural textures, vegetation |
 | [tools.md](tools.md) | run, look at or measure anything: CLI, screenshots, contact sheets, debug API |
 | [internals.md](internals.md) | change the engine itself: renderer, shaders, systems, adding features |
+| [roadmap.md](roadmap.md) | need something the engine may not have yet: what exists, what is planned, in which order |
 
 ## Folders
 
