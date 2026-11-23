@@ -19,10 +19,10 @@ const VERTEX_LAYOUT = [{ arrayStride: 48, attributes: [
 const CELL = 24;
 
 export const QUALITY = {
-  low: { renderScale: 0.75, maxDpr: 1, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureSize: 512, density: 0.35, bloom: true },
-  medium: { renderScale: 1, maxDpr: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureSize: 1024, density: 0.6, bloom: true },
-  high: { renderScale: 1, maxDpr: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureSize: 1024, density: 1, bloom: true },
-  ultra: { renderScale: 1, maxDpr: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureSize: 2048, density: 1.5, bloom: true },
+  low: { cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, renderScale: 0.75, maxDpr: 1, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureSize: 512, density: 0.35, bloom: true },
+  medium: { cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, renderScale: 1, maxDpr: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureSize: 1024, density: 0.6, bloom: true },
+  high: { cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, renderScale: 1, maxDpr: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureSize: 1024, density: 1, bloom: true },
+  ultra: { cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, renderScale: 1, maxDpr: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureSize: 2048, density: 1.5, bloom: true },
 };
 
 export class Renderer {
@@ -231,11 +231,11 @@ export class Renderer {
     this.pipelines.set(key, p); return p;
   }
   skyPipeline(samples) {
-    const key = `sky|${samples}`;
+    const key = `sky|${samples}|${this.q.cloudOctaves}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
     const p = this.device.createRenderPipeline({
       label: key, layout: this.skyPL,
-      vertex: { module: this.modules.sky, entryPoint: 'vs' }, fragment: { module: this.modules.sky, entryPoint: 'fs', targets: [{ format: HDR }] },
+      vertex: { module: this.modules.sky, entryPoint: 'vs' }, fragment: { module: this.modules.sky, entryPoint: 'fs', targets: [{ format: HDR }], constants: { CLOUD_OCT: this.q.cloudOctaves || 6 } },
       depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'equal' }, multisample: { count: samples },
     });
     this.pipelines.set(key, p); return p;
@@ -268,7 +268,8 @@ export class Renderer {
   // ---------------- targets ----------------
   ensureTargets(canvas) {
     const dpr = Math.min(window.devicePixelRatio || 1, this.q.maxDpr);
-    const w = Math.max(1, Math.round(canvas.clientWidth * dpr * this.q.renderScale)), h = Math.max(1, Math.round(canvas.clientHeight * dpr * this.q.renderScale));
+    const scale = this.q.renderScale * (this.dynScale || 1);
+    const w = Math.max(1, Math.round(canvas.clientWidth * dpr * scale)), h = Math.max(1, Math.round(canvas.clientHeight * dpr * scale));
     if (this.fixedSize) [this.w, this.h] = this.fixedSize; else [this.w, this.h] = [w, h];
     if (canvas.width !== this.w || canvas.height !== this.h) { canvas.width = this.w; canvas.height = this.h; }
     if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex) return;
@@ -341,10 +342,10 @@ export class Renderer {
     const data = new Float32Array(Math.max(1, total) * 16);
     let off = 0;
     for (const g of groups.values()) {
-      for (const c of g.cells.values()) {
+      for (const [ck, c] of g.cells) {
         c.mats.forEach((mm, i) => data.set(mm, (off + i) * 16));
         const center = [(c.min[0] + c.max[0]) / 2, (c.min[1] + c.max[1]) / 2, (c.min[2] + c.max[2]) / 2];
-        list.push({ mesh: g.mesh, material: g.material, first: off, count: c.mats.length, center, radius: v3.dist(c.min, c.max) / 2 });
+        list.push({ mesh: g.mesh, material: g.material, first: off, count: c.mats.length, center, radius: v3.dist(c.min, c.max) / 2, min: c.min, max: c.max, cell: ck });
         off += c.mats.length;
       }
     }
@@ -402,6 +403,7 @@ export class Renderer {
 
     // camera
     const aspect = this.w / this.h, fov = camera.fov || 60 * DEG, near = camera.near || 0.1;
+    this.fov = fov; this.frameNo = (this.frameNo || 0) + 1;
     const fwd = camera.forward();
     const view = m4.lookAt(camera.position, v3.add(camera.position, fwd));
     const proj = m4.perspectiveRevInf(fov, aspect, near);
@@ -414,12 +416,23 @@ export class Renderer {
 
     // shadows
     const cascades = this.computeCascades(camera, fwd, fov, aspect, near, sunDir);
+    // far cascades are re-rendered every few frames; between renders they keep the matrix they were rendered with
+    const sunKey = sunDir.map((v) => v.toFixed(3)).join() + this.qualityName + this.w;
+    const force = this.cascadeKey !== sunKey || !this.cascadeCache; this.cascadeKey = sunKey;
+    this.cascadeCache = force ? [] : this.cascadeCache;
+    const renderCascade = cascades.list.map((c, i) => {
+      const every = this.q.shadowInterval?.[i] || 1;
+      const due = force || !this.cascadeCache[i] || (this.frameNo + i) % every === 0;
+      if (due) this.cascadeCache[i] = c; else cascades.list[i] = this.cascadeCache[i];
+      return due;
+    });
     const frame = this.frameData(env, viewProj, view, camera.position, sunDir, sunCol, cascades, null);
     this.gpu.write(this.frameMain, frame);
     const stats = { draws: 0, triangles: 0, instances: 0 };
     this.tsActive = !!this.tsQuery && !this.tsBusy; this.tsNames = [];
     if (this.profiling) stats.byMaterial = {};
     for (let c = 0; c < (this.skip.has('shadows') ? 0 : this.q.cascades); c++) {
+      if (!renderCascade[c]) continue;
       const cs = cascades.list[c];
       this.gpu.write(this.shadowViews[c], new Float32Array([...cs.viewProj, ...camera.position, this.time, ...this.windVec(env), 0, 0, 0, 0]));
       const pass = enc.beginRenderPass({ label: 'shadow ' + c, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[c], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
@@ -451,12 +464,12 @@ export class Renderer {
     // main pass
     const S = this.q.msaa;
     const main = enc.beginRenderPass({ label: 'main',
-      colorAttachments: [{ view: this.color.createView(), resolveTarget: this.resolved.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
+      colorAttachments: [{ ...(S > 1 ? { view: this.color.createView(), resolveTarget: this.resolved.createView(), storeOp: 'discard' } : { view: this.resolved.createView(), storeOp: 'store' }), loadOp: 'clear', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
       depthStencilAttachment: { view: this.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
     main.setBindGroup(0, this.frameBindGroups.main);
     this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m), stats, null, 1, 'main');
     if (water && !this.skip.has('water')) this.drawWater(main, water, S, reflOn, stats);
-    if (!env.background) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
+    if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
     if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
     main.end();
 
@@ -503,7 +516,8 @@ export class Renderer {
         this.tsRead.unmap(); this.tsBusy = false;
       }).catch(() => { this.tsBusy = false; });
     }
-    Object.assign(this.stats, stats, { cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
+    this.adaptResolution(env);
+    Object.assign(this.stats, stats, { dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
   }
 
   /**
@@ -573,6 +587,47 @@ export class Renderer {
     this.pipelines.set(key, p); return p;
   }
 
+  /**
+   * Dynamic resolution: lowers the internal resolution when the GPU cannot hold the target frame time and raises it back
+   * when there is room, so the game slows down in sharpness instead of in smoothness. Opt-in: env.dynamicResolution = true;
+   * env.targetFps sets the goal (default 60). Off for fixed-size renders (CLI pictures).
+   */
+  adaptResolution(env) {
+    if (env.dynamicResolution !== true || this.fixedSize || !this.tsQuery) { this.dynScale = 1; return; }
+    this.dynFrames = (this.dynFrames || 0) + 1;
+    if (this.dynFrames < 45) return;
+    this.dynFrames = 0;
+    const budget = 1000 / (env.targetFps || 60), gpu = this.stats.gpuMs, cur = this.dynScale || 1, min = env.minResolution || 0.6;
+    let next = cur;
+    if (gpu > budget * 0.92) next = Math.max(min, cur * Math.sqrt(budget * 0.85 / gpu));
+    else if (gpu < budget * 0.65 && cur < 1) next = Math.min(1, cur * 1.08);
+    next = Math.round(next * 20) / 20;
+    if (next !== cur) { this.dynScale = next; }
+  }
+
+  /** True when hills of the terrain block the view from the camera to the top of a cell box (all of its top corners). */
+  hiddenByTerrain(cam, min, max) {
+    const hm = this.occluder, res = hm.res, size = hm.size, data = hm.data;
+    const h = (x, z) => {
+      const fx = ((x / size) + 0.5) * (res - 1), fz = ((z / size) + 0.5) * (res - 1);
+      if (fx < 0 || fz < 0 || fx > res - 1 || fz > res - 1) return -Infinity;
+      const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * res + ix;
+      const a = data[i], b = data[i + (ix < res - 1 ? 1 : 0)], c = data[i + (iz < res - 1 ? res : 0)], d = data[i + (ix < res - 1 ? 1 : 0) + (iz < res - 1 ? res : 0)];
+      return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+    };
+    const top = max[1] + 0.5;
+    const pts = [[min[0], min[2]], [max[0], min[2]], [min[0], max[2]], [max[0], max[2]], [(min[0] + max[0]) / 2, (min[2] + max[2]) / 2]];
+    for (const [px, pz] of pts) {
+      let blocked = false;
+      for (let k = 1; k < 24 && !blocked; k++) {
+        const u = k / 24, x = cam[0] + (px - cam[0]) * u, z = cam[2] + (pz - cam[2]) * u, y = cam[1] + (top - cam[1]) * u;
+        if (h(x, z) > y + 0.3) blocked = true;
+      }
+      if (!blocked) return false;
+    }
+    return true;
+  }
+
   /** Timestamp writes for one render pass (per-pass GPU timing in stats.passes). */
   tsw(name) {
     if (!this.tsActive || this.tsNames.length >= 32) return undefined;
@@ -583,18 +638,34 @@ export class Renderer {
   drawGroups(pass, planes, camPos, pipelineFor, stats, filter, distanceScale = 1, passName = '') {
     let lastPipe = null, lastMat = null, lastMesh = null;
     const groups = this.dynamicGroups.length ? this.staticGroups.concat(this.dynamicGroups) : this.staticGroups;
+    // passes that only need coarse detail (shadows, reflections) switch to simpler meshes sooner
+    const lodBias = passName === 'main' ? 1 : 2, q = this.q;
+    const pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);
+    const occlusion = passName === 'main' && this.occluder && !this.skip.has('occlusion');
+    const occCache = occlusion ? (this.occCache = this.occCache?.frame === this.frameNo && this.occCache.pass === passName ? this.occCache : { frame: this.frameNo, pass: passName, map: new Map() }) : null;
     for (const g of groups) {
       const m = g.material;
       if (filter && !filter(m)) continue;
-      if (this.skip.size && ((this.skip.has('foliage') && m.alpha) || (this.skip.has('grass') && m.maxDistance))) continue;
+      if (this.skip.size && ((this.skip.has('foliage') && m.alpha) || (this.skip.has('grass') && m.maxDistance) || (this.skip.has('terrain') && m.kind === 'terrain') || (this.skip.has('opaque') && !m.alpha && m.kind !== 'terrain'))) continue;
       if (!sphereInFrustum(planes, g.center, g.radius)) continue;
-      if (m.maxDistance && v3.dist(camPos, g.center) - g.radius > m.maxDistance * distanceScale) continue;
+      const near = Math.max(0, v3.dist(camPos, g.center) - g.radius);
+      if (m.maxDistance && near > m.maxDistance * distanceScale) continue;
+      // too small to see: a mesh that covers less than ~tinyPx pixels at the nearest point of its cell
+      const r = g.mesh.bounds.radius;
+      if (!this.skip.has('tiny') && near > 0 && (r / near) * pxPerRad < q.tinyPx * lodBias) continue;
+      if (occCache && g.cell && near > 30) {
+        let hidden = occCache.map.get(g.cell);
+        if (hidden === undefined) { hidden = this.hiddenByTerrain(camPos, g.min, g.max); occCache.map.set(g.cell, hidden); }
+        if (hidden) continue;
+      }
+      let mesh = g.mesh;
+      if (mesh.lods && !this.skip.has('lod')) for (const l of mesh.lods) if (near * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
       const pipe = pipelineFor(m);
       if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
       if (m !== lastMat) { pass.setBindGroup(1, m.bindGroup); lastMat = m; }
-      if (g.mesh !== lastMesh) { pass.setVertexBuffer(0, g.mesh.vb); pass.setIndexBuffer(g.mesh.ib, 'uint32'); lastMesh = g.mesh; }
-      pass.drawIndexed(g.mesh.indexCount, g.count, 0, 0, g.first);
-      stats.draws++; stats.triangles += g.mesh.triangles * g.count; stats.instances += g.count;
+      if (mesh !== lastMesh) { pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(mesh.ib, 'uint32'); lastMesh = mesh; }
+      pass.drawIndexed(mesh.indexCount, g.count, 0, 0, g.first);
+      stats.draws++; stats.triangles += mesh.triangles * g.count; stats.instances += g.count;
       if (stats.byMaterial) {
         const key = passName + ':' + (m.spec.name || 'material#' + m.id);
         const e = stats.byMaterial[key] || (stats.byMaterial[key] = { pass: passName, material: m.spec.name || 'material#' + m.id, draws: 0, triangles: 0, instances: 0, alpha: m.alpha });

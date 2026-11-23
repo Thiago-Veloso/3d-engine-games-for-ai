@@ -148,11 +148,12 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
 const terrainBody = /* wgsl */ `
 @vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
 
-fn layerPlanar(uv: vec2f, l: i32) -> mat3x4f {
-  // returns albedo, normal (packed), orm with a second, larger scale mixed in to break up tiling
-  let a = textureSample(albedoTex, matSampler, uv, l) * 0.65 + textureSample(albedoTex, matSampler, uv * 0.23, l) * 0.35;
-  let n = textureSample(normalTex, matSampler, uv, l);
-  let o = textureSample(ormTex, matSampler, uv, l);
+fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4f {
+  // explicit gradients so layers with no weight can be skipped (saves most texture reads on a typical pixel)
+  var a = textureSampleGrad(albedoTex, matSampler, uv, l, dx, dy);
+  if (macroMix > 0.0) { a = a * (1.0 - macroMix) + textureSampleGrad(albedoTex, matSampler, uv * 0.23, l, dx * 0.23, dy * 0.23) * macroMix; }
+  let n = textureSampleGrad(normalTex, matSampler, uv, l, dx, dy);
+  let o = textureSampleGrad(ormTex, matSampler, uv, l, dx, dy);
   return mat3x4f(a, n, o);
 }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
@@ -164,12 +165,18 @@ fn layerPlanar(uv: vec2f, l: i32) -> mat3x4f {
   let wts = vec4f(w0, w3.x, w3.y, w3.z) / wsum;
   var albedo = vec3f(0.0); var orm = vec3f(0.0); var tn = vec3f(0.0);
   let xz = in.wpos.xz;
+  let dx = dpdx(xz); let dy = dpdy(xz);
+  // the anti-tiling second sample only matters up close
+  let macroMix = 0.35 * (1.0 - smoothstep(30.0, 80.0, distance(frame.camPos.xyz, in.wpos)));
+  var wUsed = 0.0;
   for (var l = 0; l < 4; l++) {
     let wl = wts[l];
-    let uvs = xz * mat.layers[l];
-    let s = layerPlanar(uvs, l);
-    albedo += s[0].rgb * wl; tn += unpackN(s[1], mat.pbr.z) * wl; orm += s[2].xyz * wl;
+    if (wl < 0.03) { continue; }
+    let sc = mat.layers[l];
+    let s = layerPlanar(xz * sc, l, dx * sc, dy * sc, macroMix);
+    albedo += s[0].rgb * wl; tn += unpackN(s[1], mat.pbr.z) * wl; orm += s[2].xyz * wl; wUsed += wl;
   }
+  albedo /= wUsed; orm /= wUsed;
   var N = perturb(geoN, in.wpos, xz * mat.layers[0], normalize(tn));
   // large-scale brightness variation
   let largeVar = fbmN(xz * 0.02, 4);

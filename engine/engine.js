@@ -280,6 +280,7 @@ export class SceneAPI {
     const asset = this.engine.assets.fromParts({ parts: t.chunks.map((mesh) => ({ mesh, material })) }, 'terrain');
     this.engine.heightAt = t.heightAt;
     this.engine.terrainData = t;
+    this.engine.renderer.occluder = t.heightmap; // lets the renderer skip what hills hide
     this.engine.world.create({ transform: { position: [0, 0, 0] }, model: { asset, static: true }, name: 'terrain' });
     return asset;
   }

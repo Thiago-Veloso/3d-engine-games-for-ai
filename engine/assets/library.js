@@ -3,6 +3,7 @@
 import * as meshKit from '../../tools/mesh/index.js';
 import * as noise from '../../tools/noise.js';
 import * as math from '../core/math.js';
+import { buildLods } from '../../tools/mesh/lod.js';
 
 /** Everything an asset author gets as `kit`. */
 export const kit = {
@@ -52,8 +53,13 @@ export class AssetLibrary {
     const parts = (res.parts || [res]).filter((p) => p.mesh && p.mesh.vertexCount > 0);
     const asset = { name, params, parts: [], collider: res.collider, lights: res.lights, triangles: 0, buildMs: ms };
     for (const p of parts) {
-      const data = p.mesh.toData();
-      asset.parts.push({ mesh: this.renderer.createMesh(data, name), material: this.material(p.material || {}) });
+      const data = p.mesh.toData(), spec = p.material || {};
+      const mesh = this.renderer.createMesh(data, name);
+      // automatic levels of detail (spec.lod === false or a terrain turns them off)
+      if (spec.lod !== false && !spec.layers && !res.noLod) {
+        mesh.lods = buildLods(data, { cards: (spec.alphaTest || 0) > 0 }).map((l) => ({ mesh: this.renderer.createMesh(l.data, name + ' lod'), distance: l.distance }));
+      }
+      asset.parts.push({ mesh, material: this.material(spec) });
       asset.triangles += data.triangles;
     }
     const b = parts.map((p) => p.mesh.bounds());

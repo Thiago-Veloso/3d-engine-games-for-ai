@@ -11,7 +11,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Rendering | Night sky (moon, stars), day-night cycle over time | 🟡 (clock exists, nights fully dark) | survival, open world |
 | Rendering | Particles (fire, smoke, dust, rain, sparks, splashes) | ✅ | almost all |
 | Rendering | Ambient occlusion / interior ambient | ⬜ | interiors, cities |
-| Rendering | LOD and impostors for far objects | ⬜ | open world, forests |
+| Rendering | LOD and impostors for far objects | 🟡 (automatic LOD ✅, impostors ⬜) | open world, forests |
 | World | Terrain, scatter, vegetation, water | ✅ | outdoor games |
 | World | Removing / changing instances at runtime (cut a tree, pick a rock) | ✅ | survival, sandbox, RPG |
 | World | Level loading and switching, multiple scenes | ⬜ | most games |
@@ -35,7 +35,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ✅ | gameplay, reviewer |
 | Tools | Persistent texture cache, progressive textures | ✅ |
 | Tools | `motor profile`: cost per feature, top materials, budget | ✅ |
-| Rendering | Automatic LOD for repeated meshes (vertex clustering) | ⬜ | everyone (load time) |
+| Rendering | Automatic LOD, terrain occlusion, tiny-object culling, cascade caching, optional dynamic resolution | ✅ | everyone |
 
 ## Fixed assumptions to remove (generality)
 

@@ -93,16 +93,17 @@ const commands = {
       const loadMs = Date.now() - t0;
       await page.evaluate('window.engine.engine.renderer.profiling = true');
       await sleep(Number(args.seconds || 3) * 1000);
-      // differential cost: turn one feature off, see how much the frame gets cheaper (robust on tile-based GPUs)
+      // differential cost: turn one feature off and compare with the baseline measured right before and after it
+      // (A/B/A cancels drift from heat or other programs). Negative = the engine optimization saves that much.
       const gpu = () => page.evaluate('window.engine.engine.renderer.stats.gpuMs');
-      const base = await gpu(), cost = {};
-      for (const f of ['shadows', 'reflection', 'water', 'foliage', 'grass', 'particles', 'bloom']) {
-        await page.evaluate(`window.engine.engine.renderer.skip = new Set(['${f}'])`);
-        await sleep(1500);
-        cost[f] = Math.max(0, Math.round((base - (await gpu())) * 100) / 100);
+      const measure = async (f) => { await page.evaluate(`window.engine.engine.renderer.skip = new Set(${JSON.stringify(f ? [f] : [])})`); await sleep(1200); return gpu(); };
+      const cost = {};
+      for (const f of ['shadows', 'reflection', 'water', 'foliage', 'grass', 'terrain', 'sky', 'particles', 'bloom', 'lod', 'occlusion', 'tiny']) {
+        const a = await measure(null), b = await measure(f), c = await measure(null);
+        cost[f] = Math.round(((a + c) / 2 - b) * 100) / 100;
       }
-      await page.evaluate('window.engine.engine.renderer.skip = new Set()');
-      await sleep(1500);
+      const base = await measure(null);
+
       const r = await page.evaluate(`(() => {
         const e = window.engine.engine, s = e.renderer.stats, r2 = (x) => Math.round(x * 100) / 100;
         const passes = Object.fromEntries(Object.entries(s.passes || {}).map(([k, v]) => [k, r2(v)])); // raw timestamps; overlap on tile GPUs
@@ -115,9 +116,10 @@ const commands = {
       if (r.cpuMs > budget.cpuMs) over.push(`CPU ${r.cpuMs} ms > ${budget.cpuMs}`);
       if (r.draws > budget.draws) over.push(`draws ${r.draws} > ${budget.draws}`);
       if (r.triangles > budget.triangles) over.push(`triangles ${(r.triangles / 1e6).toFixed(2)} M > 5 M`);
-      const costly = Object.entries(cost).sort((a, b) => b[1] - a[1])[0];
+      const costly = Object.entries(cost).filter(([k]) => !['lod', 'occlusion', 'tiny'].includes(k)).sort((a, b) => b[1] - a[1])[0];
+      const savings = { lod: -cost.lod, occlusion: -cost.occlusion, tiny: -cost.tiny }; delete cost.lod; delete cost.occlusion; delete cost.tiny;
       const { passes, ...rest } = r;
-      const out = { ...rest, loadMs, cost, budget: over.length ? { ok: false, over } : { ok: true },
+      const out = { ...rest, loadMs, cost, savedByEngine: savings, budget: over.length ? { ok: false, over } : { ok: true },
         hint: costly && costly[1] > 0 ? `biggest cost: ${costly[0]} (${costly[1]} ms of ${r.gpuMs}); see top for what fills it` : undefined, rawPassTimes: passes };
       if (args.out) fs.writeFileSync(outPath(args.out, 'profile.json'), JSON.stringify(out, null, 2));
       console.log(JSON.stringify(out, null, 2));

@@ -1,5 +1,7 @@
 # Performance: always on
 
+Every agent keeps the game fast while making it, never by making it uglier: optimize what the eye cannot see (distance, occlusion, sub-pixel detail, redundant work), not what it can. Cutting a visible feature is the last resort and needs the Director's yes.
+
 Every agent keeps the game fast while making it. Performance is part of "done", not a later phase. Measure, do not guess: `node cli/motor.mjs profile --game <g>` shows the total frame cost, how many milliseconds each feature takes (shadows, reflection, water, foliage, grass, bloom), the materials with the most triangles, the load time, and whether the budget holds.
 
 ## Budgets (default; the bible may set tighter ones)
@@ -32,7 +34,13 @@ Report the numbers that changed with every deliverable (`Numbers:` in the report
 8. **CPU side**: no per-frame allocations in systems (reuse arrays and objects), work only on what changed, spatial grids for "what is near me" queries, events instead of polling, `dt`-based logic.
 9. **Load time**: fewer distinct texture recipes and params; reuse the same `kit.tex(...)` specs.
 
-Engine-level techniques (engine-developer, see `docs/roadmap.md`): frustum and distance culling per cell (exists), cascade shadow caching, LOD and impostors for far trees, occlusion culling, GPU-driven culling, texture compression (BC7), clustered lights, half-resolution effects, temporal upsampling.
+What the engine already does for you (automatic):
+- Frustum culling per 24 m cell; terrain occlusion (cells hidden behind hills are skipped); tiny-object culling (meshes under about 1.5 px).
+- Automatic LOD for every mesh over 300 triangles: solid meshes simplified by vertex clustering, leaf/grass cards thinned and enlarged; shadows and reflections switch to simpler levels sooner. Turn off per material with `lod: false`.
+- Terrain shading skips layers with no weight; far shadow cascades refresh every few frames; persistent texture cache.
+- Optional dynamic resolution (`environment({ dynamicResolution: true, targetFps: 60 })`) for games that prefer smoothness over sharpness.
+
+Next engine techniques (engine-developer, `docs/roadmap.md`): impostors for far trees, GPU-driven culling, texture compression (BC7), clustered lights, half-resolution effects, temporal upsampling.
 
 ## Who watches what
 - **Every specialist**: measures before and after its change (`profile`), reports the numbers, keeps within budget.

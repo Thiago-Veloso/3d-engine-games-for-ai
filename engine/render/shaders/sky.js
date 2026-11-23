@@ -113,13 +113,14 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
   let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
   var o: VOut; o.pos = vec4f(p, 0.0, 1.0); o.ndc = p; return o;
 }
+override CLOUD_OCT: i32 = 6;
 fn clouds(V: vec3f, base: vec3f) -> vec3f {
   if (V.y <= 0.0 || frame.sky.x <= 0.0) { return base; }
   let t = (1800.0 - frame.camPos.y) / V.y;
   let p = frame.camPos.xz + V.xz * t;
   let drift = vec2f(frame.wind.x, frame.wind.y) * frame.camPos.w * frame.sky.y;
   let q = p * 0.00035 + drift * 0.00035;
-  let n = fbmN(q + fbmN(q * 0.5, 3) * 0.6, 6);
+  let n = fbmN(q + fbmN(q * 0.5, 2) * 0.6, CLOUD_OCT);
   let cov = frame.sky.x;
   let d = smoothstep(1.0 - cov - 0.05, 1.0 - cov + 0.35, n);
   let thick = smoothstep(1.0 - cov, 1.0, fbmN(q * 1.7 + 3.0, 4));

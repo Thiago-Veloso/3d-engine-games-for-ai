@@ -12,7 +12,7 @@
 5. Main pass: MSAA HDR (rgba16f), reversed-Z infinite projection (depth clear 0, compare `greater`), opaque groups in sorted order, water (premultiplied blend), sky last (`depth == 0`).
 6. Bloom (6-level down/up chain), then tone map (ACES, grading, vignette, dithering) to the canvas.
 
-Culling: cell bounding spheres against frustum planes (main, reflection, each cascade); `maxDistance` per material.
+Culling and detail: cell bounding spheres against frustum planes (main, reflection, each cascade); `maxDistance` per material; terrain occlusion per cell in the main view (`hiddenByTerrain`, heightmap ray march to the cell's top corners); tiny-object culling by projected size (`QUALITY.tinyPx`); automatic LOD chosen per cell from `mesh.lods` (built in `tools/mesh/lod.js` at asset load) with distance in mesh radii times `QUALITY.lodScale`, biased coarser for shadows and reflections. Shadow cascades refresh at `QUALITY.shadowInterval` frames. `renderer.skip` (a Set) turns features off for profiling.
 
 ## Audio
 

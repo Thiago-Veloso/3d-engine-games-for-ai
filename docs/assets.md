@@ -90,6 +90,7 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   maxDistance: 0,                // fade out and cull beyond this distance (grass, small props)
   castShadow: true, reflect: true,
   textureSize: 1024,             // cap; quality settings may lower it
+  lod: true,                     // automatic simpler versions at distance (false keeps full detail everywhere)
 }
 ```
 
