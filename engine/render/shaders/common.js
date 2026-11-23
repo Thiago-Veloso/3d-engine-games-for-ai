@@ -105,7 +105,8 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let a = max(s.rough * s.rough, 0.002);
   let F0 = mix(vec3f(0.04), s.albedo, s.metal);
   let diffuseCol = s.albedo * (1.0 - s.metal);
-  let shadow = sampleShadow(wpos, geoN);
+  // thin foliage lets some light through, so its shadows are softer
+  let shadow = mix(sampleShadow(wpos, geoN), 1.0, s.translucency * 0.35);
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
   var col = (diffuseCol / PI * (1.0 - F) + spec) * frame.sunColor.rgb * NoL * shadow;

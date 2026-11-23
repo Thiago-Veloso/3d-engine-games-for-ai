@@ -101,7 +101,8 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
 @fragment fn fs(in: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   clipTest(in.wpos);
   var geoN = normalize(in.nrm);
-  if (!front) { geoN = -geoN; }
+  // foliage (translucent) keeps its authored volume normals on both sides; other two-sided surfaces flip
+  if (!front && mat.extra.z <= 0.0) { geoN = -geoN; }
   var albedo = vec4f(1.0);
   var orm = vec3f(1.0, 1.0, 0.0);
   var N = geoN;
@@ -132,7 +133,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.N = N;
   s.rough = clamp(orm.y * mat.pbr.x, 0.02, 1.0);
   s.metal = clamp(orm.z + mat.pbr.y, 0.0, 1.0);
-  s.ao = orm.x * mix(1.0, in.col.r, 0.0);
+  s.ao = orm.x;
   s.translucency = mat.extra.z;
   s.emissive = mat.emissive.rgb;
   let col = applyFog(shade(s, in.wpos, geoN), in.wpos);

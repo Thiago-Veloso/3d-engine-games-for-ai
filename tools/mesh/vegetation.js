@@ -39,7 +39,7 @@ export function tree({ seed = 1, height = 8, trunkRadius = 0.25, shape = 'round'
         const o = [c[0] - crownCenter[0], (c[1] - crownCenter[1]) * (conical ? 0.6 : 1), c[2] - crownCenter[2]], l = Math.hypot(...o) || 1;
         const n = [o[0] / l, o[1] / l + 0.25, o[2] / l], nl = Math.hypot(...n);
         const depth = Math.min(1, l / crownRadius); // 0 inside the crown, 1 at the surface
-        const shade = 0.45 + 0.55 * depth;
+        const shade = 0.62 + 0.38 * depth;
         const windW = Math.min(1, 0.35 + c[1] / height * 0.8);
         leaves.addVertex(c, [n[0] / nl, n[1] / nl, n[2] / nl], [[0, 0], [1, 0], [1, 1], [0, 1]][i], [shade, shade * (0.97 + r() * 0.06), shade, windW]);
       });

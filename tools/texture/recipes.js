@@ -179,28 +179,35 @@ export function leaves(t, { color = '#4a6b2a', light = '#8aa040', count = 22, le
   t.normalStrength = 1.5;
 }
 
-/** Conifer needles on a transparent card: dense thin strokes around a central twig. */
-export function needles(t, { color = '#2f4a2a', light = '#5c7a3a', density = 1 } = {}) {
+/** Conifer sprays on a transparent card: fuzzy twigs made of dense needle stripes. */
+export function needles(t, { color = '#2f4a2a', light = '#5c7a3a', twigs = 7 } = {}) {
   const c = t.color(color), l = t.color(light), r = t.rng;
-  const twigs = [];
-  for (let i = 0; i < 5; i++) twigs.push({ x0: 0.5 + r.range(-0.05, 0.05), y0: 0.05 + i * 0.02, ang: -Math.PI / 2 + r.range(-0.5, 0.5) * (i ? 1 : 0.2), len: r.range(0.55, 0.85) });
-  const N = [];
-  for (const tw of twigs) for (let k = 0; k < 70 * density; k++) {
-    const s = r.range(0.05, 1);
-    const side = r.sign(), a = tw.ang + side * r.range(0.5, 1.2);
-    N.push({ x: tw.x0 + Math.cos(tw.ang) * tw.len * s, y: tw.y0 - Math.sin(tw.ang) * tw.len * s * -1, ang: a, len: r.range(0.06, 0.12) * (1.2 - s * 0.5), tone: r() });
+  const T = [];
+  for (let i = 0; i < twigs; i++) {
+    const a = -Math.PI / 2 + (i - (twigs - 1) / 2) * 0.42 + r.range(-0.12, 0.12);
+    const x0 = 0.5 + r.range(-0.04, 0.04), y0 = 0.95 - r.range(0, 0.15);
+    T.push({ x0, y0, dx: Math.cos(a), dy: Math.sin(a), len: r.range(0.55, 0.85) * (i % 2 ? 0.8 : 1), tone: r() });
   }
   t.each((u, v) => {
-    let hit = null;
-    for (const n of N) {
-      const dx = u - n.x, dy = v - n.y, ca = Math.cos(n.ang), sa = Math.sin(n.ang);
-      const along = dx * ca + dy * sa, across = Math.abs(-dx * sa + dy * ca);
-      if (along < 0 || along > n.len || across > 0.0045 * (1 - along / n.len * 0.5)) continue;
-      hit = n; break;
+    let best = null, bestA = 0;
+    for (const w of T) {
+      const px = u - w.x0, py = v - w.y0;
+      const along = (px * w.dx + py * w.dy) / w.len;
+      if (along < 0 || along > 1) continue;
+      const perp = -px * w.dy + py * w.dx;
+      const width = 0.085 * (1 - along * 0.75);
+      const d = Math.abs(perp);
+      if (d > width) continue;
+      // needles: stripes slanted towards the tip
+      const stripe = (along * w.len * 140 + d * 90) % 1;
+      const a = d < 0.006 ? 1 : (stripe < 0.55 ? 1 : 0) * (d < width * 0.92 ? 1 : 0);
+      if (a > bestA) { bestA = a; best = { w, d: d / width, along }; }
     }
-    if (!hit) return { alpha: 0, color: c };
-    return { alpha: 1, color: t.mix(c, l, hit.tone * 0.8), height: 0.6, rough: 0.55 };
+    if (!best) return { alpha: 0, color: c };
+    const shade = 0.7 + 0.3 * (1 - best.d);
+    return { alpha: bestA, color: t.mix(c, l, best.w.tone * 0.5 + best.along * 0.4).map((k) => k * shade), height: 1 - best.d, rough: 0.6 };
   });
+  t.normalStrength = 1;
 }
 
 /** Tileable height field for water normals (gentle waves). */
