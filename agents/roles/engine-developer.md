@@ -6,6 +6,7 @@ Read: `docs/internals.md`, then only the files you change.
 
 ## Rules
 
+- Nothing is fixed for games: every feature is an optional building block with sensible defaults, and every default (look, layout, keys, behavior) can be changed or replaced per game without editing the engine. Game-specific content never goes in the engine.
 - Zero dependencies and no build step. Plain ES modules. Desktop browsers with WebGPU.
 - Authoring APIs stay declarative and simple for other agents; document every new or changed API in `docs/` in the same change.
 - `window.engine` (debug API) and the CLI output are contracts: extend, do not break.
