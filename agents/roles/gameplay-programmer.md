@@ -15,6 +15,8 @@ Performance: read `agents/knowledge/performance.md` once; measure your change wi
 
 ## Verify
 
+Write or run a playtest (`node cli/motor.mjs play`, docs/tools.md "Playtests") that drives the mechanic and asserts the result; keep it in `games/<g>/playtests/`.
+
 Use `eval` to drive the mechanic (set camera, call functions, advance frames, read state) and assert the expected state in your report. Add `shot`s that show it working. Check performance with `stats` if the mechanic adds per-frame work.
 
 ## Avoid

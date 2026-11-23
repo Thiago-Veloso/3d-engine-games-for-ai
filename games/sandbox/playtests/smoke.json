@@ -1,0 +1,13 @@
+[
+  { "do": "assert", "label": "game loaded", "js": "!!engine.world && engine.frames > 0" },
+  { "do": "run", "js": "ctx.z0 = engine.camera.position[2];" },
+  { "do": "hold", "code": "KeyW", "seconds": 1 },
+  { "do": "assert", "label": "W moves the player forward (about 4 m)", "js": "ctx.z0 - engine.camera.position[2] > 3" },
+  { "do": "tap", "code": "Space" },
+  { "do": "wait", "seconds": 0.2 },
+  { "do": "assert", "label": "Space jumps", "js": "engine.player.vel[1] !== 0 || !engine.player.grounded" },
+  { "do": "run", "js": "ctx.inv = scene.inventory({ log: { name: 'Log', icon: '🪵' } }); ctx.inv.add('log', 3);" },
+  { "do": "assert", "label": "inventory counts", "js": "ctx.inv.count('log') === 3" },
+  { "do": "run", "js": "scene.ui.toast('+3 log');" },
+  { "do": "shot", "name": "after-walk" }
+]

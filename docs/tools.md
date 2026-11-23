@@ -10,6 +10,7 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | `view --game <g> --asset <name> [--params '{json}'] [--out f.png]` | Contact sheet of one asset: 4 views in one image, with triangle count and size. |
 | `stats --game <g> [--cam ...] [--seconds 3]` | fps, GPU ms, draws, triangles, instances. |
 | `profile --game <g> [--cam ...] [--q medium] [--out f.json]` | total GPU ms, `cost` = how many ms each feature takes (measured by turning shadows, reflection, water, foliage, grass and bloom off one at a time), the 12 materials with most triangles per pass, load time, and a budget check (`ok` or what is over). Use it before and after every change. |
+| `play --game <g> --script f.json [--out dir]` | Scripted playtest, deterministic and faster than real time (see below). Prints passed/failed checks and saves shots. |
 | `eval --game <g> "<js>"` | Runs JS in the page; `window.engine` is the debug API. Returns JSON. |
 | `task new --game <g> "<title>"` | Creates `games/<g>/tasks/NNN-slug/` from the template. |
 | `context-hook` | Claude Code hook that reports context usage (configured in `.claude/settings.json`). |
@@ -52,12 +53,31 @@ node cli/motor.mjs eval --game sandbox "(() => { const E = window.engine; E.paus
 
 `games/sandbox/walk-test.js` is a small rig (deck, steps, wall, button) for checking these features; `games/sandbox/audio-test.js` adds wind, a positional water loop (blue ball), a creaky post (E) and footsteps (wood on the deck).
 
+## Playtests (`motor play`)
+
+A script is a JSON array (or a `.js` module exporting one) of steps run in order with the real frame loop:
+
+| Step | Does |
+|---|---|
+| `{ "do": "hold", "code": "KeyW" \| ["KeyW","ShiftLeft"], "seconds": 2 }` | Holds keys while time passes |
+| `{ "do": "tap", "code": "KeyE" }` | Presses and releases (fires key handlers: interaction, UI, game keys) |
+| `{ "do": "look", "dx": 200, "dy": 0 }` | Mouse look |
+| `{ "do": "click", "x": 0.5, "y": 0.5, "button": 0 }` | Click at a screen fraction |
+| `{ "do": "wait", "seconds": 1 }` | Lets time pass |
+| `{ "do": "run", "js": "..." }` | Any JS (`engine`, `scene`, `world`, `ctx` to keep values, `step(seconds)`, `log(...)`) |
+| `{ "do": "assert", "label": "...", "js": "expression" }` | Check; recorded as passed or failed |
+| `{ "do": "until", "js": "expression", "timeout": 30, "every": 0.2 }` | Advances time until true (fails on timeout) |
+| `{ "do": "shot", "name": "after-chop" }` | Screenshot into the out folder |
+
+Keep playtests next to the game (`games/<g>/playtests/*.json`). A whole loop (gather, craft, survive a night, reach an ending) can be checked in seconds. Example: `games/sandbox/playtests/smoke.json`.
+
 ## How to verify your work
 
 1. Assets: `view` and look at the image yourself. Check silhouette, proportions, scale against the 1.8 m player, texture scale, seams, floating or sunken parts, the underside.
 2. Scenes: at least 3 `shot`s: the player start, one far establishing view, one close-up at eye level (y about 1.7 above the ground, use `eval "window.engine.heightAt(x,z)"`). Plus one at a different `--time` when light matters.
 3. Performance: `profile` at `--q medium`, before and after your change. Report GPU ms (and the pass that changed), draws, triangles and load time. See `agents/knowledge/performance.md`.
 4. Determinism: building twice with the same params must give the same triangle count.
-5. Errors: every command prints console errors; there must be none.
+5. Mechanics: a `play` script that drives the mechanic and asserts its result; keep it in `games/<g>/playtests/`.
+6. Errors: every command prints console errors; there must be none.
 
 Images cost context. Look at the ones that decide something, and pass paths (not images) to whoever reviews next.

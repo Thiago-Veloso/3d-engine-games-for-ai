@@ -7,13 +7,14 @@ Format: `- [ ] <date> <game> <what is needed, in one line> (why: <what it unbloc
 ## Open
 
 - [ ] 2026-11-23 homestead Procedural sounds after the audio system lands: axe hit on wood, tree creak and fall, pickup, logs stacked, fire crackle loop, wind on open grassland, footsteps on grass/dirt/wood (why: the gathering loop; homestead task 005 B3). Game-specific ones can live in the game if the engine gives a recipe API.
-- [ ] 2026-11-23 homestead `motor play` scripted playtest (inputs over time, assertions, screenshots) (why: reviewers and the gameplay programmer verify a 30-minute loop and both endings without a person; homestead tasks 005 to 007).
 
 
 ## In progress
 
 
 ## Done
+
+- [x] 2026-11-23 homestead Scripted playtests → `node cli/motor.mjs play --game <g> --script games/<g>/playtests/x.json` (docs/tools.md, Playtests).
 
 - [x] 2026-11-23 homestead Smooth environment changes → `scene.transition(env, seconds)`, `scene.envKeyframes([{ day?, hour, env }])` (docs/scene.md, Environment).
 - [x] 2026-11-23 homestead Object state changes → `scene.setAsset(entity, nameOrAsset, params)` (docs/scene.md).

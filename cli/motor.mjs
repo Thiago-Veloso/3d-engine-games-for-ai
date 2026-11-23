@@ -8,6 +8,7 @@ import { startServer } from './lib/server.mjs';
 import { launch } from './lib/chrome.mjs';
 import { contextHook } from './lib/context-hook.mjs';
 import { newTask } from './lib/tasks.mjs';
+import { RUNNER } from './lib/play.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [cmd, ...rest] = process.argv.slice(2);
@@ -27,6 +28,8 @@ const HELP = `motor <command> [options]
   stats --game <g> [--cam ...] [--seconds 3] Performance numbers as JSON
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, foliage, grass, bloom), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
+  play --game <g> --script f.json|f.js     Scripted playtest: hold/tap keys, look, click, wait, run JS, assert, until, shot
+       [--out dir] [--q low] [--stop-on-error]
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
@@ -118,6 +121,22 @@ const commands = {
         hint: costly && costly[1] > 0 ? `biggest cost: ${costly[0]} (${costly[1]} ms of ${r.gpuMs}); see top for what fills it` : undefined, rawPassTimes: passes };
       if (args.out) fs.writeFileSync(outPath(args.out, 'profile.json'), JSON.stringify(out, null, 2));
       console.log(JSON.stringify(out, null, 2));
+    });
+  },
+  play: async () => {
+    const game = need('game'), file = need('script');
+    const text = fs.readFileSync(path.resolve(file), 'utf8');
+    const steps = file.endsWith('.json') ? JSON.parse(text) : (await import(path.resolve(file))).default;
+    const outDir = path.resolve(args.out || path.join(ROOT, 'out', 'play-' + game));
+    fs.mkdirSync(outDir, { recursive: true });
+    await withPage(gameUrl(game), sizeOf(), async (page) => {
+      await readyPage(page);
+      await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
+      const report = await page.evaluate(`(${RUNNER})(${JSON.stringify(steps)}, ${JSON.stringify({ fps: Number(args.fps || 60), stopOnError: !!args['stop-on-error'] })})`, { timeout: 1800000 });
+      const shots = report.shots.map((sh) => { const f = path.join(outDir, sh.name.replace(/[^a-z0-9_-]/gi, '_') + '.png'); fs.writeFileSync(f, Buffer.from(sh.data.split(',')[1], 'base64')); return path.relative(process.cwd(), f); });
+      const out = { game, ok: report.failed.length === 0 && !report.error, steps: report.steps, gameSeconds: report.time, passed: report.passed.length, failed: report.failed, shots, logs: report.logs.slice(-30), error: report.error };
+      console.log(JSON.stringify(out, null, 2));
+      if (!out.ok) process.exitCode = 1;
     });
   },
   eval: async () => {

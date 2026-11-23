@@ -32,7 +32,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Audio | Music, sound files, reverb zones, occlusion by walls | ⬜ | all |
 | UI | HUD, prompts, dialogue and story text, menus, inventory screen | ✅ | all |
 | Input | Action mapping, gamepad, touch | 🟡 (keyboard and mouse) | all |
-| Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ⬜ | gameplay, reviewer |
+| Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ✅ | gameplay, reviewer |
 | Tools | Persistent texture cache, progressive textures | ✅ |
 | Tools | `motor profile`: cost per feature, top materials, budget | ✅ |
 | Rendering | Automatic LOD for repeated meshes (vertex clustering) | ⬜ | everyone (load time) |
