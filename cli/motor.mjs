@@ -91,7 +91,7 @@ const commands = {
       // differential cost: turn one feature off, see how much the frame gets cheaper (robust on tile-based GPUs)
       const gpu = () => page.evaluate('window.engine.engine.renderer.stats.gpuMs');
       const base = await gpu(), cost = {};
-      for (const f of ['shadows', 'reflection', 'water', 'foliage', 'grass', 'bloom']) {
+      for (const f of ['shadows', 'reflection', 'water', 'foliage', 'grass', 'particles', 'bloom']) {
         await page.evaluate(`window.engine.engine.renderer.skip = new Set(['${f}'])`);
         await sleep(1500);
         cost[f] = Math.max(0, Math.round((base - (await gpu())) * 100) / 100);

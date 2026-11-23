@@ -6,6 +6,8 @@ import { MESH_WGSL, TERRAIN_WGSL, SHADOW_WGSL } from './shaders/mesh.js';
 import { SKY_DRAW_WGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
+import { PARTICLES_WGSL } from './shaders/particles.js';
+import { PARTICLES } from './particle-presets.js';
 import { Sky, sunDirection, sunColor } from './sky.js';
 import { toHalf } from '../gpu/gpu.js';
 
@@ -87,11 +89,14 @@ export class Renderer {
     this.shadowPL = d.createPipelineLayout({ bindGroupLayouts: [this.shadowLayout, this.matLayout] });
     this.waterPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.waterLayout] });
     this.skyPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout] });
+    this.particleLayout = d.createBindGroupLayout({ label: 'emitter', entries: [{ binding: 0, visibility: VF, buffer: { type: 'uniform' } }] });
+    this.particlePL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.particleLayout] });
     this.modules = {
       mesh: d.createShaderModule({ code: MESH_WGSL, label: 'mesh' }), terrain: d.createShaderModule({ code: TERRAIN_WGSL, label: 'terrain' }),
       shadow: d.createShaderModule({ code: SHADOW_WGSL, label: 'shadow' }), sky: d.createShaderModule({ code: SKY_DRAW_WGSL, label: 'sky' }),
       water: d.createShaderModule({ code: WATER_WGSL, label: 'water' }), down: d.createShaderModule({ code: BLOOM_DOWN_WGSL }),
       up: d.createShaderModule({ code: BLOOM_UP_WGSL }), tone: d.createShaderModule({ code: TONEMAP_WGSL }),
+      particles: d.createShaderModule({ code: PARTICLES_WGSL, label: 'particles' }),
     };
     for (const [name, mod] of Object.entries(this.modules)) {
       mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[shader ${name}] ${m.lineNum}:${m.linePos} ${m.message}`); });
@@ -437,6 +442,7 @@ export class Renderer {
     this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false), stats, null, 1, 'main');
     if (water && !this.skip.has('water')) this.drawWater(main, water, S, reflOn, stats);
     main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3);
+    if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
     main.end();
 
     // bloom
@@ -471,6 +477,49 @@ export class Renderer {
       }).catch(() => { this.tsBusy = false; });
     }
     Object.assign(this.stats, stats, { cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
+  }
+
+  /** Particle emitters from the world (`particles` component). Finished bursts are removed. */
+  drawParticles(pass, world, samples, stats) {
+    let bound = false;
+    for (const [id, pe] of world.query('particles')) {
+      const p = { ...(PARTICLES[pe.preset] || {}), ...pe };
+      const kind = p.kind === 'column' ? 1 : p.kind === 'burst' ? 2 : 0;
+      if (kind === 2) {
+        if (p.start === undefined) pe.start = p.start = this.time;
+        if (this.time - p.start > (p.life ?? 1)) { world.destroy(id); continue; }
+      }
+      if (p.enabled === false) continue;
+      if (!pe._gpu) {
+        const buf = this.gpu.uniform(96, 'emitter');
+        pe._gpu = { buf, bg: this.device.createBindGroup({ layout: this.particleLayout, entries: [{ binding: 0, resource: { buffer: buf } }] }) };
+      }
+      const count = Math.max(1, Math.round((p.count ?? 100) * (kind === 0 ? Math.min(1, this.q.density) : 1)));
+      const c = linearColor(p.color || '#ffffff'), pos = p.position || [0, 0, 0];
+      this.gpu.write(pe._gpu.buf, new Float32Array([
+        ...pos, kind, p.size ?? 0.05, p.life ?? 2, p.speed ?? 1, p.spread ?? 0.3,
+        ...c, p.opacity ?? 1, p.start ?? 0, count, p.gravity ?? 9.8, p.extent ?? 20,
+        p.wind ?? 0.5, p.emissive ?? 0, p.seed ?? id, p.growth ?? 1, p.stretch ?? 0, p.wobble ?? 0, p.upward ?? 1, 0]));
+      if (!bound) {
+        pass.setPipeline(this.particlePipeline(samples)); pass.setBindGroup(0, this.frameBindGroups.main); bound = true;
+      }
+      pass.setBindGroup(1, pe._gpu.bg);
+      pass.draw(6, count);
+      stats.draws++; stats.triangles += count * 2;
+    }
+  }
+  particlePipeline(samples) {
+    const key = `particles|${samples}`;
+    if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const pm = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
+    const p = this.device.createRenderPipeline({
+      label: key, layout: this.particlePL,
+      vertex: { module: this.modules.particles, entryPoint: 'vs' },
+      fragment: { module: this.modules.particles, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: pm, alpha: pm } }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, multisample: { count: samples },
+    });
+    this.pipelines.set(key, p); return p;
   }
 
   /** Timestamp writes for one render pass (per-pass GPU timing in stats.passes). */

@@ -9,7 +9,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Rendering | PBR, sun, sky, shadows, fog, water, bloom | ✅ | all |
 | Rendering | Local lights (point, spot), ambient volumes for interiors | ✅ (no local shadows yet) | interiors, night, torches, any indoor game |
 | Rendering | Night sky (moon, stars), day-night cycle over time | 🟡 (clock exists, nights fully dark) | survival, open world |
-| Rendering | Particles (fire, smoke, dust, rain, sparks, splashes) | ⬜ | almost all |
+| Rendering | Particles (fire, smoke, dust, rain, sparks, splashes) | ✅ | almost all |
 | Rendering | Ambient occlusion / interior ambient | ⬜ | interiors, cities |
 | Rendering | LOD and impostors for far objects | ⬜ | open world, forests |
 | World | Terrain, scatter, vegetation, water | ✅ | outdoor games |

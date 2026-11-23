@@ -83,6 +83,19 @@ scene.instances(asset, spots);
 
 Use a few variants of an asset (different seeds) and split the spots between them, so repetition is not visible. Keep big scatter independent of quality; only grass-like decoration uses `scene.density`.
 
+## Particles
+
+Stateless GPU particles (no per-particle CPU cost). Start from a preset and override any field:
+
+```js
+scene.world.create({ particles: { preset: 'snow', count: 3000 } });                         // around the camera
+const smoke = scene.world.create({ particles: { preset: 'smoke', position: [x, y, z] } });  // chimney
+scene.world.create({ particles: { preset: 'chips', position: hitPoint } });                 // one-shot burst, removes itself
+scene.world.get(smoke, 'particles').enabled = false;                                        // turn off; world.destroy(id) removes
+```
+
+Presets: `snow`, `rain`, `dust`, `fireflies`, `leaves` (area: follow the camera), `smoke`, `steam`, `fire` (column at `position`), `chips`, `sparks`, `splash` (burst). Fields: `kind` ('area' | 'column' | 'burst'), `position`, `count`, `size`, `life`, `speed`, `spread`, `color`, `opacity`, `gravity`, `extent` (area size), `wind` (how much wind moves them), `emissive` (0 lit, 1 glows), `growth` (size at end of life), `stretch` (streaks, for rain), `wobble`, `upward` (burst direction), `seed`. Area counts scale down at low quality. Pair fire with a `scene.light` (flicker) for light on the surroundings. Cost: `motor profile` shows it under `particles` when you disable them.
+
 ## Changing the world at runtime
 
 ```js
