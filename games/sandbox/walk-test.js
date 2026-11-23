@@ -6,11 +6,11 @@ export async function addWalkTest(scene, kit) {
   const rig = await scene.build((p, k) => {
     const deck = k.box(4, 0.9, 5, { radius: 0.03, base: true });
     const steps = [];
-    const cols = [{ type: 'box', size: [4, 0.9, 5], walkable: true, name: 'deck' }];
+    const cols = [{ type: 'box', size: [4, 0.9, 5], walkable: true, name: 'deck', surface: 'wood' }];
     for (let i = 0; i < 4; i++) {
       const top = 0.18 * (i + 1), z = 2.5 + 0.15 + 0.3 * (3 - i);
       steps.push(k.box(1.6, top, 0.3, { radius: 0.02, base: true }).translate(0, 0, z));
-      cols.push({ type: 'box', size: [1.6, top, 0.3], center: [0, 0, z], walkable: true, name: 'step' + (i + 1) });
+      cols.push({ type: 'box', size: [1.6, top, 0.3], center: [0, 0, z], walkable: true, name: 'step' + (i + 1), surface: 'wood' });
     }
     const wall = k.box(3, 2.2, 0.2, { radius: 0.02, base: true }).translate(-0.5, 0.9, -1.5);
     cols.push({ type: 'box', size: [3, 2.2, 0.2], center: [-0.5, 0.9, -1.5], name: 'wall' });

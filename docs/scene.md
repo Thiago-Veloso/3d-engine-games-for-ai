@@ -27,6 +27,9 @@ export async function setup(scene, kit) {
 | `player({ position: [x, z], yaw, mode })` | Start point. `mode`: `'walk'` (gravity, collisions) or `'fly'`. |
 | `camera({ position, target \| yaw, pitch })` | Sets the camera directly. |
 | `system(fn, order)` | Per-frame logic `fn(world, dt, time)`. See gameplay below. |
+| `sound(name, { position \| entity, offset, volume, ... })` | A sound in the scene: ambient loop, or positional source. See Sound below. |
+| `footsteps({ surfaces, terrain, stride, volume })` | Footstep sounds by what the player stands on. See Sound below. |
+| `scene.audio` | The audio system: `play(name, opts)` one-shots, `volume`, `muted`, `define`, `preload`. |
 | `scene.density` | Quality multiplier (0.35 low … 1.5 ultra). Use it only for small decorative scatter (grass, pebbles, flowers). Never for trees, rocks or anything the player can bump into: the world must be the same on every machine. |
 | `scene.world` | The ECS world (advanced). |
 
@@ -137,7 +140,7 @@ Systems run every frame: `scene.system((world, dt, time) => { ... })`. Component
 
 ## Walking and interaction
 
-The player (walk mode) stands on the terrain and on the top of `walkable` colliders (assets.md, Colliders), walks up rises of up to 0.35 m (`scene.engine.player.stepHeight`), sticks to stairs going down, falls off edges and is blocked by every other collider. Add placed assets before `scene.player()` or after: the start is re-settled on the highest floor once `setup` returns. `scene.engine.player.ground` is the collider the player stands on (null on terrain); use its `name` for footstep sounds.
+The player (walk mode) stands on the terrain and on the top of `walkable` colliders (assets.md, Colliders), walks up rises of up to 0.35 m (`scene.engine.player.stepHeight`), sticks to stairs going down, falls off edges and is blocked by every other collider. Add placed assets before `scene.player()` or after: the start is re-settled on the highest floor once `setup` returns. `scene.engine.player.ground` is the collider the player stands on (null on terrain); `scene.footsteps` (Sound below) uses its `surface`.
 
 Interaction: each frame, in walk mode, the engine picks the interactable the camera looks at (the view ray passes within `radius` of its point), within `reach` meters of the eye and not hidden behind a box collider. It shows that item's `hint` under the screen center and calls `onInteract(item, engine)` when the player presses E or clicks (while the mouse is captured). The hint is a page overlay, so it does not appear in `motor shot` images; check it with `window.engine.interaction()`.
 
@@ -161,6 +164,48 @@ scene.interactable({
 ```
 
 Returned item: change `hint`, `enabled`, `reach`, `radius`, `position` at any time; `remove()` unregisters it. The key is `scene.engine.interaction.key` (default `'KeyE'`; in fly mode E still moves up and nothing is focused).
+
+## Sound
+
+All sounds are procedural recipes (no files): the engine synthesizes them once into buffers, like texture recipes. Sound starts on the player's first click or key press (browsers block it before); until then nothing is created, so headless renders and the CLI are silent and free of warnings. `M` mutes, `?mute=1` starts muted.
+
+```js
+scene.sound('wind-trees', { volume: 0.4 });                                   // ambient loop: no position, stereo, everywhere
+scene.sound('lake-lapping', { position: [30, 0.2, -8], refDistance: 3, maxDistance: 35 });   // positional loop
+const creak = scene.sound('door-creak-open', { entity: doorId, offset: [0.4, 1, 0] });       // follows the door
+creak.play();                                                                // in onInteract (restarts if playing)
+scene.audio.play('door-creak-close', { entity: doorId, offset: [0.4, 1, 0] });              // fire-and-forget one-shot
+scene.footsteps({ surfaces: { wood: 'step-wood' }, terrain: 'step-grass' });  // colliders with surface: 'wood' sound like wood
+scene.audio.volume = 0.8;                                                     // master volume 0..1
+```
+
+Options of `sound` and `audio.play`: `volume` (0..1), `rate` (playback speed, also pitch), `loop` (default: the recipe's), `playing` (loops default true), `position` or `entity` + `offset` (local space; follows its transform) to make it positional, `refDistance` (full volume within, default 2 m), `maxDistance` (silent beyond, default 40 m; loops farther away stop and resume in step), `rolloff` (1 = inverse distance), `params` (recipe params, e.g. `{ seed: 3, variant: 1 }`). The handle has `play()`, `stop(fade)`, `remove()` and live fields `volume`, `rate`, `position`, `playing`; read `distance` and `level`. Positional sounds fade with distance and pan with the camera's direction (soft stereo, a little quieter behind).
+
+Built-in recipes (params in parentheses; every recipe also takes `seed`, `variant`, `stereo`):
+
+| Recipe | Kind | Sound |
+|---|---|---|
+| `lake-lapping` | loop 12 s | small waves on a shore, low water bed, bubbles (`activity`, `bed`, `bubbles`) |
+| `wind-trees` | loop 16 s | gusting wind with leaf rustle (`gusts`, `leaves`) |
+| `birds` | loop 20 s | sparse chirps, trills and two-note whistles (`density`) |
+| `door-creak-open` | 1.7 s | latch click, then a wooden hinge creak (`seconds`, `pitch`) |
+| `door-creak-close` | 1.35 s | short creak, thump on the frame, latch click (`seconds`, `pitch`) |
+| `step-wood` | 0.35 s | heel and toe on hollow boards (`pitch`; `variant` 0..3 for takes) |
+| `step-grass` | 0.32 s | soft crunch and rustle (`pitch`, `variant`) |
+
+Footsteps: `scene.footsteps({ surfaces: { wood: 'step-wood', stone: 'step-wood' }, terrain: 'step-grass', other: 'step-wood', stride: 1.8, volume: 0.35 })`. A step plays every `stride` meters walked on the ground (1.35x when running) and on landing; the recipe comes from the `surface` (or `name`) of the collider the player stands on (assets.md, Colliders), `terrain` on the ground, `other` on colliders with no match. `sound: (ground, x, z) => name` decides it yourself. Takes rotate through `variant` 0..3 with a slight pitch change. `scene.footsteps(false)` turns them off.
+
+Custom recipe (runs on the main thread; built-ins render in a worker):
+
+```js
+scene.audio.define('bell', { level: { peak: 0.7 }, defaults: { pitch: 1 }, render(p, rng, dsp) {
+  const out = new Float32Array(dsp.sec(2));                       // dsp: SR, sec, biquad, white, pink, brown, slow, tone, bubble, loopify
+  for (let i = 0; i < out.length; i++) out[i] = Math.sin(2 * Math.PI * 660 * p.pitch * i / dsp.SR) * Math.exp(-i / dsp.sec(0.5));
+  return out;                                                      // loops: { loop: true } and return dsp.loopify(buf, n, x)
+} });
+```
+
+`scene.audio.preload('door-creak-close')` renders a one-shot ahead of its first play (built-ins and footsteps used by the scene are preloaded automatically when sound starts). Check audio headless with the debug API (tools.md): `audio()`, `audioInspect()`, `audioMeasure()`.
 
 ## Performance budget (medium quality, a laptop GPU)
 

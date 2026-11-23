@@ -2,7 +2,7 @@
 
 ## Frame
 
-`engine/engine.js` owns the loop: `world.update(dt)` (systems), `player.update`, `interaction.update` (focus and hint), `renderer.render(world, camera, env)`, HUD. Colliders are flat world records in `engine.colliders` (`{ type, x, z, hx, hz | radius, yaw, bottom, top, walkable, enabled, name }`); `scene/player.js` resolves floors (terrain + walkable tops reachable within `stepHeight`) and pushes out of walls on XZ; `scene/interaction.js` does the view-ray focus with a box-collider occlusion test. `engine/debug/api.js` is `window.engine`, the stable contract the CLI and agents use: extend it, never break it.
+`engine/engine.js` owns the loop: `world.update(dt)` (systems), `player.update`, `interaction.update` (focus and hint), `audio.update` (footsteps, voice gains and pans), `renderer.render(world, camera, env)`, HUD. Colliders are flat world records in `engine.colliders` (`{ type, x, z, hx, hz | radius, yaw, bottom, top, walkable, enabled, name }`); `scene/player.js` resolves floors (terrain + walkable tops reachable within `stepHeight`) and pushes out of walls on XZ; `scene/interaction.js` does the view-ray focus with a box-collider occlusion test. `engine/debug/api.js` is `window.engine`, the stable contract the CLI and agents use: extend it, never break it.
 
 `engine/render/renderer.js` per frame:
 1. Rebuild static batches when `world.version` changed: every `model` (static) and `instances` entity is grouped by (mesh, material) and by 24 m world cells; all matrices go into one storage buffer. Dynamic models (`static: false`) are appended every frame.
@@ -13,6 +13,10 @@
 6. Bloom (6-level down/up chain), then tone map (ACES, grading, vignette, dithering) to the canvas.
 
 Culling: cell bounding spheres against frustum planes (main, reflection, each cascade); `maxDistance` per material.
+
+## Audio
+
+`engine/audio/audio.js` (`engine.audio`): voices are plain records; the AudioContext is created on the first gesture. Chain per voice: AudioBufferSource -> Gain (volume x `attenuation(distance)`) -> StereoPanner (`spatial()`: pan from camera yaw) -> master Gain -> limiter -> destination (+ analyser). No PannerNode/listener: distance and pan are computed in JS so live play, `audioMeasure` and the reported `level` agree. Positional loops beyond `maxDistance` stop and restart at their virtual playhead. `synth.js` holds the pure DSP and recipes (32 kHz Float32Arrays); built-ins render in `synth-worker.js`, one-shots render on the main thread if not preloaded.
 
 ## Shaders
 
@@ -27,4 +31,4 @@ Vertex format (48 bytes): position 3f, normal 3f, uv 2f, color 4f (rgb tint, a =
 3. New per-frame logic: a system (`world.addSystem`). New render effect: a pass in `render()` and a quality flag in `QUALITY`.
 4. Verify on `games/sandbox` (materials) and `games/lakeside` (full scene) with `shot` and `stats` before and after; report the GPU ms difference.
 
-Planned next (build when a game asks): skeletal animation (skin + clips + blend tree as a system and a vertex path), physics (rigid bodies, ceilings and sloped colliders; the character controller has floors, steps and walls), audio (WebAudio positional), in-game UI layer, LOD meshes, SSAO, glTF import for externally made assets.
+Planned next (build when a game asks): skeletal animation (skin + clips + blend tree as a system and a vertex path), physics (rigid bodies, ceilings and sloped colliders; the character controller has floors, steps and walls), music and sound files, reverb zones, in-game UI layer, LOD meshes, SSAO, glTF import for externally made assets.

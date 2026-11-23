@@ -14,9 +14,9 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | `task new --game <g> "<title>"` | Creates `games/<g>/tasks/NNN-slug/` from the template. |
 | `context-hook` | Claude Code hook that reports context usage (configured in `.claude/settings.json`). |
 
-URL parameters of `index.html`: `game`, `q`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`.
+URL parameters of `index.html`: `game`, `q`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`, `mute=1`.
 
-In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles fly (Q/E down/up), `[` `]` change the time of day, 1-4 quality, H hides the stats.
+In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles fly (Q/E down/up), `[` `]` change the time of day, 1-4 quality, H hides the stats, M mutes. Sound starts with the first click or key press.
 
 ## Debug API (`window.engine`)
 
@@ -34,6 +34,15 @@ Walking and interaction (scripted, headless):
 | `interact()` | Uses the focused item (like E); its id or null. |
 | `colliders()` | Every world collider (type, name, walkable, enabled, extents). |
 
+Audio (no sound device or gesture needed for the checks; `simulate` also runs footsteps):
+
+| Call | Returns |
+|---|---|
+| `audio()` | `{ available, unlocked, state ('locked' before the first gesture), volume, muted, outputDb (live master level), voices: [{ name, loop, playing, positional, active, distance, pan, level }], samples, events, recipes }`. `events` are the recent plays `{ t, sound, kind, played, surface }`, logged even while locked, so footstep tests work headless. |
+| `audioInspect(name, params, step)` | Levels of a recipe: `{ seconds, peak, rmsDb, zeroCrossHz, loopSeam, envelopeDb[] }` (RMS per `step` s, default 0.1). |
+| `await audioMeasure({ sound, params, source: [x,y,z], listener: { position, yaw }, maxDistance })` | Offline render through the live chain: `{ distance, gain, pan, leftDb, rightDb, balance }`. |
+| `audioUnlock()` | Starts audio as a click would. Without a real gesture Chrome may refuse; dispatch a CDP `Input.dispatchMouseEvent` click instead. |
+
 Pause first (`pause(true)`) so the live loop does not move the player between calls. Example walk test:
 
 ```sh
@@ -41,7 +50,7 @@ node cli/motor.mjs eval --game sandbox "(() => { const E = window.engine; E.paus
   E.placePlayer(14, 19.5, { yaw: 0 }); return E.simulate({ seconds: 1.6, keys: ['KeyW'], every: 0.4 }); })()"
 ```
 
-`games/sandbox/walk-test.js` is a small rig (deck, steps, wall, button) for checking these features.
+`games/sandbox/walk-test.js` is a small rig (deck, steps, wall, button) for checking these features; `games/sandbox/audio-test.js` adds wind, a positional water loop (blue ball), a creaky post (E) and footsteps (wood on the deck).
 
 ## How to verify your work
 

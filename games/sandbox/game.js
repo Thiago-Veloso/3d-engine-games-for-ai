@@ -1,6 +1,7 @@
 // Sandbox: material and lighting test scene. Not a game; used to check the renderer.
 import { addWalkTest } from './walk-test.js';
 import { addLightTest } from './light-test.js';
+import { addAudioTest } from './audio-test.js';
 
 export async function setup(scene, kit) {
   scene.environment({ time: 16.5, clouds: 0.4, fog: { density: 0.004, heightFalloff: 0.08 } });
@@ -38,6 +39,7 @@ export async function setup(scene, kit) {
 
   await addWalkTest(scene, kit);
   await addLightTest(scene, kit);
+  await addAudioTest(scene, kit);
 
   scene.player({ position: [0, 6], yaw: 0 });
 }

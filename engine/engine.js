@@ -7,6 +7,7 @@ import { TexturePool } from './assets/textures.js';
 import { AssetLibrary, kit } from './assets/library.js';
 import { Camera, Input, Player } from './scene/player.js';
 import { Interaction } from './scene/interaction.js';
+import { AudioSystem } from './audio/audio.js';
 import { UI } from './ui/ui.js';
 import { Events, Inventory, Stats, Clock, Objectives, SaveGame } from './gameplay/gameplay.js';
 import { Hud } from './debug/hud.js';
@@ -42,6 +43,8 @@ export class Engine {
     this.input.onKey = (ev) => this.onKey(ev);
     this.player = new Player(this);
     this.interaction = new Interaction(this);
+    this.audio = new AudioSystem(this); // silent until the first click or key press
+    if (params.get('mute') === '1') this.audio.muted = true;
     this.events = new Events();
     canvas.addEventListener('mousedown', (ev) => { if (ev.button === 0 && document.pointerLockElement === canvas) this.interaction.trigger(); });
     this.colliders = [];
@@ -87,6 +90,7 @@ export class Engine {
     if (ev.code === this.interaction.key && !ev.repeat && this.player.mode === 'walk') this.interaction.trigger();
     if (ev.code === 'KeyF') { this.player.mode = this.player.mode === 'fly' ? 'walk' : 'fly'; this.player.vel = [0, 0, 0]; }
     if (ev.code === 'KeyH') this.hud.toggle();
+    if (ev.code === 'KeyM') this.audio.muted = !this.audio.muted;
     if (ev.code === 'BracketRight') this.env.time = (this.env.time ?? 12) + 0.25;
     if (ev.code === 'BracketLeft') this.env.time = (this.env.time ?? 12) - 0.25;
     if (ev.code === 'Digit1') this.renderer.setQuality('low');
@@ -111,6 +115,7 @@ export class Engine {
     if (this.stats && !this.ui?.open) this.stats.update(dt);
     if (this.objectives) this.objectives.update();
     this.interaction.update();
+    this.audio.update(dt);
     this.renderer.render(this.world, this.camera, this.env, this.canvas, dt);
     this.frames++;
     this.fps = this.fps ? this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05 : 60;
@@ -240,6 +245,7 @@ export class SceneAPI {
     if (!rec) return [];
     if (c.walkable) rec.walkable = true;
     if (c.name) rec.name = c.name;
+    if (c.surface) rec.surface = c.surface;
     rec.enabled = true;
     this.engine.colliders.push(rec);
     return [rec];
@@ -254,6 +260,16 @@ export class SceneAPI {
    * size, m), reach (max distance from the eye, m), hint (text shown while looked at), onInteract(it, engine), enabled.
    */
   interactable(opts) { return this.engine.interaction.add(opts); }
+  /** The audio system (engine/audio/audio.js): volume, muted, play(name, opts), define(name, recipe), footsteps(opts). */
+  get audio() { return this.engine.audio; }
+  /**
+   * A sound in the scene: an ambient loop (no position), or a positional source at `position` or on an `entity`
+   * (+ `offset`). opts: volume, rate, loop, playing, refDistance, maxDistance, rolloff, params. Returns a handle with
+   * play(), stop(fade), remove(). Silent until the player's first click or key press. See docs/scene.md "Sound".
+   */
+  sound(name, opts) { return this.engine.audio.add(name, opts); }
+  /** Footstep sounds by surface: { surfaces: { wood: 'step-wood' }, terrain: 'step-grass', stride, volume }. */
+  footsteps(opts) { return this.engine.audio.footsteps(opts); }
   /** Adds a terrain built with kit.terrain(): renders its chunks, enables walking on it and water depth. */
   async terrain(t, material) {
     const asset = this.engine.assets.fromParts({ parts: t.chunks.map((mesh) => ({ mesh, material })) }, 'terrain');

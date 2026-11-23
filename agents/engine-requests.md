@@ -9,9 +9,10 @@ Format: `- [ ] <date> <game> <what is needed, in one line> (why: <what it unbloc
 
 ## In progress
 
-- lakeside B3 (engine-developer, running): audio.
 
 ## Done
+
+- [x] 2026-11-23 lakeside Audio → `scene.sound(name, { position | entity })` ambient or positional loops, `scene.audio.play` one-shots, `scene.footsteps` by collider `surface`, procedural recipes (water, wind, birds, door creaks, steps) and `scene.audio.define` for game-specific sounds (docs/scene.md, Sound).
 
 - [x] 2026-11-23 survival Game UI and gameplay kit → `scene.ui` (bars, toasts, objective, dialogue, menu, inventory panel, fade), `scene.inventory`, `scene.stats`, `scene.clock`, `scene.objectives`, `scene.save`, `scene.events` (docs/gameplay.md).
 

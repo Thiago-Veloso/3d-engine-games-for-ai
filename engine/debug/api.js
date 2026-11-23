@@ -119,6 +119,7 @@ export function installDebugApi(e) {
         e.world.update(dt, e.renderer.time);
         e.player.update(dt, input);
         e.interaction.update();
+        e.audio?.update(dt);
       }
       if (interact) fired = e.interaction.trigger();
       return { ...api.player(), focused: api.interaction().focused, ...(interact ? { fired } : {}), ...(every ? { trace } : {}) };
@@ -131,6 +132,14 @@ export function installDebugApi(e) {
     },
     /** Uses the focused interactable as if E were pressed. Returns its id or null. */
     interact() { e.interaction.update(); return e.interaction.trigger(); },
+    /** Audio state: { available, unlocked, state, volume, muted, outputDb, voices, samples, events (recent plays), recipes }. */
+    audio() { return e.audio ? e.audio.info() : null; },
+    /** Starts audio as a click would (headless Chrome may refuse without a real gesture and log a warning). */
+    audioUnlock() { return e.audio.unlock(); },
+    /** Levels of a sound recipe: { seconds, peak, rmsDb, zeroCrossHz, loopSeam, envelopeDb[] } (no audio device needed). */
+    audioInspect(name, params, step) { return e.audio.inspect(name, params, step); },
+    /** Offline render through the live chain: await audioMeasure({ sound, source: [x,y,z], listener: { position, yaw } }) -> { gain, leftDb, rightDb, balance }. */
+    audioMeasure(opts) { return e.audio.measure(opts); },
     /** World colliders: [{ type, name, walkable, enabled, x, z, bottom, top, ... }]. */
     colliders() { return e.colliders.map((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v]))); },
   };
