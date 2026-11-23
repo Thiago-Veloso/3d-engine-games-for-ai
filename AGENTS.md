@@ -93,6 +93,7 @@ Prefer a new session over compacting: the memory files are the source of truth, 
 
 ## Working with the person
 
+- If the person says you decide (or does not answer), stop asking: make the call, record it with its reason in `memory/decisions.md`, tell them in one line, and keep going. Never leave work blocked waiting for an answer.
 - Before a large batch, say what will be done and roughly how many agents it takes. Agents run on the person's own plan and tokens.
 - Checkpoints where you stop for approval: the look of the first blockout, each new asset family, the lighting mood, each mechanic, anything costly to redo.
 - When the person shows you an image or says "look at this", look at it and give a real opinion.
