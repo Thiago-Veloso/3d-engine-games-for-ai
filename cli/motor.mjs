@@ -21,6 +21,7 @@ const HELP = `motor <command> [options]
   shot --game <g> [--out f.png]            Render a screenshot of a game
        [--cam x,y,z] [--look x,y,z]        Camera position and target (or --cam x,y,z,yaw,pitch)
        [--time 17.5] [--q low|medium|high|ultra] [--size 1280x720] [--env '{json}']
+       [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
   view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count)
        [--params '{json}'] [--out f.png]
   stats --game <g> [--cam ...] [--seconds 3] Performance numbers as JSON
@@ -52,6 +53,7 @@ const commands = {
     await withPage(gameUrl(game), sizeOf(), async (page) => {
       const info = await readyPage(page);
       if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
+      if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
       await page.evaluate('window.engine.idle(6)');
       const png = await page.evaluate('window.engine.screenshot()');
       fs.writeFileSync(out, Buffer.from(png.split(',')[1], 'base64'));

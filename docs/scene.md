@@ -51,6 +51,28 @@ scene.environment({
 
 Golden hour is about `time` 16 to 17.5 with `haze` 1.2 to 1.5 and `warmth` 0.4 to 0.6. Very low sun (time above 17.5) puts hills in shadow; check the foreground.
 
+Optional sky and sun (space, caves, indoor or abstract games):
+
+```js
+scene.environment({ background: '#05060a', sun: false, sky: { ambient: 0.1, reflections: 0.2 }, fog: { density: 0 } });
+```
+
+## Post effects (the game's own look)
+
+Applied after tone mapping, in order. Use a preset or write the body of `effect(color, uv)` in WGSL; change `params` any frame:
+
+```js
+const fx = scene.engine.renderer.setEffects([
+  { name: 'health', preset: 'tint', params: [1, 0.3, 0.3, 0] },            // a = amount: drive it from health
+  { name: 'hurt', preset: 'vignette', params: [0.5, 0, 0, 0] },
+  { name: 'scan', code: 'let l = 0.92 + 0.08 * sin(uv.y * P.t.z * 1.5); return vec4f(color.rgb * l, 1.0);' },
+]);
+fx[0].params[3] = 1 - health / 100;   // live update
+fx[2].enabled = false;
+```
+
+Presets: `tint`, `desaturate`, `vignette`, `wobble`, `pixelate`, `posterize`, `aberration` (params in `engine/render/shaders/effects.js`). In custom code: `color`, `uv`, `sampleSrc(uv)`, `luma(rgb)`, `P.v[0..3]` (your 16 floats), `P.t` (time, width, height). Each effect is one full-screen pass (about 0.2 ms at 1080p on a laptop); keep the list short.
+
 ## Local lights and interiors
 
 ```js

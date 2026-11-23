@@ -6,7 +6,7 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 |---|---|
 | `serve --port 8080` | For a human to play: open `http://localhost:8080/?game=<g>`. |
 | `doctor` | Checks that headless Chrome can render with WebGPU. Run it first if anything fails. |
-| `shot --game <g> [--cam x,y,z] [--look x,y,z] [--time h] [--q low\|medium\|high\|ultra] [--size WxH] [--env '{json}'] [--out f.png]` | Screenshot of the game. Without `--cam` it uses the player start. Prints performance as JSON. |
+| `shot --game <g> [--cam x,y,z] [--look x,y,z] [--time h] [--q low\|medium\|high\|ultra] [--size WxH] [--env '{json}'] [--before '<js>'] [--out f.png]` | Screenshot of the game. `--before` runs JS first (`engine`, `scene` in scope) to set up a state, a UI, an effect. Without `--cam` it uses the player start. Prints performance as JSON. |
 | `view --game <g> --asset <name> [--params '{json}'] [--out f.png]` | Contact sheet of one asset: 4 views in one image, with triangle count and size. |
 | `stats --game <g> [--cam ...] [--seconds 3]` | fps, GPU ms, draws, triangles, instances. |
 | `profile --game <g> [--cam ...] [--q medium] [--out f.json]` | total GPU ms, `cost` = how many ms each feature takes (measured by turning shadows, reflection, water, foliage, grass and bloom off one at a time), the 12 materials with most triangles per pass, load time, and a budget check (`ok` or what is over). Use it before and after every change. |

@@ -7,6 +7,7 @@ import { SKY_DRAW_WGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
+import { effectWGSL, EFFECTS } from './shaders/effects.js';
 import { PARTICLES } from './particle-presets.js';
 import { Sky, sunDirection, sunColor } from './sky.js';
 import { toHalf } from '../gpu/gpu.js';
@@ -383,7 +384,7 @@ export class Renderer {
     const sunDir = sunDirection(env);
     const haze = env.haze ?? 1;
     this.sky.update(enc, sunDir, haze);
-    const sunCol = sunColor(sunDir, haze).map((x) => x * (env.sunIntensity ?? 1));
+    const sunCol = env.sun === false ? [0, 0, 0] : sunColor(sunDir, haze).map((x) => x * (env.sunIntensity ?? 1));
 
     // camera
     const aspect = this.w / this.h, fov = camera.fov || 60 * DEG, near = camera.near || 0.1;
@@ -436,12 +437,12 @@ export class Renderer {
     // main pass
     const S = this.q.msaa;
     const main = enc.beginRenderPass({ label: 'main',
-      colorAttachments: [{ view: this.color.createView(), resolveTarget: this.resolved.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] }],
+      colorAttachments: [{ view: this.color.createView(), resolveTarget: this.resolved.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
       depthStencilAttachment: { view: this.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
     main.setBindGroup(0, this.frameBindGroups.main);
     this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false), stats, null, 1, 'main');
     if (water && !this.skip.has('water')) this.drawWater(main, water, S, reflOn, stats);
-    main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3);
+    if (!env.background) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
     if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
     main.end();
 
@@ -454,9 +455,21 @@ export class Renderer {
       env.contrast ?? 1.04, env.warmth ?? 0.3, this.time % 100, 0]));
     const toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
       { binding: 0, resource: this.resolved.createView() }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
-    const out = enc.beginRenderPass({ label: 'tonemap', colorAttachments: [{ view: this.gpu.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+    const effects = (this.effects || []).filter((fx) => fx.enabled !== false);
+    const screen = this.gpu.context.getCurrentTexture().createView();
+    const ldr = effects.length ? this.effectTargets() : null;
+    const out = enc.beginRenderPass({ label: 'tonemap', colorAttachments: [{ view: ldr ? ldr[0].view : screen, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
       timestampWrites: this.tsw('tonemap') });
-    out.setPipeline(this.postPipeline('tone', this.gpu.format)); out.setBindGroup(0, toneBG); out.draw(3); out.end();
+    out.setPipeline(this.postPipeline('tone', ldr ? 'rgba8unorm' : this.gpu.format)); out.setBindGroup(0, toneBG); out.draw(3); out.end();
+    effects.forEach((fx, i) => {
+      const last = i === effects.length - 1, src = ldr[i % 2], dst = last ? screen : ldr[(i + 1) % 2].view;
+      fx._buf = fx._buf || this.gpu.uniform(80, 'effect');
+      const v = new Float32Array(20); v.set((fx.params || []).slice(0, 16)); v.set([this.time, this.w, this.h, 0], 16);
+      this.gpu.write(fx._buf, v);
+      const bg = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src.view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: fx._buf } }] });
+      const pass = enc.beginRenderPass({ label: 'effect ' + (fx.name || i), colorAttachments: [{ view: dst, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], timestampWrites: this.tsw('effects') });
+      pass.setPipeline(this.effectPipeline(fx, last ? this.gpu.format : 'rgba8unorm')); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+    });
 
     const names = this.tsActive ? this.tsNames.slice() : [];
     if (names.length) { enc.resolveQuerySet(this.tsQuery, 0, names.length * 2, this.tsResolve, 0); enc.copyBufferToBuffer(this.tsResolve, 0, this.tsRead, 0, names.length * 16); }
@@ -477,6 +490,30 @@ export class Renderer {
       }).catch(() => { this.tsBusy = false; });
     }
     Object.assign(this.stats, stats, { cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
+  }
+
+  /**
+   * Game post effects, applied in order after tone mapping. Each: { name, code (body of effect()) or preset (EFFECTS key),
+   * params: up to 16 floats, enabled }. Change params any frame (health tint, underwater, hit flash).
+   */
+  setEffects(list) { this.effects = list; return list; }
+  effectTargets() {
+    if (this.fxTargets && this.fxTargets.w === this.w && this.fxTargets.h === this.h) return this.fxTargets.list;
+    const mk = () => { const t = this.device.createTexture({ size: [this.w, this.h], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); return { tex: t, view: t.createView() }; };
+    this.fxTargets?.list.forEach((x) => x.tex.destroy());
+    this.fxTargets = { w: this.w, h: this.h, list: [mk(), mk()] };
+    return this.fxTargets.list;
+  }
+  effectPipeline(fx, format) {
+    const code = fx.code || EFFECTS[fx.preset];
+    if (!code) throw new Error('effect needs code or a known preset: ' + Object.keys(EFFECTS).join(', '));
+    const key = 'fx|' + format + '|' + code;
+    if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const mod = this.device.createShaderModule({ code: effectWGSL(code), label: 'effect ' + (fx.name || fx.preset || '') });
+    mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[effect ${fx.name || fx.preset}] ${m.lineNum}:${m.linePos} ${m.message}`); });
+    const p = this.device.createRenderPipeline({ label: key.slice(0, 40), layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.postLayout] }),
+      vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
+    this.pipelines.set(key, p); return p;
   }
 
   /** Particle emitters from the world (`particles` component). Finished bursts are removed. */

@@ -43,8 +43,8 @@ The engine grows when a game needs something. This page shows what each kind of 
 | The player is always a first-person walker | Pluggable controllers: first person, third person follow/orbit, top-down/strategy, fly, fixed or scripted camera, none, or the game's own |
 | Player speeds, gravity, jump, eye height fixed | All configurable per game |
 | Debug keys (F, H, [, ], 1-4) always on | Off unless enabled; games map their own actions (keyboard, mouse, gamepad) |
-| Sky and sun always on | Optional: no sky, a color or gradient background, no sun (space, caves, indoor games) |
-| Fixed post chain | Game-defined post effects (WGSL) on top: health as screen tint, underwater, stylized looks |
+| Sky and sun always on (✅ done) | Optional: no sky, a color or gradient background, no sun (space, caves, indoor games) |
+| Fixed post chain (✅ done) | Game-defined post effects (WGSL) on top: health as screen tint, underwater, stylized looks |
 | Fixed material shader | Custom material shaders per game (planned) |
 
 ## Order
