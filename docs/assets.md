@@ -34,12 +34,13 @@ Rules: origin at the base center, resting on y = 0, real size in meters, front f
 | `radius`, `height`, `base` | Cylinder size; `base` is the y of its bottom. |
 | `walkable: true` | Its top is a floor: the player stands and walks on it, steps up onto it (rise up to 0.35 m) and falls off its edges. |
 | `name` | Lets game code find it (`scene.colliders(id, 'door')`). |
+| `surface` | What it is made of, for footstep sounds: `'wood'`, `'stone'`, ... (scene.md, Sound). Put it on walkable colliders. |
 
 Without `walkable` a collider is a wall: it blocks the player at any height from its bottom to its top (ledges under 0.35 m are stepped over without being stood on). A collider resting on the ground (bottom y = 0) reaches 1 m below it, so slopes leave no gap.
 
 ```js
 collider: [
-  { type: 'box', size: [3, 0.6, 2], walkable: true, name: 'porch' },                 // porch deck, top 0.6 m
+  { type: 'box', size: [3, 0.6, 2], walkable: true, name: 'porch', surface: 'wood' }, // porch deck, top 0.6 m
   { type: 'box', size: [1.2, 0.4, 0.3], center: [0, 0, 1.15], walkable: true },       // upper step, top 0.4 m
   { type: 'box', size: [1.2, 0.2, 0.3], center: [0, 0, 1.45], walkable: true },       // lower step, top 0.2 m (solid from the ground)
   { type: 'box', size: [5, 0.6, 4], center: [0, 0, -3], walkable: true, name: 'floor' }, // cabin floor
@@ -91,6 +92,24 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   textureSize: 1024,             // cap; quality settings may lower it
 }
 ```
+
+## Custom material shaders
+
+Any material can change how it moves, what its surface is and how it is lit, in WGSL, without touching the engine. Each hook is a list of statements that edits one variable; shadows use the same vertex hook.
+
+```js
+material: {
+  name: 'flag', color: '#c0392b', doubleSided: true, params: [2.5, 0.25],           // 8 custom floats: mat.user[0].xyzw, mat.user[1].xyzw
+  shader: {
+    vertex: 'wp.z += sin(local.x * mat.user[0].x - t * 4.0) * mat.user[0].y;',        // edit wp (world position); local, nrm, uv, origin, t
+    surface: 's.emissive = vec3f(1.0, 0.4, 0.1) * (0.5 + 0.5 * sin(t * 3.0));',       // edit s: albedo, N, rough, metal, ao, translucency, emissive
+    color: 'col = floor(col * 4.0) / 4.0;',                                           // edit col: lit color before fog (toon, rim, hologram)
+    functions: 'fn myHelper(x: f32) -> f32 { return x * x; }',
+  },
+}
+```
+
+Engine data is available as `frame.*` (camPos, sunDir, sunColor, time in `frame.camPos.w`, wind). Change `params` at runtime by editing the material spec and calling `engine.renderer.writeMaterial(material)`. Each distinct shader is compiled once; keep the number of different shaders small.
 
 ## Procedural textures
 

@@ -2,7 +2,7 @@
 // Scene data comes from the World: `model` (+ `transform`) and `instances` components, plus one optional `water`.
 import { m4, v3, frustumPlanes, sphereInFrustum, linearColor, quat, DEG } from '../core/math.js';
 import { FRAME_FLOATS, MAX_LIGHTS, MAX_VOLUMES } from './shaders/common.js';
-import { MESH_WGSL, TERRAIN_WGSL, SHADOW_WGSL } from './shaders/mesh.js';
+import { MESH_WGSL, TERRAIN_WGSL, SHADOW_WGSL, meshWGSL, terrainWGSL, shadowWGSL } from './shaders/mesh.js';
 import { SKY_DRAW_WGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
@@ -143,7 +143,8 @@ export class Renderer {
   /** Material spec -> GPU material. Textures are generated asynchronously; the material renders untextured meanwhile. */
   createMaterial(spec = {}) {
     const g = this.gpu;
-    const mat = { id: this.matId++, spec, buffer: g.uniform(80, 'material ' + (spec.name || '')), hasTexture: false };
+    const mat = { id: this.matId++, spec, buffer: g.uniform(112, 'material ' + (spec.name || '')), hasTexture: false };
+    if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
     mat.kind = spec.layers ? 'terrain' : 'std';
     mat.alpha = (spec.alphaTest || 0) > 0;
     mat.doubleSided = !!spec.doubleSided || mat.alpha;
@@ -180,7 +181,7 @@ export class Renderer {
       s.roughness ?? 1, s.metallic || 0, s.normalScale ?? 1, tiles,
       s.triplanar ? 1 : 0, s.wind || 0, s.translucency || 0, s.maxDistance || 0,
       ...em, mat.hasTexture ? 1 : 0,
-      ...layerScale]));
+      ...layerScale, ...[...(s.params || []), 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)]));
   }
   bindMaterial(mat, albedo, normal, orm) {
     const view = (t) => t.createView({ dimension: '2d-array' });
@@ -190,10 +191,22 @@ export class Renderer {
   }
 
   // ---------------- pipelines ----------------
-  meshPipeline(kind, doubleSided, alpha, samples, mirrored) {
-    const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}`;
+  /** Shader module for a material: the shared default, or one built from its custom hooks (cached by code). */
+  shaderModule(kind, mat) {
+    if (!mat?.shaderKey) return kind === 'terrain' ? this.modules.terrain : kind === 'shadow' ? this.modules.shadow : this.modules.mesh;
+    const key = 'mod|' + kind + '|' + mat.shaderKey;
+    if (!this.pipelines.has(key)) {
+      const h = mat.spec.shader, code = kind === 'terrain' ? terrainWGSL(h) : kind === 'shadow' ? shadowWGSL(h) : meshWGSL(h);
+      const mod = this.device.createShaderModule({ code, label: (mat.spec.name || 'material') + ' ' + kind });
+      mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[material ${mat.spec.name} shader] ${m.lineNum}:${m.linePos} ${m.message}`); });
+      this.pipelines.set(key, mod);
+    }
+    return this.pipelines.get(key);
+  }
+  meshPipeline(kind, doubleSided, alpha, samples, mirrored, mat) {
+    const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = kind === 'terrain' ? this.modules.terrain : this.modules.mesh;
+    const mod = this.shaderModule(kind, mat);
     const p = this.device.createRenderPipeline({
       label: key, layout: this.mainPL,
       vertex: { module: mod, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
@@ -204,13 +217,14 @@ export class Renderer {
     });
     this.pipelines.set(key, p); return p;
   }
-  shadowPipeline(alpha) {
-    const key = `shadow|${alpha}`;
+  shadowPipeline(alpha, mat) {
+    const key = `shadow|${alpha}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const mod = this.shaderModule('shadow', mat);
     const p = this.device.createRenderPipeline({
       label: key, layout: this.shadowPL,
-      vertex: { module: this.modules.shadow, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
-      fragment: alpha ? { module: this.modules.shadow, entryPoint: 'fsAlpha', targets: [] } : undefined,
+      vertex: { module: mod, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
+      fragment: alpha ? { module: mod, entryPoint: 'fsAlpha', targets: [] } : undefined,
       primitive: { topology: 'triangle-list', cullMode: 'none' },
       depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0, depthBiasClamp: 0.01 },
     });
@@ -412,7 +426,7 @@ export class Renderer {
         timestampWrites: this.tsw('shadows') });
       pass.setBindGroup(0, this.shadowBindGroups[c]);
       const cplanes = frustumPlanes(cs.viewProj);
-      this.drawGroups(pass, cplanes, camera.position, (m) => this.shadowPipeline(m.alpha), stats, (m) => m.spec.castShadow !== false, 1, 'shadows');
+      this.drawGroups(pass, cplanes, camera.position, (m) => this.shadowPipeline(m.alpha, m), stats, (m) => m.spec.castShadow !== false, 1, 'shadows');
       pass.end();
     }
 
@@ -429,7 +443,7 @@ export class Renderer {
         depthStencilAttachment: { view: this.reflDepth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' }, timestampWrites: this.tsw('reflection') });
       pass.setBindGroup(0, this.frameBindGroups.refl);
       const rPlanes = frustumPlanes(m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), rView));
-      this.drawGroups(pass, rPlanes, rPos, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true), stats, (m) => m.spec.reflect !== false, 0.5, 'reflection');
+      this.drawGroups(pass, rPlanes, rPos, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m), stats, (m) => m.spec.reflect !== false, 0.5, 'reflection');
       pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.refl); pass.draw(3);
       pass.end();
     }
@@ -440,7 +454,7 @@ export class Renderer {
       colorAttachments: [{ view: this.color.createView(), resolveTarget: this.resolved.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
       depthStencilAttachment: { view: this.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
     main.setBindGroup(0, this.frameBindGroups.main);
-    this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false), stats, null, 1, 'main');
+    this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m), stats, null, 1, 'main');
     if (water && !this.skip.has('water')) this.drawWater(main, water, S, reflOn, stats);
     if (!env.background) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
     if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);

@@ -8,6 +8,7 @@ struct Material {
   extra: vec4f,     // x triplanar, y wind, z translucency, w max draw distance (0 = unlimited)
   emissive: vec4f,  // rgb emissive, w: has texture
   layers: vec4f,    // terrain: tiles per meter of each layer
+  user: array<vec4f, 2>, // 8 floats for custom material shaders (material.params)
 };
 @group(1) @binding(0) var<uniform> mat: Material;
 @group(1) @binding(1) var albedoTex: texture_2d_array<f32>;
@@ -46,6 +47,7 @@ fn transformVertex(v: VIn) -> VOut {
   }
   var wp = (m * vec4f(local, 1.0)).xyz;
   wp += windOffset(wp, origin, v.col.a);
+  wp = userVertex(wp, v.pos, v.nrm, v.uv, origin, frame.camPos.w);
   var o: VOut;
   o.wpos = wp;
   o.clip = frame.viewProj * vec4f(wp, 1.0);
@@ -76,7 +78,7 @@ fn clipTest(wpos: vec3f) {
 `;
 
 /** Standard material fragment shader. */
-export const MESH_WGSL = FRAME + MATERIAL + VERTEX + FRAGMENT_COMMON + /* wgsl */ `
+const meshBody = /* wgsl */ `
 @vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
 
 struct Tri { albedo: vec4f, normal: vec3f, orm: vec3f };
@@ -136,13 +138,14 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.ao = orm.x;
   s.translucency = mat.extra.z;
   s.emissive = mat.emissive.rgb;
-  let col = applyFog(shade(s, in.wpos, geoN), in.wpos);
+  s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w);
+  let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w), in.wpos);
   return vec4f(col, select(1.0, clamp(alpha, 0.0, 1.0), cutoff > 0.0));
 }
 `;
 
 /** Terrain: vertex color rgb are the weights of layers 1..3 (layer 0 fills the rest). Layer 2 is sampled triplanar (rock). */
-export const TERRAIN_WGSL = FRAME + MATERIAL + VERTEX + FRAGMENT_COMMON + /* wgsl */ `
+const terrainBody = /* wgsl */ `
 @vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
 
 fn layerPlanar(uv: vec2f, l: i32) -> mat3x4f {
@@ -179,12 +182,13 @@ fn layerPlanar(uv: vec2f, l: i32) -> mat3x4f {
   s.ao = orm.x;
   s.translucency = 0.0;
   s.emissive = vec3f(0.0);
-  return vec4f(applyFog(shade(s, in.wpos, geoN), in.wpos), 1.0);
+  s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w);
+  return vec4f(applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w), in.wpos), 1.0);
 }
 `;
 
 /** Shadow depth pass (wind and alpha test included so shadows match the surfaces). */
-export const SHADOW_WGSL = MATERIAL + /* wgsl */ `
+const shadowBody = /* wgsl */ `
 struct ShadowView { viewProj: mat4x4f, camPos: vec4f, wind: vec4f, misc: vec4f };
 @group(0) @binding(0) var<uniform> sv: ShadowView;
 @group(0) @binding(6) var<storage, read> instances: array<mat4x4f>;
@@ -201,6 +205,7 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
     let sway = sin(t * 1.1 + phase) * 0.6 + sin(t * 2.3 + phase * 1.7) * 0.3 + sv.wind.w;
     wp += vec3f(sv.wind.x, 0.0, sv.wind.y) * (0.5 + sway * 0.5) * sv.wind.z * mat.extra.y * v.col.a;
   }
+  wp = userVertex(wp, v.pos, v.nrm, v.uv, origin, sv.camPos.w);
   var o: VOut;
   o.clip = sv.viewProj * vec4f(wp, 1.0);
   o.uv = v.uv * mat.pbr.w;
@@ -210,3 +215,27 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
   if (textureSample(albedoTex, matSampler, in.uv, 0).a < mat.color.a) { discard; }
 }
 `;
+
+/**
+ * Custom material shader hooks (material.shader). All optional; each is a WGSL statement list that edits a variable:
+ *   vertex:  edit `wp` (vec3f world position after wind). Also: local, nrm, uv, origin (instance position), t (time).
+ *   surface: edit `s` (Surface: albedo, N, rough, metal, ao, translucency, emissive). Also: wpos, uv, nrm, t.
+ *   color:   edit `col` (vec3f lit color before fog). Also: s, wpos, uv, t. Toon steps, rim light, holograms, damage flash.
+ *   functions: extra WGSL helper functions.
+ * Material custom floats: mat.user[0], mat.user[1] (material.params, 8 floats). Engine data: frame.* (camera, sun, time...).
+ */
+export const DEFAULT_HOOKS = { vertex: '', surface: '', color: '', functions: '' };
+const vertexHook = (h) => `${h.functions || ''}
+fn userVertex(wp0: vec3f, local: vec3f, nrm: vec3f, uv: vec2f, origin: vec3f, t: f32) -> vec3f { var wp = wp0; ${h.vertex || ''}
+  return wp; }
+`;
+const surfaceHooks = (h) => `
+fn userSurface(s0: Surface, wpos: vec3f, uv: vec2f, nrm: vec3f, t: f32) -> Surface { var s = s0; ${h.surface || ''}
+  return s; }
+fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32) -> vec3f { var col = col0; ${h.color || ''}
+  return col; }
+`;
+export const meshWGSL = (h = DEFAULT_HOOKS) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX + FRAGMENT_COMMON + meshBody;
+export const terrainWGSL = (h = DEFAULT_HOOKS) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX + FRAGMENT_COMMON + terrainBody;
+export const shadowWGSL = (h = DEFAULT_HOOKS) => MATERIAL + vertexHook(h) + shadowBody;
+export const MESH_WGSL = meshWGSL(), TERRAIN_WGSL = terrainWGSL(), SHADOW_WGSL = shadowWGSL();

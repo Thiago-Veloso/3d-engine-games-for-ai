@@ -28,7 +28,8 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Gameplay | Needs/stats (health, hunger, stamina), timers, events | ✅ | survival, RPG, action |
 | Gameplay | Save and load | ✅ | all longer games |
 | AI | NPC behaviors (state machines), pathfinding on terrain | ⬜ | RPG, action, strategy |
-| Audio | Positional sound, ambience, music, procedural sound synthesis | ⬜ (planned, lakeside B3) | all |
+| Audio | Positional sound, ambience, one-shots, footsteps by surface, procedural sound recipes | ✅ (scene.md, Sound) | all |
+| Audio | Music, sound files, reverb zones, occlusion by walls | ⬜ | all |
 | UI | HUD, prompts, dialogue and story text, menus, inventory screen | ✅ | all |
 | Input | Action mapping, gamepad, touch | 🟡 (keyboard and mouse) | all |
 | Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ⬜ | gameplay, reviewer |
@@ -45,7 +46,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Debug keys (F, H, [, ], 1-4) always on | Off unless enabled; games map their own actions (keyboard, mouse, gamepad) |
 | Sky and sun always on (✅ done) | Optional: no sky, a color or gradient background, no sun (space, caves, indoor games) |
 | Fixed post chain (✅ done) | Game-defined post effects (WGSL) on top: health as screen tint, underwater, stylized looks |
-| Fixed material shader | Custom material shaders per game (planned) |
+| Fixed material shader (✅ done) | Custom material shaders per game: vertex, surface and color hooks |
 
 ## Order
 
