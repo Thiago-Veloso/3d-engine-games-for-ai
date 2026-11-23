@@ -1,0 +1,71 @@
+// In-game benchmark (?bench=1): flies a fixed camera path, measures frame times (average, p95, p99, hitches), GPU time
+// when the browser reports it, and the cost of each feature (A/B/A). Shows the result and sends it to the dev server
+// (POST /__bench, saved under out/bench/) so results from any browser (Safari, Firefox, Chrome) can be compared.
+const sleepFrames = (n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+
+export async function runBench(e, { seconds = 12 } = {}) {
+  const panel = document.createElement('div');
+  panel.style.cssText = 'position:fixed;right:12px;top:12px;z-index:9;background:rgba(10,12,14,.85);color:#e8ecef;font:12px/1.5 ui-monospace,Menlo,monospace;padding:12px 14px;border-radius:8px;white-space:pre;max-width:46vw;max-height:90vh;overflow:auto';
+  document.body.append(panel);
+  const say = (t) => { panel.textContent = t; };
+  say('Benchmark: waiting for textures...');
+  while (e.textures.busy) await new Promise((r) => setTimeout(r, 200));
+  await sleepFrames(30);
+
+  // camera path: around the start point, looking at the scene
+  const c = e.camera, start = c.position.slice(), yaw0 = c.yaw;
+  e.player.mode = 'fly'; e.player.enabled = false;
+  const path = (u) => {
+    const a = yaw0 + u * Math.PI * 2, r = 18;
+    c.position = [start[0] + Math.sin(a) * r, start[1] + 6 + Math.sin(u * Math.PI * 4) * 3, start[2] + Math.cos(a) * r];
+    c.yaw = a + Math.PI * 0.85; c.pitch = -0.12;
+  };
+  const frames = [];
+  let last = performance.now(), t0 = last;
+  const run = (secs) => new Promise((resolve) => {
+    const startT = performance.now();
+    const step = () => {
+      const now = performance.now(); frames.push(now - last); last = now;
+      path(((now - t0) / 1000 / seconds) % 1);
+      if (now - startT < secs * 1000) requestAnimationFrame(step); else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+  say('Benchmark: flying the path (' + seconds + ' s)...');
+  frames.length = 0; last = performance.now();
+  await run(seconds);
+  const sorted = frames.slice(1).sort((a, b) => a - b), pct = (p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+  const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
+  const result = {
+    userAgent: navigator.userAgent, game: e.gameName, quality: e.renderer.qualityName, resolution: [e.renderer.w, e.renderer.h],
+    gpuTiming: !!e.renderer.tsQuery, frames: sorted.length, fps: +(1000 / avg).toFixed(1),
+    frameMs: { avg: +avg.toFixed(2), p50: +pct(0.5).toFixed(2), p95: +pct(0.95).toFixed(2), p99: +pct(0.99).toFixed(2), max: +sorted[sorted.length - 1].toFixed(2) },
+    hitches: sorted.filter((x) => x > 33.4).length, gpuMs: +e.renderer.stats.gpuMs.toFixed(2), cpuMs: +e.renderer.stats.cpuMs.toFixed(2),
+    draws: e.renderer.stats.draws, triangles: e.renderer.stats.triangles, cost: {},
+  };
+  // feature cost by frame time (works without GPU timing): A/B/A on a fixed view
+  path(0.1);
+  const measure = async (skip) => {
+    e.renderer.skip = new Set(skip ? [skip] : []);
+    await sleepFrames(20);
+    const ts = []; let l = performance.now();
+    await new Promise((r) => { let k = 0; const f = () => { const n = performance.now(); ts.push(n - l); l = n; if (++k < 60) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); });
+    ts.sort((a, b) => a - b); return ts[Math.floor(ts.length / 2)];
+  };
+  for (const f of ['shadows', 'reflection', 'water', 'foliage', 'grass', 'terrain', 'sky', 'bloom', 'opaque']) {
+    say('Benchmark: measuring ' + f + '...');
+    const a = await measure(null), b = await measure(f), d = await measure(null);
+    result.cost[f] = +(((a + d) / 2) - b).toFixed(2);
+  }
+  e.renderer.skip = new Set();
+  e.player.enabled = true;
+  const text = `Benchmark ${result.game} (${result.quality}, ${result.resolution.join('x')})\n` +
+    `fps ${result.fps}   frame avg ${result.frameMs.avg} ms   p95 ${result.frameMs.p95}   p99 ${result.frameMs.p99}   hitches ${result.hitches}\n` +
+    `gpu ${result.gpuTiming ? result.gpuMs + ' ms' : 'n/a in this browser'}   cpu ${result.cpuMs} ms   draws ${result.draws}\n` +
+    `feature cost (ms of frame time):\n` + Object.entries(result.cost).map(([k, v]) => `  ${k.padEnd(11)} ${v}`).join('\n');
+  let sent = false;
+  try { const r = await fetch('/__bench', { method: 'POST', body: JSON.stringify(result) }); sent = r.ok; } catch {}
+  say(text + (sent ? '\n\nSent to the dev server (out/bench/).' : '\n\n(Not sent: open the game from the dev server to save results.)'));
+  window.benchResult = result;
+  return result;
+}

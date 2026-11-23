@@ -127,6 +127,7 @@ export class Renderer {
   setQuality(name) {
     if (!QUALITY[name]) throw new Error('unknown quality ' + name);
     this.q = { ...QUALITY[name] }; this.qualityName = name;
+    if (this.prewarmList) this.prewarm(this.prewarmList);
     this.size = [0, 0]; this.shadowTex = null; this.staticVersion = -1;
   }
 
@@ -628,6 +629,22 @@ export class Renderer {
       if (!blocked) return false;
     }
     return true;
+  }
+
+  /**
+   * Compiles every pipeline a material can need (main, reflection, shadow) ahead of time, so nothing compiles mid-game.
+   * Shader compilation is the usual cause of hitches, especially in Safari.
+   */
+  prewarm(materials) {
+    const S = this.q.msaa;
+    for (const m of materials) {
+      this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m);
+      if (this.q.reflection > 0) this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m);
+      if (m.spec.castShadow !== false) this.shadowPipeline(m.alpha, m);
+    }
+    this.skyPipeline(S); if (this.q.reflection > 0) this.skyPipeline(1);
+    this.waterPipeline(S); this.particlePipeline(S);
+    this.postPipeline('down', HDR); this.postPipeline('up', HDR, true); this.postPipeline('tone', this.gpu.format);
   }
 
   /** Timestamp writes for one render pass (per-pass GPU timing in stats.passes). */

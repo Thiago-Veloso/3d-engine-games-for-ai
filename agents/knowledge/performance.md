@@ -42,6 +42,10 @@ What the engine already does for you (automatic):
 
 Next engine techniques (engine-developer, `docs/roadmap.md`): impostors for far trees, GPU-driven culling, texture compression (BC7), clustered lights, half-resolution effects, temporal upsampling.
 
+## Every browser
+
+The game must run well in Chrome, Edge, Safari and Firefox. Safari's WebGPU has a higher cost per draw call and per shader compile: keep draws low (shared materials, instancing) and never create materials or pipelines mid-game. Check with `?bench=1` in each browser (docs/tools.md).
+
 ## Who watches what
 - **Every specialist**: measures before and after its change (`profile`), reports the numbers, keeps within budget.
 - **Reviewer**: fails a deliverable that breaks the budget without a reason.

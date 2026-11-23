@@ -19,6 +19,10 @@ URL parameters of `index.html`: `game`, `q`, `time`, `cam=x,y,z[,yaw,pitch]`, `l
 
 In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles fly (Q/E down/up), `[` `]` change the time of day, 1-4 quality, H hides the stats, M mutes. Sound starts with the first click or key press.
 
+## Benchmark in any browser
+
+Open `http://localhost:8080/?game=<g>&bench=1` (from `motor serve`, not the public mode) in Safari, Firefox, Chrome or Edge. The game flies a fixed path for 12 s, then measures the cost of each feature and shows the result: fps, frame time average/p95/p99, hitches (frames over 33 ms), GPU time when the browser reports it, draws. The result is also saved on the dev machine in `out/bench/<date>-<browser>-<game>-<quality>.json`, so the engine owner can compare browsers. `bench=20` runs 20 s.
+
 ## Debug API (`window.engine`)
 
 `ready`, `error`, `info()`, `await idle(frames)`, `getCamera()`, `setCamera({ position, target } | { position, yaw, pitch })`, `setEnv(partial)`, `setQuality(name)`, `pause(bool)`, `screenshot()` (PNG data URL), `await contactSheet(views, opts)`, `list()` (entities), `assets()` (built assets with triangles and build time), `heightAt(x, z)`.

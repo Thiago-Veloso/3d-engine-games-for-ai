@@ -20,6 +20,19 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null } 
   ];
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (req.method === 'POST' && p === '/__bench' && !publicGame) { // benchmark results from any browser (dev server only)
+      let body = '';
+      req.on('data', (d) => { body += d; if (body.length > 1e6) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const r = JSON.parse(body), dir = path.join(root, 'out', 'bench'); fs.mkdirSync(dir, { recursive: true });
+          const ua = /Safari/.test(r.userAgent) && !/Chrome/.test(r.userAgent) ? 'safari' : /Firefox/.test(r.userAgent) ? 'firefox' : /Edg/.test(r.userAgent) ? 'edge' : 'chrome';
+          fs.writeFileSync(path.join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${ua}-${r.game}-${r.quality}.json`), JSON.stringify(r, null, 2));
+          res.writeHead(200); res.end('ok');
+        } catch { res.writeHead(400); res.end(); }
+      });
+      return;
+    }
     if (p.endsWith('/')) p += 'index.html';
     if (p.split('/').some((seg) => seg.startsWith('.'))) { res.writeHead(404); return res.end('not found'); } // never serve .git, .claude, dotfiles
     if (allow && !allow.some((re) => re.test(p))) { res.writeHead(404); return res.end('not found'); }

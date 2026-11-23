@@ -61,10 +61,13 @@ export class Engine {
     this.frames = 0;
     if (game) await this.loadGame(game);
     this.applyUrl(params);
+    this.renderer.prewarmList = [...this.assets.materials.values()];
+    this.renderer.prewarm(this.renderer.prewarmList); // compile every shader now, not mid-game
     this.lastT = performance.now();
     this.running = params.get('paused') !== '1';
     this.ready = true;
     requestAnimationFrame((t) => this.loop(t));
+    if (params.get('bench')) import('./debug/bench.js').then((m) => m.runBench(this, { seconds: Number(params.get('bench')) > 1 ? Number(params.get('bench')) : 12 }));
   }
 
   async loadGame(name) {
