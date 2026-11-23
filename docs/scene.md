@@ -51,6 +51,16 @@ scene.environment({
 
 Golden hour is about `time` 16 to 17.5 with `haze` 1.2 to 1.5 and `warmth` 0.4 to 0.6. Very low sun (time above 17.5) puts hills in shadow; check the foreground.
 
+## Local lights and interiors
+
+```js
+scene.light({ position: [x, y, z], color: '#ffc27a', intensity: 4, range: 7, flicker: 0.15 });        // point (lamp, fire)
+scene.light({ type: 'spot', position, direction: [0, -1, 0], angle: 50, softness: 0.3, intensity: 8, range: 6 });
+scene.ambientVolume({ center: [x, y, z], size: [w, h, d], ambient: 0.12 });   // inside a house or cave: less sky light
+```
+
+`intensity` is the light at 1 m (the sun is about 6). Up to 64 lights are active at once (nearest to the camera win); they do not cast shadows yet, so keep `range` tight to stop light leaking through walls. Assets can bring their own lights (see assets.md). Turn a light off with `scene.world.get(id, 'light').enabled = false`. Every interior needs an ambient volume, or it is lit like the outdoors. At night (sun below the horizon) the outdoors is dark until the night sky lands (roadmap).
+
 ## Terrain
 
 ```js

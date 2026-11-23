@@ -7,7 +7,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Area | Capability | Status | Needed by |
 |---|---|---|---|
 | Rendering | PBR, sun, sky, shadows, fog, water, bloom | ✅ | all |
-| Rendering | Local lights (point, spot) with shadows off/on | ⬜ | interiors, night, torches, any indoor game |
+| Rendering | Local lights (point, spot), ambient volumes for interiors | ✅ (no local shadows yet) | interiors, night, torches, any indoor game |
 | Rendering | Night sky (moon, stars), day-night cycle over time | 🟡 (time exists, no night sky) | survival, open world |
 | Rendering | Particles (fire, smoke, dust, rain, sparks, splashes) | ⬜ | almost all |
 | Rendering | Ambient occlusion / interior ambient | ⬜ | interiors, cities |
@@ -16,14 +16,14 @@ The engine grows when a game needs something. This page shows what each kind of 
 | World | Removing / changing instances at runtime (cut a tree, pick a rock) | ⬜ | survival, sandbox, RPG |
 | World | Level loading and switching, multiple scenes | ⬜ | most games |
 | Player | First person walk and fly | ✅ | FPS, exploration |
-| Player | Walking on objects (decks, stairs, floors) | 🟡 (in progress, lakeside B2) | all walkable games |
+| Player | Walking on objects (decks, stairs, floors) | ✅ | all walkable games |
 | Cameras | Third person follow/orbit, top-down/RTS, side view, cinematic paths | ⬜ | action, platformer, strategy, racing |
 | Characters | Procedural humanoid/creature builder (rigid parts) | ⬜ | any game with people or animals |
 | Animation | Transform animation, keyframes, easing (doors, objects) | 🟡 (by systems) | all |
 | Animation | Skeletal animation (skinning, clips, blending, IK) | ⬜ | characters |
 | Physics | Raycasts, triggers, rigid bodies, character controller | 🟡 (player colliders only) | action, puzzle, vehicles |
 | Physics | Vehicles | ⬜ | racing |
-| Interaction | Look-at interaction, prompts, use key | 🟡 (in progress, lakeside B2) | most games |
+| Interaction | Look-at interaction, prompts, use key | ✅ | most games |
 | Gameplay | Inventory, items, crafting data model | ⬜ | survival, RPG |
 | Gameplay | Needs/stats (health, hunger, stamina), timers, events | ⬜ | survival, RPG, action |
 | Gameplay | Save and load | ⬜ | all longer games |
@@ -32,7 +32,9 @@ The engine grows when a game needs something. This page shows what each kind of 
 | UI | HUD, prompts, dialogue and story text, menus, inventory screen | 🟡 (debug HUD only) | all |
 | Input | Action mapping, gamepad, touch | 🟡 (keyboard and mouse) | all |
 | Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ⬜ | gameplay, reviewer |
-| Tools | Persistent texture cache, progressive textures | 🟡 (ready, not merged) | everyone (load time) |
+| Tools | Persistent texture cache, progressive textures | ✅ |
+| Tools | `motor profile`: cost per feature, top materials, budget | ✅ |
+| Rendering | Automatic LOD for repeated meshes (vertex clustering) | ⬜ | everyone (load time) |
 
 ## Order
 

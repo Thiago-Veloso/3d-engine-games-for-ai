@@ -50,7 +50,7 @@ export class AssetLibrary {
   /** Turns built meshes + material specs into a GPU asset. */
   fromParts(res, name = 'inline', params = {}, ms = 0) {
     const parts = (res.parts || [res]).filter((p) => p.mesh && p.mesh.vertexCount > 0);
-    const asset = { name, params, parts: [], collider: res.collider, triangles: 0, buildMs: ms };
+    const asset = { name, params, parts: [], collider: res.collider, lights: res.lights, triangles: 0, buildMs: ms };
     for (const p of parts) {
       const data = p.mesh.toData();
       asset.parts.push({ mesh: this.renderer.createMesh(data, name), material: this.material(p.material || {}) });

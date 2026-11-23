@@ -17,6 +17,8 @@ export function build({ seed = 1, width = 4 } = {}, kit) {
 }
 ```
 
+An asset may also return `lights: [{ position, color, intensity, range, type, direction, angle, flicker }]` with positions relative to the asset; they are placed with it (a lantern, a fireplace). Make the bulb or flame part `emissive` so it glows.
+
 Rules: origin at the base center, resting on y = 0, real size in meters, front facing +Z. One part per material. Params with defaults; randomness only from `seed`. Check it with `motor view` before reporting (tools.md).
 
 ## Colliders

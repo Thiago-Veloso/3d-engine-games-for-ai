@@ -9,7 +9,8 @@ import { Camera, Input, Player } from './scene/player.js';
 import { Interaction } from './scene/interaction.js';
 import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
-import { DEG } from './core/math.js';
+import { DEG, m4 } from './core/math.js';
+import { matrixOf } from './render/renderer.js';
 
 export class Engine {
   static async start({ canvas, game, quality = 'medium', params = new URLSearchParams(location.search), hud = true } = {}) {
@@ -140,7 +141,26 @@ export class SceneAPI {
       const cols = this.addCollider(asset.collider, { position, rotation, scale });
       this.engine.world.add(id, 'colliders', cols);
     }
+    if (asset.lights) this.engine.world.add(id, 'lightIds', this.placeLights(asset.lights, { position, rotation, scale }));
     return id;
+  }
+  /** Creates the lights an asset declares (positions relative to the asset) at a placement. Returns their ids. */
+  placeLights(lights, t) {
+    const m = matrixOf(t);
+    return lights.map((l) => this.light({ ...l, position: m4.point(m, l.position || [0, 0, 0]),
+      direction: l.direction ? m4.point(m, l.direction).map((v, i) => v - m[12 + i]) : undefined }));
+  }
+  /**
+   * Local light. opts: position, type 'point' | 'spot', color, intensity (illuminance at 1 m; the sun is about 6),
+   * range (m), direction and angle (deg) for spots, softness, flicker (0..1). Returns the entity id; toggle with
+   * world.get(id, 'light').enabled = false.
+   */
+  light({ position = [0, 2, 0], ...opts } = {}) {
+    return this.engine.world.create({ transform: { position }, light: { type: 'point', intensity: 3, range: 8, color: '#ffd9a0', ...opts }, name: opts.name || 'light' });
+  }
+  /** Region where sky light is reduced (interiors, caves). opts: center, size [w,h,d], ambient (0..1, default 0.15), softness (m). */
+  ambientVolume({ center, size, ambient = 0.15, softness = 0.6, name } = {}) {
+    return this.engine.world.create({ ambientVolume: { center, size, ambient, softness }, name: name || 'ambient volume' });
   }
   /** Places many copies of one asset efficiently. list: [{ position, rotation, scale }]. */
   instances(asset, list, { collider = true, name } = {}) {

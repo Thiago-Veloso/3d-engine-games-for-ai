@@ -16,7 +16,7 @@ export class Hud {
   update(e) {
     if (this.msg.style.display !== 'none' && !e.failed && e.frames > 2) {
       const tp = e.textures;
-      if (tp.busy) this.msg.textContent = `Generating textures ${tp.done}/${tp.done + tp.pending}`;
+      if (tp.loading) this.msg.textContent = `Preparing textures ${tp.done}/${tp.done + tp.pending}`;
       else { this.msg.style.opacity = 0; setTimeout(() => (this.msg.style.display = 'none'), 600); }
     }
     if (!this.visible || performance.now() - this.t < 250) return;

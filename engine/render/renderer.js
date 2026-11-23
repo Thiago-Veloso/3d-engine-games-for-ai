@@ -147,12 +147,20 @@ export class Renderer {
     const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
     const sets = spec.layers || (spec.texture ? [spec.texture] : null);
     if (sets) {
-      mat.ready = Promise.all(sets.map((s) => this.textures.get(s, size))).then((baked) => {
+      const apply = (baked) => {
         const s = baked[0].size, n = baked.length;
         const mk = (fmt, key) => { const t = g.textureFromMips(baked[0][key], s, fmt, (spec.name || '') + key, n); baked.forEach((b, i) => g.uploadMips(t, b[key], s, i)); return t; };
-        this.bindMaterial(mat, mk('rgba8unorm-srgb', 'albedo'), mk('rgba8unorm', 'normal'), mk('rgba8unorm', 'orm'));
+        const old = mat.textures;
+        mat.textures = [mk('rgba8unorm-srgb', 'albedo'), mk('rgba8unorm', 'normal'), mk('rgba8unorm', 'orm')];
+        this.bindMaterial(mat, ...mat.textures);
         mat.hasTexture = true; this.writeMaterial(mat);
-      }).catch((e) => { console.error('texture failed for material', spec.name, e); });
+        if (old) setTimeout(() => old.forEach((t) => t.destroy()), 1000);
+      };
+      const fail = (e) => console.error('texture failed for material', spec.name, e);
+      // a small preview first so the scene is visible in seconds, then the full resolution
+      const preview = Math.min(256, size);
+      if (preview < size) Promise.all(sets.map((s) => this.textures.get(s, preview, { preview: true }))).then((b) => { if (!mat.fullReady) apply(b); }).catch(fail);
+      mat.ready = Promise.all(sets.map((s) => this.textures.get(s, size, { preview: preview >= size }))).then((b) => { mat.fullReady = true; apply(b); }).catch(fail);
     } else mat.ready = Promise.resolve();
     return mat;
   }
