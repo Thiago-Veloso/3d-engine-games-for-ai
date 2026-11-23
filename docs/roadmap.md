@@ -1,5 +1,7 @@
 # Roadmap: every kind of 3D game
 
+> The current plan and decisions live in `ENGINE.md` (it overrides this page where they differ: some features listed here as done are planned for removal).
+
 The engine grows when a game needs something. This page shows what each kind of game needs, what exists, and the order we build the rest. Status: ✅ exists, 🟡 partial, ⬜ missing.
 
 ## Capabilities

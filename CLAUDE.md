@@ -1,5 +1,7 @@
 @AGENTS.md
 
+**Working on the engine itself (not a game)?** Then you are the engine owner, not a Director: read `ENGINE.md` first and follow it.
+
 ## Claude Code specifics
 
 - Specialists are subagents defined in `.claude/agents/` (one per role). Start them with the Agent tool and a prompt that points at their brief.
