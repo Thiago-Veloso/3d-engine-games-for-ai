@@ -6,6 +6,7 @@ import { Renderer, QUALITY } from './render/renderer.js';
 import { TexturePool } from './assets/textures.js';
 import { AssetLibrary, kit } from './assets/library.js';
 import { Camera, Input, Player } from './scene/player.js';
+import { Wheel, Pointer, ThirdPersonController, TopDownController, OrbitController, PathController, screenRay, pickGround, pickCollider } from './scene/controllers.js';
 import { Interaction } from './scene/interaction.js';
 import { AudioSystem } from './audio/audio.js';
 import { UI } from './ui/ui.js';
@@ -42,6 +43,9 @@ export class Engine {
     this.input = new Input(canvas);
     this.input.onKey = (ev) => this.onKey(ev);
     this.player = new Player(this);
+    this.wheel = new Wheel(canvas); this.pointer = new Pointer(canvas);
+    this.controller = null; // null = the built-in first-person walker/flyer (player.js)
+    this.debugKeys = { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', quality: true };
     this.interaction = new Interaction(this);
     this.audio = new AudioSystem(this); // silent until the first click or key press
     if (params.get('mute') === '1') this.audio.muted = true;
@@ -88,15 +92,13 @@ export class Engine {
 
   onKey(ev) {
     if (ev.code === this.interaction.key && !ev.repeat && this.player.mode === 'walk') this.interaction.trigger();
-    if (ev.code === 'KeyF') { this.player.mode = this.player.mode === 'fly' ? 'walk' : 'fly'; this.player.vel = [0, 0, 0]; }
-    if (ev.code === 'KeyH') this.hud.toggle();
-    if (ev.code === 'KeyM') this.audio.muted = !this.audio.muted;
-    if (ev.code === 'BracketRight') this.env.time = (this.env.time ?? 12) + 0.25;
-    if (ev.code === 'BracketLeft') this.env.time = (this.env.time ?? 12) - 0.25;
-    if (ev.code === 'Digit1') this.renderer.setQuality('low');
-    if (ev.code === 'Digit2') this.renderer.setQuality('medium');
-    if (ev.code === 'Digit3') this.renderer.setQuality('high');
-    if (ev.code === 'Digit4') this.renderer.setQuality('ultra');
+    const d = this.debugKeys; if (!d) return;
+    if (ev.code === d.fly && !this.controller) { this.player.mode = this.player.mode === 'fly' ? 'walk' : 'fly'; this.player.vel = [0, 0, 0]; }
+    if (ev.code === d.hud) this.hud.toggle();
+    if (ev.code === d.mute) this.audio.muted = !this.audio.muted;
+    if (ev.code === d.timeForward) this.env.time = (this.env.time ?? 12) + 0.25;
+    if (ev.code === d.timeBack) this.env.time = (this.env.time ?? 12) - 0.25;
+    if (d.quality) { const q = { Digit1: 'low', Digit2: 'medium', Digit3: 'high', Digit4: 'ultra' }[ev.code]; if (q) this.renderer.setQuality(q); }
   }
 
   loop(t) {
@@ -110,7 +112,7 @@ export class Engine {
   /** Simulates and renders one frame. */
   frame(dt) {
     this.world.update(dt, this.renderer.time);
-    this.player.update(dt, this.input);
+    if (this.controller) { if (this.player.enabled) this.controller.update(dt, this.input, this); } else this.player.update(dt, this.input);
     if (this.clock) this.clock.update(dt);
     if (this.stats && !this.ui?.open) this.stats.update(dt);
     if (this.objectives) this.objectives.update();
@@ -285,14 +287,39 @@ export class SceneAPI {
     this.engine.world.create({ water: w, name: 'water' });
     return w;
   }
-  /** Where the player starts. position [x, z] (or [x, y, z]), yaw in degrees, mode 'walk' | 'fly'. */
-  player({ position = [0, 0], yaw = 0, mode = 'walk' } = {}) {
+  /**
+   * The built-in first-person player: start point and every tunable. position [x, z] (or [x, y, z]), yaw (deg), mode 'walk' | 'fly',
+   * walkSpeed, runSpeed, flySpeed, jumpSpeed, gravity, eye (height), radius, stepHeight, mouseSensitivity, keys { forward, back, left, right, up, down, run, jump }.
+   */
+  player({ position = [0, 0], yaw = 0, mode = 'walk', keys, ...tune } = {}) {
     const p = this.engine.player;
+    for (const k of ['walkSpeed', 'runSpeed', 'flySpeed', 'jumpSpeed', 'gravity', 'eye', 'radius', 'stepHeight', 'mouseSensitivity']) if (tune[k] !== undefined) p[k] = tune[k];
+    if (keys) p.keys = { ...p.keys, ...keys };
     p.mode = mode;
     const [x, z] = position.length === 3 ? [position[0], position[2]] : position;
     p.place(x, z, yaw);
     if (position.length === 3 && mode === 'fly') this.engine.camera.position = position.slice();
   }
+  /**
+   * Chooses who drives the camera (and the character). name: 'first-person' (default walker), 'fly', 'third-person',
+   * 'top-down', 'orbit', 'path', 'none' (the game moves engine.camera itself), or an object with update(dt, input, engine).
+   * opts tune the built-in (docs/scene.md, Cameras and controllers). Returns the controller (change its fields any time).
+   */
+  controller(name, opts = {}) {
+    const e = this.engine;
+    if (typeof name === 'object') { e.controller = name; return name; }
+    if (name === 'first-person' || name === 'fly') { e.controller = null; e.player.mode = name === 'fly' ? 'fly' : 'walk'; return e.player; }
+    const C = { 'third-person': ThirdPersonController, 'top-down': TopDownController, orbit: OrbitController, path: PathController }[name];
+    e.controller = C ? new C(e, opts) : name === 'none' ? { update() {} } : null;
+    e.input.pointerLock = !(name === 'top-down' || name === 'orbit'); // cursor stays visible for mouse-driven cameras
+    if (!e.input.pointerLock && document.pointerLockElement) document.exitPointerLock();
+    if (!e.controller && name !== 'none') throw new Error('unknown controller ' + name);
+    return e.controller;
+  }
+  /** Engine debug keys (fly, hud, mute, time, quality). false turns them off; an object remaps them. */
+  debugKeys(map) { this.engine.debugKeys = map === false ? null : { ...(this.engine.debugKeys || {}), ...map }; }
+  /** Screen picking for mouse-driven games: ray(x, y), ground(x, y) -> point, collider(x, y) -> { collider, point, distance }. */
+  get pick() { const e = this.engine; return { ray: (x, y) => screenRay(e, x, y), ground: (x, y) => pickGround(e, x, y), collider: (x, y) => pickCollider(e, x, y) }; }
   /** Sets the camera directly (useful for fly-through views). */
   camera({ position, target, yaw, pitch }) {
     const c = this.engine.camera;

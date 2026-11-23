@@ -37,6 +37,8 @@ export class Player {
     this.stepHeight = 0.35; // highest ledge the player walks up (and snaps down) without jumping
     this.vel = [0, 0, 0]; this.grounded = false;
     this.walkSpeed = 4.2; this.runSpeed = 8.5; this.flySpeed = 14;
+    this.jumpSpeed = 5.5; this.gravity = 18; this.mouseSensitivity = 0.0022;
+    this.keys = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', up: 'KeyE', down: 'KeyQ', run: 'ShiftLeft', jump: 'Space' };
     this.enabled = true;
     this.smoothY = 0; // camera lag after a step up/down (visual only), decays to 0
     this.ground = null; // what the player stands on: null (terrain) or a collider record
@@ -64,15 +66,16 @@ export class Player {
     if (!this.enabled) return;
     const c = this.engine.camera;
     const [mx, my] = input.consumeMouse();
-    c.yaw -= mx * 0.0022; c.pitch = clamp(c.pitch - my * 0.0022, -1.5, 1.5);
+    c.yaw -= mx * this.mouseSensitivity; c.pitch = clamp(c.pitch - my * this.mouseSensitivity, -1.5, 1.5);
+    const k = this.keys, dn = (code) => code && input.down(code);
     let f = 0, s = 0, u = 0;
-    if (input.down('KeyW') || input.down('ArrowUp')) f += 1;
-    if (input.down('KeyS') || input.down('ArrowDown')) f -= 1;
-    if (input.down('KeyD') || input.down('ArrowRight')) s += 1;
-    if (input.down('KeyA') || input.down('ArrowLeft')) s -= 1;
-    if (input.down('KeyE')) u += 1;
-    if (input.down('KeyQ')) u -= 1;
-    const run = input.down('ShiftLeft') || input.down('ShiftRight');
+    if (dn(k.forward) || input.down('ArrowUp')) f += 1;
+    if (dn(k.back) || input.down('ArrowDown')) f -= 1;
+    if (dn(k.right) || input.down('ArrowRight')) s += 1;
+    if (dn(k.left) || input.down('ArrowLeft')) s -= 1;
+    if (dn(k.up)) u += 1;
+    if (dn(k.down)) u -= 1;
+    const run = dn(k.run) || input.down('ShiftRight');
     const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
     const fwd = [-sy, 0, -cy], right = [cy, 0, -sy];
     if (this.mode === 'fly') {
@@ -89,8 +92,8 @@ export class Player {
     this.vel[0] += (mvx * speed - this.vel[0]) * Math.min(1, accel * dt);
     this.vel[2] += (mvz * speed - this.vel[2]) * Math.min(1, accel * dt);
     const wasGrounded = this.grounded;
-    if (this.grounded && input.down('Space')) { this.vel[1] = 5.5; this.grounded = false; }
-    this.vel[1] -= 18 * dt;
+    if (this.grounded && input.down(this.keys.jump)) { this.vel[1] = this.jumpSpeed; this.grounded = false; }
+    this.vel[1] -= this.gravity * dt;
     const feet0 = this.feet;
     let x = c.position[0] + this.vel[0] * dt, z = c.position[2] + this.vel[2] * dt;
     [x, z] = this.collide(x, z, feet0);

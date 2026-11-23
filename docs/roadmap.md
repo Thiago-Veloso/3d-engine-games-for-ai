@@ -17,7 +17,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | World | Level loading and switching, multiple scenes | ⬜ | most games |
 | Player | First person walk and fly | ✅ | FPS, exploration |
 | Player | Walking on objects (decks, stairs, floors) | ✅ | all walkable games |
-| Cameras | Third person follow/orbit, top-down/RTS, side view, cinematic paths | ⬜ | action, platformer, strategy, racing |
+| Cameras | Third person follow/orbit, top-down/RTS, orbit, cinematic paths, custom; screen picking | ✅ (side view: write a custom controller) | action, platformer, strategy, racing |
 | Characters | Procedural humanoid/creature builder (rigid parts) | ⬜ | any game with people or animals |
 | Animation | Transform animation, keyframes, easing (doors, objects) | 🟡 (by systems) | all |
 | Animation | Skeletal animation (skinning, clips, blending, IK) | ⬜ | characters |
@@ -41,9 +41,9 @@ The engine grows when a game needs something. This page shows what each kind of 
 
 | Today | Becomes |
 |---|---|
-| The player is always a first-person walker | Pluggable controllers: first person, third person follow/orbit, top-down/strategy, fly, fixed or scripted camera, none, or the game's own |
-| Player speeds, gravity, jump, eye height fixed | All configurable per game |
-| Debug keys (F, H, [, ], 1-4) always on | Off unless enabled; games map their own actions (keyboard, mouse, gamepad) |
+| The player is always a first-person walker (✅ done) | Pluggable controllers: first person, third person follow/orbit, top-down/strategy, fly, fixed or scripted camera, none, or the game's own |
+| Player speeds, gravity, jump, eye height fixed (✅ done) | All configurable per game |
+| Debug keys (F, H, [, ], 1-4) always on (✅ can be off or remapped) | Off unless enabled; games map their own actions (keyboard, mouse, gamepad) |
 | Sky and sun always on (✅ done) | Optional: no sky, a color or gradient background, no sun (space, caves, indoor games) |
 | Fixed post chain (✅ done) | Game-defined post effects (WGSL) on top: health as screen tint, underwater, stylized looks |
 | Fixed material shader (✅ done) | Custom material shaders per game: vertex, surface and color hooks |

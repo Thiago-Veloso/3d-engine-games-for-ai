@@ -76,6 +76,28 @@ fx[2].enabled = false;
 
 Presets: `tint`, `desaturate`, `vignette`, `wobble`, `pixelate`, `posterize`, `aberration` (params in `engine/render/shaders/effects.js`). In custom code: `color`, `uv`, `sampleSrc(uv)`, `luma(rgb)`, `P.v[0..3]` (your 16 floats), `P.t` (time, width, height). Each effect is one full-screen pass (about 0.2 ms at 1080p on a laptop); keep the list short.
 
+## Cameras and controllers
+
+One controller drives the camera (and, for characters, the character). Pick a built-in, tune any field, or write your own:
+
+```js
+scene.player({ position: [0, 5], walkSpeed: 3, runSpeed: 7, jumpSpeed: 6, gravity: 20, eye: 1.6, keys: { jump: 'KeyJ' } }); // first person (default)
+scene.controller('fly');
+const hero = scene.add(heroAsset, { position: [0, 0, 0], static: false, collider: false });
+scene.controller('third-person', { target: hero, distance: 5, height: 1.6, shoulder: 0.5, pitch: -15, speed: 4.5, run: 9, jump: 5.5, fly: false });
+scene.controller('top-down', { focus: [0, 0, 0], distance: 60, pitch: -55, yaw: 0, edgePan: 20, bounds: { x: [-200, 200], z: [-200, 200] } });
+scene.controller('orbit', { target: [0, 1, 0], distance: 6, autoRotate: 10 });
+scene.controller('path', { keys: [{ time: 0, position, target }, { time: 6, position, target }], onEnd: () => scene.controller('first-person') });
+scene.controller('none');                                                                 // the game moves scene.engine.camera itself
+scene.controller({ update(dt, input, engine) { /* any camera or movement logic */ } });   // fully custom
+```
+
+Every option is a field on the returned controller: change it at runtime (zoom limits, speeds, target swap). Input helpers: `input.down(code)`, `input.consumeMouse()`, `engine.wheel.take()`, `engine.pointer` (buttons, x, y, drag `take()`). Mouse-driven controllers (top-down, orbit) keep the cursor visible.
+
+Picking for mouse-driven games: `scene.pick.ground(clientX, clientY)` → `[x, y, z]` on the terrain, `scene.pick.collider(x, y)` → `{ collider, point, distance }`, `scene.pick.ray(x, y)` → `{ origin, dir }`.
+
+Engine debug keys (F fly, H stats, M mute, [ ] time, 1-4 quality) are for development: `scene.debugKeys(false)` turns them off, `scene.debugKeys({ fly: 'KeyV' })` remaps.
+
 ## Local lights and interiors
 
 ```js
