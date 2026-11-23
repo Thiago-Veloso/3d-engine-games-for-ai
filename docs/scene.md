@@ -83,6 +83,19 @@ scene.instances(asset, spots);
 
 Use a few variants of an asset (different seeds) and split the spots between them, so repetition is not visible. Keep big scatter independent of quality; only grass-like decoration uses `scene.density`.
 
+## Changing the world at runtime
+
+```js
+const trees = scene.instances(treeAsset, spots);                  // entity id
+scene.interactableInstances(trees, { hint: 'Chop (E)', offset: [0, 1.2, 0], radius: 0.5, reach: 2.5,
+  onInteract: (index) => { scene.removeInstance(trees, index); /* give wood, play a sound... */ } });
+scene.removeInstance(trees, index);       // hides one copy, its colliders and its interactable
+scene.restoreInstance(trees, index);      // brings it back (regrowth, respawn)
+scene.updateInstance(trees, index, { rotation: [85, 0, 0] });     // move, tilt or scale one copy
+```
+
+Each change rebuilds the static batches once (a few ms); fine for player actions, not for every frame. Things that move every frame should be `add(..., { static: false })` models instead.
+
 ## Gameplay
 
 Systems run every frame: `scene.system((world, dt, time) => { ... })`. Components are plain objects: `world.create({ transform: { position, rotation, scale }, model: { asset, static: false }, myThing: {...} })`, `world.query('transform', 'myThing')` yields `[id, transform, myThing]`. Moving entities must use `static: false`. Input: `scene.engine.input.down('KeyE')`. The player is `scene.engine.player`, the camera `scene.engine.camera`.

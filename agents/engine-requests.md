@@ -6,15 +6,16 @@ Format: `- [ ] <date> <game> <what is needed, in one line> (why: <what it unbloc
 
 ## Open
 
-- [ ] 2026-11-23 survival Remove or change one instance at runtime (why: cutting trees, picking up rocks and items).
 - [ ] 2026-11-23 survival HUD widgets, interaction prompts and story/dialogue text (why: needs bars, "press E", the story).
 - [ ] 2026-11-23 survival Items, inventory, stats that change over time, save/load (why: survival loop).
 
 ## In progress
 
-- lakeside B3 (engine-developer, planned): audio.
+- lakeside B3 (engine-developer, running): audio.
 
 ## Done
+
+- [x] 2026-11-23 survival Remove or change one instance at runtime → `scene.removeInstance`, `restoreInstance`, `updateInstance`, `interactableInstances` (docs/scene.md, Changing the world at runtime).
 
 - [x] 2026-11-23 lakeside Local lights and darker interiors → `scene.light`, `scene.ambientVolume`, asset `lights` (docs/scene.md, docs/assets.md). No shadows from local lights yet.
 - [x] 2026-11-23 all Faster loading → persistent texture cache (second visit about 15x faster) and preview textures first. Automatic.

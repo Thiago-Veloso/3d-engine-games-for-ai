@@ -162,11 +162,54 @@ export class SceneAPI {
   ambientVolume({ center, size, ambient = 0.15, softness = 0.6, name } = {}) {
     return this.engine.world.create({ ambientVolume: { center, size, ambient, softness }, name: name || 'ambient volume' });
   }
-  /** Places many copies of one asset efficiently. list: [{ position, rotation, scale }]. */
+  /** Places many copies of one asset efficiently. list: [{ position, rotation, scale }]. Returns the entity id. */
   instances(asset, list, { collider = true, name } = {}) {
-    const id = this.engine.world.create({ instances: { asset, list }, name: name || asset.name + ' x' + list.length });
-    if (collider && asset.collider) for (const t of list) this.addCollider(asset.collider, t);
-    return id;
+    const cols = collider && asset.collider ? list.map((t) => this.addCollider(asset.collider, t)) : null;
+    return this.engine.world.create({ instances: { asset, list, colliders: cols }, name: name || asset.name + ' x' + list.length });
+  }
+  /** Hides one copy placed with instances() (a cut tree, a picked rock): its colliders and interactable go too. */
+  removeInstance(entity, index) {
+    const inst = this.engine.world.get(entity, 'instances');
+    if (!inst || !inst.list[index] || inst.list[index].removed) return false;
+    inst.list[index].removed = true;
+    for (const c of inst.colliders?.[index] || []) c.enabled = false;
+    inst.interactables?.[index]?.remove();
+    this.engine.world.version++;
+    return true;
+  }
+  /** Brings a removed copy back (regrowth, respawn). */
+  restoreInstance(entity, index) {
+    const inst = this.engine.world.get(entity, 'instances');
+    if (!inst || !inst.list[index]?.removed) return false;
+    inst.list[index].removed = false;
+    for (const c of inst.colliders?.[index] || []) c.enabled = true;
+    if (inst.interactables?.[index]) this.engine.interaction.items.push(inst.interactables[index]);
+    this.engine.world.version++;
+    return true;
+  }
+  /** Changes one copy's transform (a fallen tree, a moved crate). Partial: { position, rotation, scale }. */
+  updateInstance(entity, index, t) {
+    const inst = this.engine.world.get(entity, 'instances');
+    if (!inst || !inst.list[index]) return false;
+    Object.assign(inst.list[index], t);
+    this.engine.world.version++;
+    return true;
+  }
+  /**
+   * Makes every copy of an instances() entity usable (chop each tree, pick each rock).
+   * opts: hint, reach, radius, offset [x,y,z] (local, scaled), onInteract(index, it, engine), enabled.
+   */
+  interactableInstances(entity, { offset = [0, 1, 0], radius = 0.6, reach = 2.5, hint = 'E', onInteract, enabled = true } = {}) {
+    const inst = this.engine.world.get(entity, 'instances');
+    if (!inst) return [];
+    inst.interactables = inst.list.map((t, i) => {
+      const s = typeof t.scale === 'number' ? t.scale : 1, p = t.position || [0, 0, 0];
+      const it = this.engine.interaction.add({ position: [p[0] + offset[0] * s, p[1] + offset[1] * s, p[2] + offset[2] * s], radius: radius * s, reach, hint, enabled,
+        onInteract: (it2, eng) => onInteract && onInteract(i, it2, eng) });
+      if (t.removed) it.remove();
+      return it;
+    });
+    return inst.interactables;
   }
   /**
    * Adds collider(s) in world space for a transform. c: one collider or an array:

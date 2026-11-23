@@ -13,7 +13,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Rendering | Ambient occlusion / interior ambient | ⬜ | interiors, cities |
 | Rendering | LOD and impostors for far objects | ⬜ | open world, forests |
 | World | Terrain, scatter, vegetation, water | ✅ | outdoor games |
-| World | Removing / changing instances at runtime (cut a tree, pick a rock) | ⬜ | survival, sandbox, RPG |
+| World | Removing / changing instances at runtime (cut a tree, pick a rock) | ✅ | survival, sandbox, RPG |
 | World | Level loading and switching, multiple scenes | ⬜ | most games |
 | Player | First person walk and fly | ✅ | FPS, exploration |
 | Player | Walking on objects (decks, stairs, floors) | ✅ | all walkable games |

@@ -313,7 +313,7 @@ export class Renderer {
     for (const [, t, m] of world.query('transform', 'model')) if (m.static !== false && m.asset?.parts) add(m.asset, matrixOf(t), maxScale(t.scale));
     for (const [, inst] of world.query('instances')) {
       if (!inst.asset?.parts) continue;
-      for (const t of inst.list) add(inst.asset, matrixOf(t), maxScale(t.scale));
+      for (const t of inst.list) if (!t.removed) add(inst.asset, matrixOf(t), maxScale(t.scale));
     }
     const list = [];
     let total = 0;
