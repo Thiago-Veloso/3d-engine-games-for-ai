@@ -17,6 +17,29 @@ Ready-made pieces for game loops, story and HUD. All through the scene API in `s
 | `ui.crosshair(true)` | Center dot to aim at interactables. |
 | `ui.open` | True while a dialogue, menu or panel is open (stats pause, player frozen). |
 
+## Making the UI the game's own
+
+Nothing is fixed. Every game can look and behave its own way:
+
+```js
+const ui = scene.ui;
+ui.theme({ font: '16px Georgia, serif', text: '#f4ecd8', accent: '#c94f3d', panel: 'rgba(30,20,12,.9)', box: 'rgba(30,20,12,.8)', border: '#6b4a2b', radius: '2px' });
+ui.style(`.mui-bars { left: auto; right: 24px; bottom: 24px } .mui-dlg { bottom: auto; top: 8%; font-style: italic }`);  // move or restyle any widget
+const compass = ui.element('<div class="compass">N</div>', { css: 'top: 12px; left: 50%' });   // the game's own widget (any HTML)
+ui.override('dialogue', async function (lines, opts) { /* the game's own dialogue UI */ return this.builtin.dialogue(lines, opts); });
+ui.onKey((e) => e.code === 'KeyM' && (openMap(), true));      // keys for the game's own panels
+scene.inventory(defs, { key: null });                         // the game decides how the inventory opens (or uses its own UI)
+scene.debugHud(false);                                        // hide the engine's stats overlay
+```
+
+- `theme(vars)`: CSS variables `font`, `text`, `accent`, `panel`, `box`, `border`, `radius`, `track`, `shadow`.
+- `style(css)`: any CSS. Widget classes: `.mui-bars`, `.mui-bar` (`.l` label, `.t` track, `.f` fill), `.mui-obj`, `.mui-toasts`, `.mui-toast`, `.mui-text`, `.mui-dlg` (`.s` speaker, `.x` text, `.n` hint), `.mui-modal`, `.mui-panel`, `.mui-grid`, `.mui-slot`, `.mui-fade`, `.mui-cross`.
+- `element(html | node, { css, interactive, className })`: anything the built-ins do not cover (map, compass, quest log, shop, minimap).
+- `override(name, fn)`: replace a built-in widget with the game's version; the original stays in `ui.builtin[name]`.
+- `dialogue(lines, { speed, keys, hint })`: keys and hint text are configurable.
+- Game images and fonts go in `games/<g>/media/` and are referenced from CSS or HTML (`/games/<g>/media/...`).
+- The built-ins are optional: a game can skip `scene.ui` entirely and build its whole interface with `element` or plain DOM.
+
 ## Gameplay
 
 ```js

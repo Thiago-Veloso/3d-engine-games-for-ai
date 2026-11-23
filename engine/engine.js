@@ -294,12 +294,14 @@ export class SceneAPI {
   get ui() { return this.engine.ui || (this.engine.ui = new UI(this.engine)); }
   /** Event bus shared by the gameplay kit and the game: scene.events.on('inventory', fn), emit(name, data). */
   get events() { return this.engine.events; }
-  /** Creates the player's inventory. defs: { id: { name, icon, stack } }. Key I opens the panel. */
-  inventory(defs = {}, opts) {
+  /** Creates the player's inventory. defs: { id: { name, icon, stack } }. opts.key opens the panel (default 'KeyI'; null = the game decides). */
+  inventory(defs = {}, { key = 'KeyI', ...opts } = {}) {
     const inv = this.engine.inventory = new Inventory(defs, this.engine.events, opts);
-    addEventListener('keydown', (e) => { if (e.code === 'KeyI' && !this.ui.open) this.ui.inventory(inv); });
+    if (key) addEventListener('keydown', (e) => { if (e.code === key && !this.ui.open) this.ui.inventory(inv); });
     return inv;
   }
+  /** Shows or hides the engine's debug stats overlay (the game's own UI is separate). */
+  debugHud(on) { const h = this.engine.hud; if (h && h.visible !== on) h.toggle(); }
   /** Stats that change every second: { hunger: { value, max, rate } }. */
   stats(defs = {}) { return (this.engine.stats = new Stats(defs, this.engine.events)); }
   /** Day clock that moves the sun: { start: hour, dayMinutes: real minutes per day }. */

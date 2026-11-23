@@ -1,31 +1,32 @@
 // Game UI: a DOM overlay with ready-made widgets (bars, toasts, objective, dialogue, inventory, menus, fades).
 // Cheap: widgets only touch the DOM when their value changes. While a dialogue or menu is open the player is frozen.
 const CSS = `
-.mui{position:fixed;inset:0;pointer-events:none;font:15px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:#f2efe8;z-index:4;user-select:none}
+.mui{--mui-font:15px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;--mui-text:#f2efe8;--mui-accent:#e6c27a;--mui-panel:rgba(14,16,18,.92);--mui-box:rgba(10,12,14,.78);--mui-border:rgba(255,255,255,.12);--mui-radius:10px;--mui-track:rgba(0,0,0,.45);--mui-shadow:0 1px 3px #000;
+position:fixed;inset:0;pointer-events:none;font:var(--mui-font);color:var(--mui-text);z-index:4;user-select:none}
 .mui *{box-sizing:border-box}
 .mui-bars{position:absolute;left:18px;bottom:18px;display:flex;flex-direction:column;gap:6px}
 .mui-bar{width:210px}
 .mui-bar .l{font-size:12px;opacity:.85;display:flex;justify-content:space-between;text-shadow:0 1px 2px #000}
-.mui-bar .t{height:8px;border-radius:4px;background:rgba(0,0,0,.45);overflow:hidden}
+.mui-bar .t{height:8px;border-radius:4px;background:var(--mui-track);overflow:hidden}
 .mui-bar .f{height:100%;border-radius:4px;transition:width .25s}
 .mui-bar.low .f{animation:mui-pulse 1s infinite}
 @keyframes mui-pulse{50%{opacity:.45}}
-.mui-obj{position:absolute;right:18px;top:16px;max-width:320px;text-align:right;text-shadow:0 1px 3px #000}
+.mui-obj{position:absolute;right:18px;top:16px;max-width:320px;text-align:right;text-shadow:var(--mui-shadow)}
 .mui-obj .h{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.7}
 .mui-obj .x{font-size:16px}
 .mui-toasts{position:absolute;left:50%;top:22%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px}
-.mui-toast{background:rgba(12,14,16,.62);padding:6px 14px;border-radius:16px;font-size:14px;animation:mui-in .25s ease-out;transition:opacity .4s}
+.mui-toast{background:var(--mui-box);padding:6px 14px;border-radius:16px;font-size:14px;animation:mui-in .25s ease-out;transition:opacity .4s}
 @keyframes mui-in{from{opacity:0;transform:translateY(6px)}}
-.mui-text{position:absolute;left:0;right:0;text-align:center;text-shadow:0 1px 3px #000}
-.mui-dlg{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);width:min(720px,90vw);background:rgba(10,12,14,.78);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:16px 20px;pointer-events:auto}
-.mui-dlg .s{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#e6c27a;margin-bottom:4px}
+.mui-text{position:absolute;left:0;right:0;text-align:center;text-shadow:var(--mui-shadow)}
+.mui-dlg{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);width:min(720px,90vw);background:var(--mui-box);border:1px solid var(--mui-border);border-radius:var(--mui-radius);padding:16px 20px;pointer-events:auto}
+.mui-dlg .s{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--mui-accent);margin-bottom:4px}
 .mui-dlg .x{font-size:17px;min-height:2.8em}
 .mui-dlg .n{font-size:11px;opacity:.55;text-align:right;margin-top:6px}
 .mui-modal{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);pointer-events:auto}
-.mui-panel{background:rgba(14,16,18,.92);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:20px 24px;min-width:280px;max-width:90vw}
+.mui-panel{background:var(--mui-panel);border:1px solid var(--mui-border);border-radius:var(--mui-radius);padding:20px 24px;min-width:280px;max-width:90vw}
 .mui-panel h2{margin:0 0 12px;font-size:18px;font-weight:600}
 .mui-panel button{display:block;width:100%;margin:6px 0;padding:9px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:inherit;font:inherit;cursor:pointer;text-align:left}
-.mui-panel button:hover,.mui-panel button.sel{background:rgba(230,194,122,.22);border-color:#e6c27a}
+.mui-panel button:hover,.mui-panel button.sel{background:color-mix(in srgb,var(--mui-accent) 22%,transparent);border-color:var(--mui-accent)}
 .mui-grid{display:grid;grid-template-columns:repeat(6,64px);gap:6px}
 .mui-slot{height:64px;border-radius:8px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:22px;position:relative}
 .mui-slot small{font-size:10px;opacity:.8;position:absolute;bottom:3px}
@@ -48,6 +49,40 @@ export class UI {
     this.keyHandlers = [];
     addEventListener('keydown', (e) => { for (const h of this.keyHandlers.slice().reverse()) if (h(e) === true) { e.preventDefault(); break; } });
   }
+
+  // ---------- customization: nothing here is fixed ----------
+  /** Theme through CSS variables: { font, text, accent, panel, box, border, radius, track, shadow } (any CSS value). */
+  theme(vars = {}) {
+    for (const [k, v] of Object.entries(vars)) this.root.style.setProperty(k.startsWith('--') ? k : '--mui-' + k, v);
+    return this;
+  }
+  /** Adds the game's own CSS (restyle or move any widget: .mui-bars, .mui-bar, .mui-obj, .mui-toast, .mui-dlg, .mui-panel, .mui-grid, .mui-slot, .mui-text). */
+  style(css) { const st = document.createElement('style'); st.textContent = css; document.head.append(st); return st; }
+  /**
+   * The game's own widget: html string or a DOM node, placed on the overlay. opts: interactive (receives mouse), css (inline style).
+   * Returns the element; update it however the game wants. Remove with el.remove().
+   */
+  element(content, { interactive = false, css = '', className = '' } = {}) {
+    const e = typeof content === 'string' ? Object.assign(document.createElement('div'), { innerHTML: content }) : content;
+    if (className) e.classList.add(...className.split(' '));
+    e.style.cssText += ';position:absolute;' + css;
+    if (interactive) e.style.pointerEvents = 'auto';
+    this.root.append(e);
+    return e;
+  }
+  /**
+   * Replaces a built-in widget with the game's own implementation, keeping the same call everywhere.
+   * name: 'bar' | 'toast' | 'objective' | 'text' | 'dialogue' | 'menu' | 'inventory' | 'fade' | 'crosshair'.
+   * fn receives the same arguments (this = the UI). The original stays available as ui.builtin[name].
+   */
+  override(name, fn) {
+    this.builtin = this.builtin || {};
+    if (!this.builtin[name]) this.builtin[name] = this[name].bind(this);
+    this[name] = fn.bind(this);
+    return this;
+  }
+  /** Lets a game register keys while its own modal UI is open: handler(e) returns true to consume the key. */
+  onKey(handler) { this.keyHandlers.push(handler); return () => { this.keyHandlers = this.keyHandlers.filter((h) => h !== handler); }; }
 
   /** Status bar (health, hunger...). Returns { set(value), remove() }. opts: label, value, max, color, low (fraction that pulses). */
   bar(id, { label = id, value = 100, max = 100, color = '#7cc46a', low = 0.25 } = {}) {
@@ -95,7 +130,7 @@ export class UI {
    * Story or dialogue: lines [{ speaker, text }] or strings, typed out. E, Space, Enter or click advances.
    * Resolves when the last line is closed. The player is frozen meanwhile.
    */
-  dialogue(lines, { speed = 38 } = {}) {
+  dialogue(lines, { speed = 38, keys = ['KeyE', 'Space', 'Enter'], hint = true } = {}) {
     return new Promise((resolve) => {
       const box = el('div', 'mui-dlg'), sp = el('div', 's'), tx = el('div', 'x'), nx = el('div', 'n');
       box.append(sp, tx, nx); this.root.append(box); this.freeze(true);
@@ -107,11 +142,11 @@ export class UI {
         const line = typeof lines[i] === 'string' ? { text: lines[i] } : lines[i];
         sp.textContent = line.speaker || ''; sp.style.display = line.speaker ? '' : 'none';
         full = line.text; shown = 0; tx.textContent = '';
-        nx.textContent = i < lines.length - 1 ? 'E / Space ▸' : 'E / Space ✓';
+        nx.textContent = !hint ? '' : typeof hint === 'string' ? hint : i < lines.length - 1 ? 'E / Space ▸' : 'E / Space ✓';
         clearInterval(timer);
         timer = setInterval(() => { shown = Math.min(full.length, shown + 1); tx.textContent = full.slice(0, shown); if (shown >= full.length) clearInterval(timer); }, 1000 / speed);
       };
-      const onKey = (e) => { if (['KeyE', 'Space', 'Enter'].includes(e.code)) { next(); return true; } };
+      const onKey = (e) => { if (keys.includes(e.code)) { next(); return true; } };
       this.keyHandlers.push(onKey); box.addEventListener('click', next);
       next();
     });
