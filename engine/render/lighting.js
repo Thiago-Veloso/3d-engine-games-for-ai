@@ -103,7 +103,7 @@ export const lighting = {
   },
 
   planLightShadows(lights, camPos, planes) {
-    const Q = this.q.lightShadows, out = new Map(), pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);
+    const Q = this.q.lightShadows, out = new Map(), pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2);
     const cand = [];
     for (const it of lights) {
       if (!it.l.shadow) continue;

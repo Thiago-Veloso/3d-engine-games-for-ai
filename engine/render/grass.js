@@ -126,31 +126,31 @@ export const grass = {
 
   grassPipeline(mode, segments, samples, vel = false) {
     const key = `grass|${mode}|${segments}|${samples}|${vel}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const smode = mode === 'equal' ? 'main' : mode;
-    const mod = this.compile(grassDrawWGSL({ mode: smode, segments, vel }), 'grass ' + smode + (vel ? ' motion' : ''));
-    const shadow = mode === 'shadow', pre = mode === 'pre';
-    const p = this.device.createRenderPipeline({
-      label: key, layout: shadow ? this.grassShadowPL : this.grassMainPL,
-      vertex: { module: mod, entryPoint: 'vs' },
-      fragment: shadow ? undefined : pre ? { module: mod, entryPoint: 'fsPre', targets: vel ? [{ format: GBUF }, { format: LINDEPTH }, { format: VELOCITY }] : [{ format: GBUF }, { format: LINDEPTH }] }
-        : { module: mod, entryPoint: 'fs', targets: [{ format: HDR }] },
-      primitive: { topology: 'triangle-strip', cullMode: 'none' },
-      depthStencil: shadow ? { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 1, depthBiasSlopeScale: 1.5, depthBiasClamp: 0.01 }
-        : { format: DEPTH, depthWriteEnabled: mode !== 'equal', depthCompare: mode === 'equal' ? 'equal' : 'greater' },
-      multisample: { count: shadow || pre ? 1 : samples },
-    });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const smode = mode === 'equal' ? 'main' : mode;
+      const mod = this.compile(grassDrawWGSL({ mode: smode, segments, vel }), 'grass ' + smode + (vel ? ' motion' : ''));
+      const shadow = mode === 'shadow', pre = mode === 'pre';
+      return ({
+        label: key, layout: shadow ? this.grassShadowPL : this.grassMainPL,
+        vertex: { module: mod, entryPoint: 'vs' },
+        fragment: shadow ? undefined : pre ? { module: mod, entryPoint: 'fsPre', targets: vel ? [{ format: GBUF }, { format: LINDEPTH }, { format: VELOCITY }] : [{ format: GBUF }, { format: LINDEPTH }] }
+          : { module: mod, entryPoint: 'fs', targets: [{ format: HDR }] },
+        primitive: { topology: 'triangle-strip', cullMode: 'none' },
+        depthStencil: shadow ? { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 1, depthBiasSlopeScale: 1.5, depthBiasClamp: 0.01 }
+          : { format: DEPTH, depthWriteEnabled: mode !== 'equal', depthCompare: mode === 'equal' ? 'equal' : 'greater' },
+        multisample: { count: shadow || pre ? 1 : samples },
+      });
+    }, false);
   },
   capturePipeline(mat, layout = '') {
     const key = `capture|${layout}|${mat?.shaderKey || ''}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.shaderModule('shadow', mat, { layout });
-    const p = this.device.createRenderPipeline({ label: key, layout: this.shadowPL,
-      vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout((layout.split('+')[0] || '').split(',').filter(Boolean)) },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const mod = this.shaderModule('shadow', mat, { layout });
+      return ({ label: key, layout: this.shadowPL,
+        vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout((layout.split('+')[0] || '').split(',').filter(Boolean)) },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } });
+    }, true);
   },
 
   grassActive() { return this.grassFields?.length && !this.skip.has('grass') && !this.debugRaw?.(); },
@@ -173,7 +173,7 @@ export const grass = {
       const P = new Float32Array(GRASS_FLOATS);
       const N = Math.ceil(2 * R / tile) + 1;
       const tx = Math.floor((cam[0] - R) / tile), tz = Math.floor((cam[2] - R) / tile);
-      const pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);
+      const pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2);
       const w = this.windVec(f.env);
       const tintX = cx - tintSize / 2 - O[0], tintZ = cz - tintSize / 2 - O[2];
       P.set([...f.camPos, this.time], 0);
@@ -255,8 +255,9 @@ export const grass = {
     for (const field of this.grassFields) {
       const g = field.gpu;
       if (!field.enabled || !g || !field.viewKey) continue;
-      pass.setPipeline(this.grassPipeline(mode, NEAR_SEGMENTS, samples, vel)); pass.setBindGroup(1, g.drawNear); pass.drawIndirect(g.args, 0);
-      pass.setPipeline(this.grassPipeline(mode, FAR_SEGMENTS, samples, vel)); pass.setBindGroup(1, g.drawFar); pass.drawIndirect(g.args, 16);
+      const pn = this.grassPipeline(mode, NEAR_SEGMENTS, samples, vel), pf = this.grassPipeline(mode, FAR_SEGMENTS, samples, vel);
+      if (pn) { pass.setPipeline(pn); pass.setBindGroup(1, g.drawNear); pass.drawIndirect(g.args, 0); }
+      if (pf) { pass.setPipeline(pf); pass.setBindGroup(1, g.drawFar); pass.drawIndirect(g.args, 16); }
       if (stats && mode !== 'pre') { stats.draws += 2; stats.triangles += (field.stats.near || 0) * 2 * NEAR_SEGMENTS + (field.stats.far || 0) * 2 * FAR_SEGMENTS; }
     }
   },
@@ -265,7 +266,8 @@ export const grass = {
     for (const field of this.grassFields) {
       const g = field.gpu;
       if (!field.enabled || !g || !field.viewKey || !field.opts.castShadow || cascade >= field.opts.shadowCascades) continue;
-      pass.setPipeline(this.grassPipeline('shadow', NEAR_SEGMENTS, 1)); pass.setBindGroup(1, g.drawNear); pass.drawIndirect(g.args, 0);
+      const ps = this.grassPipeline('shadow', NEAR_SEGMENTS, 1); if (!ps) continue;
+      pass.setPipeline(ps); pass.setBindGroup(1, g.drawNear); pass.drawIndirect(g.args, 0);
     }
   },
   prewarmGrass(S, prepass, shared, vel) {
@@ -275,5 +277,6 @@ export const grass = {
       this.grassPipeline(shared ? 'equal' : 'main', seg, S);
     }
     this.grassPipeline('shadow', NEAR_SEGMENTS, 1);
+    for (const m of this.prewarmList || []) if (m.kind === 'terrain' || m.spec?.ground) for (const layout of m.layouts?.size ? m.layouts : ['']) this.capturePipeline(m, layout.split('+')[0]);
   },
 };

@@ -1,12 +1,12 @@
 import { m4, v3 } from '../core/math.js';
-import { TAA_WGSL, GTAO_WGSL, AO_BLUR_WGSL, MIP_WGSL, SCREEN_DEBUG_WGSL } from './shaders/screen.js';
+import { TAA_WGSL, TAAU_WGSL, GTAO_WGSL, AO_BLUR_WGSL, MIP_WGSL, SCREEN_DEBUG_WGSL } from './shaders/screen.js';
 import { HDR, DEPTH, GBUF, LINDEPTH, VELOCITY } from './resources.js';
 import { warn } from '../core/validate.js';
 
-const HALTON = Array.from({ length: 8 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
+const HALTON = Array.from({ length: 32 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
 export const AA_MODES = ['msaa', 'taa', 'none'];
-export const UPSCALE_MODES = ['sharp', 'browser'];
+export const UPSCALE_MODES = ['sharp', 'browser', 'temporal'];
 export const RESOLUTION_KEYS = ['scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness'];
 export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
 export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance'];
@@ -40,15 +40,15 @@ export const screen = {
     this.aoBlurLayout = d.createBindGroupLayout({ label: 'ao blur', entries: [tex(0, 'unfilterable-float'), tex(1), { binding: 2, visibility: F, sampler: { type: 'filtering' } }, { binding: 3, visibility: F, buffer: { type: 'uniform' } }] });
     this.mipLayout = d.createBindGroupLayout({ label: 'mip', entries: [tex(0), { binding: 1, visibility: F, sampler: { type: 'filtering' } }] });
     this.dbgLayout = d.createBindGroupLayout({ label: 'screen debug', entries: [tex(0, 'unfilterable-float'), tex(1, 'depth'), { binding: 2, visibility: F, sampler: { type: 'non-filtering' } }, { binding: 3, visibility: F, buffer: { type: 'uniform' } }] });
-    this.modules.taa = this.compile(TAA_WGSL, 'taa'); this.modules.gtao = this.compile(GTAO_WGSL, 'gtao');
+    this.modules.taa = this.compile(TAA_WGSL, 'taa'); this.modules.taau = this.compile(TAAU_WGSL, 'taa upscale'); this.modules.gtao = this.compile(GTAO_WGSL, 'gtao');
     this.modules.aoBlur = this.compile(AO_BLUR_WGSL, 'ao blur'); this.modules.mip = this.compile(MIP_WGSL, 'scene color mip');
     this.modules.screenDebug = this.compile(SCREEN_DEBUG_WGSL, 'screen debug');
-    this.taaBuf = this.gpu.uniform(176, 'taa'); this.gtaoBuf = this.gpu.uniform(128, 'gtao'); this.aoBlurBuf = this.gpu.uniform(176, 'ao blur'); this.dbgBuf = this.gpu.uniform(16, 'screen debug');
+    this.taaBuf = this.gpu.uniform(176, 'taa'); this.taauBuf = this.gpu.uniform(208, 'taa upscale'); this.gtaoBuf = this.gpu.uniform(128, 'gtao'); this.aoBlurBuf = this.gpu.uniform(176, 'ao blur'); this.dbgBuf = this.gpu.uniform(16, 'screen debug');
     this.samplerPoint = this.gpu.sampler({ magFilter: 'nearest', minFilter: 'nearest' });
   },
 
-  setFeatures(opts = {}) {
-    const f = this.features;
+  setFeatures(opts = {}, { defer = false } = {}) {
+    const f = structuredClone(this.pendingFeatures || this.features);
     if (opts.antialias !== undefined) {
       if (!AA_MODES.includes(opts.antialias)) warn(`rendering: unknown antialias "${opts.antialias}" (use ${AA_MODES.join(', ')})`);
       else f.antialias = opts.antialias;
@@ -59,14 +59,25 @@ export const screen = {
       for (const k of Object.keys(opts.shadows)) if (!SHADOW_KEYS.includes(k)) warn(`rendering.shadows: unknown key "${k}" (use ${SHADOW_KEYS.join(', ')})`);
       f.shadows = { ...f.shadows, ...opts.shadows };
     }
-    if (opts.resolution !== undefined) { f.resolution = resolutionOf(opts.resolution, f.resolution); this.dynScale = 0; }
+    if (opts.resolution !== undefined) f.resolution = resolutionOf(opts.resolution, f.resolution);
     const defs = { ao: AO_DEFAULTS, ssr: SSR_DEFAULTS, contactShadows: CONTACT_DEFAULTS };
     for (const k of ['ao', 'ssr', 'contactShadows']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...defs[k], ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
-    this.size = [0, 0];
-    if (this.prewarmList) this.prewarm(this.prewarmList);
+    const apply = () => {
+      if (this.pendingFeatures !== f) return;
+      this.pendingFeatures = null; this.features = f; this.size = [0, 0];
+      if (opts.resolution !== undefined) this.dynScale = 0;
+    };
+    this.pendingFeatures = f;
+    if (!defer || !this.pipelinesReady || !this.prewarmList || this.asyncPipelines === false) { apply(); if (this.prewarmList) this.prewarm(this.prewarmList); return f; }
+    const f0 = this.features;
+    this.features = f;
+    const ready = this.warm(() => this.prewarm(this.prewarmList));
+    this.features = f0;
+    if (!this.pipelinesPending()) apply(); else ready.then(apply);
     return f;
   },
-  mainSamples() { return this.features.antialias === 'msaa' ? this.q.msaa : 1; },
+  taaWanted() { return this.features.antialias === 'taa' || this.features.resolution?.upscale === 'temporal'; },
+  mainSamples() { return this.features.antialias === 'msaa' && !this.taaWanted() ? this.q.msaa : 1; },
   shadowFilter() {
     const o = { ...(this.q.shadowFilter || { samples: 12, blockers: 8 }), ...this.features.shadows };
     return { samples: Math.max(1, Math.round(o.samples)), blockers: Math.max(0, Math.round(o.blockers)), softness: Math.max(0, o.softness), minRadius: Math.max(0, o.minRadius), split: Math.min(1, Math.max(0, o.split)), distance: o.distance > 0 ? o.distance : 0 };
@@ -74,17 +85,19 @@ export const screen = {
 
   screenState(env, viewProjNJ, camPos) {
     const F = this.features, Q = this.q, raw = this.debugRaw?.(), prev = this.screen || {};
-    const taa = F.antialias === 'taa' && !this.skip.has('taa') && !raw;
+    const taa = this.taaWanted() && !this.skip.has('taa') && !raw, tu = taa && this.upscaleMode === 'temporal';
     const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw);
     const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw);
     const contact = !!(F.contactShadows && !this.skip.has('contactShadows') && !raw);
     const s = { taa, ao, ssr, contact, prepass: taa || ao || ssr || contact, velocity: taa, singleSample: this.mainSamples() === 1 };
     s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
     s.jitter = [0, 0];
-    if (taa) { const h = HALTON[(this.frameNo || 0) % 8]; s.jitter = [(2 * h[0]) / this.w, (2 * h[1]) / this.h]; }
+    if (taa) { const n = tu ? Math.min(32, Math.max(8, Math.round(8 / (this.resScale * this.resScale)))) : 8, h = HALTON[(this.frameNo || 0) % n]; s.jitter = [(2 * h[0]) / this.w, (2 * h[1]) / this.h]; }
+    s.upscale = tu;
     s.viewProjNJ = viewProjNJ;
-    const cut = !prev.camPos || v3.dist(prev.camPos, camPos) > 4 || prev.size !== this.w + 'x' + this.h || prev.taa !== taa;
-    s.reset = cut; s.camPos = [...camPos]; s.size = this.w + 'x' + this.h;
+    const sizeKey = tu ? this.pw + 'x' + this.ph + 'u' : this.w + 'x' + this.h;
+    const cut = !prev.camPos || v3.dist(prev.camPos, camPos) > 4 || prev.size !== sizeKey || prev.taa !== taa;
+    s.reset = cut; s.camPos = [...camPos]; s.size = sizeKey;
     s.prevViewProj = cut || !prev.viewProjNJ ? viewProjNJ : prev.viewProjNJ;
     s.prevTime = prev.time ?? this.time; s.time = this.time;
     if (ssr) { const o = F.ssr; s.ssrParams = [o.intensity, o.maxDistance, o.thickness, Q.ssr]; }
@@ -97,12 +110,17 @@ export const screen = {
 
   ensureScreenTargets() {
     const s = this.screen, d = this.device, U = GPUTextureUsage, w = this.w, h = this.h;
-    const key = w + 'x' + h + '|' + s.prepass + s.velocity + s.taa + s.ao + (s.ao ? this.q.ao.scale : 0) + s.sharedDepth + !!this.needSceneColor;
+    const mk = (W, H, format, label, usage = U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, mips = 1) => d.createTexture({ size: [W, H], format, usage, label, mipLevelCount: mips });
+    const tw = s.upscale ? this.pw : w, th = s.upscale ? this.ph : h, taaKey = s.taa ? tw + 'x' + th : '';
+    if (this.taaKey !== taaKey) {
+      this.taaKey = taaKey; for (const t of this.taaTex || []) t.tex.destroy(); this.taaTex = null; this.taaBGs = null;
+      if (s.taa) this.taaTex = [0, 1].map((i) => { const tex = mk(tw, th, HDR, 'taa ' + i, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC); return { tex, view: tex.createView() }; });
+    }
+    const key = w + 'x' + h + '|' + s.prepass + s.velocity + s.ao + (s.ao ? this.q.ao.scale : 0) + s.sharedDepth + !!this.needSceneColor;
     if (this.screenKey === key) return;
     this.screenKey = key;
-    const mk = (W, H, format, label, usage = U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, mips = 1) => d.createTexture({ size: [W, H], format, usage, label, mipLevelCount: mips });
-    for (const t of [this.gbuf, this.linDepth, this.velTex, this.preDepth, this.taaOut, this.taaHist, this.aoRaw, this.aoOut, this.aoHist]) t?.destroy();
-    this.gbuf = this.linDepth = this.velTex = this.preDepth = this.taaOut = this.taaHist = this.aoRaw = this.aoOut = this.aoHist = null;
+    for (const t of [this.gbuf, this.linDepth, this.velTex, this.preDepth, this.aoRaw, this.aoOut, this.aoHist]) t?.destroy();
+    this.gbuf = this.linDepth = this.velTex = this.preDepth = this.aoRaw = this.aoOut = this.aoHist = null;
     this.gbufView = this.linDepthView = this.aoView = null;
     if (s.prepass) {
       this.gbuf = mk(w, h, GBUF, 'gbuffer normals'); this.gbufView = this.gbuf.createView();
@@ -110,10 +128,6 @@ export const screen = {
       if (!s.sharedDepth) { this.preDepth = mk(w, h, DEPTH, 'prepass depth', U.RENDER_ATTACHMENT); this.preDepthView = this.preDepth.createView(); }
     }
     if (s.velocity) { this.velTex = mk(w, h, VELOCITY, 'motion vectors', U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC); this.velView = this.velTex.createView(); }
-    if (s.taa) {
-      this.taaOut = mk(w, h, HDR, 'taa', U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC); this.taaOutView = this.taaOut.createView();
-      this.taaHist = mk(w, h, HDR, 'taa history', U.TEXTURE_BINDING | U.COPY_DST); this.taaHistView = this.taaHist.createView();
-    }
     if (s.ao) {
       const sc = this.q.ao.scale, aw = Math.max(1, Math.round(w * sc)), ah = Math.max(1, Math.round(h * sc));
       this.aoSize = [aw, ah];
@@ -121,7 +135,7 @@ export const screen = {
       this.aoOut = mk(aw, ah, 'rg16float', 'ao', U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC); this.aoView = this.aoOut.createView();
       this.aoHist = mk(aw, ah, 'rg16float', 'ao history', U.TEXTURE_BINDING | U.COPY_DST); this.aoHistView = this.aoHist.createView();
     }
-    this.taaBG = this.gtaoBG = this.aoBlurBG = null;
+    this.taaBGs = null; this.gtaoBG = this.aoBlurBG = null;
     this.frameBindGroups = null;
   },
   ensureSceneColor() {
@@ -150,11 +164,11 @@ export const screen = {
   },
   screenPipeline(name, format, layout) {
     const key = 'screen|' + name + '|' + format;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.modules[name];
-    const p = this.device.createRenderPipeline({ label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-      vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const mod = this.modules[name];
+      return ({ label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
+    }, true);
   },
 
   prepass(enc, f, stats) {
@@ -197,22 +211,25 @@ export const screen = {
   taaPass(enc, f) {
     const s = this.screen;
     if (!s.taa) return this.resolvedView;
-    const t = this.features.taa, u = new Float32Array(44);
+    const t = this.features.taa, up = s.upscale, u = new Float32Array(up ? 52 : 44), T = this.taaTex, ow = T[0].tex.width, oh = T[0].tex.height;
     u.set(m4.invert(s.viewProjNJ), 0); u.set(s.prevViewProj, 16); u.set([...f.camPos, 0], 32);
-    u.set([this.w, this.h, 1 / this.w, 1 / this.h], 36);
-    u.set([t.feedback ?? 0.9, s.reset ? 1 : 0, Math.min(t.feedback ?? 0.9, 0.82), t.sharpness ?? 0.15], 40);
-    this.gpu.write(this.taaBuf, u);
-    if (!this.taaBG || this.taaBGres !== this.resolvedView) {
-      this.taaBG = this.device.createBindGroup({ layout: this.taaLayout, entries: [{ binding: 0, resource: this.resolvedView }, { binding: 1, resource: this.taaHistView },
-        { binding: 2, resource: this.velView }, { binding: 3, resource: this.linDepthView }, { binding: 4, resource: this.samplerClamp }, { binding: 5, resource: { buffer: this.taaBuf } }] });
-      this.taaBGres = this.resolvedView;
+    u.set([ow, oh, 1 / ow, 1 / oh], 36);
+    u.set([t.feedback ?? 0.9, s.reset ? 1 : 0, Math.min(t.feedback ?? 0.9, 0.82), (t.sharpness ?? 0.15) * (up ? 2 : 1)], 40);
+    if (up) { const sc = this.w / ow; u.set([this.w, this.h, 1 / this.w, 1 / this.h], 44); u.set([s.jitter[0] * 0.5 * this.w, -s.jitter[1] * 0.5 * this.h, sc, 1 / Math.min(1, 1.37 * sc * sc)], 48); }
+    const buf = up ? this.taauBuf : this.taaBuf;
+    this.gpu.write(buf, u);
+    const k = (this.taaFlip = (this.taaFlip || 0) ^ 1), dst = T[k], src = T[k ^ 1];
+    if (!this.taaBGs || this.taaBGs.res !== this.resolvedView || this.taaBGs.up !== up) {
+      const mkBG = (hist) => this.device.createBindGroup({ layout: this.taaLayout, entries: [{ binding: 0, resource: this.resolvedView }, { binding: 1, resource: hist.view },
+        { binding: 2, resource: this.velView }, { binding: 3, resource: this.linDepthView }, { binding: 4, resource: this.samplerClamp }, { binding: 5, resource: { buffer: buf } }] });
+      this.taaBGs = { res: this.resolvedView, up, list: [mkBG(T[1]), mkBG(T[0])] };
     }
-    const pass = enc.beginRenderPass({ label: 'taa', colorAttachments: [{ view: this.taaOutView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], timestampWrites: this.tsw('taa') });
-    pass.setPipeline(this.screenPipeline('taa', HDR, this.taaLayout)); pass.setBindGroup(0, this.taaBG); pass.draw(3); pass.end();
-    enc.copyTextureToTexture({ texture: this.taaOut }, { texture: this.taaHist }, [this.w, this.h]);
-    return this.taaOutView;
+    const pass = enc.beginRenderPass({ label: 'taa', colorAttachments: [{ view: dst.view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], timestampWrites: this.tsw('taa') });
+    pass.setPipeline(this.screenPipeline(up ? 'taau' : 'taa', HDR, this.taaLayout)); pass.setBindGroup(0, this.taaBGs.list[k]); pass.draw(3); pass.end();
+    this.taaOut = dst.tex; this.taaOutView = dst.view;
+    return dst.view;
   },
-  settleFrames() { const s = this.screen || {}; return (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? 12 : 1; },
+  settleFrames() { const s = this.screen || {}; return (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
 
   screenDebug(enc, view, format = this.gpu.format) {
     const dbg = this.debug, mode = { ao: 0, velocity: 1, atlas: 2, gbuffer: 3, scenecolor: 4 }[dbg];

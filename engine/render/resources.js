@@ -301,18 +301,38 @@ export const resources = {
     scale = Math.min(1, Math.max(1 / 16, scale));
     const w = Math.max(1, Math.round(dw * scale)), h = Math.max(1, Math.round(dh * scale)), up = R.upscale || 'browser';
     this.w = w; this.h = h; this.display = [dw, dh]; this.resScale = scale;
-    this.upscaleMode = w === dw && h === dh ? 'none' : up === 'browser' ? 'browser' : 'sharp';
-    [this.ow, this.oh] = this.upscaleMode === 'sharp' ? [dw, dh] : [w, h];
+    this.upscaleMode = up === 'temporal' && this.taaWanted() ? (w === dw && h === dh ? 'none' : 'temporal') : w === dw && h === dh ? 'none' : up === 'browser' ? 'browser' : 'sharp';
+    const full = this.upscaleMode === 'sharp' || this.upscaleMode === 'temporal' || (up === 'temporal' && this.taaWanted());
+    [this.ow, this.oh] = full ? [dw, dh] : [w, h];
+    [this.pw, this.ph] = this.upscaleMode === 'temporal' || (up === 'temporal' && this.taaWanted()) ? [dw, dh] : [w, h];
+    this.detailH = this.ph;
   },
   ensureTargets(canvas) {
     this.fitResolution(canvas);
     if (canvas.width !== this.ow || canvas.height !== this.oh) { canvas.width = this.ow; canvas.height = this.oh; }
-    const layers = Math.max(1, this.q.cascades) * (1 + Math.min(2, this.dirShadowWanted || 0)), S = this.mainSamples();
-    if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex && this.shadowLayers.length === layers && this.samples === S) return;
-    this.size = [this.w, this.h]; this.samples = S;
     const d = this.device, U = GPUTextureUsage;
     const tex = (w2, h2, format, usage, samples = 1, label) => d.createTexture({ size: [w2, h2], format, usage, sampleCount: samples, label });
-    for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth, this.shadowTex, ...(this.bloom || []).flatMap((b) => [b.tex, b.buf])]) t?.destroy();
+    const layers = Math.max(1, this.q.cascades) * (1 + Math.min(2, this.dirShadowWanted || 0)), ss = this.q.shadowSize;
+    if (!this.shadowTex || this.shadowLayers.length !== layers || this.shadowTex.width !== ss) {
+      this.shadowTex?.destroy();
+      this.shadowTex = d.createTexture({ size: [ss, ss, layers], format: DEPTH, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, label: 'shadows' });
+      this.shadowLayers = Array.from({ length: layers }, (_, i) => this.shadowTex.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
+      this.cascadeCache = null; this.frameBindGroups = null;
+    }
+    if (!this.bloom || this.bloomSize !== this.w + 'x' + this.h) {
+      for (const b of this.bloom || []) { b.tex.destroy(); b.buf.destroy?.(); b.upBuf?.destroy?.(); }
+      this.bloom = []; this.bloomSize = this.w + 'x' + this.h; this.toneBG = null;
+      let bw = this.w, bh = this.h;
+      for (let i = 0; i < 6; i++) {
+        bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1);
+        const t = tex(bw, bh, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'bloom' + i);
+        this.bloom.push({ tex: t, view: t.createView(), w: bw, h: bh, buf: this.gpu.uniform(16) });
+      }
+    }
+    const S = this.mainSamples();
+    if (this.size[0] === this.w && this.size[1] === this.h && this.samples === S) return;
+    this.size = [this.w, this.h]; this.samples = S;
+    for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth]) t?.destroy();
     this.color = S > 1 ? tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, S, 'color msaa') : null;
     this.colorView = this.color?.createView();
     this.resolved = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC, 1, 'color');
@@ -326,20 +346,8 @@ export const resources = {
       this.reflDepth = tex(rw, rh, DEPTH, U.RENDER_ATTACHMENT, 1, 'reflection depth');
     } else { this.refl = tex(1, 1, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1); this.reflDepth = null; }
     this.reflView = this.refl.createView(); this.reflDepthView = this.reflDepth?.createView();
-    const ss = this.q.shadowSize;
-    this.shadowTex = d.createTexture({ size: [ss, ss, layers], format: DEPTH, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, label: 'shadows' });
-    this.shadowLayers = Array.from({ length: layers }, (_, i) => this.shadowTex.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
-    this.cascadeCache = null;
-    this.bloom = [];
-    let bw = this.w, bh = this.h;
-    for (let i = 0; i < 6; i++) {
-      bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1);
-      const t = tex(bw, bh, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'bloom' + i);
-      const buf = this.gpu.uniform(16);
-      this.bloom.push({ tex: t, view: t.createView(), w: bw, h: bh, buf });
-    }
     this.toneBuf = this.toneBuf || this.gpu.uniform(32, 'tone');
-    this.frameBindGroups = null; this.screenKey = null; this.screen = {};
+    this.frameBindGroups = null; this.screenKey = null;
   },
   frameExtEntries(dm) {
     const ds = this.decalSet, arr = (t, f) => t ? t.createView({ dimension: '2d-array', ...(f ? { format: f } : {}) }) : dm.array;

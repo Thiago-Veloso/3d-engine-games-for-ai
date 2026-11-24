@@ -23,7 +23,7 @@ const HELP = `motor <command> [options]
                                            texture formats it has: bc, astc, etc2)
   shot --game <g> [--out f.png]            Render a screenshot of a game
        [--cam x,y,z] [--look x,y,z]        Camera position and target (or --cam x,y,z,yaw,pitch)
-       [--time 17.5] [--q low|medium|high|ultra] [--size 1280x720] [--env '{json}']
+       [--time 17.5] [--q low|medium|high|ultra|max] [--size 1280x720] [--env '{json}']
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
        [--paused]                          Deterministic picture: no game time passes (same scene, same pixels)
        [--debug normals|uv|wire|overdraw|lod|cascades|lights|atlas|ao|velocity|gbuffer|scenecolor]  Debug view

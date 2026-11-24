@@ -31,7 +31,18 @@ The best cut is invisible work: distance (`maxDistance` fades, simpler far varia
 
 ## What the engine already does
 
-Culling per cell, terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (QEM levels switched when their measured error is under a pixel; off per material with `lod: false`), cached shadow cascades, a persistent texture cache, optional dynamic resolution (`environment({ dynamicResolution: true, targetFps: 60 })`). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
+Culling per cell, terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (QEM levels switched when their measured error is under a pixel; off per material with `lod: false`), cached shadow cascades, a persistent texture cache, render resolution and dynamic resolution (`scene.rendering({ resolution })`, below), pipelines compiled before they are needed (no shader hitch in play). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
+
+## Pixels: the first lever
+
+The display a player has decides more of the cost than anything you model. A full 1440x900 window on a Retina MacBook is 2880x1800, 5.2 M pixels; the small pane an agent looks through is a fraction of that. Always measure at the size players will use: `profile --window 1440x900 --dpr 2` (and `--q` of each level you ship). What the engine offers (`docs/rendering.md`, Resolution and upscaling), with costs on an M1 at that window:
+
+- **Quality levels** draw a density per CSS pixel (low 0.75, medium 1, high 1.5, ultra 2, max the display), so medium on Retina draws 1.3 M pixels and is upscaled by the browser for free. `max` (key 5) is the reference of the best image the engine makes, not a player default (sandbox 44 ms at ultra, 81 at max).
+- **`resolution: { scale | pixels }`** sets the pixels directly; give players a percentage or a fixed pixel count in the game's settings. Pixel-bound scenes scale almost linearly (stress at high: 49 ms full display, 18 at half, 8 at quarter); scenes bound by geometry, shadows or the CPU barely move, so look at `profile` first.
+- **`upscale: 'sharp'`** is a crisper spatial upscale than the browser's, but writing the full-size canvas costs 1 to 2.5 ms: worth it only with GPU headroom.
+- **`upscale: 'temporal'`** (TAAU, turns TAA on) renders at 0.6 to 0.75 and rebuilds display-resolution detail over frames: sandbox at high 46.8 ms native TAA, 39.6 at 0.75, 32.8 at 0.6; stress 60, 46, 40 (measured on battery; on mains about half). A still image at 0.6 is within 3.7/255 of native (the sharp spatial upscale: 7.2). It is the best default for games that use TAA and want Retina sharpness; particles and glass are a little softer.
+- **`resolution: { frameMs }`** moves the scale between `min` and `max` to hold a frame time, from GPU timestamps in Chrome and Edge and from the frame interval elsewhere; with `temporal` the image keeps its history through changes. Use it for heavy scenes that must hold 60 fps on weak machines.
+- **Soft shadows** spend taps by penumbra area (narrow contact shadows and far cascades take few), so `shadows.samples` is a ceiling: lowering it saves only where penumbrae are wide.
 
 ## Judging levels of detail
 
@@ -39,7 +50,7 @@ The engine switches levels by how large their error is on screen, so how you loo
 
 ## Every browser
 
-Chrome, Edge, Safari and Firefox must all run the game well. Safari pays more per draw call and per shader compile: keep draws low and never create materials or pipelines mid-game. Alpha-tested cutouts (leaves, grass, cards) were by far Safari's biggest cost (about 104 ms of a 128 ms frame on the stress scene, against about 4 ms in Chrome): the engine now draws them with a depth prepass and depth-equal shading, but their covered area and overdraw are still what to keep small (fewer, well-filled cards; maxDistance on small ones). Check with `?bench=1` in each browser (`docs/tools.md`).
+Chrome, Edge, Safari and Firefox must all run the game well. Safari pays more per draw call and per shader compile: keep draws low; materials created mid-game compile in the background (their objects appear a few frames later), so create them during loading where you can. Alpha-tested cutouts (leaves, grass, cards) were by far Safari's biggest cost (about 104 ms of a 128 ms frame on the stress scene, against about 4 ms in Chrome): the engine now draws them with a depth prepass and depth-equal shading, but their covered area and overdraw are still what to keep small (fewer, well-filled cards; maxDistance on small ones). Check with `?bench=1` in each browser (`docs/tools.md`).
 
 ## Who watches
 

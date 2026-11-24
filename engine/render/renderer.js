@@ -34,6 +34,9 @@ export const QUALITY = {
   ultra: { shadowFilter: { samples: 24, blockers: 16 }, cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, pixelDensity: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureBudgetMB: 3072, textureSize: 2048, imageSize: 8192, density: 1.5,
     maxLights: 1024, lightsPerCluster: 96, lightShadows: { count: 32, atlas: 4096, maxTile: 1024, updates: 48 }, ao: { scale: 1, slices: 4, steps: 8 }, ssr: 64, probeSize: 256, refractionCopies: 8,
     grass: { density: 1.3, radius: 1.25, capture: 2048, capacity: 500000 }, maxDecals: 1024, decalsPerCluster: 32 },
+  max: { shadowFilter: { samples: 32, blockers: 24 }, cloudOctaves: 8, shadowInterval: [1, 1, 1, 1], lodScale: 3, tinyPx: 0.4, pixelDensity: Infinity, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 400, reflection: 1, textureBudgetMB: 4096, textureSize: 2048, imageSize: 8192, density: 1.5,
+    maxLights: 1024, lightsPerCluster: 128, lightShadows: { count: 48, atlas: 4096, maxTile: 1024, updates: 96 }, ao: { scale: 1, slices: 6, steps: 12 }, ssr: 96, probeSize: 512, refractionCopies: 16,
+    grass: { density: 1.5, radius: 1.5, capture: 2048, capacity: 800000 }, maxDecals: 1024, decalsPerCluster: 48 },
 };
 
 export class Renderer {
@@ -92,12 +95,24 @@ export class Renderer {
     this.tsBusy = false;
   }
 
-  setQuality(name) {
+  setQuality(name, { defer = false } = {}) {
     if (!QUALITY[name]) throw new Error('unknown quality ' + name);
-    this.q = { ...QUALITY[name] }; this.qualityName = name;
-    if (this.prewarmList) this.prewarm(this.prewarmList = this.prewarmList.filter((m) => !m.destroyed));
-    this.size = [0, 0]; this.shadowTex?.destroy(); this.shadowTex = null; this.staticVersion = -1;
-    this.bakeProbes?.();
+    const apply = () => {
+      if (this.pendingQuality !== name) return;
+      this.pendingQuality = null;
+      this.q = { ...QUALITY[name] }; this.qualityName = name;
+      if (this.prewarmList && !defer) this.prewarm(this.prewarmList = this.prewarmList.filter((m) => !m.destroyed));
+      this.size = [0, 0]; this.shadowTex?.destroy(); this.shadowTex = null; this.staticVersion = -1;
+      this.bakeProbes?.();
+    };
+    this.pendingQuality = name;
+    if (!defer || !this.pipelinesReady || !this.prewarmList || this.asyncPipelines === false) { defer = false; apply(); return null; }
+    const q0 = this.q;
+    this.q = { ...QUALITY[name] };
+    const ready = this.warm(() => this.prewarm(this.prewarmList = this.prewarmList.filter((m) => !m.destroyed)));
+    this.q = q0;
+    if (!this.pipelinesPending()) { apply(); return null; }
+    return ready.then(apply);
   }
 
   render(world, camera, env, canvas, dt) {
@@ -137,7 +152,7 @@ export class Renderer {
     if (this.afterSubmit?.length) { const l = this.afterSubmit; this.afterSubmit = []; for (const fn of l) fn(); }
     this.updateImpostors();
     this.updateProbes(world);
-    this.adaptResolution(env);
+    this.adaptResolution(env, dt);
     Object.assign(this.stats, stats, { gpuTiming: !!this.tsQuery && (this.timing || this.profiling || !!this.dynamicTarget(env)), dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1,
       width: this.w, height: this.h, pixels: this.w * this.h, output: [this.ow, this.oh], display: this.display, scale: +this.resScale.toFixed(3), upscale: this.upscaleMode });
   }
@@ -171,6 +186,7 @@ export class Renderer {
       const total = Number(t1n - t0n) / 1e6;
       if (total > 0 && total < 1000) {
         this.stats.gpuMs = this.stats.gpuMs * 0.9 + total * 0.1;
+        const gs = this.gpuSamples || (this.gpuSamples = []); gs.push(total); if (gs.length > 240) gs.shift();
         for (const [n, ms] of Object.entries(per)) this.stats.passes[n] = (this.stats.passes[n] ?? ms) * 0.9 + ms * 0.1;
       }
       this.tsRead.unmap(); this.tsBusy = false;
@@ -189,18 +205,33 @@ export class Renderer {
     if (R?.mode === 'frameMs') return R.frameMs;
     return env.dynamicResolution === true && (!R || R.mode === 'quality') ? 1000 / (env.targetFps || 60) : 0;
   }
-  adaptResolution(env) {
+  adaptResolution(env, dt) {
     const budget = this.dynamicTarget(env), R = this.features.resolution;
-    if (!budget || !this.tsQuery) { this.dynScale = 0; return; }
+    if (!budget) { this.dynScale = 0; return; }
     const min = R?.mode === 'frameMs' ? R.min : env.minResolution || 0.6, max = R?.mode === 'frameMs' ? R.max : 1;
     if (!this.dynScale) this.dynScale = max;
+    const dts = this.dynDts || (this.dynDts = []);
+    if (dt > 0) dts.push(dt * 1000);
     this.dynFrames = (this.dynFrames || 0) + 1;
     if (this.dynFrames < 45) return;
     this.dynFrames = 0;
-    const gpu = this.stats.gpuMs, cur = this.dynScale;
+    const cur = this.dynScale;
     let next = cur;
-    if (gpu > budget * 0.92) next = cur * Math.sqrt(budget * 0.85 / gpu);
-    else if (gpu < budget * 0.7) next = cur * Math.min(1.1, Math.sqrt(budget * 0.8 / Math.max(gpu, 0.1)));
+    if (this.tsQuery) {
+      const gpu = this.stats.gpuMs;
+      if (gpu > budget * 0.92) next = cur * Math.sqrt(budget * 0.85 / gpu);
+      else if (gpu < budget * 0.7) next = cur * Math.min(1.1, Math.sqrt(budget * 0.8 / Math.max(gpu, 0.1)));
+    } else if (dts.length > 20) {
+      const sorted = dts.slice().sort((x, y) => x - y), frame = sorted[sorted.length >> 1];
+      this.stats.frameEstMs = frame;
+      const wait = this.dynWait || 3;
+      this.dynCalm = (this.dynCalm || 0) + 1;
+      if (frame > budget * 1.1) { next = cur * Math.max(0.8, Math.sqrt(budget / frame)); if (this.dynRose) this.dynWait = Math.min(16, wait * 2); this.dynRose = false; this.dynCalm = 0; }
+      else if (frame < budget * 0.7) { next = cur * 1.1; this.dynRose = true; this.dynCalm = 0; }
+      else if (frame <= budget * 1.03 && this.dynCalm >= wait) { next = cur + 0.05; this.dynRose = true; this.dynCalm = 0; }
+      else this.dynRose = false;
+    }
+    dts.length = 0;
     next = Math.min(max, Math.max(min, Math.round(next * 20) / 20));
     this.dynScale = next;
   }

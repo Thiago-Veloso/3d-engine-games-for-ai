@@ -29,7 +29,8 @@ export function installDebugApi(e) {
         lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
         grass: (r.grassFields || []).map((f) => ({ id: f.id, enabled: f.enabled, ...f.stats })),
         decals: { ...r.decalStats, active: !!r.decalsOn?.(), supported: !!r.frameExt }, impostors: r.impostorStats?.() || null,
-        resolution: { render: [r.w, r.h], pixels: r.w * r.h, output: [r.ow, r.oh], display: r.display, scale: r.resScale, upscale: r.upscaleMode, dynamic: r.dynScale || null, setting: r.features.resolution || { mode: 'quality', pixelDensity: r.q.pixelDensity } } };
+        pipelines: r.compiles ? { async: r.compiles.async, sync: r.compiles.sync, syncAfterReady: r.compiles.syncAfterReady, pending: r.compiles.pending.size, asyncMs: Math.round(r.compiles.asyncMs), loadCompileMs: Math.round(r.compileMs || 0), lastSync: r.compiles.lastSync.slice() } : null,
+        resolution: { render: [r.w, r.h], pixels: r.w * r.h, output: [r.ow, r.oh], display: r.display, scale: r.resScale, upscale: r.upscaleMode, dynamic: r.dynScale || null, setting: r.features.resolution || { mode: 'quality', pixelDensity: Number.isFinite(r.q.pixelDensity) ? r.q.pixelDensity : 'display' } } };
     },
     memory() {
       const r = e.renderer, mb = (b) => +(b / 1048576).toFixed(2), heap = performance.memory?.usedJSHeapSize;
@@ -48,7 +49,7 @@ export function installDebugApi(e) {
       const settle = async () => {
         const streaming = () => e.streams?.some((s) => s.enabled && !s.settled) || e.world?.renderDirty?.size > 0;
         if (e.renderer?.debug?.startsWith('wire') && e.ready && !e.failed) e.render();
-        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.renderer?.impostorQueue?.length || e.renderer?.impostorBaking || e.assets?.loading > 0 || e.renderer?.wirePending > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if ((streaming() || e.renderer?.impostorQueue?.length) && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
+        while ((!e.ready || e.textures.busy || e.renderer?.pipelinesPending?.() || e.renderer?.pendingQuality || e.renderer?.pendingFeatures || e.renderer?.images?.busy || e.renderer?.impostorQueue?.length || e.renderer?.impostorBaking || e.assets?.loading > 0 || e.renderer?.wirePending > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if ((streaming() || e.renderer?.impostorQueue?.length) && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
         if (!e.failed) await e.assets.ready();
       };
       for (let round = 0; round < 3; round++) {

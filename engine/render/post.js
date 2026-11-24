@@ -7,14 +7,20 @@ export const post = {
     const final = up ? this.upscaleSource() : screen, finalFormat = up ? 'rgba8unorm' : this.gpu.format;
     if (this.debugScreen() && this.screenDebug(enc, final, finalFormat)) { if (up) this.upscalePass(enc, screen); return; }
     const bloomOn = !this.skip.has('bloom') && !raw && !this.debug?.startsWith('wire');
-    if (!raw) this.meterExposure(enc, input);
-    if (bloomOn) this.drawBloom(enc, env, input);
+    const renderSized = this.screen?.upscale ? this.resolvedView : input;
+    if (!raw) this.meterExposure(enc, renderSized);
+    if (bloomOn) this.drawBloom(enc, env, renderSized);
     this.gpu.write(this.toneBuf, new Float32Array([
       (this.displayExposure ?? 1) / (this.preExposure ?? 1), bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0, env.saturation ?? 1,
       env.contrast ?? 1, env.warmth ?? 0, this.time % 100, raw ? 1 : 0]));
-    if (!this.toneBG || this.toneInput !== input) this.toneInput = input, this.toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
-      { binding: 0, resource: input }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
-    const toneBG = this.toneBG;
+    if (!this.toneBG || this.toneBG.bloom !== this.bloom[0].view) this.toneBG = { bloom: this.bloom[0].view, map: new Map() };
+    let toneBG = this.toneBG.map.get(input);
+    if (!toneBG) {
+      if (this.toneBG.map.size > 3) this.toneBG.map.clear();
+      toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
+        { binding: 0, resource: input }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
+      this.toneBG.map.set(input, toneBG);
+    }
     const effects = raw ? [] : (this.effects || []).filter((fx) => fx.enabled !== false);
     const ldr = effects.length ? this.effectTargets() : null;
     const out = enc.beginRenderPass({ label: 'tonemap', colorAttachments: [{ view: ldr ? ldr[0].view : final, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
@@ -23,7 +29,7 @@ export const post = {
     effects.forEach((fx, i) => {
       const last = i === effects.length - 1, src = ldr[i % 2], dst = last ? final : ldr[(i + 1) % 2].view;
       fx._buf = fx._buf || this.gpu.uniform(80, 'effect');
-      const v = new Float32Array(20); v.set((fx.params || []).slice(0, 16)); v.set([this.time, this.w, this.h, 0], 16);
+      const v = new Float32Array(20); v.set((fx.params || []).slice(0, 16)); v.set([this.time, this.pw, this.ph, 0], 16);
       this.gpu.write(fx._buf, v);
       const bg = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src.view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: fx._buf } }] });
       const pass = enc.beginRenderPass({ label: 'effect ' + (fx.name || i), colorAttachments: [{ view: dst, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], timestampWrites: this.tsw('effects') });
@@ -55,13 +61,14 @@ export const post = {
     const run = (pipeline, src, dst, params, load = 'clear') => {
       const pk = params.join();
       if (dst.paramKey !== pk) { this.gpu.write(dst.buf, new Float32Array(params)); dst.paramKey = pk; }
-      if (dst.downSrc !== src) { dst.downSrc = src; dst.downBG = null; }
-      const bg = dst.downBG || (dst.downBG = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.buf } }] }));
+      const cache = dst.downBGs || (dst.downBGs = new Map());
+      if (cache.size > 3 && !cache.has(src)) cache.clear();
+      const bg = cache.get(src) || cache.set(src, this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.buf } }] })).get(src);
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: load, storeOp: 'store', clearValue: [0, 0, 0, 0] }], timestampWrites: this.tsw('bloom') });
       pass.setPipeline(pipeline); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     };
     const down = this.postPipeline('down', HDR), up = this.postPipeline('up', HDR, true);
-    run(down, input, levels[0], [1 / this.w, 1 / this.h, env.bloomThreshold ?? 1.2, 1]);
+    run(down, input, levels[0], [0.5 / levels[0].w, 0.5 / levels[0].h, env.bloomThreshold ?? 1.2, 1]);
     for (let i = 1; i < levels.length; i++) run(down, levels[i - 1].view, levels[i], [1 / levels[i - 1].w, 1 / levels[i - 1].h, 0, 0]);
     for (let i = levels.length - 1; i > 0; i--) {
       const dst = levels[i - 1];
@@ -74,10 +81,10 @@ export const post = {
 
   setEffects(list) { this.effects = list; return list; },
   effectTargets() {
-    if (this.fxTargets && this.fxTargets.w === this.w && this.fxTargets.h === this.h) return this.fxTargets.list;
-    const mk = () => { const t = this.device.createTexture({ size: [this.w, this.h], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); return { tex: t, view: t.createView() }; };
+    if (this.fxTargets && this.fxTargets.w === this.pw && this.fxTargets.h === this.ph) return this.fxTargets.list;
+    const mk = () => { const t = this.device.createTexture({ size: [this.pw, this.ph], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); return { tex: t, view: t.createView() }; };
     this.fxTargets?.list.forEach((x) => x.tex.destroy());
-    this.fxTargets = { w: this.w, h: this.h, list: [mk(), mk()] };
+    this.fxTargets = { w: this.pw, h: this.ph, list: [mk(), mk()] };
     return this.fxTargets.list;
   },
 };

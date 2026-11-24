@@ -44,7 +44,7 @@ export const passes = {
 
     const nC = this.q.cascades, slots = Math.max(0, Math.floor(this.shadowLayers.length / nC) - 1);
     const shadowOn = !this.skip.has('shadows');
-    const cacheKey = this.qualityName + this.w;
+    const cacheKey = this.qualityName;
     if (!this.cascadeCache || this.cascadeCache.key !== cacheKey) this.cascadeCache = { key: cacheKey, lights: [] };
     const jobs = [];
     const plan = (li, dir, lit) => {
@@ -225,8 +225,9 @@ export const passes = {
     for (const t of items) {
       const m = t.material, mesh = t.mesh, layout = t.skin ? mesh.layout + '+skin' : mesh.layout;
       for (const mode of m.doubleSided ? ['blendBack', 'blend'] : ['blend']) {
-        pass.setPipeline(this.meshPipeline(m.kind, m.doubleSided, mode, samples, mirrored, m, layout));
-        pass.setBindGroup(1, m.bindGroup); pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(mesh.ib, 'uint32');
+        const pipe = this.meshPipeline(m.kind, m.doubleSided, mode, samples, mirrored, m, layout);
+        if (!pipe) continue;
+        pass.setPipeline(pipe); pass.setBindGroup(1, m.bindGroup); pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(mesh.ib, 'uint32');
         pass.drawIndexed(mesh.indexCount, 1, 0, 0, t.first);
         stats.draws++;
       }
@@ -247,6 +248,7 @@ export const passes = {
       const m = it.material, mesh = it.mesh, w = this.wireOf(mesh);
       if (!w) continue;
       const pipe = this.meshPipeline(m.kind, m.doubleSided, m.alpha, samples, false, m, it.skin ? skinKey(mesh).layout : mesh.layout, mode === 'wirelod' ? 'wirelod' + Math.min(8, mesh.lodLevel || 0) : mode);
+      if (!pipe) continue;
       if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
       if (m !== lastMat) { pass.setBindGroup(1, m.bindGroup); lastMat = m; }
       if (mesh !== lastMesh) { pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(w.ib, 'uint32'); lastMesh = mesh; }
@@ -282,6 +284,7 @@ export const passes = {
     for (const it of list) {
       const m = it.material, mesh = it.mesh;
       const pipe = pipelineFor(m, it.skin ? skinKey(mesh) : mesh);
+      if (!pipe) continue;
       if (pend && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
       else {
         flush();
@@ -359,6 +362,7 @@ export const passes = {
         p.wind ?? 0.5, p.emissive ?? 0, p.seed ?? id, p.growth ?? 1, p.stretch ?? 0, p.wobble ?? 0, p.upward ?? 1, 0,
         ...[...(p.params || []), 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)]));
       const pipe = this.particlePipeline(samples, p.shader);
+      if (!pipe) continue;
       if (pipe !== bound) { pass.setPipeline(pipe); if (!bound) pass.setBindGroup(0, this.frameBindGroups.main); bound = pipe; }
       pass.setBindGroup(1, pe._gpu.bg);
       pass.draw(6, count);
@@ -437,7 +441,7 @@ export const passes = {
     f.set(cp.grid, 204); f.set(cp.z, 208);
     f.set(sc.ssrParams || [0, 0, 0, 0], 212);
     f.set(sc.aoParams || [0, 0, 0, 0], 216);
-    f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, opts.main ? Math.log2(this.zoom || 1) : 0], 220);
+    f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, opts.main ? Math.log2(this.zoom || 1) + (sc.upscale ? Math.log2(this.resScale) : 0) : 0], 220);
     f.set([...this.origin, 0], 224);
     const gt = this.grassTintField;
     if (gt && this.frameExt) {
