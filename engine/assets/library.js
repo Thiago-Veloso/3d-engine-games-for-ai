@@ -8,8 +8,29 @@ import { buildLods } from '../../tools/mesh/lod.js';
 import { loadGltf, sampleChannel, withJoint } from './gltf.js';
 import { Skeleton, Clip } from '../animation/skeleton.js';
 import { checkKeys } from '../core/validate.js';
+import * as sdfShapes from '../../tools/mesh/sdf.js';
+import { runOp } from '../../tools/mesh/ops.js';
+import { inspect } from '../../tools/mesh/inspect.js';
 
 const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, meshlets: true, collider: true, skeleton: true };
+
+// Heavy modeling operations run here (Node, or a page without a worker pool) or in the pool, cached across visits
+// (AssetLibrary sets the pool runner). Inputs are copied to the worker, never transferred: the caller keeps its meshes.
+let runMesh = async (op, args) => runOp(op, args);
+const asData = (m) => (m && m.toData ? m.toData() : m);
+const asMesh = (d) => meshKit.Mesh.fromData(d);
+const nodeOf = (shape) => (shape instanceof sdfShapes.Shape ? shape.node : shape);
+function warnOpen(what, d, inputs) {
+  const closed = (x) => inspect(x).topology.closed;
+  if (inputs.every(closed) && !closed(d)) console.warn(`[motor] ${what}: the result is not watertight (curved faces crossing at shallow angles); kit.sdf.fromMesh() booleans are always closed`);
+}
+const csgOp = (op) => async (...args) => {
+  const opts = args.length > 2 && !(args[args.length - 1].toData || args[args.length - 1].vertices) ? args.pop() : {};
+  const meshes = args.map(asData), r = await runMesh('csg', { op, meshes, opts });
+  if (opts.split) return { a: asMesh(r.data.a), b: asMesh(r.data.b) };
+  if (opts.check !== false) warnOpen(`csg ${op}`, r.data, meshes);
+  return asMesh(r.data);
+};
 
 /** Everything an asset author gets as `kit`. */
 export const kit = {
@@ -43,6 +64,48 @@ export const kit = {
   skeleton: (list, opts) => Skeleton.from(list, opts),
   /** Clip from code: kit.clip({ name, duration, loop, relative, interpolation, tracks: { joint: { rotation, position, scale } }, events }). */
   clip: (spec) => Clip.from(spec),
+  /**
+   * Signed distance modeling (tools/mesh/sdf.js, docs/modeling.md): shapes (sphere, box, capsule, roundCone, extrude,
+   * revolve, fromMesh, custom...) combined with smooth or chamfered union / subtract / intersect, domain operations and
+   * noise displacement, colors and regions. `await kit.sdf.mesh(shape, opts)` meshes it (dual contouring, sharp features,
+   * adaptive density) in the worker pool, cached across visits; `await kit.sdf.regions(shape, opts)` gives one mesh per region.
+   */
+  sdf: {
+    ...sdfShapes,
+    mesh: async (shape, opts = {}) => {
+      const r = await runMesh('sdf', { shape: nodeOf(shape), opts });
+      const m = r.regions.length === 1 ? asMesh(r.regions[0].data) : meshKit.Mesh.merge(...r.regions.map((g) => asMesh(g.data)));
+      m.stats = r.stats; return m;
+    },
+    regions: async (shape, opts = {}) => {
+      const r = await runMesh('sdf', { shape: nodeOf(shape), opts }), out = {};
+      for (const g of r.regions) { out[g.name] = asMesh(g.data); out[g.name].stats = r.stats; }
+      return out;
+    },
+  },
+  /**
+   * Booleans on triangle meshes (tools/mesh/csg.js): exact planes, kept uvs and attributes, closed results for closed
+   * inputs. kit.csg.subtract(wall, door, window[, { split: true }]) -> Mesh (or { a, b }: faces from the base, faces cut
+   * by the cutters). Curved against curved at shallow angles: use kit.sdf.fromMesh booleans (always closed).
+   */
+  csg: { union: csgOp('union'), subtract: csgOp('subtract'), intersect: csgOp('intersect') },
+  /**
+   * Automatic uvs (tools/mesh/unwrap.js): charts by angle and hard edges, conformal flattening, then 'tile' (meters, for
+   * repeating textures) or 'atlas' (packed in 0..1 at one texel density, for baked maps; target 'uv2' keeps the first set).
+   * Returns a new Mesh (seams split vertices); `.unwrapStats` has charts, density and fill.
+   */
+  unwrap: async (mesh, opts = {}) => {
+    const d = asData(mesh), r = await runMesh('unwrap', { mesh: d, opts }), m = asMesh(r.data);
+    if (d.attributes?.includes('tangent') && (opts.target || 'uv') === 'uv') m.computeTangents();
+    m.unwrapStats = r.stats; return m;
+  },
+  /** Mesh report (tools/mesh/inspect.js): topology, closed, degenerate faces, normals, uv stretch, overlap, texel density. */
+  inspect: (mesh, opts) => inspect(asData(mesh), opts),
+  /** The kit's simplification run in the worker pool (cached): same arguments and results as kit.simplify / simplifyChain. */
+  offthread: {
+    simplify: async (data, opts = {}) => (await runMesh('simplify', { mesh: asData(data), opts })).data,
+    simplifyChain: async (data, targets, opts = {}) => (await runMesh('simplifyChain', { mesh: asData(data), targets, opts })).levels,
+  },
 };
 
 export class AssetLibrary {
@@ -55,6 +118,8 @@ export class AssetLibrary {
     this.info = [];
     this.lodJobs = new Set(); // levels of detail being built in the worker pool
     if (renderer.images) renderer.images.resolve = (u) => this.resolve(u);
+    const pool = renderer.textures;
+    if (pool?.run) runMesh = (op, args) => { this.meshJobs = (this.meshJobs || 0) + 1; return pool.run({ type: 'mesh', op, args }, [], true); };
     /** Parsed glTF/GLB for asset builders: await kit.gltf('media/x.glb') -> model (parts(), nodes, skins, animations...). */
     kit.gltf = (path) => this.gltf(path);
   }
@@ -144,7 +209,7 @@ export class AssetLibrary {
       if (!res.noLod) this.buildLods(mesh, data, name, spec, levels, skinned);
       const material = this.material(spec);
       material.layouts.add(mesh.layout + (skinned ? '+skin' : '')); // prewarm compiles this material for every vertex layout it is drawn with
-      asset.parts.push({ mesh, material, skinned });
+      asset.parts.push(this.keepData ? { mesh, material, skinned, data } : { mesh, material, skinned }); // keepData: the asset viewer inspects the mesh
       asset.triangles += data.triangles;
     }
     const b = parts.map((p) => (p.data ? p.data.bounds : p.mesh.bounds()));

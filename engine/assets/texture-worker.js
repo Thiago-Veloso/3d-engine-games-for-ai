@@ -1,5 +1,7 @@
-// Generates procedural texture sets off the main thread. Also rebuilds mip chains for sets loaded from the cache, and
-// builds meshes' levels of detail (type 'lods': tools/mesh/lod.js, cached in IndexedDB by mesh content and LOD code).
+// Generates procedural texture sets off the main thread. Also rebuilds mip chains for sets loaded from the cache, builds
+// meshes' levels of detail (type 'lods': tools/mesh/lod.js, cached in IndexedDB by mesh content and LOD code) and runs
+// the kit's heavy modeling operations (type 'mesh': SDF meshing, CSG, unwrap, simplification; tools/mesh/ops.js, cached
+// in IndexedDB by their inputs and the code they depend on).
 import { TexCanvas, mipChain } from '../../tools/texture/canvas.js';
 import * as builtin from '../../tools/texture/recipes.js';
 
@@ -12,6 +14,11 @@ self.onmessage = async ({ data }) => {
       const transfer = r.levels.flatMap((l) => [l.data.vertices.buffer, l.data.indices.buffer, ...(l.meshlets ? [l.meshlets.vertices.buffer, l.meshlets.triangles.buffer] : [])]);
       if (r.meshlets) transfer.push(r.meshlets.vertices.buffer, r.meshlets.triangles.buffer);
       self.postMessage({ id, baked: r }, transfer);
+      return;
+    }
+    if (data.type === 'mesh') {
+      const r = await meshJob(data.op, data.args);
+      self.postMessage({ id, baked: r }, (await meshOps).transferables(r));
       return;
     }
     if (data.type === 'mips') {
@@ -73,3 +80,19 @@ function dbGet(db, key) {
   return new Promise((resolve) => { try { const r = db.transaction('lods').objectStore('lods').get(key); r.onsuccess = () => resolve(r.result || null); r.onerror = () => resolve(null); } catch { resolve(null); } });
 }
 function dbPut(db, key, value) { if (!db) return; try { db.transaction('lods', 'readwrite').objectStore('lods').put(value, key); } catch { /* the cache is optional */ } }
+
+// modeling operations: persistent cache keyed by the job's inputs and a hash of the code they run
+let meshOps, meshVersion, meshDb;
+async function meshJob(op, args) {
+  meshOps = meshOps || import('../../tools/mesh/ops.js');
+  const ops = await meshOps;
+  meshVersion = meshVersion || Promise.all(ops.SOURCES.map((u) => fetch(new URL('../../tools/mesh/' + u, import.meta.url)).then((r) => r.text()).catch(() => ''))).then((t) => hashText(t.join('\n')));
+  meshDb = meshDb || openDb('motor-meshes');
+  const key = (await meshVersion) + ':' + op + ':' + ops.hashValue(args);
+  const hit = await dbGet(await meshDb, key);
+  if (hit) return { ...hit, cached: true };
+  const t0 = performance.now(), out = ops.runOp(op, args);
+  out.ms = performance.now() - t0;
+  dbPut(await meshDb, key, out);
+  return out;
+}
