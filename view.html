@@ -15,26 +15,61 @@
 <script type="module">
 import { Engine } from './engine/engine.js';
 import { inspect } from './tools/mesh/inspect.js';
+import { m4 } from './engine/core/math.js';
 const p = new URLSearchParams(location.search);
-const game = p.get('game'), name = p.get('asset');
+const game = p.get('game'), name = p.get('asset'), names = (name || '').split(',').map((x) => x.trim()).filter(Boolean);
 const texture = p.get('texture') ? { recipe: p.get('texture'), module: p.get('module') || `/games/${game}/textures/${p.get('file') || 'surfaces'}.js`, seed: Number(p.get('seed') || 1) } : null;
 let params = {};
 try { params = JSON.parse(p.get('params') || '{}'); } catch (e) { window.viewerError = 'bad params JSON: ' + e.message; }
-let overlayBuilds = 0, info = {}, assetRef = null, assetId = null, center = [0, 0, 0], radius = 1, fit = 1;
+let overlayBuilds = 0, info = {}, assetRef = null, assetId = null, center = [0, 0, 0], radius = 1, fit = 1, placed = [];
+const labelOf = (n, pr) => n.split('/').pop().replace(/\.js$/, '') + (pr && Object.keys(pr).length ? ' ' + JSON.stringify(pr) : '');
+async function lineUp(scene) {
+  const list = Array.isArray(params) ? params : names.map(() => params);
+  const assets = await Promise.all(names.map((n, i) => scene.asset(n, list[i] || {})));
+  const widths = assets.map((a) => a.bounds.max[0] - a.bounds.min[0]), gap = Math.max(0.25, 0.3 * Math.max(...widths));
+  let x = -(widths.reduce((s, w) => s + w, 0) + gap * (assets.length - 1)) / 2;
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  placed = assets.map((a, i) => {
+    const b = a.bounds, cz = (b.min[2] + b.max[2]) / 2, at = [x - b.min[0], 0, -cz];
+    for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], b.min[k] + at[k]); max[k] = Math.max(max[k], b.max[k] + at[k]); }
+    x += widths[i] + gap;
+    return { asset: a, at, id: scene.add(a, { position: at }), label: labelOf(names[i], list[i]), top: [at[0] + (b.min[0] + b.max[0]) / 2, b.max[1] + 0.04 * Math.max(...widths), 0] };
+  });
+  return { bounds: { min, max }, parts: [], triangles: assets.reduce((s, a) => s + a.triangles, 0), buildMs: Math.max(...assets.map((a) => a.buildMs)), group: true };
+}
+function project(e, q, w, h) {
+  const c = e.camera, f = c.forward(), M = m4.mul(m4.perspective(c.fov || 1, w / h, c.near || 0.05, 1e4), m4.lookAt(c.position, [c.position[0] + f[0], c.position[1] + f[1], c.position[2] + f[2]]));
+  const x = M[0] * q[0] + M[4] * q[1] + M[8] * q[2] + M[12], y = M[1] * q[0] + M[5] * q[1] + M[9] * q[2] + M[13], ww = M[3] * q[0] + M[7] * q[1] + M[11] * q[2] + M[15];
+  return ww <= 1e-6 ? null : [(x / ww * 0.5 + 0.5) * w, (0.5 - y / ww * 0.5) * h];
+}
+function drawLabels(e, g, x0, y0, w, h) {
+  g.font = '15px system-ui'; g.textAlign = 'center';
+  for (const pl of placed) {
+    const s = project(e, pl.top, w, h); if (!s || s[0] < -50 || s[0] > w + 50 || s[1] < -20 || s[1] > h + 20) continue;
+    const tw = g.measureText(pl.label).width + 14;
+    g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(x0 + s[0] - tw / 2, y0 + s[1] - 22, tw, 22); g.fillStyle = '#fff'; g.fillText(pl.label, x0 + s[0], y0 + s[1] - 6);
+  }
+}
+function liveLabels(e) {
+  const box = document.createElement('div'); box.style.cssText = 'position:fixed;inset:0;pointer-events:none;font:14px system-ui;color:#fff'; document.body.appendChild(box);
+  const tags = placed.map((pl) => { const d = document.createElement('div'); d.textContent = pl.label; d.style.cssText = 'position:absolute;transform:translate(-50%,-100%);background:rgba(0,0,0,.6);padding:3px 7px;border-radius:3px;white-space:nowrap'; box.appendChild(d); return d; });
+  const tick = () => { const w = innerWidth, h = innerHeight; placed.forEach((pl, i) => { const s = project(e, pl.top, w, h); tags[i].style.display = s ? '' : 'none'; if (s) { tags[i].style.left = s[0] + 'px'; tags[i].style.top = s[1] + 'px'; } }); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
 
 const studio = async (scene, kit) => {
   scene.environment({ time: p.get('time') ? Number(p.get('time')) : 14, clouds: 0.25, fog: { density: 0.0005 } });
   if (texture) return textureStudio(scene, kit);
-  const asset = await scene.asset(name, params);
+  const asset = names.length > 1 ? await lineUp(scene) : await scene.asset(name, params);
   const [min, max] = [asset.bounds.min, asset.bounds.max];
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
   const r = Math.max(0.5, Math.hypot(...size) / 2);
   const ground = await scene.build((pp, k) => ({ mesh: k.plane(r * 30, r * 30), material: { name: 'studio-floor', texture: k.tex('solid', { color: '#7f8a86', noise: 0.08 }), roughness: 0.9, scale: r } }));
   scene.add(ground, { position: [0, min[1] - 0.001, 0] });
-  assetRef = asset; assetId = scene.add(asset);
+  assetRef = asset; assetId = asset.group ? null : scene.add(asset);
   const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   center = c; radius = r; fit = Math.max(0.05, Math.hypot(...size) / 2);
-  info = { asset: name, params, triangles: asset.triangles, parts: asset.parts.length, size: size.map((v) => +v.toFixed(2)), buildMs: Math.round(asset.buildMs), materials: asset.parts.map((pt) => pt.material.spec.name || 'unnamed'), ...(asset.model ? { model: asset.model.summary() } : {}) };
+  info = asset.group ? { assets: placed.map((pl) => ({ asset: pl.label, triangles: pl.asset.triangles, buildMs: Math.round(pl.asset.buildMs) })), size: size.map((v) => +v.toFixed(2)) } : { asset: name, params, triangles: asset.triangles, parts: asset.parts.length, size: size.map((v) => +v.toFixed(2)), buildMs: Math.round(asset.buildMs), materials: asset.parts.map((pt) => pt.material.spec.name || 'unnamed'), ...(asset.model ? { model: asset.model.summary() } : {}) };
   const d = r * 2.6;
   window.viewer.views = [
     { label: 'front 3/4', position: [c[0] + d * 0.7, c[1] + d * 0.35, c[2] + d * 0.7], target: c },
@@ -214,6 +249,7 @@ window.viewer = {
         }, after: () => { if (fid !== null) e.world.destroy(fid); fid = null; for (const id of lids) e.world.destroy(id); lids = []; if (v.debug) E.debugView(''); e.camera.fov = prevFov; e.camera.near = prevNear; } };
       });
     }
+    if ((insp || uv) && assetRef?.group) throw new Error('inspect one asset at a time (--inspect and --uv take a single --asset)');
     const reports = (insp || uv) ? assetRef.parts.filter((pt) => pt.data).map((pt, i) => ({ data: pt.data, label: pt.name || pt.material.spec.name || `part ${i}`, rep: inspect(pt.data, { detail: true, scale: pt.material.spec.scale || 1 }) })) : [];
     const whole = reports.length > 1 ? { data: mergeData(reports.map((r) => r.data)), rep: null } : reports[0];
     if (whole && !whole.rep) whole.rep = inspect(whole.data, { detail: true });
@@ -228,8 +264,8 @@ window.viewer = {
     }
     const spread = names.length > 1 && names.length <= 4 && (wanted || []).some((v) => !(isObj(v) && v.lighting));
     const cols = wantCols || (insp ? 3 : spread ? names.length : Math.min(2, views.length)), W = W0, H = H0;
-    const tris = info.triangles, title = texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m${fig0 ? `  figure ${fig0.height.toFixed(2)} m` : ''}`;
-    let image = await E.contactSheet(views, { cols, width: W, height: H, title });
+    const tris = info.triangles ?? assetRef?.triangles, title = assetRef?.group ? `${placed.map((pl) => `${pl.label} (${pl.asset.triangles} tris)`).join('  |  ')}` : texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m${fig0 ? `  figure ${fig0.height.toFixed(2)} m` : ''}`;
+    let image = await E.contactSheet(views, { cols, width: W, height: H, title, annotate: placed.length ? (g2, x, y, w, h) => drawLabels(e, g2, x, y, w, h) : null });
     if (lightingOn) useLighting(E, baseEnv, []);
     if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) {
       const base = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = image; });
@@ -240,7 +276,8 @@ window.viewer = {
       image = sheet.toDataURL('image/png');
     }
     const out = { ...info };
-    if (assetRef) { await E.idle(1); out.textures = E.assetTextures(assetRef); }
+    if (assetRef?.group) { await E.idle(1); out.assets = placed.map((pl) => ({ asset: pl.label, triangles: pl.asset.triangles, textures: E.assetTextures(pl.asset) })); }
+    else if (assetRef) { await E.idle(1); out.textures = E.assetTextures(assetRef); }
     if (reports.length) {
       out.inspect = reports.map(({ label, rep }) => { const { detail, stretchPerTriangle, ...rest } = rep; return { part: label, ...rest }; });
       if (reports.length > 1) out.whole = { topology: whole.rep.topology, faces: whole.rep.faces, issues: whole.rep.issues.filter((x) => !/uv/.test(x)) };
@@ -269,7 +306,7 @@ const e = await Engine.start({ canvas: document.getElementById('view'), game: nu
 e.assets.game = game;
 e.assets.keepData = p.get('inspect') === '1';
 if (p.get('compress')) e.renderer.setFeatures({ textures: { compress: p.get('compress') === '1' } });
-window.viewer.loaded = studio(e.scene, (await import('./engine/assets/library.js')).kit).catch((err) => { window.viewerError = String(err.stack || err); e.fail(err); });
+window.viewer.loaded = studio(e.scene, (await import('./engine/assets/library.js')).kit).then(() => { if (placed.length && p.get('labels') !== '0') liveLabels(e); }).catch((err) => { window.viewerError = String(err.stack || err); e.fail(err); });
 </script>
 </body>
 </html>

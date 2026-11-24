@@ -86,7 +86,7 @@ export function installDebugApi(e) {
       const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.draw(g, 0, 0, c.width, c.height);
       return c.toDataURL(type, quality);
     },
-    async contactSheet(views, { cols = 2, width = 640, height = 400, title = '' } = {}) {
+    async contactSheet(views, { cols = 2, width = 640, height = 400, title = '', annotate = null } = {}) {
       const rows = Math.ceil(views.length / cols), pad = 28;
       const sheet = document.createElement('canvas');
       sheet.width = cols * width; sheet.height = rows * height + pad;
@@ -100,6 +100,7 @@ export function installDebugApi(e) {
         api.setCamera(views[i]);
         for (let k = 0, n = Math.max(3, e.renderer.settleFrames()); k < n; k++) e.render();
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
+        if (annotate) { g.save(); annotate(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height); g.restore(); }
         if (e.physicsDebug?.on) e.physicsDebug.draw(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (views[i].label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, Math.max(200, g.measureText(views[i].label).width + 16), 22); g.fillStyle = '#fff'; g.fillText(views[i].label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }
         if (views[i].after) await views[i].after();

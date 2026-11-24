@@ -102,9 +102,10 @@ const commands = {
     });
   },
   view: async () => {
-    const asset = need('asset'), file = assetFile(asset), game = file ? (args.game && args.game !== true ? args.game : 'sandbox') : need('game');
-    const out = outPath(args.out, `${file ? path.basename(file, '.js') : game + '-' + asset.replace(/[^\w.-]+/g, '-')}.png`);
-    const q = new URLSearchParams({ game, asset: file ? '/' + path.relative(ROOT, file).split(path.sep).join('/') : asset, params: args.params || '{}', q: args.q || 'high' });
+    const assets = need('asset').split(',').map((x) => x.trim()).filter(Boolean), files = assets.map(assetFile), file = files[0], asset = assets[0];
+    const game = files.every(Boolean) ? (args.game && args.game !== true ? args.game : 'sandbox') : need('game');
+    const out = outPath(args.out, `${assets.map((a, i) => (files[i] ? path.basename(files[i], '.js') : a.replace(/[^\w.-]+/g, '-'))).join('+')}.png`);
+    const q = new URLSearchParams({ game, asset: assets.map((a, i) => (files[i] ? '/' + path.relative(ROOT, files[i]).split(path.sep).join('/') : a)).join(','), params: args.params || '{}', q: args.q || 'high' });
     if (browser() === 'safari') q.set('capture', '1');
     if (args.inspect || args.uv) q.set('inspect', '1');
     if (args.compress) q.set('compress', args.compress === 'false' ? '0' : '1');
