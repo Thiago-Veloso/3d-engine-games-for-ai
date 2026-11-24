@@ -115,7 +115,7 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   lod: true,                     // automatic levels of detail (false keeps full detail everywhere; { ... } options, below)
   meshlets: false,               // true: clusters culled on the GPU (dense opaque meshes in numbers; rendering.md, Meshlets)
   layers: [],                    // coats over this surface, placed by masks (Layered materials, below)
-  mapping: 'uv',                 // 'world': the base on world x and z (terrain, floors across pieces); see Surface features
+  mapping: 'uv',                 // 'world': the base on world x and z (terrain, floors across pieces); 'uv2': on the second uv set (a solid texture's atlas); see Surface features
   antiTiling, detail, parallax, bake, variation, variationScale,   // surface features (below), off by default
   params: [],                    // up to 16 floats for custom shaders (mat.user[0..3])
   maps: [],                      // up to 4 extra textures for custom shaders (userTex0..3), see below
@@ -320,6 +320,35 @@ export const moss = {
 In scope: `uv` (pixel centers, 0..1), `px` (integer pixel), `p` (the params, defaults merged with the material's), `out` (the texel: `color` linear rgb, `height`, `rough`, `ao`, `metal`, `alpha`; defaults gray 0.5, 0, 0.8, 1, 0, 1). The toolkit (`tools/texture/wgsl.js`) mirrors the JS one call for call: `noise(uv, freq, s)`, `fbm(uv, freq, octaves, gain, s)`, `ridged(...)`, `worley(uv, freq, s, jitter)`, `warp(uv, freq, amount, s)`, `sstep(a, b, x)` (a smooth step that also runs downwards), `hex(0xrrggbbu)` (a constant color, linear), `var r = rngStart(); rand(&r)` (the seeded sequence of `t.rng`, same numbers), `hash(i, j)` (a random number per integer cell), `PI`, `TAU`, and the raw `noise2`, `fbm2`, `ridged2`, `worley2` with explicit periods. `s` is an extra seed; the texture's `seed` is mixed in as in JS, so seeds vary a recipe. `functions` adds WGSL helpers. `passes: ['statements', ...]` adds passes that read the previous one with `src(px + vec2i(dx, dy))` or `srcUV(uv)` (bilinear), both wrapping: blurs, edge wear from height, cell outlines that need neighbours. Unknown param keys are warned with the closest name; WGSL errors fail the material with the offending line (in `info().errors`, CLI exit 1).
 
 Same params and seed, same texture: the integer hashes, gradient tables and octave seeds are those of `tools/noise.js`, and the set is baked and mipped with `TexCanvas`'s arithmetic, so a GPU recipe ported from a JS one gives the same bytes (one 8-bit step at most, from float rounding; `motor texture --compare` measures it). GPU sets are made again on every visit (faster than reading them from the cache) and shared by materials whose texture refs are equal.
+
+**Solid recipes (3D, baked over the mesh):** a GPU recipe with `solid: true` is a function of the 3D point, not of the
+texture coordinate: its WGSL reads `pos` (the surface point in the asset's space, meters), `nrm` (the surface normal
+there) and `inside` (1 on the mesh, 0 in the padding between charts), as well as `uv`, `p` and `out` as usual. It is
+evaluated once per texel of the mesh's own atlas (each texel knows the 3D point it covers: the mesh is drawn in uv space
+on the GPU, and the gaps between charts are filled from the nearest chart so mips and filtering never bleed), so a
+pattern runs on across every edge and corner as it does through a real solid: wood grain around the bevel of a rail,
+rings on the end grain that match the long grain beside them, veins through a block of marble, rust that spreads over a
+seam. Use it on an asset's material:
+
+```js
+const mesh = await kit.unwrap(body, { layout: 'atlas', target: 'uv2', resolution: 1024 });
+material: { mapping: 'uv2', scale: 1, textureSize: 1024, texture: kit.tex('oakSolid', {}, { module: TEX, solid: 'uv2' }) }
+```
+
+`solid: 'uv2'` (or `'uv'` when the mesh's first set is an atlas) names the uv set the set is baked over; the material
+reads it with `mapping: 'uv2'` (a layer with `mapping: 'uv2'` works the same; a `detail` on a `uv2` base still tiles on
+the first uv set, in meters). The set belongs to that mesh: another mesh with the same material gets its own bake. The
+normal map comes from the slope of `out.height` in meters along the surface: `relief` (meters of relief for height 0..1,
+0.001; a number or `(params) => number`) sets its strength, and `ao` from the height does not apply (write `out.ao`).
+3D toolkit, non-repeating (positions are meters): `noise3(p, freq, s)` (-1..1), `fbm3(p, freq, octaves, gain, s)`,
+`ridged3(...)`, `worley3(p, freq, s, jitter)` (`vec3f(f1, f2, id)`), `warp3(p, freq, amount, s)`, and `triw(nrm, sharp)`
+(triplanar weights, for a 2D pattern projected from three axes: `pos.zy`, `pos.xz`, `pos.xy` blended by them). The
+resolution is the atlas's: a texel covers (atlas size in meters) / `textureSize`, so give a hero asset 2048 or more, or
+add a `detail`. GPU only; `motor texture` cannot show one (it needs a mesh): use `motor view` on the asset.
+`games/sandbox/assets/solid-block.js` puts `solidWood` (`games/sandbox/textures/solid.js`) on a bevelled block and a post.
+
+A material can also compute a 3D pattern per pixel at draw time, with no texture: `shader.surface` and layer masks
+(`wgsl`) read the object position (`in.lpos`, `wpos`). That costs every frame and aliases far away; baking is the default.
 
 **JS recipes (fallback):** a function `(t, params) => void` that fills a `TexCanvas` (`tools/texture/canvas.js`) in the worker pool; results are cached in IndexedDB (keyed by the recipe module's source and every module it imports, so editing a helper regenerates; least recently used sets beyond 512 MB are dropped; `?cache=0` bypasses every persistent cache and `engine.clearCaches()` empties them) and a 256 preview shows while the full size is made. Use it for what a per-pixel shader cannot express well: algorithms that work on the whole image in sequence (flood fills, erosion, placing stamps that depend on earlier ones). It is about a hundred times slower than the GPU on first visit.
 

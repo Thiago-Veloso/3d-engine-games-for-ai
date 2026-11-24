@@ -21,7 +21,7 @@ const MAPPINGS = ['uv', 'uv2', 'triplanar', 'world'];
 const CH = { r: 'x', g: 'y', b: 'z', a: 'w' };
 
 export const isTerrainLayers = (layers) => Array.isArray(layers) && layers.length > 0 && layers.every((l) => l && (l.recipe || l.image));
-export const hasSurfaceFeatures = (spec) => !!(hexOf(spec.antiTiling) || spec.detail || spec.parallax || spec.bake || spec.mapping === 'world'
+export const hasSurfaceFeatures = (spec) => !!(hexOf(spec.antiTiling) || spec.detail || spec.parallax || spec.bake || spec.mapping === 'world' || spec.mapping === 'uv2'
   || (Array.isArray(spec.variation) && spec.variation[0] !== spec.variation[1]));
 
 const srgbToLin = (x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
@@ -54,7 +54,7 @@ export function layerPlan(spec, { ownDetail = true } = {}) {
     return OWN_DETAIL + (i >= 0 ? i : ownDetails.push(d.texture) - 1);
   };
   const detailTex = (ref) => { const k = JSON.stringify(ref), i = textures.findIndex((t) => JSON.stringify(t) === k); if (i >= 0) return i; details.push(ref); return -2 - (details.length - 1); };
-  const baseMapping = spec.mapping === 'world' ? 'world' : spec.triplanar ? 'triplanar' : 'uv';
+  const baseMapping = spec.mapping === 'world' || spec.mapping === 'uv2' ? spec.mapping : spec.triplanar ? 'triplanar' : 'uv';
   const layers = list.map((l, i) => {
     const where = `${where0} layer ${i}`;
     checkKeys(l, LAYER_SCHEMA, where);
@@ -298,7 +298,7 @@ const detailCall = (kind, d, rest) => (d >= OWN_DETAIL ? `detail${kind}D(${rest[
 function surfWGSL(plan, o) {
   const S = plan.surf, hasT = (o.attrs || []).includes('tangent'), hasUv2 = (o.attrs || []).includes('uv2');
   const planar = S.mapping !== 'triplanar';
-  const coord = S.mapping === 'world' ? 'worldTile(in.wpos.xz, mat.pbr.w)' : 'in.uv * mat.pbr.w';
+  const coord = S.mapping === 'world' ? 'worldTile(in.wpos.xz, mat.pbr.w)' : S.mapping === 'uv2' && hasUv2 ? 'in.uv2 * mat.pbr.w' : 'in.uv * mat.pbr.w';
   const bakeUv = S.bake ? (S.bake.uv === 'uv2' ? (hasUv2 ? 'in.uv2' : 'in.uv') : 'in.uv') : '';
   const lines = [];
   lines.push(`var r: SurfBase; r.s.a = vec4f(1.0); r.s.o = vec4f(1.0, 1.0, 0.0, 0.5); r.s.n = geoN0; r.geo = geoN0; r.dp = vec3f(0.0); r.duv = vec2f(0.0); r.shadow = 0.0;`);
@@ -358,8 +358,9 @@ function surfWGSL(plan, o) {
     lines.push(`if (tex) { r.s = ${S.hex ? `hexPlanar(0, c, dC1, dC2, F, mat.pbr.z, ${P_(0)}, ${P_(2)}.z)` : `layerPlanar(0, c, dC1, dC2, F, mat.pbr.z)`}; }`);
     if (S.detail >= 0) {
       const dc = S.mapping === 'world' ? `worldTile(in.wpos.xz + r.dp.xz, ${P_(1)}.x)` : `(in.uv + r.duv) * ${P_(1)}.x`;
-      const k = S.mapping === 'world' ? `${P_(1)}.x / mat.pbr.w` : `${P_(1)}.x / mat.pbr.w`;
-      lines.push(`if (ready) { r.s = ${detailCall('Planar', S.detail, ['r.s', dc, `dC1 * ${k}`, `dC2 * ${k}`, 'F', P_(1), `1.0 - smoothstep(${P_(2)}.x, ${P_(2)}.y, camD)`])}; }`);
+      const k = `${P_(1)}.x / mat.pbr.w`, onUv = S.mapping === 'uv2';
+      if (onUv) lines.push(`let dU1 = dpdx(in.uv); let dU2 = dpdy(in.uv); let Fd = cotFrame(r.geo, dP1, dP2, dU1, dU2);`);
+      lines.push(`if (ready) { r.s = ${detailCall('Planar', S.detail, ['r.s', dc, onUv ? `dU1 * ${P_(1)}.x` : `dC1 * ${k}`, onUv ? `dU2 * ${P_(1)}.x` : `dC2 * ${k}`, onUv ? 'Fd' : 'F', P_(1), `1.0 - smoothstep(${P_(2)}.x, ${P_(2)}.y, camD)`])}; }`);
     }
   } else {
     lines.push(`let dL1 = dpdx(in.lpos); let dL2 = dpdy(in.lpos); let ln = normalize(in.lnrm);`);

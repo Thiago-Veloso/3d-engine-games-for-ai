@@ -45,7 +45,7 @@ export const kit = {
   noise,
   math,
   material: (spec) => spec,
-  tex: (recipe, params = {}, { seed = 1, module } = {}) => ({ recipe, params, seed, module }),
+  tex: (recipe, params = {}, { seed = 1, module, solid } = {}) => ({ recipe, params, seed, module, ...(solid ? { solid: solid === true ? 'uv2' : solid } : {}) }),
   image: (path, opts = {}) => ({ image: path, ...opts }),
   orm: (o) => ({ orm: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? { image: v, channel: 'r' } : v])) }),
   sampleChannel,
@@ -197,7 +197,7 @@ export class AssetLibrary {
       const levels = { triangles: data.triangles }; levelInfo.push(levels);
       if (!res.noLod) this.buildLods(mesh, data, name, spec, levels, skinned);
       if (res.compress !== undefined && spec.compress === undefined) spec = { ...spec, compress: !!res.compress };
-      const material = this.material(spec);
+      const material = this.material(spec, data);
       material.layouts.add(mesh.layout + (skinned ? '+skin' : ''));
       const partName = p.name || (data.groups?.names.length === 1 ? data.groups.names[0] : undefined);
       if (partName) levels.name = partName;
@@ -261,10 +261,11 @@ export class AssetLibrary {
       this.dropMaterial(p.material, region);
     }
   }
-  material(spec) {
-    const key = JSON.stringify(spec);
+  material(spec, data = null) {
+    const solid = data && [spec.texture, ...(Array.isArray(spec.layers) ? spec.layers.map((l) => l?.texture) : [])].some((r) => r?.solid);
+    const gkey = solid ? contentKey(data) : '', key = JSON.stringify(spec) + gkey;
     let m = this.materials.get(key);
-    if (!m) { m = this.renderer.createMaterial(spec); m.key = key; m.refs = 0; this.materials.set(key, m); }
+    if (!m) { m = this.renderer.createMaterial(spec, solid ? { geometry: data, geometryKey: gkey } : {}); m.key = key; m.refs = 0; this.materials.set(key, m); }
     m.refs++;
     return m;
   }

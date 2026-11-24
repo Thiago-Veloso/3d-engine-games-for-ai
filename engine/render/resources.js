@@ -154,7 +154,7 @@ export const resources = {
     for (const l of mesh.lods || []) this.destroyMesh(l.mesh);
   },
 
-  createMaterial(spec = {}) {
+  createMaterial(spec = {}, { geometry = null, geometryKey = '' } = {}) {
     const g = this.gpu;
     checkKeys(spec, MATERIAL_SCHEMA, `material "${spec.name || 'unnamed'}"`);
     if ((spec.params?.length || 0) > 16) warn(`material "${spec.name || 'unnamed'}" has ${spec.params.length} params: only the first 16 reach the shader`);
@@ -196,7 +196,7 @@ export const resources = {
       const fail = (e) => console.error('texture failed for material', spec.name, e);
       const label = spec.name || '';
       mat.ready = Promise.all([imagesReady, this.texgen.allGpu(sets).then((gpu) => {
-        if (gpu) return this.texgen.set(sets, size, { share: true, label, compress }).then((t) => { mat.fullReady = true; apply(t, shared(t)); });
+        if (gpu) return this.texgen.set(sets, size, { share: true, label, compress, geometry, geometryKey }).then((t) => { mat.fullReady = true; apply(t, shared(t)); });
         const preview = Math.min(256, size);
         if (preview < size) this.texgen.set(sets, preview, { label, preview: true }).then((t) => { if (!mat.fullReady) apply(t, own(t)); else own(t)(); }).catch(fail);
         return this.texgen.set(sets, size, { label, preview: preview >= size, compress }).then((t) => { mat.fullReady = true; apply(t, own(t)); });

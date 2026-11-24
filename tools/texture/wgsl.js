@@ -120,4 +120,44 @@ fn rand(st: ptr<function, u32>) -> f32 {
 fn srgbToLin(x: f32) -> f32 { return select(pow((x + 0.055) / 1.055, 2.4), x / 12.92, x <= 0.04045); }
 fn hex(c: u32) -> vec3f { return vec3f(srgbToLin(f32((c >> 16u) & 255u) / 255.0), srgbToLin(f32((c >> 8u) & 255u) / 255.0), srgbToLin(f32(c & 255u) / 255.0)); }
 fn hash(a: i32, b: i32) -> f32 { return f32(hash3(a, b, 19, tex.seed * 7) >> 8u) / 16777216.0; }
+fn grad3(i: vec3i, s: i32, d: vec3f) -> f32 {
+  let h = hash3(i.x, i.y, i.z, s) % 12u;
+  let G = array<vec3f, 12>(vec3f(1.0, 1.0, 0.0), vec3f(-1.0, 1.0, 0.0), vec3f(1.0, -1.0, 0.0), vec3f(-1.0, -1.0, 0.0), vec3f(1.0, 0.0, 1.0), vec3f(-1.0, 0.0, 1.0),
+    vec3f(1.0, 0.0, -1.0), vec3f(-1.0, 0.0, -1.0), vec3f(0.0, 1.0, 1.0), vec3f(0.0, -1.0, 1.0), vec3f(0.0, 1.0, -1.0), vec3f(0.0, -1.0, -1.0));
+  return dot(G[h], d);
+}
+fn noise3s(q: vec3f, s: i32) -> f32 {
+  let i = vec3i(floor(q)); let f = q - floor(q); let u = vec3f(fade(f.x), fade(f.y), fade(f.z));
+  let x00 = mix(grad3(i, s, f), grad3(i + vec3i(1, 0, 0), s, f - vec3f(1.0, 0.0, 0.0)), u.x);
+  let x10 = mix(grad3(i + vec3i(0, 1, 0), s, f - vec3f(0.0, 1.0, 0.0)), grad3(i + vec3i(1, 1, 0), s, f - vec3f(1.0, 1.0, 0.0)), u.x);
+  let x01 = mix(grad3(i + vec3i(0, 0, 1), s, f - vec3f(0.0, 0.0, 1.0)), grad3(i + vec3i(1, 0, 1), s, f - vec3f(1.0, 0.0, 1.0)), u.x);
+  let x11 = mix(grad3(i + vec3i(0, 1, 1), s, f - vec3f(0.0, 1.0, 1.0)), grad3(i + vec3i(1, 1, 1), s, f - vec3f(1.0, 1.0, 1.0)), u.x);
+  return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
+}
+fn noise3(p: vec3f, freq: f32, s: i32) -> f32 { return noise3s(p * freq, tex.seed * 7 + s); }
+fn fbm3(p: vec3f, freq: f32, octaves: i32, gain: f32, s: i32) -> f32 {
+  var sum = 0.0; var amp = 0.5; var f = freq; var norm = 0.0;
+  for (var i = 0; i < octaves; i++) { sum += amp * noise3s(p * f + vec3f(f32(i) * 17.31), tex.seed * 7 + s + i * 31); norm += amp; amp *= gain; f *= 2.0; }
+  return sum / norm;
+}
+fn ridged3(p: vec3f, freq: f32, octaves: i32, gain: f32, s: i32) -> f32 {
+  var sum = 0.0; var amp = 0.5; var f = freq; var norm = 0.0;
+  for (var i = 0; i < octaves; i++) { let n = 1.0 - abs(noise3s(p * f + vec3f(f32(i) * 17.31), tex.seed * 7 + s + i * 31)); sum += amp * n * n; norm += amp; amp *= gain; f *= 2.0; }
+  return sum / norm;
+}
+fn worley3(p: vec3f, freq: f32, s: i32, jitter: f32) -> vec3f {
+  let q = p * freq; let i = vec3i(floor(q));
+  var f1 = 9.0; var f2 = 9.0; var id = 0u;
+  for (var z = -1; z <= 1; z++) { for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let c = i + vec3i(x, y, z); let h = hash3(c.x, c.y, c.z, tex.seed * 7 + s);
+    let o = vec3f(f32(h & 1023u), f32((h >> 10u) & 1023u), f32((h >> 20u) & 1023u)) / 1023.0 - 0.5;
+    let d = length(vec3f(c) + 0.5 + jitter * o - q);
+    if (d < f1) { f2 = f1; f1 = d; id = h; } else if (d < f2) { f2 = d; }
+  } } }
+  return vec3f(f1, f2, f32(id & 0xffffu) / 65535.0);
+}
+fn warp3(p: vec3f, freq: f32, amount: f32, s: i32) -> vec3f {
+  return p + amount * vec3f(fbm3(p, freq, 3, 0.5, s + 11), fbm3(p, freq, 3, 0.5, s + 23), fbm3(p, freq, 3, 0.5, s + 37));
+}
+fn triw(n: vec3f, sharp: f32) -> vec3f { let w = pow(abs(n), vec3f(sharp)); return w / max(w.x + w.y + w.z, 1e-6); }
 `;
