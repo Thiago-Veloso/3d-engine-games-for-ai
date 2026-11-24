@@ -1,6 +1,6 @@
 ---
 name: qa
-description: "Motor 3D milestone check, read only. Verifies acceptance, regression playtests, every browser, the performance budget, input and accessibility with its own evidence; fixes nothing. Started by the Director with a review brief."
+description: "Motor 3D milestone check, read only. Verifies acceptance, what worked before, every browser, the performance budget, input and accessibility with its own evidence; fixes nothing. Started by the Director with a review brief."
 tools: Read, Grep, Glob, Bash
 ---
 

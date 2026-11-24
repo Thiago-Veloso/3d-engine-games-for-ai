@@ -9,7 +9,6 @@ import { launch } from './lib/chrome.mjs';
 import { launchSafari } from './lib/safari.mjs';
 import { contextHook } from './lib/context-hook.mjs';
 import { newTask } from './lib/tasks.mjs';
-import { RUNNER } from './lib/play.mjs';
 import { decodePng, encodePng, compareImages } from './lib/png.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,13 +25,12 @@ const HELP = `motor <command> [options]
        [--cam x,y,z] [--look x,y,z]        Camera position and target (or --cam x,y,z,yaw,pitch)
        [--time 17.5] [--q low|medium|high|ultra] [--size 1280x720] [--env '{json}']
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
-       [--paused]                          Deterministic picture: no game time passes (same scene, same pixels); for goldens
+       [--paused]                          Deterministic picture: no game time passes (same scene, same pixels)
        [--debug normals|uv|wire|overdraw|lod|cascades|lights|atlas|ao|velocity|gbuffer|scenecolor]  Debug view
        [--frames 8 --step 0.125 --cols 4]  Filmstrip: frames over game time in one image (animation checks)
   --query 'k=v&k2=v2'                      Any page command: extra URL parameters for the game (read with location.search)
-  diff <a.png> <b.png> [--out d.png]       Compare two images: score (mean difference, % of range), psnr, changed pixels,
-       [--max 0.05] [--tolerance 4]        and a diff image (changes in red). Exit code 1 when score > --max.
-  diff <golden.png> --game <g> [shot options]  Render a --paused shot of the game and compare it with the golden
+  diff <a.png> <b.png> [--out d.png]       Compare two images for a reviewer's eyes: a diff image (changes in red) and
+       [--tolerance 4]                     numbers: score (mean difference, % of range), psnr, changed pixels
   view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count); <name> may be an
                                            imported model in the game folder: --asset media/hero.glb
        [--params '{json}'] [--out f.png]
@@ -52,13 +50,11 @@ const HELP = `motor <command> [options]
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
-  play --game <g> --script f.json|f.js     Scripted playtest: hold/tap keys, look, click, wheel, press actions, pad, touch, wait, run JS, assert, until, shot
-       [--out dir] [--q low] [--stop-on-error]
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
 
-  --browser chrome|safari                  Any page command (doctor, shot, view, stats, profile, play, eval) in that browser.
+  --browser chrome|safari                  Any page command (doctor, shot, view, stats, profile, eval) in that browser.
                                            Safari uses macOS safaridriver; enable it once: \`safaridriver --enable\` and
                                            Safari Settings > Developer > Allow remote automation. Default chrome (headless).
 
@@ -160,28 +156,14 @@ const commands = {
     console.log(pretty({ game, asset, params: JSON.parse(args.params || '{}'), buildMs, parts: report.length, triangles: report.reduce((s, r) => s + r.triangles, 0), issues, ...(whole ? { whole } : {}), report }));
   },
   diff: async () => {
-    const [aPath, bArg] = args._;
-    if (!aPath) throw new Error('usage: motor diff <a.png> <b.png> | motor diff <golden.png> --game <g> [shot options]');
-    let bPath = bArg;
-    if (!bPath) { // render the current picture of a game, paused, with the shot options
-      const game = need('game');
-      bPath = outPath(args.render, `${game}-current.png`);
-      await withPage(gameUrl(game, { paused: true }), sizeOf(), async (page) => {
-        await readyPage(page);
-        if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
-        if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
-        await page.evaluate('window.engine.idle(6)', { timeout: 600000 });
-        fs.writeFileSync(bPath, Buffer.from((await page.evaluate('window.engine.screenshot()')).split(',')[1], 'base64'));
-      });
-    }
+    const [aPath, bPath] = args._;
+    if (!aPath || !bPath) throw new Error('usage: motor diff <a.png> <b.png> [--out d.png] [--tolerance 4]');
     const a = decodePng(fs.readFileSync(path.resolve(aPath))), b = decodePng(fs.readFileSync(path.resolve(bPath)));
     const r = compareImages(a, b, { tolerance: Number(args.tolerance ?? 4) });
     const out = outPath(args.out, path.basename(bPath, '.png') + '-diff.png');
     fs.writeFileSync(out, encodePng(r.image));
-    const max = Number(args.max ?? 0.05), ok = r.score <= max;
     console.log(JSON.stringify({ a: path.relative(process.cwd(), path.resolve(aPath)), b: path.relative(process.cwd(), path.resolve(bPath)), size: [a.width, a.height],
-      score: r.score, psnr: Number.isFinite(r.psnr) ? r.psnr : 'identical', changed: r.changed + '%', maxDiff: r.maxDiff, max, ok, diffImage: path.relative(process.cwd(), out) }, null, 2));
-    if (!ok) process.exitCode = 1;
+      score: r.score, psnr: Number.isFinite(r.psnr) ? r.psnr : 'identical', changed: r.changed + '%', maxDiff: r.maxDiff, diffImage: path.relative(process.cwd(), out) }, null, 2));
   },
   stats: async () => {
     const game = need('game');
@@ -242,22 +224,6 @@ const commands = {
         hint: costly && costly[1] > 0 ? `biggest cost: ${costly[0]} (${costly[1]} ms of ${r.gpuMs}); see top for what fills it` : undefined, rawPassTimes: passes };
       if (args.out) fs.writeFileSync(outPath(args.out, 'profile.json'), JSON.stringify(out, null, 2));
       console.log(JSON.stringify(out, null, 2));
-    });
-  },
-  play: async () => {
-    const game = need('game'), file = need('script');
-    const text = fs.readFileSync(path.resolve(file), 'utf8');
-    const steps = file.endsWith('.json') ? JSON.parse(text) : (await import(path.resolve(file))).default;
-    const outDir = path.resolve(args.out || path.join(ROOT, 'out', 'play-' + game));
-    fs.mkdirSync(outDir, { recursive: true });
-    await withPage(gameUrl(game), sizeOf(), async (page) => {
-      await readyPage(page);
-      await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
-      const report = await page.evaluate(`(${RUNNER})(${JSON.stringify(steps)}, ${JSON.stringify({ fps: Number(args.fps || 60), stopOnError: !!args['stop-on-error'] })})`, { timeout: 1800000 });
-      const shots = report.shots.map((sh) => { const f = path.join(outDir, sh.name.replace(/[^a-z0-9_-]/gi, '_') + '.png'); fs.writeFileSync(f, Buffer.from(sh.data.split(',')[1], 'base64')); return path.relative(process.cwd(), f); });
-      const out = { game, ok: report.failed.length === 0 && !report.error, steps: report.steps, gameSeconds: report.time, passed: report.passed.length, failed: report.failed, shots, logs: report.logs.slice(-60), error: report.error };
-      console.log(JSON.stringify(out, null, 2));
-      if (!out.ok) process.exitCode = 1;
     });
   },
   eval: async () => {

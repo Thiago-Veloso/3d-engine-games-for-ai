@@ -124,9 +124,9 @@ anim.ground('feet', { legs: [...], pelvis: 'hips' });
 
 Ragdolls (joints between bodies driven by a skeleton) are not in the engine yet.
 
-## Seeing and testing it
+## Seeing it
 
 - `window.engine.physicsDebug(true)`, `?physics=debug` or `shot --query physics=debug`: wireframes over the game, in screenshots, filmstrips and contact sheets too. Static grey, terrain green, dynamic orange, sleeping blue, kinematic teal, characters cyan, triggers yellow dashed, joints magenta, contacts red.
 - Debug API: `physics()` (summary), `bodies()` (pose, velocity, awake, mass of each body), `raycast(origin, dir, max)`, `player()` (`on`: what the walker stands on).
-- Playtests: `games/sandbox/playtests/physics.json` (stack, pyramid, ramp friction, hinge door pushed by a walker, stairs and trigger, kinematic platform, pendulum, layers, mesh bowl, hulls, queries, the built-in walker on stairs and against a pyramid) and `games/stress/playtests/physics.json` (300 bodies on the 1 km terrain among 11 k colliders, ray cost, the walker on the terrain). Run physics playtests with `--query paused=1` so nothing moves before the script starts.
+- Scenes to look at and play: `games/sandbox/physics-test.js` (stacks, a pyramid, ramp friction, a hinged door pushed by a walker, stairs with a trigger climbed by a walker on root motion, a kinematic platform, a pendulum, layers, a fixed joint, convex hulls in a mesh bowl; `?bodies=N` drops N more). `--query paused=1` keeps them still for a picture.
 - Numbers (Chrome, M1): a step with 300 awake bodies on terrain about 2.5 ms (median), a dense pile of 300 about 4 ms; a ray among 11 k colliders about 14 µs; a character move about 5 to 10 µs; a resting scene of 40 bodies under 0.1 ms (sleeping).

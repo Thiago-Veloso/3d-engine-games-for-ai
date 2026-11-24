@@ -1,6 +1,6 @@
 # Import: models, images, compressed textures, sound files
 
-Files a game brings from outside (made in Blender, bought, scanned, recorded) live in `games/<g>/media/`. Paths in the calls below are relative to the game folder (`'media/hero.glb'`) or absolute (`'/games/<g>/media/hero.glb'`). The public server mode (`motor serve --public <g>`) serves everything under `media/`; keep a model's `.bin` and textures there too. Engine checks of all of it: `games/sandbox/import-test.js` and `playtests/import.json`; the test files come from `node cli/make-test-media.mjs` (writes `games/sandbox/media/`).
+Files a game brings from outside (made in Blender, bought, scanned, recorded) live in `games/<g>/media/`. Paths in the calls below are relative to the game folder (`'media/hero.glb'`) or absolute (`'/games/<g>/media/hero.glb'`). The public server mode (`motor serve --public <g>`) serves everything under `media/`; keep a model's `.bin` and textures there too. All of it in one scene: `games/sandbox/import-test.js`; the test files come from `node cli/make-test-media.mjs` (writes `games/sandbox/media/`).
 
 ## Models: glTF 2.0 and GLB
 
