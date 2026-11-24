@@ -56,7 +56,7 @@ Three scenes in `games/` belong to the engine, not to a game (Directors ignore t
 | `vegetation-test.js` | far east | GPU grass (kinds, a density-hook path, blade-hook dry patches, benders), decals, a backlit broadleaf tree, impostor trees; `?vegetation=0`, `?grass=0`, `?impostors=0` |
 | `input-test.js` | | the sandbox's own actions and contexts, a blocking menu, a virtual stick, state in component `inputTest` |
 | `layout-test.js`, `shader-test.js` | | tangents, uv2 with `userTex0` and `mat.user[2]`, joints and weights; the vertex, surface and color hooks |
-| `light-test.js`, `walk-test.js`, `particle-test.js`, `foliage-test.js`, `audio-test.js` | | local lights and volumes with keyframes; walkable deck and steps; every particle kind and hooks; a swept tree with leaf cards; a wind loop, a positional water loop and a knock on K |
+| `light-test.js`, `walk-test.js`, `particle-test.js`, `foliage-test.js`, `audio-test.js` | | local lights and volumes with keyframes; walkable deck and steps; every particle kind and hooks; a swept tree with leaf cards; a wind loop, a positional water loop occluded by walls between it and the camera, and a knock on K through an `sfx` bus that sends to a reverb bus |
 
 `bigworld`: 256 m cells at three levels of detail built in workers (`cells.js`), heights and colors as pure functions of x, z (`land.js`), per-cell stone materials that come and go with the cells. `stress`: `?lights=N&shadows=N` add lights and light shadows.
 

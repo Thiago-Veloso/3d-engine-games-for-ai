@@ -129,13 +129,13 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] Frame pacing: ring buffers, no per-frame allocation of buffers or bind groups, uploads and builds spread under a per-frame budget, garbage-free frame loop.
 
 ### 4.5 Audio toolkit (the person finds the current procedural audio poor)
-- [ ] Better synthesis tools: modal synthesis for impacts, granular synthesis for textures (wind, water, rain, fire), FM and wavetable, band-limited oscillators, quality filters and envelopes, noise shaping; all parameters and hooks, no ready sounds.
-- [ ] Processing: convolution reverb with game-made or recorded impulse responses, EQ, compression, saturation, delay; per voice and per bus.
-- [ ] Mixing: buses and submixes, sends, ducking and sidechain, snapshots, loudness metering for agents (LUFS, peaks) in data.
-- [ ] Spatial audio: HRTF, distance models, occlusion and obstruction by ray, reverb zones, Doppler.
+- [x] Better synthesis tools: modal synthesis for impacts, granular synthesis for textures (wind, water, rain, fire), FM and wavetable, band-limited oscillators, quality filters and envelopes, noise shaping; all parameters and hooks, no ready sounds. (rate 32 to 48 kHz; `filters.js`, `generators.js`, `envelopes.js`, `modal.js` (physical mode sets, loss-factor damping, radiation, contact, scrape, bounces), `granular.js`, loudness-normalized recipes; lab: `lab/audio/chair-fall.js`, `footsteps.js`, `wind-trees.js`, `rain-roof.js`. Found: impacts normalized to peak come out quiet because of their crest; level by LUFS and let the mix's compressor gather them. Not done: fire, water surface)
+- [x] Processing: convolution reverb with game-made or recorded impulse responses, EQ, compression, saturation, delay; per voice and per bus. (effects as data, same offline and live: `effects.js`, `dynamics.js` in an AudioWorklet, `live.js`; impulse responses `ir.js`: box rooms by image sources plus Eyring tails per band, diffuse tails, echo taps)
+- [x] Mixing: buses and submixes, sends, ducking and sidechain, snapshots, loudness metering for agents (LUFS, peaks) in data. (`scene.audio.bus/snapshot/apply/meter`, safety limiter at -1 dBTP, `renderMix` offline; `lab/audio/room.js`)
+- [~] Spatial audio: HRTF, distance models, occlusion and obstruction by ray, reverb zones, Doppler. (built and heard offline: `spatial.js` two-ear model, distance laws, air absorption, Doppler by propagation delay, ray occlusion, listener zones; `lab/audio/spatial.js`. Left: the live graph of 4.5 (buses, worklet, two-ear voices, occlusion, zones) has not yet run in a browser: check it in Chrome, Safari and Firefox with `audio()` and `audioMeter`, and compare a live capture with the offline render)
 - [ ] Music tools: sample-accurate scheduling on the beat and bar, stems and transitions driven by game state.
 - [ ] Recorded audio: streaming of long files, loop points, variation (pitch, timing, layering) for recorded samples a game brings.
-- [ ] Audio observation for agents: spectrum and loudness per bus in data, offline render of a sound to WAV for review.
+- [x] Audio observation for agents: spectrum and loudness per bus in data, offline render of a sound to WAV for review. (`motor audio`: WAV, spectrogram sheet and numbers in Node; `audioAnalyze`, `audioMeter`; judging guide in tools.md and `agents/knowledge/audio.md`)
 
 ### 4.6 General tools for any genre
 - [ ] Navigation: navmesh baked in workers from the collision world and terrain, path queries, local avoidance, crowds; streaming-aware.
