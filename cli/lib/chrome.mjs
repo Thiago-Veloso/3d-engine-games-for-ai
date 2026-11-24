@@ -64,7 +64,13 @@ export async function launch({ width = 1280, height = 720, headless = true } = {
     try { proc.kill('SIGKILL'); } catch {}
     try { fs.rmSync(userDir, { recursive: true, force: true }); } catch {}
   }
-  return { send, evaluate, navigate, close, logs };
+  async function resize(w, h) { await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); }
+  async function reload() {
+    const loaded = browser.once('Page.loadEventFired');
+    await send('Page.reload', {});
+    await withTimeout(loaded, 60000, 'page reload timed out');
+  }
+  return { send, evaluate, navigate, reload, resize, close, logs, process: proc };
 }
 
 function withTimeout(p, ms, msg) {

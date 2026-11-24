@@ -11,7 +11,7 @@ const MIME = {
   '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.webm': 'audio/webm', '.avif': 'image/avif', '.gif': 'image/gif',
 };
 
-export function startServer(root, port = 0, { quiet = true, publicGame = null } = {}) {
+export function startServer(root, port = 0, { quiet = true, publicGame = null, routes = null, revalidate = false, onRequest = null } = {}) {
   const allow = publicGame && [
     /^\/index\.html$/, /^\/engine\/.+\.js$/, /^\/tools\/.+\.js$/,
     new RegExp(`^/games/${publicGame}/((?!tasks/|memory/)[\\w/-]+\\.js|media/.+)$`),
@@ -19,6 +19,8 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null } 
   const server = http.createServer((req, res) => {
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end('bad url'); return; }
+    if (onRequest) onRequest(p);
+    if (routes && !publicGame && routes(req, res, p)) return;
     if (req.method === 'POST' && p === '/__bench' && !publicGame) {
       let body = '';
       req.on('data', (d) => { body += d; if (body.length > 1e6) req.destroy(); });
@@ -39,12 +41,14 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null } 
     if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
     fs.stat(file, (err, st) => {
       if (err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      const tag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+      if (revalidate && req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'no-cache' }); return res.end(); }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', ...(revalidate ? { 'Cache-Control': 'no-cache', ETag: tag } : { 'Cache-Control': 'no-store' }) });
       fs.createReadStream(file).pipe(res);
       if (!quiet) console.log(req.method, p);
     });
   });
-  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
+  return new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', () => {
     const actual = server.address().port;
     resolve({ server, port: actual, url: `http://127.0.0.1:${actual}` });
   }));

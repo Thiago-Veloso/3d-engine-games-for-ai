@@ -27,6 +27,8 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | `stats --game <g> [--cam ...] [--seconds 3]` | fps, GPU ms, draws, triangles, instances. |
 | `profile --game <g> [--cam ...] [--q medium] [--out f.json]` | total GPU ms, `cost` = how many ms each feature takes (passes: shadows, reflection, water, sky, particles, bloom; rendering features when they run: taa, ao, ssr, lightShadows, transparent, probes, grass, decals (rendering.md); material classes: `alphaTest` = cutout materials such as leaves, `maxDistance` = faded detail such as grass, terrain; each turned off alone and compared with the baseline before and after), `savedByEngine` = ms saved by automatic LOD, terrain occlusion, tiny-object culling, light clusters and meshlets (when a material uses them), the 12 materials with most triangles per pass, load time, and a budget check (`ok` or what is over). Use it before and after every change. In a browser without GPU timestamps (Safari, Firefox) `timing` is `frame`: costs are ms of median frame time and `gpuMs` is null (`frameMs` is always reported). |
 | `eval --game <g> "<js>"` | Runs JS in the page; `window.engine` is the debug API. Returns JSON. |
+| `session start [--game <g>] [--port 8130] [--idle 30]`, `session stop`, `session status` | A live session (see Live session below): one server and one headless Chrome page kept open, which `shot`, `view`, `texture`, `stats`, `profile`, `eval` and `audit` then use instead of starting their own. |
+| `session telemetry [--since 120]` | Frame times and hitches with their causes, sent by every browser playing a game from the session's server with `telemetry=1` (a person playing in their own Chrome, Safari or Firefox). |
 | `task new --game <g> "<title>"` | Creates `games/<g>/tasks/NNN-slug/` from the template. |
 | `context-hook` | Claude Code hook that reports context usage (configured in `.claude/settings.json`). |
 
@@ -58,6 +60,17 @@ Three scenes in `games/` belong to the engine, not to a game (Directors ignore t
 | `light-test.js`, `walk-test.js`, `particle-test.js`, `foliage-test.js`, `audio-test.js` | | local lights and volumes with keyframes; walkable deck and steps; every particle kind and hooks; a swept tree with leaf cards; a wind loop, a positional water loop and a knock on K |
 
 `bigworld`: 256 m cells at three levels of detail built in workers (`cells.js`), heights and colors as pure functions of x, z (`land.js`), per-cell stone materials that come and go with the cells. `stress`: `?lights=N&shadows=N` add lights and light shadows.
+
+## Live session
+
+A cold page command starts Chrome, creates the WebGPU device, compiles every pipeline and builds every texture and level of detail with empty caches: tens of seconds for the sandbox. `motor session start` keeps one server and one Chrome page (with its own profile, so the persistent caches stay warm) running in the background, writes `out/session/session.json` and stops itself after `--idle` minutes without use (`session stop` stops it at once; it never outlives a reboot). While it runs, every page command in Chrome attaches to it and prints one line on stderr saying what it did:
+
+- **reused the open page** when it asks for the page already open and nothing changed: a shot of the sandbox in about half a second. `--cam`, `--look` and `--time` are applied live, so a new camera never reloads.
+- **loaded the page** when the page or its parameters differ, when a file under `engine/`, `tools/`, `games/` or `lab/` changed since it was loaded (the line lists them), or when an earlier command changed the page's state (`--before`, `--env`, filmstrips, `view`, `texture`, `profile`, `eval`, or an error). The server revalidates each module with its ETag, so only changed files travel again and the warm caches make the reload a few seconds.
+
+`eval` without `--game` runs in whatever page is open, as it is (inspect the live state); with `--game` it loads that game first as above. `--fresh` runs any command in its own Chrome as before. Safari commands never use the session. One command at a time uses the page; a second waits for it.
+
+**Telemetry from a person playing.** Open `http://localhost:<port>/?game=<g>&telemetry=1` (the session prints the link) in any browser: every 2 s the page sends its frame times (median, p95, p99, max), GPU and CPU ms, draws, quality, resolution and camera, and each hitch (a frame interval over 33 ms) with its time, place and causes measured in that frame and the one before: `pipelines` and `shaders` compiled, `textures` and `buffers` created, `uploadMB` (1 MB or more), `texgen` recipe sets built, `textureJobs`, `assets` built, `lods` jobs, `streamLoads` and `streamUnloads`, `staticRebuilds`, `gcMB` (the heap dropped: garbage collection, Chrome only), `longFrameMs` (the frame's own CPU time), `hidden` (the tab was in the background); `unknown` when nothing was measured (often the GPU or the browser). `motor session telemetry` sums the last `--since` seconds per browser: frame times, the count of hitches per cause and the 12 worst; every report is also appended to `out/session/telemetry.jsonl`. `telemetry=1` works on any server, but only the session's server receives it.
 
 ## Audit
 

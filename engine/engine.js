@@ -82,6 +82,7 @@ export class Engine {
     this.running = params.get('paused') !== '1';
     this.ready = true;
     requestAnimationFrame((t) => this.loop(t));
+    if (params.get('telemetry') === '1') import('./debug/telemetry.js').then((m) => { this.telemetry = new m.Telemetry(this); });
     if (params.get('bench')) import('./debug/bench.js').then((m) => (params.get('bench') === 'diag' ? m.runDiagnosis(this) : m.runBench(this, { seconds: Number(params.get('bench')) > 1 ? Number(params.get('bench')) : 12 })));
   }
 
