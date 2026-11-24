@@ -6,7 +6,7 @@ import { checkKeys, reportError, warn, MATERIAL_SCHEMA } from '../core/validate.
 import { SHADOW_WGSL } from './shaders/mesh.js';
 import { skyDrawWGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
-import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
+import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL, UPSCALE_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
 
 export const HDR = 'rgba16float', DEPTH = 'depth32float', GBUF = 'rgba8unorm', LINDEPTH = 'r32float', VELOCITY = 'rg16float';
@@ -84,7 +84,7 @@ export const resources = {
     this.particlePL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.particleLayout] });
     this.modules = {
       shadow: this.compile(SHADOW_WGSL, 'shadow'), sky: this.compile(skyDrawWGSL(), 'sky'), water: this.compile(WATER_WGSL, 'water'),
-      down: this.compile(BLOOM_DOWN_WGSL, 'bloom down'), up: this.compile(BLOOM_UP_WGSL, 'bloom up'), tone: this.compile(TONEMAP_WGSL, 'tone map'),
+      down: this.compile(BLOOM_DOWN_WGSL, 'bloom down'), up: this.compile(BLOOM_UP_WGSL, 'bloom up'), tone: this.compile(TONEMAP_WGSL, 'tone map'), upscale: this.compile(UPSCALE_WGSL, 'upscale'),
       particles: this.compile(PARTICLES_WGSL, 'particles'),
     };
   },
@@ -293,12 +293,20 @@ export const resources = {
     });
   },
 
+  fitResolution(canvas) {
+    const dpr = window.devicePixelRatio || 1, R = this.features.resolution || { mode: 'quality' };
+    const [dw, dh] = this.fixedSize || [Math.max(1, Math.round(canvas.clientWidth * dpr)), Math.max(1, Math.round(canvas.clientHeight * dpr))];
+    let scale = R.mode === 'pixels' ? Math.sqrt(R.pixels / (dw * dh)) : R.mode === 'scale' ? R.scale : R.mode === 'frameMs' ? 1 : this.fixedSize ? 1 : Math.min(1, (this.q.pixelDensity ?? 1) / dpr);
+    if (this.dynScale) scale *= this.dynScale;
+    scale = Math.min(1, Math.max(1 / 16, scale));
+    const w = Math.max(1, Math.round(dw * scale)), h = Math.max(1, Math.round(dh * scale)), up = R.upscale || 'browser';
+    this.w = w; this.h = h; this.display = [dw, dh]; this.resScale = scale;
+    this.upscaleMode = w === dw && h === dh ? 'none' : up === 'browser' ? 'browser' : 'sharp';
+    [this.ow, this.oh] = this.upscaleMode === 'sharp' ? [dw, dh] : [w, h];
+  },
   ensureTargets(canvas) {
-    const dpr = Math.min(window.devicePixelRatio || 1, this.q.maxDpr);
-    const scale = this.q.renderScale * (this.dynScale || 1);
-    const w = Math.max(1, Math.round(canvas.clientWidth * dpr * scale)), h = Math.max(1, Math.round(canvas.clientHeight * dpr * scale));
-    if (this.fixedSize) [this.w, this.h] = this.fixedSize; else [this.w, this.h] = [w, h];
-    if (canvas.width !== this.w || canvas.height !== this.h) { canvas.width = this.w; canvas.height = this.h; }
+    this.fitResolution(canvas);
+    if (canvas.width !== this.ow || canvas.height !== this.oh) { canvas.width = this.ow; canvas.height = this.oh; }
     const layers = Math.max(1, this.q.cascades) * (1 + Math.min(2, this.dirShadowWanted || 0)), S = this.mainSamples();
     if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex && this.shadowLayers.length === layers && this.samples === S) return;
     this.size = [this.w, this.h]; this.samples = S;

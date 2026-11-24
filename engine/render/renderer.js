@@ -21,16 +21,16 @@ export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'ov
 export { matrixOf } from './batching.js';
 
 export const QUALITY = {
-  low: { shadowFilter: { samples: 8, blockers: 0 }, cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, renderScale: 0.75, maxDpr: 1, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureBudgetMB: 384, textureSize: 512, imageSize: 1024, density: 0.35,
+  low: { shadowFilter: { samples: 8, blockers: 0 }, cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, pixelDensity: 0.75, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureBudgetMB: 384, textureSize: 512, imageSize: 1024, density: 0.35,
     maxLights: 128, lightsPerCluster: 32, lightShadows: { count: 2, atlas: 1024, maxTile: 256, updates: 6 }, ao: 0, ssr: 0, probeSize: 64, refractionCopies: 0,
     grass: { density: 0.45, radius: 0.6, capture: 512, capacity: 60000 }, maxDecals: 128, decalsPerCluster: 16 },
-  medium: { shadowFilter: { samples: 12, blockers: 8 }, cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, renderScale: 1, maxDpr: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureBudgetMB: 1024, textureSize: 1024, imageSize: 2048, density: 0.6,
+  medium: { shadowFilter: { samples: 12, blockers: 8 }, cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, pixelDensity: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureBudgetMB: 1024, textureSize: 1024, imageSize: 2048, density: 0.6,
     maxLights: 256, lightsPerCluster: 64, lightShadows: { count: 8, atlas: 2048, maxTile: 512, updates: 12 }, ao: { scale: 0.5, slices: 2, steps: 6 }, ssr: 24, probeSize: 128, refractionCopies: 2,
     grass: { density: 0.7, radius: 0.85, capture: 1024, capacity: 160000 }, maxDecals: 256, decalsPerCluster: 24 },
-  high: { shadowFilter: { samples: 16, blockers: 12 }, cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, renderScale: 1, maxDpr: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureBudgetMB: 1536, textureSize: 1024, imageSize: 4096, density: 1,
+  high: { shadowFilter: { samples: 16, blockers: 12 }, cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, pixelDensity: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureBudgetMB: 1536, textureSize: 1024, imageSize: 4096, density: 1,
     maxLights: 1024, lightsPerCluster: 64, lightShadows: { count: 16, atlas: 4096, maxTile: 1024, updates: 24 }, ao: { scale: 0.5, slices: 3, steps: 8 }, ssr: 40, probeSize: 256, refractionCopies: 4,
     grass: { density: 1, radius: 1, capture: 1024, capacity: 300000 }, maxDecals: 512, decalsPerCluster: 32 },
-  ultra: { shadowFilter: { samples: 24, blockers: 16 }, cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, renderScale: 1, maxDpr: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureBudgetMB: 3072, textureSize: 2048, imageSize: 8192, density: 1.5,
+  ultra: { shadowFilter: { samples: 24, blockers: 16 }, cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, pixelDensity: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureBudgetMB: 3072, textureSize: 2048, imageSize: 8192, density: 1.5,
     maxLights: 1024, lightsPerCluster: 96, lightShadows: { count: 32, atlas: 4096, maxTile: 1024, updates: 48 }, ao: { scale: 1, slices: 4, steps: 8 }, ssr: 64, probeSize: 256, refractionCopies: 8,
     grass: { density: 1.3, radius: 1.25, capture: 2048, capacity: 500000 }, maxDecals: 1024, decalsPerCluster: 32 },
 };
@@ -116,7 +116,7 @@ export class Renderer {
     if (this.meshletMeshes) this.meshletBatches();
     this.collectVisible(f);
     const stats = { draws: 0, triangles: 0, instances: 0 };
-    this.tsActive = !!this.tsQuery && !this.tsBusy && (this.timing || this.profiling || env.dynamicResolution === true); this.tsNames = [];
+    this.tsActive = !!this.tsQuery && !this.tsBusy && (this.timing || this.profiling || !!this.dynamicTarget(env)); this.tsNames = [];
     if (this.profiling) stats.byMaterial = {};
     this.clusterPass(enc, f);
     if (this.meshletMeshes) this.meshletPass(enc, f);
@@ -137,7 +137,8 @@ export class Renderer {
     this.updateImpostors();
     this.updateProbes(world);
     this.adaptResolution(env);
-    Object.assign(this.stats, stats, { gpuTiming: !!this.tsQuery && (this.timing || this.profiling || env.dynamicResolution === true), dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
+    Object.assign(this.stats, stats, { gpuTiming: !!this.tsQuery && (this.timing || this.profiling || !!this.dynamicTarget(env)), dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1,
+      width: this.w, height: this.h, pixels: this.w * this.h, output: [this.ow, this.oh], display: this.display, scale: +this.resScale.toFixed(3), upscale: this.upscaleMode });
   }
 
   followOrigin(camera) {
@@ -180,17 +181,26 @@ export class Renderer {
     return { querySet: this.tsQuery, beginningOfPassWriteIndex: k * 2, endOfPassWriteIndex: k * 2 + 1 };
   }
 
+  dynamicTarget(env) {
+    const R = this.features.resolution;
+    if (this.fixedSize) return 0;
+    if (R?.mode === 'frameMs') return R.frameMs;
+    return env.dynamicResolution === true && (!R || R.mode === 'quality') ? 1000 / (env.targetFps || 60) : 0;
+  }
   adaptResolution(env) {
-    if (env.dynamicResolution !== true || this.fixedSize || !this.tsQuery) { this.dynScale = 1; return; }
+    const budget = this.dynamicTarget(env), R = this.features.resolution;
+    if (!budget || !this.tsQuery) { this.dynScale = 0; return; }
+    const min = R?.mode === 'frameMs' ? R.min : env.minResolution || 0.6, max = R?.mode === 'frameMs' ? R.max : 1;
+    if (!this.dynScale) this.dynScale = max;
     this.dynFrames = (this.dynFrames || 0) + 1;
     if (this.dynFrames < 45) return;
     this.dynFrames = 0;
-    const budget = 1000 / (env.targetFps || 60), gpu = this.stats.gpuMs, cur = this.dynScale || 1, min = env.minResolution || 0.6;
+    const gpu = this.stats.gpuMs, cur = this.dynScale;
     let next = cur;
-    if (gpu > budget * 0.92) next = Math.max(min, cur * Math.sqrt(budget * 0.85 / gpu));
-    else if (gpu < budget * 0.65 && cur < 1) next = Math.min(1, cur * 1.08);
-    next = Math.round(next * 20) / 20;
-    if (next !== cur) { this.dynScale = next; }
+    if (gpu > budget * 0.92) next = cur * Math.sqrt(budget * 0.85 / gpu);
+    else if (gpu < budget * 0.7) next = cur * Math.min(1.1, Math.sqrt(budget * 0.8 / Math.max(gpu, 0.1)));
+    next = Math.min(max, Math.max(min, Math.round(next * 20) / 20));
+    this.dynScale = next;
   }
 }
 

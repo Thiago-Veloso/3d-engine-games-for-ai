@@ -106,6 +106,8 @@ export class Engine {
     if (p.get('aa')) fx.antialias = p.get('aa');
     for (const k of ['ao', 'ssr']) if (p.get(k)) fx[k] = p.get(k) !== '0';
     if (p.get('contact')) fx.contactShadows = p.get('contact') !== '0';
+    const res = p.get('res'), upscale = p.get('upscale');
+    if (res || upscale) { const v = String(res || ''), n = parseFloat(v); fx.resolution = { ...(!res ? {} : v.endsWith('ms') ? { frameMs: n } : n > 4 ? { pixels: n } : { scale: n }), ...(upscale ? { upscale } : {}) }; }
     if (p.get('shadows')) { const [samples, blockers, softness] = p.get('shadows').split(',').map(Number); fx.shadows = { samples, ...(blockers >= 0 ? { blockers } : {}), ...(softness >= 0 ? { softness } : {}) }; }
     if (Object.keys(fx).length) this.renderer.setFeatures(fx);
     if (p.get('debug')) this.renderer.setDebugView(p.get('debug'));

@@ -27,6 +27,8 @@ const HELP = `motor <command> [options]
        [--debug normals|uv|wire|overdraw|lod|cascades|lights|atlas|ao|velocity|gbuffer|scenecolor]  Debug view
        [--frames 8 --step 0.125 --cols 4]  Filmstrip: frames over game time in one image (animation checks)
   --query 'k=v&k2=v2'                      Any page command: extra URL parameters for the game (read with location.search)
+  --window 1440x900 --dpr 2                Any page command: browser window in CSS pixels and its devicePixelRatio, without
+                                           fixing the drawn size (--size fixes it): measures a full window on a Retina screen
   diff <a.png> <b.png> [--out d.png]       Compare two images for a reviewer's eyes: a diff image (changes in red) and
        [--tolerance 4]                     numbers: score (mean difference, % of range), psnr, changed pixels
   view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count); <name> may be an
@@ -217,7 +219,7 @@ const commands = {
         const e = window.engine.engine, s = e.renderer.stats, r2 = (x) => Math.round(x * 100) / 100;
         const passes = Object.fromEntries(Object.entries(s.passes || {}).map(([k, v]) => [k, r2(v)]));
         const top = Object.values(s.byMaterial || {}).sort((a, b) => b.triangles - a.triangles).slice(0, 12);
-        return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], fps: Math.round(e.fps), gpuMs: ${timed} ? r2(s.gpuMs) : null, cpuMs: r2(s.cpuMs),
+        return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], pixels: s.pixels, output: s.output, display: s.display, upscale: s.upscale, fps: Math.round(e.fps), gpuMs: ${timed} ? r2(s.gpuMs) : null, cpuMs: r2(s.cpuMs),
           passes, draws: s.draws, triangles: s.triangles, instances: s.instances, lights: e.renderer.lightCount, rendering: window.engine.rendering(), textures: e.textures.done, camera: window.engine.getCamera(), top };
       })()`);
       r.browser = browser(); r.timing = timed ? 'gpu' : 'frame'; r.frameMs = frame;
@@ -290,7 +292,7 @@ function figureArg(v) {
 function need(k) { if (!args[k] || args[k] === true) throw new Error(`missing --${k}`); return args[k]; }
 function listGames() { try { return fs.readdirSync(path.join(ROOT, 'games')).filter((d) => fs.existsSync(path.join(ROOT, 'games', d, 'game.js'))); } catch { return []; } }
 function outPath(p, def) { const f = path.resolve(p || path.join(ROOT, 'out', def)); fs.mkdirSync(path.dirname(f), { recursive: true }); return f; }
-function sizeOf() { const [w, h] = (args.size || '1280x720').split('x').map(Number); return { width: w, height: h }; }
+function sizeOf() { const [w, h] = (args.window || args.size || '1280x720').split('x').map(Number); return { width: w, height: h, dpr: Number(args.dpr) > 0 ? Number(args.dpr) : 1 }; }
 function browser() { return args.browser === 'safari' ? 'safari' : 'chrome'; }
 function gameUrl(game, { paused = false } = {}) {
   const q = new URLSearchParams({ game, q: args.q || 'high', hud: '0', timing: '1' });

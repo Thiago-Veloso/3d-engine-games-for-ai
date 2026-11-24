@@ -172,6 +172,6 @@ export const pipelines = {
     this.prewarmGrass(S, prepass, shared, vel);
     this.skyPipeline(S); if (this.q.reflection > 0) this.skyPipeline(1);
     this.waterPipeline(S); this.particlePipeline(S);
-    this.postPipeline('down', HDR); this.postPipeline('up', HDR, true); this.postPipeline('tone', this.gpu.format);
+    this.postPipeline('down', HDR); this.postPipeline('up', HDR, true); this.postPipeline('tone', this.gpu.format); this.postPipeline('tone', 'rgba8unorm'); this.postPipeline('upscale', this.gpu.format);
   },
 };

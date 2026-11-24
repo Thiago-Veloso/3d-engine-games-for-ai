@@ -37,7 +37,7 @@ export class Hud {
     const s = e.renderer.stats, c = e.camera.position;
     this.el.textContent =
       `${e.fps.toFixed(0)} fps   gpu ${s.gpuTiming ? s.gpuMs.toFixed(1) + ' ms' : 'off (?timing=1)'}   cpu ${s.cpuMs.toFixed(1)} ms\n` +
-      `${s.width}x${s.height}  ${e.renderer.qualityName}   draws ${s.draws}   tris ${(s.triangles / 1e6).toFixed(2)}M\n` +
+      `${s.width}x${s.height} (${(s.pixels / 1e6).toFixed(2)} Mpx${s.upscale !== 'none' ? ' ' + Math.round(s.scale * 100) + '% ' + s.upscale + ' to ' + s.output.join('x') : ''})  ${e.renderer.qualityName}   draws ${s.draws}   tris ${(s.triangles / 1e6).toFixed(2)}M\n` +
       `pos ${c.map((v) => v.toFixed(1)).join(', ')}   ${e.player.mode}   time ${(e.env.time ?? 0).toFixed(2)}h\n` +
       `${viewLine(e)}\n` +
       `click: mouse look  WASD/shift/space  E use  F fly(Q/E)  [ ] time  1-4 quality  V view  H hud`;

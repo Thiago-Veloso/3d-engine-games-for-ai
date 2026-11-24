@@ -17,7 +17,7 @@ export function findChrome() {
   return found;
 }
 
-export async function launch({ width = 1280, height = 720, headless = true } = {}) {
+export async function launch({ width = 1280, height = 720, dpr = 1, headless = true } = {}) {
   const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'motor-chrome-'));
   const args = [
     headless ? '--headless=new' : '', '--remote-debugging-port=0', `--user-data-dir=${userDir}`,
@@ -43,7 +43,7 @@ export async function launch({ width = 1280, height = 720, headless = true } = {
   const send = (method, params = {}) => browser.send(method, params, sessionId);
   await send('Runtime.enable');
   await send('Page.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
   const logs = [];
   browser.on('Runtime.consoleAPICalled', (p) => logs.push(`[${p.type}] ` + p.args.map((a) => a.value ?? a.description ?? '').join(' ')));
   browser.on('Runtime.exceptionThrown', (p) => logs.push('[exception] ' + (p.exceptionDetails.exception?.description || p.exceptionDetails.text)));
