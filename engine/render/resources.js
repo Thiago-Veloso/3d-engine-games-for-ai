@@ -1,6 +1,7 @@
 // Renderer resources: bind group layouts, built-in shader modules, default textures and samplers, meshes, materials and
 // render targets. Methods installed on Renderer (renderer.js); `this` is the renderer.
-import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS } from './layouts.js';
+import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS, EMISSIVE_BINDING } from './layouts.js';
+import { ImageLoader } from '../assets/images.js';
 import { checkKeys, reportError, warn, MATERIAL_SCHEMA } from '../core/validate.js';
 import { SHADOW_WGSL } from './shaders/mesh.js';
 import { SKY_DRAW_WGSL } from './shaders/sky.js';
@@ -30,7 +31,8 @@ export const resources = {
       { binding: 2, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 3, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 4, visibility: F, sampler: { type: 'filtering' } },
-      ...Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, visibility: F, texture: { sampleType: 'float' } }))] });
+      ...Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, visibility: F, texture: { sampleType: 'float' } })),
+      { binding: EMISSIVE_BINDING, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } }] });
     this.shadowLayout = d.createBindGroupLayout({ label: 'shadow view', entries: [
       { binding: 0, visibility: V, buffer: { type: 'uniform' } },
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } }] });
@@ -79,6 +81,7 @@ export const resources = {
     this.samplerShadow = g.sampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
     this.flatHeight = this.device.createTexture({ size: [1, 1], format: 'r16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.device.queue.writeTexture({ texture: this.flatHeight }, new Uint16Array([0xd640]), { bytesPerRow: 2 }, [1, 1]);
+    this.images = new ImageLoader(this); // image files (PNG, JPEG, WebP, KTX2) for material slots
   },
 
   /** Mesh data (tools/mesh toData(): vertices, indices, bounds, triangles, attributes) -> GPU mesh. */
@@ -98,7 +101,7 @@ export const resources = {
     checkKeys(spec, MATERIAL_SCHEMA, `material "${spec.name || 'unnamed'}"`);
     if ((spec.params?.length || 0) > 16) warn(`material "${spec.name || 'unnamed'}" has ${spec.params.length} params: only the first 16 reach the shader`);
     if ((spec.maps?.length || 0) > MATERIAL_MAPS) warn(`material "${spec.name || 'unnamed'}" has ${spec.maps.length} maps: only the first ${MATERIAL_MAPS} are bound`);
-    const mat = { id: this.matId++, spec, buffer: g.uniform(MATERIAL_BYTES, 'material ' + (spec.name || '')), hasTexture: false, layouts: new Set() };
+    const mat = { id: this.matId++, spec, buffer: g.uniform(MATERIAL_BYTES, 'material ' + (spec.name || '')), hasTexture: false, layouts: new Set(), images: {} };
     if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
     mat.kind = spec.layers ? 'terrain' : 'std';
     mat.alpha = (spec.alphaTest || 0) > 0;
@@ -107,6 +110,7 @@ export const resources = {
     this.writeMaterial(mat);
     this.bindMaterial(mat, this.defaults.albedo, this.defaults.normal, this.defaults.orm);
     this.loadMaps(mat);
+    const imagesReady = this.loadImages(mat);
     const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
     const sets = spec.layers || (spec.texture ? [spec.texture] : null);
     if (sets) {
@@ -123,19 +127,54 @@ export const resources = {
       // a small preview first so the scene is visible in seconds, then the full resolution
       const preview = Math.min(256, size);
       if (preview < size) Promise.all(sets.map((s) => this.textures.get(s, preview, { preview: true }))).then((b) => { if (!mat.fullReady) apply(b); }).catch(fail);
-      mat.ready = Promise.all(sets.map((s) => this.textures.get(s, size, { preview: preview >= size }))).then((b) => { mat.fullReady = true; apply(b); }).catch(fail);
-    } else mat.ready = Promise.resolve();
+      mat.ready = Promise.all([imagesReady, Promise.all(sets.map((s) => this.textures.get(s, size, { preview: preview >= size }))).then((b) => { mat.fullReady = true; apply(b); }).catch(fail)]);
+    } else mat.ready = imagesReady;
     return mat;
   },
   /** Writes the material uniform from its spec (layouts.js MATERIAL_FIELDS). Call after changing spec fields at runtime. */
   writeMaterial(mat) { this.gpu.write(mat.buffer, packMaterial(mat.spec, mat)); },
+  /** Binds the material's textures: the procedural set (or defaults), with image slots (albedoMap...) taking precedence. */
   bindMaterial(mat, albedo, normal, orm) {
-    const view = (t) => t.createView({ dimension: '2d-array' });
+    // images carry the view format their slot needs (a KTX2 stored linear and used as color is viewed as sRGB)
+    const view = (t, dimension = '2d-array') => t.createView({ dimension, ...(t.viewFormat ? { format: t.viewFormat } : {}) });
     mat.base = [albedo, normal, orm];
-    const maps = Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, resource: (mat.maps?.[i] || this.defaults.map).createView({ dimension: '2d' }) }));
+    const im = mat.images || {};
+    const maps = Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, resource: view(mat.maps?.[i] || this.defaults.map, '2d') }));
     mat.bindGroup = this.device.createBindGroup({ layout: this.matLayout, entries: [
-      { binding: 0, resource: { buffer: mat.buffer } }, { binding: 1, resource: view(albedo) }, { binding: 2, resource: view(normal) },
-      { binding: 3, resource: view(orm) }, { binding: 4, resource: this.samplerRepeat }, ...maps] });
+      { binding: 0, resource: { buffer: mat.buffer } }, { binding: 1, resource: view(im.albedo || albedo) }, { binding: 2, resource: view(im.normal || normal) },
+      { binding: 3, resource: view(im.orm || orm) }, { binding: 4, resource: this.samplerRepeat }, ...maps,
+      { binding: EMISSIVE_BINDING, resource: view(im.emissive || this.defaults.albedo) }] });
+  },
+  /** Largest side of image textures for this material: its textureSize, else the quality's imageSize. */
+  imageCap(spec) { return Math.min(spec.textureSize || this.q.imageSize, this.device.limits.maxTextureDimension2D); },
+  /**
+   * Image slots: albedoMap, normalMap, ormMap (R ao, G roughness, B metallic: glTF packing), emissiveMap. Each is an image
+   * ref (kit.image, kit.orm) or a recipe ref (kit.tex, with `map` naming its output). Resolves when all are loaded; a
+   * slot that fails warns and keeps its default.
+   */
+  loadImages(mat) {
+    const SLOTS = { albedo: 'albedo', normal: 'normal', orm: 'data', emissive: 'color' };
+    const jobs = Object.entries(SLOTS).filter(([slot]) => mat.spec[slot + 'Map']).map(([slot, mode]) => {
+      const ref = mat.spec[slot + 'Map'];
+      return this.slotTexture(ref, mode, mat.spec).then((tex) => {
+        mat.images[slot] = tex;
+        if (slot !== 'emissive') mat.hasTexture = true;
+        this.writeMaterial(mat);
+        this.bindMaterial(mat, ...mat.base);
+      }).catch((e) => warn(`material "${mat.spec.name || 'unnamed'}" ${slot}Map: ${e.message || e}`));
+    });
+    return Promise.all(jobs);
+  },
+  /** GPU texture for one slot from an image ref, a composed orm ref, or a recipe ref (one output of its set). */
+  slotTexture(ref, mode, spec) {
+    if (ref.image || ref.orm || typeof ref === 'string') return this.images.texture(ref, mode, this.imageCap(spec));
+    const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
+    return this.textures.get(ref, size).then((b) => {
+      const key = ref.map || ({ albedo: 'albedo', color: 'albedo', normal: 'normal', data: 'orm' })[mode];
+      const t = this.gpu.textureFromMips(b[key], b.size, mode === 'albedo' || mode === 'color' || ref.srgb ? 'rgba8unorm-srgb' : 'rgba8unorm', (spec.name || '') + ' ' + key);
+      this.gpu.uploadMips(t, b[key], b.size);
+      return t;
+    });
   },
   /**
    * Extra texture slots for custom shaders: spec.maps = [texture ref, ...] (up to 4), each a recipe reference (kit.tex)
@@ -145,16 +184,13 @@ export const resources = {
   loadMaps(mat) {
     const list = mat.spec.maps;
     if (!list?.length) return;
-    const g = this.gpu, size = Math.min(mat.spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
     mat.maps = [];
     list.slice(0, MATERIAL_MAPS).forEach((ref, i) => {
-      this.textures.get(ref, size).then((b) => {
-        const levels = b[ref.map || 'albedo'];
-        const t = g.textureFromMips(levels, b.size, ref.srgb ? 'rgba8unorm-srgb' : 'rgba8unorm', (mat.spec.name || '') + ' map' + i);
-        g.uploadMips(t, levels, b.size);
-        mat.maps[i] = t;
-        this.bindMaterial(mat, ...mat.base);
-      }).catch((e) => console.error('texture failed for material map', mat.spec.name, i, e));
+      // recipe refs: `map` picks the output (default albedo) and `srgb` the encoding; image refs: `srgb` (default linear data)
+      const mode = ref.srgb ? 'color' : (ref.image || ref.orm) ? 'data' : ({ normal: 'normal', orm: 'data' })[ref.map] || 'data';
+      const job = (ref.image || ref.orm) ? this.images.texture(ref, mode, this.imageCap(mat.spec)) : this.slotTexture({ ...ref, map: ref.map || 'albedo' }, mode, mat.spec);
+      job.then((t) => { mat.maps[i] = t; this.bindMaterial(mat, ...mat.base); })
+        .catch((e) => console.error('texture failed for material map', mat.spec.name, i, e));
     });
   },
 

@@ -15,7 +15,7 @@ export function installDebugApi(e) {
       return {
         game: e.gameName, quality: e.renderer?.qualityName, fps: Math.round(e.fps || 0), frames: e.frames,
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer),
-        resolution: [s.width, s.height], texturesPending: e.textures?.pending, camera: api.getCamera(), env: e.env, error: e.error || null,
+        resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
         errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.debug || null,
       };
     },
@@ -27,7 +27,7 @@ export function installDebugApi(e) {
     async idle(frames = 4, timeoutMs = 120000) {
       const t0 = performance.now();
       const settle = async () => {
-        while ((!e.ready || e.textures.busy) && !e.failed && performance.now() - t0 < timeoutMs) await sleep(100);
+        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy) && !e.failed && performance.now() - t0 < timeoutMs) await sleep(100);
         if (!e.failed) await e.assets.ready();
       };
       for (let round = 0; round < 3; round++) {
@@ -101,6 +101,10 @@ export function installDebugApi(e) {
     },
     /** Assets built so far: name, params, triangles, build time. */
     assets() { return e.assets.info; },
+    /** Image textures loaded from files (PNG, JPEG, WebP, KTX2, composed orm): url, source, size, GPU format, mip levels, bytes, load ms. */
+    images() { return (e.renderer?.images?.list || []).map((m) => ({ ...m })); },
+    /** Imported glTF/GLB models: nodes, meshes, primitives, materials, images, skins, animations (name, duration, channels), lights. */
+    async models() { return Promise.all([...(e.assets?.models?.values() || [])].map((p) => p.then((m) => m.summary(), (err) => ({ error: String(err.message || err) })))); },
     /** Ground height at x,z (terrain), or null. */
     heightAt(x, z) { return e.heightAt ? e.heightAt(x, z) : null; },
     /** Highest floor at x,z (terrain or walkable collider tops), at most maxY. */

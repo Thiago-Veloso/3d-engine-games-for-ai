@@ -53,6 +53,10 @@ export const MATERIAL_FIELDS = [
     const v = s.variation || [1, 1];
     return [v[0], v[1], 1 / (s.variationScale || 50), s.antiTiling || 0];
   } },
+  { name: 'flags', vec4s: 1, doc: 'x: has an emissive map (emissiveMap), y: normal map green sign (-1: image normal maps with green up), z: two-channel normal map (rebuild z)', pack: (s, m) => [
+    m.images?.emissive ? 1 : 0,
+    s.normalMap && (s.normalMap.image || typeof s.normalMap === 'string') && s.normalMap.y !== 'down' ? -1 : 1, // engine convention: green along +v
+    /^(bc5|eac-rg)/.test(m.images?.normal?.motor?.format || '') ? 1 : 0, 0] },
   { name: 'user', vec4s: 4, doc: '16 floats for custom material shaders (material.params): mat.user[0..3]', pack: (s) => [...(s.params || []), ...new Array(16).fill(0)].slice(0, 16) },
 ];
 export const MATERIAL_BYTES = MATERIAL_FIELDS.reduce((n, f) => n + f.vec4s * 16, 0);
@@ -66,6 +70,8 @@ export function packMaterial(spec, mat) {
 }
 /** Extra texture slots for custom shaders (material.maps), sampled in WGSL as userTex0..3 with matSampler. */
 export const MATERIAL_MAPS = 4;
+/** Binding of the emissive texture (material.emissiveMap; white when absent), after the user slots. */
+export const EMISSIVE_BINDING = 5 + MATERIAL_MAPS;
 /** WGSL of the material bind group (group 1). */
 export function materialWGSL() {
   const fields = MATERIAL_FIELDS.map((f) => `  ${f.name}: ${f.vec4s > 1 ? `array<vec4f, ${f.vec4s}>` : 'vec4f'}, // ${f.doc}`).join('\n');
@@ -80,5 +86,6 @@ ${fields}
 @group(1) @binding(3) var ormTex: texture_2d_array<f32>;
 @group(1) @binding(4) var matSampler: sampler;
 ${maps}
+@group(1) @binding(${EMISSIVE_BINDING}) var emissiveTex: texture_2d_array<f32>;
 `;
 }

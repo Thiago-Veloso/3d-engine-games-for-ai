@@ -70,7 +70,12 @@ fn perturb(N: vec3f, p: vec3f, uv: vec2f, tn: vec3f) -> vec3f {
   let inv = inverseSqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
   return normalize(T * inv * tn.x + B * inv * tn.y + N * tn.z);
 }
-fn unpackN(c: vec4f, strength: f32) -> vec3f { let n = c.xyz * 2.0 - 1.0; return normalize(vec3f(n.xy * strength, max(n.z, 0.1))); }
+// mat.flags.y flips green for image normal maps authored green-up (OpenGL, glTF); flags.z rebuilds z of two-channel maps (BC5)
+fn unpackN(c: vec4f, strength: f32) -> vec3f {
+  var n = c.xyz * 2.0 - 1.0;
+  if (mat.flags.z > 0.5) { n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0)); }
+  return normalize(vec3f(n.x * strength, n.y * strength * mat.flags.y, max(n.z, 0.1)));
+}
 // normal mapping with vertex tangents (meshes with the tangent attribute)
 fn tbn(N: vec3f, tan: vec4f, tn: vec3f) -> vec3f {
   let T = normalize(tan.xyz - N * dot(N, tan.xyz));
@@ -154,6 +159,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.ao = orm.x;
   s.translucency = mat.extra.z;
   s.emissive = mat.emissive.rgb;
+  if (mat.flags.x > 0.5) { s.emissive *= textureSample(emissiveTex, matSampler, in.uv * mat.pbr.w, 0).rgb; } // emissiveMap
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});
   let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : ''};
   return vec4f(col, alpha);
