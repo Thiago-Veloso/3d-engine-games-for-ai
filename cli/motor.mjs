@@ -26,6 +26,9 @@ const HELP = `motor <command> [options]
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
        [--paused]                          Deterministic picture: no game time passes (same scene, same pixels)
        [--debug normals|uv|wire|overdraw|lod|cascades|lights|atlas|ao|velocity|gbuffer|scenecolor]  Debug view
+       [--sweep] [--cams auto:6 | '[json]' | @cams.json] [--hours 7,12,18] [--qualities low,high] [--cell 480x270]
+                                           Sweep: one labeled sheet, a row per camera (auto: eye-height viewpoints spread over the
+                                           walkable area), a column per hour and quality
        [--labels | --labels parts]         Names written over the objects in view (and their parts), found by picking pixels
        [--frames 8 --step 0.125 --cols 4]  Filmstrip: frames over game time in one image (animation checks)
   --query 'k=v&k2=v2'                      Any page command: extra URL parameters for the game (read with location.search)
@@ -104,6 +107,7 @@ const commands = {
   }, { session: false }),
   shot: async () => {
     const game = need('game');
+    if (args.sweep) return sweepShot(game);
     const out = outPath(args.out, `${game}-shot.png`);
     await withPage(gameUrl(game, { paused: !!args.paused }), sizeOf(), async (page) => {
       const info = await readyPage(page);
@@ -328,6 +332,22 @@ const commands = {
   },
   'context-hook': async () => contextHook(),
 };
+
+async function sweepShot(game) {
+  const out = outPath(args.out, `${game}-sweep.png`), list = (v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : null);
+  const cams = typeof args.cams === 'string' && !args.cams.startsWith('auto') ? jsonArg(args.cams) : 'auto', count = typeof args.cams === 'string' && args.cams.startsWith('auto:') ? Number(args.cams.slice(5)) : Number(args.count || 6);
+  const [w, h] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [480, 270];
+  const opts = { cams, count, hours: list(args.hours)?.map(Number) || null, qualities: list(args.qualities), width: w, height: h, labels: !!args.labels };
+  await withPage(gameUrl(game, { paused: true }), sizeOf(), async (page) => {
+    await readyPage(page);
+    if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
+    if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
+    await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
+    const r = await page.evaluate(`window.engine.sweep(${JSON.stringify(opts)})`, { timeout: 1800000 });
+    fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
+    console.log(pretty({ image: path.relative(process.cwd(), out), cameras: r.cameras, hours: r.hours, qualities: r.qualities }));
+  }, { mutates: true });
+}
 
 function pretty(o) { return JSON.stringify(o, null, 2).replace(/\[\s+([-\d.e,\s]+?)\s+\]/g, (m, inner) => '[' + inner.split(/,\s*/).join(', ') + ']'); }
 function parseArgs(list) {

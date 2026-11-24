@@ -46,7 +46,7 @@ export function installDebugApi(e) {
       const t0 = performance.now();
       const settle = async () => {
         const streaming = () => e.streams?.some((s) => s.enabled && !s.settled) || e.world?.renderDirty?.size > 0;
-        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.renderer?.impostorQueue?.length || e.renderer?.impostorBaking || e.assets?.loading > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if (streaming() && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
+        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.renderer?.impostorQueue?.length || e.renderer?.impostorBaking || e.assets?.loading > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if ((streaming() || e.renderer?.impostorQueue?.length) && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
         if (!e.failed) await e.assets.ready();
       };
       for (let round = 0; round < 3; round++) {
@@ -133,6 +133,8 @@ export function installDebugApi(e) {
       const g = c.getContext('2d'); g.drawImage(img, 0, 0); drawLabels(g, list, 0, 0, c.width);
       return { image: c.toDataURL('image/png'), labels: list };
     },
+    async viewpoints(opts = {}) { const { viewpoints } = await import('./sweep.js'); return viewpoints(e, opts); },
+    async sweep(opts = {}) { const { sweep } = await import('./sweep.js'); return sweep(e, api, opts); },
     async audit(opts = {}) { const { audit } = await import('./audit.js'); return audit(e, api, opts); },
     project(p, { width, height } = {}) {
       const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height, d = [p[0] - c.position[0], p[1] - c.position[1], p[2] - c.position[2]];

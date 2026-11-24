@@ -55,7 +55,7 @@ export async function audit(e, api, opts = {}) {
     offenders: offenders.slice(0, max), notes, ms: { total: Math.round(performance.now() - t0), ...ctx.ms } };
 }
 
-function scene(e, opts) {
+export function scene(e, opts = {}) {
   const w = e.world, objects = [], geos = new Map(), ms = {};
   let missing = 0;
   const geo = (data) => {
