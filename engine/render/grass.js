@@ -1,7 +1,7 @@
 import { frustumPlanes, linearColor } from '../core/math.js';
 import { grassComputeWGSL, grassTintWGSL, grassDrawWGSL, GRASS_FLOATS, GRASS_KINDS, GRASS_BENDERS } from './shaders/grass.js';
 import { DEPTH, HDR, GBUF, LINDEPTH, VELOCITY } from './resources.js';
-import { vertexLayout } from './layouts.js';
+import { drawLayout } from './layouts.js';
 import { warn } from '../core/validate.js';
 
 const NEAR_SEGMENTS = 5, FAR_SEGMENTS = 2;
@@ -147,7 +147,7 @@ export const grass = {
     return this.pipe(key, () => {
       const mod = this.shaderModule('shadow', mat, { layout });
       return ({ label: key, layout: this.shadowPL,
-        vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout((layout.split('+')[0] || '').split(',').filter(Boolean)) },
+        vertex: { module: mod, entryPoint: 'vs', buffers: drawLayout((layout.split('+')[0] || '').split(',').filter(Boolean)) },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
         depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } });
     }, true);

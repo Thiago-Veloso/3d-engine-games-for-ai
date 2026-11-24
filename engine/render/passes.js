@@ -222,6 +222,7 @@ export const passes = {
     return out.sort((a, b) => b.dist - a.dist);
   },
   drawTransparent(pass, items, samples, mirrored, stats, passName) {
+    if (items.length) pass.setVertexBuffer(1, this.ensureSlotBuffer(this.instanceCapacity || 64));
     for (const t of items) {
       const m = t.material, mesh = t.mesh, layout = t.skin ? mesh.layout + '+skin' : mesh.layout;
       for (const mode of m.doubleSided ? ['blendBack', 'blend'] : ['blend']) {
@@ -244,6 +245,7 @@ export const passes = {
 
   drawWire(pass, list, samples, mode = 'wire') {
     let lastPipe = null, lastMat = null, lastMesh = null;
+    pass.setVertexBuffer(1, this.ensureSlotBuffer(this.instanceCapacity || 64));
     for (const it of list) {
       const m = it.material, mesh = it.mesh, w = this.wireOf(mesh);
       if (!w) continue;
@@ -273,9 +275,11 @@ export const passes = {
   },
 
   drawList(pass, list, pipelineFor, stats, passName, prepass = false) {
-    let lastPipe = null, lastMat = null, lastMesh = null, pend = null;
+    let lastPipe = null, lastMat = null, lastMesh = null, pend = null, slots = null;
+    const ids = this.ensureSlotBuffer(this.instanceCapacity || 64);
     const flush = () => {
       if (!pend) return;
+      if (slots !== ids) { pass.setVertexBuffer(1, ids); slots = ids; }
       pass.drawIndexed(pend.mesh.indexCount, pend.count, 0, 0, pend.first);
       stats.draws++;
       if (!prepass) { stats.triangles += pend.mesh.triangles * pend.count; stats.instances += pend.count; }
@@ -285,18 +289,24 @@ export const passes = {
       const m = it.material, mesh = it.mesh;
       const pipe = pipelineFor(m, it.skin ? skinKey(mesh) : mesh);
       if (!pipe) continue;
-      if (pend && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
+      if (pend && !it.indirect && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
       else {
         flush();
         if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
         if (m !== lastMat) { pass.setBindGroup(1, m.bindGroup); lastMat = m; }
         if (mesh !== lastMesh) { pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(mesh.ib, 'uint32'); lastMesh = mesh; }
-        pend = { pipe, mat: m, mesh, first: it.first, count: it.count };
+        if (it.indirect) {
+          const ind = it.indirect;
+          pass.setVertexBuffer(1, ind.view.vis, ind.offset); slots = null;
+          pass.drawIndexedIndirect(ind.view.args, ind.args);
+          stats.draws++;
+          if (!prepass) { stats.triangles += mesh.triangles * it.count; stats.instances += it.count; }
+        } else pend = { pipe, mat: m, mesh, first: it.first, count: it.count };
       }
       if (stats.byMaterial && !prepass) {
         const key = passName + ':' + (m.spec.name || 'material#' + m.id);
         const e = stats.byMaterial[key] || (stats.byMaterial[key] = { pass: passName, material: m.spec.name || 'material#' + m.id, draws: 0, triangles: 0, instances: 0, alpha: m.alpha });
-        e.draws++; e.triangles += it.group.mesh.triangles * it.count; e.instances += it.count;
+        e.draws++; e.triangles += (it.indirect ? mesh : it.group.mesh).triangles * it.count; e.instances += it.count;
       }
     }
     flush();

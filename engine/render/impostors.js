@@ -102,6 +102,7 @@ export const impostors = {
     const depthBG = d.createBindGroup({ layout: depthPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: depth.createView() }] });
     const draw = (pass, debug) => {
       pass.setBindGroup(0, bg);
+      pass.setVertexBuffer(1, this.ensureSlotBuffer(this.instanceCapacity || 64));
       for (const p of parts) {
         const m = p.material, mesh = p.mesh;
         pass.setPipeline(this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, false, m, mesh.layout, debug));

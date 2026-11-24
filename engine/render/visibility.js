@@ -5,24 +5,27 @@ export const castsShadow = (m) => (m.transparent ? m.spec.castShadow === true : 
 export const visibility = {
   collectVisible(f) {
     const vis = { main: null, reflection: null, shadows: [] };
-    for (const job of f.shadowJobs) vis.shadows[job.layer] = this.cull({ name: 'shadow' + job.layer, pass: 'shadows', planes: frustumPlanes(job.viewProj), camPos: f.camPos, filter: castsShadow });
+    (this.gcPending || (this.gcPending = [])).length = 0;
+    for (const job of f.shadowJobs) vis.shadows[job.layer] = this.cull({ name: 'shadow' + job.layer, pass: 'shadows', planes: frustumPlanes(job.viewProj), camPos: f.camPos, filter: castsShadow, gpuView: 1 + job.layer });
     if (f.reflOn) vis.reflection = this.cull({ name: 'reflection', pass: 'reflection', planes: f.rPlanes, camPos: f.rPos, filter: (m) => m.spec.reflect !== false, distanceScale: 0.5 });
-    vis.main = this.cull({ name: 'main', pass: 'main', planes: f.planes, camPos: f.camPos });
+    vis.main = this.cull({ name: 'main', pass: 'main', planes: f.planes, camPos: f.camPos, gpuView: 0 });
     this.visible = vis;
     return vis;
   },
 
-  cull({ pass, planes, camPos, filter, distanceScale = 1, groups }) {
+  cull({ pass, planes, camPos, filter, distanceScale = 1, groups, gpuView }) {
     const out = [];
     const lists = groups || (this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups]);
     const lodBias = pass === 'main' || pass === 'capture' ? 1 : 2, q = this.q, skip = this.skip;
     const pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2);
     const occlusion = pass === 'main' && this.occluder && !skip.has('occlusion') ? new Map() : null;
     const gpuCulled = pass === 'main' && this.mlBatches?.length && this.meshletsActive();
+    const gpu = gpuView !== undefined && !groups && this.gpuCullActive() ? this.gpuBatches() : null;
     for (const groups of lists) for (const g of groups) {
       const m = g.material;
       if (filter && !filter(m)) continue;
       if (gpuCulled && g.meshlet) continue;
+      if (gpu && g.gpu) continue;
       if (skip.size && (((skip.has('alphaTest') || skip.has('foliage')) && m.alpha) || ((skip.has('maxDistance') || skip.has('grass')) && m.maxDistance) || (skip.has('terrain') && m.kind === 'terrain') || (skip.has('opaque') && !m.alpha && m.kind !== 'terrain'))) continue;
       if (!sphereInFrustum(planes, g.center, g.radius)) continue;
       const near = Math.max(0, v3.dist(camPos, g.center) - g.radius);
@@ -45,6 +48,7 @@ export const visibility = {
       }
       out.push({ group: g, material: m, mesh, first: g.first, count: g.count, skin: g.skin });
     }
+    if (gpu) this.gpuViewItems(gpuView, { pass, planes, camPos, filter, distanceScale, pxPerRad, lodBias }, out);
     return out;
   },
 

@@ -20,7 +20,7 @@ Compare qualities where people stand: `shot --sweep --qualities low,high` shows 
 
 - **Pixels**: shaded pixels times overdraw times shader work. Overlapping alpha-tested cards (foliage) are the usual suspect.
 - **Extra passes**: shadows render the scene again per cascade, water reflection once more; shadowed local lights draw their atlas tiles again whenever something moves in their range, and TAA, AO or SSR add a prepass (`docs/rendering.md` has each feature's cost). What does not show in them stays out of them (`castShadow: false`, `reflect: false`).
-- **Draw calls**: one per mesh, material and 24 m cell. Fewer distinct materials and meshes, more instancing.
+- **Draw calls**: one per mesh, material and 24 m cell, except static (mesh, material) pairs placed 16 times or more, which take one indirect draw per level of detail wherever their copies are (GPU culling, `docs/rendering.md`). Fewer distinct materials and meshes, more instancing.
 - **Triangles** matter less than pixels until the millions; far and repeated things stay simple.
 - **CPU**: allocations every frame, work on what did not change, searching everything to find what is near.
 - **Load**: GPU texture recipes cost milliseconds each and equal ones are shared; a JS recipe costs about a hundred times more on the first visit (then cached), and so do the levels of detail of dense meshes (built in workers, cached). Every sound recipe is rendered once. Layered materials cost per pixel by how many layers have weight there.
@@ -31,7 +31,7 @@ The best cut is invisible work: distance (`maxDistance` fades, simpler far varia
 
 ## What the engine already does
 
-Culling per cell, terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (QEM levels switched when their measured error is under a pixel; off per material with `lod: false`), cached shadow cascades, a persistent texture cache, render resolution and dynamic resolution (`scene.rendering({ resolution })`, below), pipelines compiled before they are needed (no shader hitch in play). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
+Culling per copy on the GPU for static things placed 16 times or more (per 24 m cell for the rest), terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (QEM levels switched when their measured error is under a pixel; off per material with `lod: false`), cached shadow cascades, a persistent texture cache, render resolution and dynamic resolution (`scene.rendering({ resolution })`, below), pipelines compiled before they are needed (no shader hitch in play). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
 
 ## Pixels: the first lever
 

@@ -15,6 +15,7 @@ import { grass } from './grass.js';
 import { decals } from './decals.js';
 import { impostors } from './impostors.js';
 import { exposure } from './exposure.js';
+import { gpuCulling } from './gpucull.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
@@ -136,6 +137,7 @@ export class Renderer {
     if (this.profiling) stats.byMaterial = {};
     this.clusterPass(enc, f);
     if (this.meshletMeshes) this.meshletPass(enc, f);
+    this.gpuCullPass(enc);
     this.decalPass(enc, f);
     this.grassPass(enc, f);
     if (this.screen.ssr || (this.q.refractionCopies > 0 && this.visible.main.some((it) => it.material.transparent))) this.ensureSceneColor();
@@ -237,4 +239,4 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling);
