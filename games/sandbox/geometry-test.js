@@ -26,14 +26,16 @@ export async function addGeometryTest(scene, kit, tex) {
   const mats = { rock: rockMat, crate: crateMat, knot: knotMat };
   // the ladder: full detail at x = -20, then each level 4.5 m apart (lod: false keeps each one as built)
   const z0 = { rock: 58, crate: 64, knot: 70 };
-  for (const name of Object.keys(meshes)) {
+  // the three ladders are simplified in the worker pool (cached across visits) at the same time, off the main thread
+  const ladders = await Promise.all(Object.keys(meshes).map((name) => scene.build(async (p, k) => {
+    const d = meshes[name](k).toData(), out = [];
+    for (let t = d.triangles / 2; t >= 24 && out.length < 8; t /= 2) out.push({ triangles: Math.floor(t) });
+    return { parts: (await k.offthread.simplifyChain(d, out, { measure: false })).map((l) => ({ data: l, material: { ...mats[name], lod: false } })) };
+  }, { name, ladder: true })));
+  for (const [n, name] of Object.keys(meshes).entries()) {
     const full = await scene.build((p, k) => ({ mesh: meshes[name](k), material: { ...mats[name], lod: false } }), { name, level: 0 });
     scene.add(full, { position: [-20, 0, z0[name]], name: `ladder ${name} 0` });
-    const levels = await scene.build((p, k) => {
-      const d = meshes[name](k).toData(), out = [];
-      for (let t = d.triangles / 2; t >= 24 && out.length < 8; t /= 2) out.push({ triangles: Math.floor(t) });
-      return { parts: k.simplifyChain(d, out, { measure: false }).map((l) => ({ data: l, material: { ...mats[name], lod: false } })) };
-    }, { name, ladder: true });
+    const levels = ladders[n];
     levels.parts.forEach((part, i) => {
       const one = { ...levels, parts: [part], triangles: part.mesh.triangles };
       scene.add(one, { position: [-20 + (i + 1) * 4.5, 0, z0[name]], name: `ladder ${name} ${i + 1}` });

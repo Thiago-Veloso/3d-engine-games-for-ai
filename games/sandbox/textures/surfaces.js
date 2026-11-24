@@ -121,3 +121,19 @@ export function leaves(t, { color = '#4a6b2a', light = '#8aa040', count = 22, le
   });
   t.normalStrength = 1.5;
 }
+
+/** End grain of a sawn log: growth rings around the tile's corners (a cut face up to half a tile wide shows one center). */
+export function endGrain(t, { color = '#c9a675', dark = '#8a6440', rings = 14, cracks = 0.6 } = {}) {
+  const c = t.color(color), d = t.color(dark);
+  t.each((u, v) => {
+    const du = Math.min(u, 1 - u), dv = Math.min(v, 1 - v), r = Math.hypot(du, dv);
+    const wob = t.fbm(u, v, { freq: 4, octaves: 3, seed: 5 }) * 0.025;
+    const ring = fract((r + wob) * rings * 2), late = S(0.65, 0.95, ring);
+    const fine = t.noise(u, v, { freq: 64, seed: 8 }) * 0.5 + 0.5;
+    const ang = Math.atan2(dv, du), crack = S(0.985, 1, Math.abs(Math.sin(ang * 3 + wob * 40))) * S(0.06, 0.35, r) * cracks;
+    const col = t.mix(c, d, late * 0.6 + fine * 0.1).map((x) => x * (1 - crack * 0.6));
+    return { color: col, height: 0.5 - late * 0.2 - crack * 0.6 + fine * 0.05, rough: 0.8 };
+  });
+  t.autoAO(1);
+  t.normalStrength = 2;
+}
