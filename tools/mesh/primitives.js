@@ -1,5 +1,5 @@
 import { Mesh, faceNormal } from './mesh.js';
-import { triangulate } from './outline.js';
+import { triangulate, fillet, resample, ccw } from './outline.js';
 export { triangulate };
 
 export function box(w = 1, h = 1, d = 1, { radius = 0, segments = 3, base = false } = {}) {
@@ -151,27 +151,111 @@ export function lathe(profile, { segments = 24 } = {}) {
   return m.computeNormals();
 }
 
-export function extrude(shape, depth = 1, { caps = true } = {}) {
-  const m = new Mesh();
-  if (signedArea(shape) < 0) shape = shape.slice().reverse();
-  const n = shape.length;
-  let u = 0;
-  for (let i = 0; i < n; i++) {
-    const a = shape[i], b = shape[(i + 1) % n], el = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const nn = [(b[1] - a[1]) / el, -(b[0] - a[0]) / el, 0];
-    const v0 = m.addVertex([a[0], a[1], 0], nn, [u, 0]), v1 = m.addVertex([b[0], b[1], 0], nn, [u + el, 0]);
-    const v2 = m.addVertex([b[0], b[1], depth], nn, [u + el, depth]), v3 = m.addVertex([a[0], a[1], depth], nn, [u, depth]);
-    m.addQuad(v0, v1, v2, v3); u += el;
+export function extrude(shape, depth = 1, { caps = true, bevel = 0, bevelSegments = 3, bevelShape = 'round', corners = 0, cornerSegments = 3, maxEdge = 0, levels = [], crease = 40, color = [1, 1, 1, 0] } = {}) {
+  let poly = ccw(shape);
+  if (corners) poly = fillet(poly, corners, { segments: cornerSegments });
+  if (maxEdge > 0) poly = resample(poly, maxEdge);
+  const n = poly.length, m = new Mesh();
+  const edgeN = poly.map((a, i) => { const b = poly[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]; });
+  const cosCrease = Math.cos(crease * Math.PI / 180);
+  const corner = poly.map((p, i) => {
+    const n1 = edgeN[(i + n - 1) % n], n2 = edgeN[i], s = [n1[0] + n2[0], n1[1] + n2[1]], sl = Math.hypot(s[0], s[1]) || 1, mm = [s[0] / sl, s[1] / sl];
+    return { m: mm, k: 1 / Math.max(0.25, mm[0] * n1[0] + mm[1] * n1[1]), smooth: n1[0] * n2[0] + n1[1] * n2[1] >= cosCrease };
+  });
+  const side = (b) => (b && typeof b === 'object' && !Array.isArray(b) ? b : { front: b, back: b });
+  const { front = 0, back = 0 } = side(bevel), lim = depth / 2 * (1 - 1e-4);
+  const rOf = (R) => poly.map((p, i) => Math.max(0, Math.min(lim, (typeof R === 'function' ? R(p, i) : Array.isArray(R) ? R[i] : R) || 0)));
+  const rB = rOf(back), rF = rOf(front), hasB = rB.some((r) => r > 0), hasF = rF.some((r) => r > 0);
+  const chamfer = bevelShape === 'chamfer', segs = chamfer ? 1 : Math.max(1, bevelSegments);
+  const ring = (fn) => { const rg = poly.map((p, i) => fn(i)); for (const q of rg) q.ring = rg; return rg; };
+  const strips = [];
+  const wall = [];
+  const backRings = [], frontRings = [];
+  if (hasB) for (let k = segs; k >= 0; k--) { const t = k / segs * Math.PI / 2; backRings.push(ring((i) => ({ d: rB[i] * (1 - Math.cos(t)), z: rB[i] * (1 - Math.sin(t)), no: Math.cos(t), nz: -Math.sin(t) }))); }
+  if (hasF) for (let k = 0; k <= segs; k++) { const t = k / segs * Math.PI / 2; frontRings.push(ring((i) => ({ d: rF[i] * (1 - Math.cos(t)), z: depth - rF[i] * (1 - Math.sin(t)), no: Math.cos(t), nz: Math.sin(t) }))); }
+  const z0 = (i) => (hasB ? rB[i] : 0), z1 = (i) => depth - (hasF ? rF[i] : 0);
+  wall.push(ring((i) => ({ d: 0, z: z0(i), no: 1, nz: 0 })));
+  for (const lv of [...levels].sort((a, b) => a - b)) if (lv > 0 && lv < depth) wall.push(ring((i) => ({ d: 0, z: Math.min(z1(i), Math.max(z0(i), lv)), no: 1, nz: 0 })));
+  wall.push(ring((i) => ({ d: 0, z: z1(i), no: 1, nz: 0 })));
+  if (chamfer) {
+    const flat = (rs, sz) => rs.map((rg) => ring((i) => { const r = sz < 0 ? rB[i] : rF[i]; return { ...rg[i], no: r > 0 ? Math.SQRT1_2 : 1, nz: r > 0 ? sz * Math.SQRT1_2 : 0 }; }));
+    if (hasB) strips.push(flat(backRings, -1));
+    strips.push(wall);
+    if (hasF) strips.push(flat(frontRings, 1));
+  } else strips.push([...backRings.slice(0, -1), ...wall, ...frontRings.slice(1)]);
+  const ulen = [0];
+  for (let i = 1; i <= n; i++) ulen.push(ulen[i - 1] + Math.hypot(poly[i % n][0] - poly[i - 1][0], poly[i % n][1] - poly[i - 1][1]));
+  const insets = new Map();
+  const at = (i, q) => {
+    const rg = q.ring;
+    if (!insets.has(rg)) insets.set(rg, insetOutline(poly, edgeN, corner, rg.map((x) => x.d)));
+    return insets.get(rg)[i];
+  };
+  const vpos = poly.map(() => 0);
+  for (const strip of strips) {
+    const ids = new Map(), v = strip.map(() => poly.map(() => 0));
+    for (let j = 1; j < strip.length; j++) for (let i = 0; i < n; i++) v[j][i] = v[j - 1][i] + Math.hypot(strip[j][i].d - strip[j - 1][i].d, strip[j][i].z - strip[j - 1][i].z);
+    for (let i = 0; i < n; i++) for (let j = 0; j < strip.length; j++) v[j][i] += vpos[i];
+    const vid = (j, i, e, end) => {
+      const c = corner[i], key = j + ',' + i + ',' + (c.smooth ? 's' : e) + (end ? 'u' : '');
+      if (ids.has(key)) return ids.get(key);
+      const q = strip[j][i], o = c.smooth ? c.m : edgeN[e], xy = at(i, q), nl = Math.hypot(o[0] * q.no, o[1] * q.no, q.nz) || 1;
+      const du = c.smooth ? 0 : (xy[0] - poly[i][0]) * -o[1] + (xy[1] - poly[i][1]) * o[0];
+      const id = m.addVertex([xy[0], xy[1], q.z], [o[0] * q.no / nl, o[1] * q.no / nl, q.nz / nl], [(end ? ulen[n] : ulen[i]) + du, v[j][i]], color);
+      ids.set(key, id); return id;
+    };
+    for (let j = 0; j < strip.length - 1; j++) for (let e = 0; e < n; e++) {
+      const i2 = (e + 1) % n, end = i2 === 0;
+      m.addQuad(vid(j, e, e, false), vid(j, i2, e, end), vid(j + 1, i2, e, end), vid(j + 1, e, e, false));
+    }
+    for (let i = 0; i < n; i++) vpos[i] = v[strip.length - 1][i];
   }
   if (caps) {
-    const tris = triangulate(shape);
-    for (const [z, nz] of [[0, -1], [depth, 1]]) {
-      const base = m.vertexCount;
-      for (const p of shape) m.addVertex([p[0], p[1], z], [0, 0, nz], [p[0], p[1]]);
+    const bottom = strips[0][0], top = strips[strips.length - 1][strips[strips.length - 1].length - 1];
+    for (const [rg, nz] of [[bottom, -1], [top, 1]]) {
+      const pts = rg.map((q, i) => at(i, q)), tris = triangulate(pts), base = m.vertexCount;
+      rg.forEach((q, i) => m.addVertex([pts[i][0], pts[i][1], q.z], [0, 0, nz], [nz * pts[i][0], pts[i][1]], color));
       for (const [a, b, c] of tris) nz > 0 ? m.addTri(base + a, base + b, base + c) : m.addTri(base + a, base + c, base + b);
     }
   }
+  if (hasB || hasF) dropDegenerate(m);
   return m;
+}
+
+function dropDegenerate(m) {
+  const P = m.p, idx = [], b = m.bounds(), e = (b.radius || 1) * 1e-7;
+  for (let i = 0; i < m.idx.length; i += 3) {
+    const [a, c, d] = [m.idx[i] * 3, m.idx[i + 1] * 3, m.idx[i + 2] * 3];
+    const u = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]], v = [P[d] - P[a], P[d + 1] - P[a + 1], P[d + 2] - P[a + 2]];
+    if (Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) > e * e) idx.push(m.idx[i], m.idx[i + 1], m.idx[i + 2]);
+  }
+  m.idx = idx;
+}
+
+function insetOutline(poly, edgeN, corner, ds) {
+  const n = poly.length, pts = poly.map((p, i) => [p[0] - corner[i].m[0] * corner[i].k * ds[i], p[1] - corner[i].m[1] * corner[i].k * ds[i]]);
+  if (!ds.some((d) => d > 0)) return pts;
+  const dead = new Uint8Array(n);
+  let alive = n;
+  for (let guard = 0; guard < n && alive > 3; guard++) {
+    let e = -1;
+    for (let k = 0; k < n; k++) {
+      if (dead[k]) continue;
+      const a = k, b = (k + 1) % n, t = [-edgeN[k][1], edgeN[k][0]];
+      if ((pts[b][0] - pts[a][0]) * t[0] + (pts[b][1] - pts[a][1]) * t[1] <= 0) { e = k; break; }
+    }
+    if (e < 0) break;
+    dead[e] = 1; alive--;
+    let p = (e + n - 1) % n; while (dead[p] && p !== e) p = (p + n - 1) % n;
+    let q = (e + 1) % n; while (dead[q] && q !== e) q = (q + 1) % n;
+    const line = (k) => { const d = (ds[k] + ds[(k + 1) % n]) / 2, o = poly[k]; return { o: [o[0] - edgeN[k][0] * d, o[1] - edgeN[k][1] * d], t: [-edgeN[k][1], edgeN[k][0]] }; };
+    const A = line(p), B = line(q), den = A.t[0] * B.t[1] - A.t[1] * B.t[0];
+    const a = (e + 0) % n, b = (e + 1) % n;
+    let X = [(pts[a][0] + pts[b][0]) / 2, (pts[a][1] + pts[b][1]) / 2];
+    if (Math.abs(den) > 1e-9) { const s = ((B.o[0] - A.o[0]) * B.t[1] - (B.o[1] - A.o[1]) * B.t[0]) / den; X = [A.o[0] + A.t[0] * s, A.o[1] + A.t[1] * s]; }
+    for (let k = (p + 1) % n; ; k = (k + 1) % n) { pts[k] = X.slice(); if (k === q) break; }
+  }
+  return pts;
 }
 
 export function sweep(path, { profile = 0.1, radius = 1, segments = 8, caps = false } = {}) {

@@ -86,8 +86,7 @@ export function triangulate(poly) {
 }
 
 function fan(P, ring, out) {
-  const tris = earClip(P, ring, 0);
-  for (const t of tris) out.push(t);
+  for (const t of earClip(P, ring, 0)) out.push(t);
 }
 
 function earClip(P, list, eps) {
@@ -101,7 +100,7 @@ function earClip(P, list, eps) {
   const score = (j, strict) => {
     const m = idx.length, i0 = idx[(j + m - 1) % m], i1 = idx[j], i2 = idx[(j + 1) % m], a = P[i0], b = P[i1], c = P[i2];
     const cr = cross(a, b, c);
-    if (cr <= eps) return -1;
+    if (cr <= eps + 1e-9 * Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.hypot(c[0] - b[0], c[1] - b[1])) return -1;
     for (const k of idx) {
       if (k === i0 || k === i1 || k === i2) continue;
       const p = P[k];

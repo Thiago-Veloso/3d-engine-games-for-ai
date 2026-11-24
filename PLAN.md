@@ -44,7 +44,7 @@ Status: [ ] todo, [~] doing, [x] done.
 - [x] Remove every code comment; move the knowledge into `docs/`; rules updated (905c9e8..6c79599). Found: the full sandbox `shot` times out (before and after); `motor --help` exits 1.
 
 ### 4.1b Modeling and baking fixes found by test 3.1 (the chair)
-- [ ] Extrude with eased edges: profile extrusion with per-edge rounding and 2D corner rounding, for boards, rails and any machined or worked part.
+- [x] Extrude with eased edges: profile extrusion with per-edge rounding and 2D corner rounding, for boards, rails and any machined or worked part. (`kit.extrude(poly, depth, { bevel, bevelShape, corners, maxEdge, levels, crease })`, true polygon inset; `games/sandbox/assets/eased-boards.js`)
 - [x] `kit.triangulate` leaves holes when several points are collinear. (`tools/mesh/outline.js`: collinear runs and repeated points reinserted as fans, best-ear first, either winding; `kit.outline` 2D helpers)
 - [ ] `deform`, `bend`, `taper`, `twist` leave stale normals: recompute or transform them.
 - [ ] Automatic LOD gives no levels for a detailed multi-part model like the chair (12.5k): QEM must produce a proper chain.
