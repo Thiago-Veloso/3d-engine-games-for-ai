@@ -2,6 +2,7 @@ import { processChain, fx } from './effects.js';
 import { biquad } from './filters.js';
 import { renderRecipe } from './synth.js';
 import { resample } from './live.js';
+import { spatialize } from './spatial.js';
 
 function order(buses) {
   const names = Object.keys(buses), deps = new Map(names.map((n) => [n, new Set()]));
@@ -28,7 +29,7 @@ export function sourceOf(e, sr) {
   return s.sampleRate !== sr ? s.channels.map((c) => resample(c, s.sampleRate, sr)) : s.channels;
 }
 
-export function renderMix({ buses = {}, events = [], seconds, sr = 48000, safety = true, place } = {}) {
+export function renderMix({ buses = {}, events = [], seconds, sr = 48000, safety = true, listener = { position: [0, 1.7, 0], yaw: 0, pitch: 0 }, place } = {}) {
   const all = { master: {}, ...buses };
   const n = Math.round(seconds * sr), input = {}, faded = {};
   for (const name of Object.keys(all)) input[name] = [new Float32Array(n), new Float32Array(n)];
@@ -38,6 +39,11 @@ export function renderMix({ buses = {}, events = [], seconds, sr = 48000, safety
     let chs = [Float32Array.from(src[0]), Float32Array.from(src[1])];
     const at = Math.round((e.at || 0) * sr), vol = e.volume ?? 1;
     if (place && e.position) chs = place(chs, e, sr);
+    else if (e.position) {
+      const t0 = e.at || 0, pos = typeof e.position === 'function' ? (t) => e.position(t + t0) : e.position, lis = typeof listener === 'function' ? (t) => listener(t + t0) : listener;
+      const occ = typeof e.occlusion === 'function' ? (t) => e.occlusion(t + t0) : e.occlusion;
+      chs = spatialize(chs[0], { ...e, volume: 1, sr, listener: lis, position: pos, occlusion: occ });
+    }
     else if (e.pan !== undefined) { const a = ((Math.max(-1, Math.min(1, e.pan)) + 1) * Math.PI) / 4; chs = [chs[0].map((x) => x * Math.cos(a)), chs[1].map((x) => x * Math.sin(a))]; }
     if (e.effects?.length) chs = processChain(chs, e.effects, sr);
     const add = (dst, g) => { for (let c = 0; c < 2; c++) for (let i = 0; i < chs[c].length && at + i < n; i++) if (at + i >= 0) dst[c][at + i] += chs[c][i] * g; };

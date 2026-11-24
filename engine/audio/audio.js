@@ -2,16 +2,11 @@ import { renderRecipe, SR } from './synth.js';
 import { DEG } from '../core/math.js';
 import { analyze, loudness } from './analyze.js';
 import { buildChain, limiterOptions } from './live.js';
+import { spatialParams, spatialize, occlusionFilter, attenuation as attenuationModel } from './spatial.js';
 
 const GESTURES = ['pointerdown', 'keydown', 'touchend'];
 
-export function attenuation(d, { refDistance: ref = 2, maxDistance: max = 40, rolloff = 1 } = {}) {
-  if (d >= max) return 0;
-  let g = ref / (ref + rolloff * (Math.max(d, ref) - ref));
-  const f0 = max * 0.75;
-  if (d > f0) { const u = (d - f0) / (max - f0); g *= 1 - u * u * (3 - 2 * u); }
-  return g;
-}
+export function attenuation(d, opts = {}) { return attenuationModel(d, opts); }
 
 export function spatial(lp, yaw, p, width = 0.8) {
   const dx = p[0] - lp[0], dy = p[1] - lp[1], dz = p[2] - lp[2], d = Math.hypot(dx, dy, dz), h = Math.hypot(dx, dz);
@@ -35,6 +30,7 @@ export class AudioSystem {
     this._volume = 1; this._muted = false;
     this.maxOneShots = 24; this.time = 0;
     this.events = [];
+    this.spatialMode = 'hrtf'; this.occlusion = null; this.zones = new Map();
     this.busSpecs = new Map([['master', {}]]); this.buses = new Map(); this.snapshots = {}; this.worklet = false;
     this.onGesture = () => this.unlock();
     if (this.available) for (const g of GESTURES) addEventListener(g, this.onGesture, true);
@@ -122,6 +118,64 @@ export class AudioSystem {
       if (dyn.sidechain) dyn.sidechain(this.busNode(spec.duck.by).fader); else this.error = `bus "${name}": ducking needs the audio worklet (${this.workletError || 'not loaded'})`;
     }
     return b;
+  }
+  occlude(v, lp, pos) {
+    const o = v.occlusion;
+    if (!o || !this.engine.physics) { v.occ = 0; return; }
+    if (this.time - v.occAt >= (o.every ?? 0.1)) {
+      v.occAt = this.time;
+      const rays = Math.max(1, o.rays ?? 5), rad = o.radius ?? 0.4, offs = [[0, 0, 0], [rad, 0, 0], [-rad, 0, 0], [0, rad, 0], [0, -rad * 0.5, 0], [0, 0, rad], [0, 0, -rad]].slice(0, rays);
+      let blocked = 0;
+      for (const off of offs) {
+        const t = [pos[0] + off[0], pos[1] + off[1], pos[2] + off[2]], d = [t[0] - lp[0], t[1] - lp[1], t[2] - lp[2]], len = Math.hypot(...d);
+        if (len < 0.05) continue;
+        const h = this.engine.physics.raycast(lp, d, len - (o.ignoreNear ?? 0.15), o.filter || {});
+        if (h && (v.entity === undefined || h.entity !== v.entity)) blocked++;
+      }
+      v.occTarget = blocked / offs.length;
+    }
+    v.occ += (v.occTarget - v.occ) * Math.min(1, (o.smooth ?? 0.25));
+  }
+  zone(name, spec) {
+    if (spec === null) { this.zones.delete(name); return name; }
+    this.zones.set(name, { blend: 2, ...spec, base: null });
+    return name;
+  }
+  zoneWeight(z, p) {
+    const b = z.blend || 1e-6;
+    if (z.box) { const [lo, hi] = z.box; let d = 0; for (let i = 0; i < 3; i++) d = Math.max(d, lo[i] - p[i], p[i] - hi[i]); return d <= 0 ? 1 : Math.max(0, 1 - d / b); }
+    if (z.sphere) { const [c, r] = z.sphere, d = Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) - r; return d <= 0 ? 1 : Math.max(0, 1 - d / b); }
+    return 0;
+  }
+  applyZones() {
+    if (!this.zones.size) return;
+    const p = this.engine.camera.position, mixed = {};
+    for (const [name, z] of this.zones) {
+      const w = this.zoneWeight(z, p);
+      z.weight = +w.toFixed(3);
+      for (const [bn, st] of Object.entries(z.buses || {})) {
+        const spec = this.busSpecs.get(bn);
+        if (!spec) continue;
+        const m = mixed[bn] || (mixed[bn] = {});
+        for (const k of ['volume', 'lowpass', 'highpass']) if (k in st) {
+          const base = spec[k] ?? (k === 'volume' ? 1 : k === 'lowpass' ? 22000 : 10);
+          m[k] = (m[k] ?? base) + (st[k] - base) * w;
+        }
+        for (const [to, g] of Object.entries(st.sends || {})) { const base = spec.sends?.[to] ?? 0; m.sends = m.sends || {}; m.sends[to] = (m.sends[to] ?? base) + (g - base) * w; }
+      }
+    }
+    const now = this.ctx.currentTime;
+    for (const [bn, m] of Object.entries(mixed)) {
+      const b = this.buses.get(bn);
+      if (!b) continue;
+      if (m.volume !== undefined && bn !== 'master') b.fader.gain.setTargetAtTime(this.busSpecs.get(bn).mute ? 0 : m.volume, now, 0.05);
+      if (m.lowpass !== undefined) b.filters.lowpass.frequency.setTargetAtTime(Math.min(this.ctx.sampleRate / 2, m.lowpass), now, 0.05);
+      if (m.highpass !== undefined) b.filters.highpass.frequency.setTargetAtTime(m.highpass, now, 0.05);
+      for (const [to, g] of Object.entries(m.sends || {})) {
+        if (!b.sends[to]) { const n = new GainNode(this.ctx, { gain: 0 }); b.fader.connect(n).connect(this.busNode(to).input); b.sendNodes.push(n); b.sends[to] = n; }
+        b.sends[to].gain.setTargetAtTime(g, now, 0.05);
+      }
+    }
   }
   snapshot(name, spec) { this.snapshots[name] = spec; return name; }
   apply(name, { fade = 0.5 } = {}) {
@@ -276,6 +330,8 @@ export class AudioSystem {
       refDistance: opts.refDistance ?? 2, maxDistance: opts.maxDistance ?? 40, rolloff: opts.rolloff ?? 1,
       distance: 0, level: 0, phase0: (this.nextId * 0.618034) % 1, transient: !!opts.transient,
       bus: opts.bus || 'master', sends: opts.sends || null, effects: opts.effects || null,
+      spatial: opts.spatial || this.spatialMode, model: opts.model || 'inverse', air: opts.air ?? 1, doppler: opts.doppler ?? 0, width: opts.width ?? 1,
+      occlusion: opts.occlusion ?? this.occlusion, occ: 0, occTarget: 0, occAt: -1,
     };
     v.play = () => { v.playing = true; if (!v.loop) this.trigger(v); return v; };
     v.stop = (fade = 0.2) => { v.playing = false; v.fade = fade; return v; };
@@ -323,6 +379,7 @@ export class AudioSystem {
       if (!ctx || !this.unlocked) return;
       const now = ctx.currentTime;
       for (const v of this.voices) this.updateVoice(v, now);
+      this.applyZones();
       this.voices = this.voices.filter((v) => !v.done);
     } catch (err) {
       if (!this.error) console.error(err);
@@ -331,7 +388,23 @@ export class AudioSystem {
   }
   updateVoice(v, now, immediate = false) {
     let g = v.volume;
-    if (v.positional) {
+    if (v.positional && v.spatial === 'hrtf') {
+      const cam = this.engine.camera, pos = this.sourcePos(v);
+      this.occlude(v, cam.position, pos);
+      const sp = spatialParams(cam.position, cam.yaw, cam.pitch || 0, pos, { refDistance: v.refDistance, maxDistance: v.maxDistance, rolloff: v.rolloff, model: v.model, air: v.air, doppler: v.doppler, width: v.width });
+      const oc = occlusionFilter(v.occ, v.occlusion || {});
+      v.distance = sp.distance; v.pan = sp.itd[1] > sp.itd[0] ? -1 : sp.itd[0] > sp.itd[1] ? 1 : 0; v.sp = sp;
+      g *= sp.gain * oc.gain;
+      if (v.ears && Number.isFinite(sp.distance)) {
+        const set = (prm, x, tc) => (immediate ? prm.setValueAtTime(x, now) : prm.setTargetAtTime(x, now, tc));
+        const nyq = this.ctx.sampleRate * 0.45;
+        set(v.airF.frequency, Math.min(nyq, sp.air), 0.03); set(v.occF.frequency, Math.min(nyq, oc.cutoff), 0.05);
+        v.ears.forEach((e, c) => {
+          set(e.delay.delayTime, Math.min(e.max, sp.delay + sp.itd[c]), 0.01);
+          set(e.shadow.gain, sp.shadowDb[c], 0.02); set(e.pinna.frequency, sp.pinnaHz, 0.02); set(e.pinna.gain, sp.pinnaDb, 0.02); set(e.back.gain, sp.backDb, 0.02); set(e.prox.gain, sp.proximityDb, 0.02);
+        });
+      }
+    } else if (v.positional) {
       const cam = this.engine.camera, sp = spatial(cam.position, cam.yaw, this.sourcePos(v));
       v.distance = sp.distance; v.pan = sp.pan;
       g *= attenuation(v.distance, v) * sp.behind;
@@ -359,7 +432,18 @@ export class AudioSystem {
     const ctx = this.ctx, dest = this.busNode(v.bus).input;
     v.gain = new GainNode(ctx, { gain: 0 });
     let head = v.gain;
-    if (v.positional) { v.panner = new StereoPannerNode(ctx, { pan: v.pan || 0 }); head.connect(v.panner); head = v.panner; }
+    if (v.positional && v.spatial === 'hrtf') {
+      const lp = (f) => new BiquadFilterNode(ctx, { type: 'lowpass', frequency: f, Q: -3.0103 });
+      v.airF = lp(ctx.sampleRate * 0.45); v.occF = lp(ctx.sampleRate * 0.45);
+      head.connect(v.airF).connect(v.occF);
+      const merge = new ChannelMergerNode(ctx, { numberOfInputs: 2 }), max = Math.max(0.002, v.doppler ? (v.maxDistance / 343) * v.doppler + 0.002 : 0.002);
+      v.ears = [0, 1].map((c) => {
+        const e = { max, delay: new DelayNode(ctx, { maxDelayTime: max + 0.01 }), shadow: new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 1200 }), pinna: new BiquadFilterNode(ctx, { type: 'peaking', frequency: 8000, Q: 2 }), back: new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 4000 }), prox: new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 300 }) };
+        v.occF.connect(e.delay).connect(e.shadow).connect(e.pinna).connect(e.back).connect(e.prox).connect(merge, 0, c);
+        return e;
+      });
+      v.panner = merge; head = merge;
+    } else if (v.positional) { v.panner = new StereoPannerNode(ctx, { pan: v.pan || 0 }); head.connect(v.panner); head = v.panner; }
     if (v.effects?.length) { v.chain = buildChain(ctx, v.effects, this); head.connect(v.chain.input); head = v.chain.output; }
     head.connect(dest);
     v.sendNodes = Object.entries(v.sends || {}).map(([to, g]) => { const n = new GainNode(ctx, { gain: g }); head.connect(n).connect(this.busNode(to).input); return n; });
@@ -388,7 +472,7 @@ export class AudioSystem {
     try { src.stop(Math.max(when, this.ctx.currentTime)); } catch { }
     if (v.transient) src.onended = () => { this.disconnect(v); v.done = true; };
   }
-  disconnect(v) { try { v.gain?.disconnect(); v.panner?.disconnect(); v.chain?.output.disconnect(); for (const n of v.sendNodes || []) n.disconnect(); } catch { } v.gain = v.panner = v.chain = null; v.sendNodes = []; }
+  disconnect(v) { try { v.airF?.disconnect(); v.occF?.disconnect(); for (const e of v.ears || []) for (const n of Object.values(e)) n.disconnect?.(); v.gain?.disconnect(); v.panner?.disconnect(); v.chain?.output.disconnect(); for (const n of v.sendNodes || []) n.disconnect(); } catch { } v.gain = v.panner = v.chain = v.airF = v.occF = v.ears = null; v.sendNodes = []; }
 
   outputLevel() {
     if (!this.analyser) return -120;
@@ -413,7 +497,15 @@ export class AudioSystem {
     return { name, params, ...analyze(s.channels, s.sampleRate, { loop: s.loop, ...opts }) };
   }
 
-  async measure({ sound, params = {}, listener = {}, source = null, seconds, volume = 1, refDistance = 2, maxDistance = 40, rolloff = 1 } = {}) {
+  async measure({ sound, params = {}, listener = {}, source = null, seconds, volume = 1, refDistance = 2, maxDistance = 40, rolloff = 1, spatial: mode = this.spatialMode, ...rest } = {}) {
+    if (source && mode === 'hrtf') {
+      const s = this.sample(sound, params), len = Math.round((seconds ?? Math.min(s.seconds, 4)) * s.sampleRate), mono = s.channels[0].subarray(0, len);
+      const lis = { position: listener.position || [0, 1.7, 0], yaw: (listener.yaw || 0) * DEG, pitch: (listener.pitch || 0) * DEG };
+      const [L, R] = spatialize(mono, { listener: lis, position: source, sr: s.sampleRate, volume, refDistance, maxDistance, rolloff, ...rest });
+      const sp = spatialParams(lis.position, lis.yaw, lis.pitch, source, { volume, refDistance, maxDistance, rolloff, ...rest });
+      const rms = (a) => { let q = 0; for (let i = 0; i < len; i++) q += a[i] * a[i]; return Math.sqrt(q / len); }, l = rms(L), r = rms(R), db = (x) => +Math.max(-120, 20 * Math.log10(x + 1e-9)).toFixed(1);
+      return { spatial: 'hrtf', distance: +sp.distance.toFixed(2), gain: +sp.gain.toFixed(4), itdMs: sp.itd.map((x) => +(x * 1000).toFixed(3)), shadowDb: sp.shadowDb.map((x) => +x.toFixed(1)), airHz: Math.round(sp.air), leftDb: db(l), rightDb: db(r), balance: +((r - l) / (r + l + 1e-12)).toFixed(3) };
+    }
     if (typeof OfflineAudioContext !== 'function') return { error: 'no OfflineAudioContext' };
     const s = this.sample(sound, params), len = Math.round((seconds ?? Math.min(s.seconds, 4)) * SR);
     const oc = new OfflineAudioContext(2, len, s.sampleRate);
@@ -438,7 +530,8 @@ export class AudioSystem {
       available: this.available, unlocked: this.unlocked, state: this.ctx ? this.ctx.state : 'locked', volume: this._volume, muted: this._muted,
       sampleRate: this.ctx?.sampleRate || null, outputDb: this.outputLevel(), error: this.error, worklet: this.worklet,
       buses: [...this.busSpecs].map(([name, b]) => ({ name, parent: name === 'master' ? null : b.parent || 'master', volume: b.volume ?? 1, mute: !!b.mute, effects: (b.effects || []).map((e) => e.type), sends: b.sends || {}, duck: b.duck?.by || null, lowpass: b.lowpass ?? null, highpass: b.highpass ?? null, reductionDb: this.buses.get(name)?.chain.effects.filter((e) => e.reduction !== undefined).map((e) => +e.reduction.toFixed(1)) || [] })), snapshots: Object.keys(this.snapshots),
-      voices: this.voices.map((v) => ({ id: v.id, name: v.name, bus: v.bus, loop: v.loop, playing: v.playing, positional: v.positional, active: !!v.src,
+      zones: [...this.zones].map(([name, z]) => ({ name, weight: z.weight ?? 0 })), spatial: this.spatialMode,
+      voices: this.voices.map((v) => ({ id: v.id, name: v.name, bus: v.bus, spatial: v.positional ? v.spatial : null, occlusion: +(v.occ || 0).toFixed(2), loop: v.loop, playing: v.playing, positional: v.positional, active: !!v.src,
         distance: +v.distance.toFixed(2), pan: v.positional ? +(v.pan || 0).toFixed(3) : null, level: +v.level.toFixed(4) })),
       samples: [...this.samples].map(([key, s]) => ({ key, seconds: +s.seconds.toFixed(2), renderMs: s.ms })),
       events: this.events.slice(-12), recipes: Object.keys(this.recipes),
