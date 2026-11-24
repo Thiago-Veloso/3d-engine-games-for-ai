@@ -79,6 +79,11 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] Relaxed levels extend a chart's uvs over corners that leave it: small patches of the wrong texture on leg ends at the coarsest levels.
 - [ ] The inspection zoom does not bias texture mips: textures look slightly sharper zoomed than in play.
 
+### 4.1e Left open after 4.1d
+- [ ] Simplest LOD levels show small wrong-texture patches on leg ends.
+- [ ] Inspection zoom does not adjust texture mip selection.
+- [ ] Contact shadows leave a small dark fringe at a foot.
+
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).
 - [ ] Bug: the sky goes black about 8 degrees below the horizon even with +16 stops (multiple scattering or LUT range below the horizon).
