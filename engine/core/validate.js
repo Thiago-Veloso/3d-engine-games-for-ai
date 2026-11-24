@@ -48,12 +48,12 @@ export const MATERIAL_SCHEMA = {
 };
 export const ENV_SCHEMA = {
   ...keys('time', 'day', 'north', 'maxElevation', 'haze', 'clouds', 'cloudSpeed', 'groundAlbedo', 'sunIntensity', 'exposure', 'bloom', 'bloomThreshold', 'bloomRadius',
-    'saturation', 'contrast', 'warmth', 'vignette', 'drawDistance', 'background', 'nightVision', 'dynamicResolution', 'targetFps', 'minResolution'),
+    'saturation', 'contrast', 'warmth', 'vignette', 'drawDistance', 'background', 'nightVision', 'toe', 'dynamicResolution', 'targetFps', 'minResolution'),
   sun: keys('elevation', 'azimuth'),
   sunDisk: keys('size', 'edge', 'intensity'),
   atmosphere: keys('planetRadius', 'height', 'rayleigh', 'rayleighHeight', 'mie', 'mieHeight', 'mieAnisotropy', 'mieExtinction', 'absorption', 'absorptionHeight', 'absorptionWidth'),
   directional: true,
-  autoExposure: keys('enabled', 'min', 'max', 'key', 'compensation', 'speedUp', 'speedDown', 'metering', 'low', 'high', 'meter'),
+  autoExposure: keys('enabled', 'min', 'max', 'key', 'compensation', 'speedUp', 'speedDown', 'metering', 'low', 'high', 'meter', 'highlights', 'highlightPercentile'),
   fog: keys('density', 'heightFalloff', 'height', 'max', 'color'),
   cloud: keys('height', 'scale', 'opacity', 'skyLight', 'color', 'silver'),
   wind: keys('direction', 'strength', 'gust'),

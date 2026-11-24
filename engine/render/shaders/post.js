@@ -21,7 +21,7 @@ struct P { texel: vec4f };
   if (p.texel.w > 0.5) {
     let l = max(c.r, max(c.g, c.b));
     c = c * max(l - p.texel.z, 0.0) / max(l, 1e-4);
-    c = min(c, vec4f(400.0));
+    c = min(c, vec4f(100.0));
   }
   return c;
 }
@@ -44,7 +44,7 @@ struct P { texel: vec4f };
 `;
 
 export const TONEMAP_WGSL = FULLSCREEN + `
-struct P { a: vec4f, b: vec4f, night: vec4f, tint: vec4f };
+struct P { a: vec4f, b: vec4f, night: vec4f, tint: vec4f, c: vec4f };
 @group(0) @binding(0) var hdr: texture_2d<f32>;
 @group(0) @binding(1) var bloom: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -55,7 +55,7 @@ fn aces(x: vec3f) -> vec3f {
   let v = m1 * x;
   let a = v * (v + 0.0245786) - 0.000090537;
   let b = v * (0.983729 * v + 0.4329510) + 0.238081;
-  return clamp(m2 * (a / b), vec3f(0.0), vec3f(1.0));
+  return clamp(m2 * (max(a / b, vec3f(0.0)) + p.c.x * v * exp(-v / 0.02)), vec3f(0.0), vec3f(1.0));
 }
 fn toSrgb(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308)); }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
@@ -73,7 +73,7 @@ fn toSrgb(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 
   var m = aces(c);
   let l = dot(m, vec3f(0.2126, 0.7152, 0.0722));
   m = mix(vec3f(l), m, p.a.w);
-  m = clamp((m - 0.5) * p.b.x + 0.5, vec3f(0.0), vec3f(1.0));
+  m = clamp(0.18 * pow(max(m, vec3f(0.0)) / 0.18, vec3f(p.b.x)), vec3f(0.0), vec3f(1.0));
   let d = in.uv - 0.5;
   m *= 1.0 - p.a.z * dot(d, d) * 1.6;
   var s = toSrgb(m);

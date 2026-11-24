@@ -29,7 +29,7 @@ var<workgroup> local: array<atomic<u32>, ${BINS}>;
 export const CANDELA_PER_UNIT = 15150;
 export const NIGHT_VISION = { strength: 1, halfLuminance: 0.45, tint: [0.89, 1.0, 1.31], purkinje: 0.3 };
 
-export const AUTO_EXPOSURE = { min: -30, max: 16, key: 1, compensation: [[-6, 0], [-32, -6.5]], speedUp: 3, speedDown: 1, low: 0.7, high: 0.97, metering: { center: [0.5, 0.5], radius: 0.35, weight: 0 } };
+export const AUTO_EXPOSURE = { min: -30, max: 16, key: 1.3, compensation: [[-6, 0], [-12, -1.5], [-16, -3.5], [-20, -3], [-26, -4.5], [-32, -6]], highlights: 4, highlightPercentile: 0.999, speedUp: 3, speedDown: 1, low: 0.85, high: 0.99, metering: { center: [0.5, 0.5], radius: 0.35, weight: 0 } };
 
 function autoSettings(env) {
   const a = env.autoExposure;
@@ -46,6 +46,14 @@ function curve(c, ev) {
   if (ev <= pts[0][0]) return pts[0][1];
   for (let i = 1; i < pts.length; i++) if (ev <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + ((ev - x0) / Math.max(x1 - x0, 1e-6)) * (y1 - y0); }
   return pts[pts.length - 1][1];
+}
+
+export function histogramPercentile(bins, q) {
+  const total = bins.reduce((s, v) => s + v, 0);
+  if (!total) return null;
+  let acc = 0;
+  for (let i = 0; i < bins.length; i++) { acc += bins[i]; if (acc >= q * total) return MIN_LOG + (i + 1) * BIN; }
+  return MAX_LOG;
 }
 
 export function meterHistogram(bins, low, high) {
@@ -76,6 +84,8 @@ export const exposure = {
         if (Number.isFinite(ev)) {
           const e = Math.min(a.max, Math.max(a.min, ev));
           st.ev = ev; st.target = Math.log2(a.key) - e + curve(a.compensation, e);
+          const top = histogramPercentile(h, a.highlightPercentile);
+          if (top !== null && Number.isFinite(a.highlights)) st.target = Math.min(st.target, a.highlights - top);
         }
       }
     }

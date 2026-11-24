@@ -12,7 +12,7 @@ export const post = {
     if (bloomOn) this.drawBloom(enc, env, renderSized);
     this.gpu.write(this.toneBuf, new Float32Array([
       (this.displayExposure ?? 1) / (this.preExposure ?? 1), bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0, env.saturation ?? 1,
-      env.contrast ?? 1, env.warmth ?? 0, this.time % 100, raw ? 1 : 0, ...this.nightVisionParams(env, raw)]));
+      env.contrast ?? 1, env.warmth ?? 0, this.time % 100, raw ? 1 : 0, ...this.nightVisionParams(env, raw), env.toe ?? 0.45, 0, 0, 0]));
     if (!this.toneBG || this.toneBG.bloom !== this.bloom[0].view) this.toneBG = { bloom: this.bloom[0].view, map: new Map() };
     let toneBG = this.toneBG.map.get(input);
     if (!toneBG) {

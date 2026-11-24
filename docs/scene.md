@@ -58,7 +58,8 @@ scene.environment({
   sunIntensity: 1,
   exposure: 1.2, bloom: 0.06, bloomThreshold: 1.2, bloomRadius: 0.6,   // bloomRadius: how much each wider bloom level adds (1 flat and wide, lower a tighter glare)
   nightVision: 1,          // the eye at night, in the tone map (below); 0 off
-  saturation: 1, contrast: 1, warmth: 0, vignette: 0,   // grading: neutral by default; the look is the game's choice
+  saturation: 1, contrast: 1, warmth: 0, vignette: 0,   // grading: neutral by default; the look is the game's choice; contrast is a power about mid grey (0.18), so it never clips the darks
+  toe: 0.45,               // the tone map's slope just above black: ACES alone crushes everything under about 0.004 to black; this keeps moonlit ground and shadow detail (0 is plain ACES)
   drawDistance: 3000,
 });
 ```
@@ -100,11 +101,12 @@ Two more fields let the game's sky light the world. `glow` is WGSL run when the 
 ```js
 scene.environment({ autoExposure: {
   min: -30, max: 16,          // bounds of the metered EV (log2 of the scene's luminance in the engine's light units: sunlit noon about 0, a clear night under -25)
-  key: 1,                     // exposure = key / metered luminance, before compensation (1 gives about 1.2 at a sunlit noon)
-  compensation: [[-6, 0], [-32, -6.5]],  // stops added, as a number or a curve over the metered EV; the default lets dark scenes stay dark: a quarter stop less for every stop under dusk (a lamp-lit street about -2.5, moonlight -3.5, starlight -5); 0 normalizes every scene like a camera
+  key: 1.3,                   // exposure = key / metered luminance, before compensation (1.3 gives about 1.2 at a sunlit noon)
+  compensation: [[-6, 0], [-12, -1.5], [-16, -3.5], [-20, -3], [-26, -4.5], [-32, -6]],  // stops added, as a number or a curve over the metered EV; the default keeps dark scenes dark (a lamp-lit street about -3.5, moonlight -3, starlight -4.5); 0 normalizes every scene like a camera
   speedUp: 3, speedDown: 1,   // adaptation rates per second (log space) when the scene gets brighter / darker; a paused render adapts at once
-  low: 0.7, high: 0.97,       // the part of the histogram averaged: the bright pixels meter, so lamps at night and a lit window decide, not the black around them
+  low: 0.85, high: 0.99,      // the part of the histogram averaged: the brightest pixels meter, so a lamp's pool or a lit window decides, not the black around it
   metering: { center: [0.5, 0.5], radius: 0.35, weight: 0 },  // center weighting: 0 the whole frame alike, 1 a Gaussian spot (radius in screen heights)
+  highlights: 4, highlightPercentile: 0.999,  // the brightest 0.1% may sit at most 4 stops over white: a lit grove seen across a dark field holds the exposure back, as glare holds back the eye's adaptation
   meter: (h) => h.average,    // optional: the game's own meter from the histogram { bins, minLog, maxLog, binSize, average }; returns an EV
 } });
 ```
