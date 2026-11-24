@@ -1,0 +1,65 @@
+# Modeling: shapes from distances, booleans, automatic uvs, inspection
+
+Everything in a game is modeled in code. Beyond the primitives and mesh methods (assets.md), the kit has four tools for modeling anything with quality and seeing each step: signed distance modeling (`kit.sdf`) for organic and blended forms, booleans on meshes (`kit.csg`) for hard surfaces and architecture, automatic uvs (`kit.unwrap`) so texture recipes and baked maps land without stretching, and inspection (`kit.inspect`, `motor inspect`, `motor view --inspect`) to know what is wrong before anyone looks. Their results are ordinary kit meshes: automatic levels of detail, colliders, materials and recipes work on them as on any other.
+
+The heavy steps (meshing a shape, a boolean, an unwrap) are `await`ed: in the browser they run in the worker pool, several at once, and are cached across visits by their inputs and the code they run (IndexedDB `motor-meshes`), so a scene of modeled assets loads fast the second time and never blocks the main thread; in Node (`motor inspect`) they run inline. Same inputs, same mesh, everywhere: there is no randomness and no GPU in them.
+
+## Signed distance modeling (`kit.sdf`)
+
+A shape is a small tree: primitives, booleans with smooth or chamfered blends, domain operations, displacement, colors and regions. It is meshed when you ask for it.
+
+```js
+export async function build({ seed = 1 } = {}, kit) {
+  const { sdf } = kit;
+  const trunk = sdf.cone(0.42, 0.36, 1).move(0, 0.4, 0);
+  const roots = [0, 1, 2, 3, 4].map((i) => { const a = i * 1.26; return sdf.roundCone([Math.cos(a) * 0.2, 0.3, Math.sin(a) * 0.2], [Math.cos(a) * 0.9, 0, Math.sin(a) * 0.9], 0.15, 0.04); });
+  const shape = trunk.union(...roots, 0.2)                       // smooth union, 20 cm blend
+    .displace({ amount: 0.014, frequency: 6, octaves: 3, seed })  // bark relief
+    .intersect(sdf.plane([0.1, 1, 0], 0.8).region('cut'))         // a saw cut: its own region (material)
+    .intersect(sdf.plane([0, -1, 0], 0.08));                      // nothing below the ground
+  const { default: bark, cut } = await kit.sdf.regions(shape, { voxel: 0.012 });
+  return { parts: [
+    { mesh: await kit.unwrap(bark), material: { name: 'bark', texture: kit.tex('bark', {}, { module: TEX }), scale: 0.7 } },
+    { mesh: await kit.unwrap(cut), material: { name: 'end grain', texture: kit.tex('endGrain', {}, { module: TEX }) } },
+  ] };
+}
+```
+
+**Primitives** (all centered on the origin; place them with `move`): `sphere(r)`, `box(w, h, d, { radius })` (full size; `radius` rounds the edges inside that size), `ellipsoid(rx, ry, rz)`, `cylinder(r, h, { radius })` (axis Y), `capsule(a, b, r)`, `roundCone(a, b, r1, r2)` (a capsule with two radii: limbs, horns, roots), `cone(r1, r2, h)` (capped, axis Y), `torus(R, r)` (in XZ), `plane(normal, offset)` (a half-space, inside where `dot(p, normal) < offset`: cuts and trims), `extrude(polygon, depth, { radius })` (a 2D polygon in XY along Z: profiles, arches, letters), `revolve(profile)` (a 2D `[r, y]` polygon around Y: vases, columns, wheels), `fromMesh(mesh)` (any closed kit mesh as a distance: smooth-blend it with shapes, or boolean it robustly), and `custom(body, { params, bounds, lipschitz })` (your own distance function as JS source using `x, y, z, p`).
+
+**Booleans**: `a.union(b, c, ...)`, `a.subtract(b, ...)`, `a.intersect(b, ...)`; a last number blends them (smooth radius in meters: a fillet), or `{ blend, chamfer: true }` (a 45 degree bevel instead). Also `sdf.union(...)` and friends. Smooth blends always give a closed, valid surface, at any number of shapes.
+
+**Domain operations**: `move(x, y, z)`, `rotate(x, y, z)` (degrees, the kit's order), `scale(s)` (uniform), `mirror('x' | 'xz' ...)` (symmetry: the positive half copied), `repeat(spacing, count)` (a grid of copies, each must fit its cell), `repeatPolar(n)` (copies around Y: petals, bolts, columns), `twist(radPerMeter)`, `bend(radPerMeter)` (as `mesh.bend`), `elongate(x, y, z)` (stretch by inserting a straight middle), `round(r)` (grow outward), `shell(thickness)` (hollow), `displace({ amount, frequency, octaves, seed, lacunarity, gain, ridged })` (fractal noise, meters and cycles per meter) or `displace({ body, params, amount })` (your own JS).
+
+**Color and regions**: `shape.color('#rrggbb')` paints a vertex color (multiplied with the material, so a white material shows it as is; smooth unions blend colors), `shape.region('name')` makes that part of the surface its own mesh: `await kit.sdf.regions(shape, opts)` returns `{ default, name, ... }`, one mesh per region, ready for one material each, meeting without a crack. Subtract and intersect show the cutter's color or region on the faces it cut only when the cutter has one (a styled cut face, like end grain); otherwise the cut keeps the base's.
+
+**Meshing** (`await kit.sdf.mesh(shape, opts)` gives one Mesh, `kit.sdf.regions` one per region; `mesh.stats` has cells, evaluations, triangles and milliseconds): dual contouring on a sparse grid. `voxel` (meters, default the largest size / 128) is the smallest feature it can represent: thinner than two voxels is lost or breaks up; `sharp` (default true: creases and corners stay sharp where the shape has them; false: everything smooth); `crease` (degrees, default 40: faces meeting at more get split normals, a hard edge); `simplify` (error tolerance in meters, default a quarter voxel: QEM makes the density adaptive, so flat areas get large triangles and curves keep theirs; `false` keeps every cell); `bounds` (`[[min], [max]]` when the shape cannot tell, e.g. `custom` without bounds). The result is closed and manifold, with normals from the distance gradient. Cost grows with the surface area in voxels and with the work per evaluation (noise displacement and `fromMesh` are the slow ones): the sandbox stump (1.6 x 0.9 x 1.7 m at 12 mm, noise displacement, five roots) takes about 1.5 s in a worker, a smooth blend of a sphere and a box at 15 mm about 0.3 s; cached visits take none.
+
+**Tips**: build big forms first and blend them (`union(..., 0.1)`), then cut (`intersect` with planes for flat bases and saw cuts), then add relief (`displace`) last; keep displacement amplitude under a few voxels and frequency under a cycle per four voxels, or it aliases; give thin parts at least two voxels; mesh at the size the object is seen at and let automatic LOD do the far views.
+
+## Booleans on meshes (`kit.csg`)
+
+`await kit.csg.subtract(wall, door, window, ...)`, `kit.csg.union(a, b, ...)`, `kit.csg.intersect(a, b, ...)` cut kit meshes with exact planes (BSP trees): flat faces stay flat, sizes stay exact, hard edges stay hard, and every attribute of both inputs (uvs, normals, colors, tangents, uv2) is kept and interpolated where a face is cut. Cuts are cleaned so the result is a good mesh: T-junctions closed (closed inputs give a closed result), identical vertices welded, coplanar fragments merged and thin triangles flipped into better ones. A last `{ split: true }` returns `{ a, b }`: the faces that came from the first mesh and the faces the cutters made (window reveals, a door's jambs) as two meshes that still meet exactly, for two materials.
+
+Use mesh booleans for hard surfaces and architecture: doors and windows cut into walls, frames, notches, chamfers (subtract a box turned 45 degrees along an edge), sockets, recesses. Inputs must be closed (kit primitives with caps are). Where two curved meshes cross at shallow angles (two spheres), the cut lines of the two sides can disagree and leave a crack; the kit warns when a closed input gives an open result. For those, and whenever a fillet should join the parts, use distances instead: `kit.sdf.fromMesh(a).subtract(kit.sdf.fromMesh(b))` (or with a blend radius) is always closed, at the price of the inputs' uvs (unwrap the result) and a denser mesh on curves.
+
+## Automatic uvs (`kit.unwrap`)
+
+`await kit.unwrap(mesh, opts)` returns a new mesh with uvs made for it: faces grouped into charts (a face joins while its normal stays within `angle` degrees of the chart's, default 60; edges sharper than `crease`, default 50, always cut), each chart flattened (projected on its plane, then relaxed by least squares conformal maps when it is curved, keeping the projection when that would fold), and scaled to its true size. Seams split vertices; every other attribute is kept (tangents are recomputed when the uvs they follow change).
+
+- `layout: 'tile'` (default): uvs in meters (`density`: uv units per meter, default 1), like every kit primitive, so the material's `scale` (meters per tile) sets the texture size and repeating recipes land at the world's scale. Charts are aligned with the world: walls keep their courses horizontal and their up direction up; floors run along X. Charts overlap in uv space, which is what repeating textures want.
+- `layout: 'atlas'`: charts packed without overlap in the unit square at one texel density, for unique or baked maps (AO, lightmaps, decals, hand-placed detail): `resolution` (pixels, default 1024) and `padding` (pixels between charts, default 4), or `texelsPerMeter` for a fixed density. `target: 'uv2'` writes the second uv set and keeps the first, so a mesh can tile a recipe in `uv` and carry an atlas in `uv2` (read it in a custom shader, assets.md).
+
+`mesh.unwrapStats` reports charts, how many were relaxed, the density and, for atlases, the fill.
+
+## Inspection
+
+`kit.inspect(mesh, { uv, resolution, scale })` reports, for any mesh: triangles, vertices, bounds and size, area; topology on welded positions (open edges and their loops, non-manifold edges, edges whose two faces wind against each other, components, `closed`, Euler characteristic and genus); degenerate, sliver and duplicate triangles; normals that are not unit or point away from their face; and the uv set (`uv` or `uv2`): layout (tile or atlas), charts, stretch (area-weighted anisotropy of the map, 1 is perfect), density spread, uv units and texels per meter (at `resolution`, divided by the material `scale`), flipped triangles, overlap (atlases) and triangles outside 0..1. `issues` lists what deserves attention in plain words. Borders between the parts of one asset (a region boundary, a cut and its reveal) are open edges of each part; `motor inspect` and `view --inspect` also check the asset as a whole.
+
+## The loop: model, look, fix
+
+1. `node cli/motor.mjs inspect --game <g> --asset <name> [--params '{json}']`: builds the asset in Node with the same kit (no browser, a second or two) and prints each part's report plus the whole asset's topology. Fix what `issues` says before looking.
+2. `node cli/motor.mjs view --game <g> --asset <name> --inspect`: one contact sheet in about five seconds with the lit views, wire, normals and uv checker views, the problems drawn on the model (open edges red, non-manifold edges magenta, degenerate triangles yellow, faces against their normals orange), a uv stretch heat map (blue 1x to red 2.5x) and each part's uv layout; the report is printed too. `--turntable 8` shows it from eight sides; `--uv` adds only the uv layouts.
+3. Place it in the scene and look at it in its light (tools.md, How to verify your work).
+
+`games/sandbox/assets/` has three examples: `stump.js` (distances, regions, unwrap, recipes), `mushroom.js` (blends, polar repetition, colors, two regions without textures) and `arch-wall.js` (mesh booleans with split reveals, chamfers, unwrap); `games/sandbox/modeling-test.js` places them and `playtests/modeling.json` checks the tools.

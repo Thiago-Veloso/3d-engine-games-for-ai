@@ -21,7 +21,7 @@ export function build({ seed = 1, width = 4 } = {}, kit) {
 
 An asset may also return `lights: [{ position, color, intensity, range, type, direction, angle, flicker, shadow }]` with positions relative to the asset; they are placed with it (a lantern, a fireplace). Make the bulb or flame part `emissive` so it glows.
 
-Rules: origin at the base center, resting on y = 0, real size in meters, front facing +Z. One part per material. Params with defaults; randomness only from `seed`. Check it with `motor view` before reporting (tools.md).
+Rules: origin at the base center, resting on y = 0, real size in meters, front facing +Z. One part per material. Params with defaults; randomness only from `seed`. A builder may be `async` (the modeling tools are awaited). Check it with `motor inspect` and `motor view --inspect` before reporting (modeling.md, tools.md).
 
 ## Colliders
 
@@ -71,6 +71,8 @@ Primitives (return a `Mesh`):
 Mesh methods (chainable, in place): `computeTangents()` (MikkTSpace tangents from the uv layout, the convention of Blender, Substance, xNormal and glTF, so a normal map baked by those tools shades as baked; vertices on mirrored uv seams are split; without tangents the engine derives a frame per pixel), `transform({ position, rotation, scale })`, `translate`, `rotate(xDeg, yDeg, zDeg)`, `scale`, `merge(...meshes)` / `Mesh.merge(...)`, `clone()`, `computeNormals({ flat })`, `weld(eps)`, `displace(fn)`, `noiseDisplace({ amount, frequency, octaves, seed })`, `deform(fn)`, `taper(fn)`, `bend(radPerMeter)`, `twist(radPerMeter)`, `colorize(fn)` (vertex tint, multiplies the texture), `wind(...)` (sway weight in vertex alpha), `uvBox(scale)`, `uvScale`, `flattenBelow(y)`, `bounds()`.
 
 Simplification: `mesh.simplify({ ratio | triangles, error, lockBorder, weights })` keeps fewer triangles with the same look (QEM, below) and sets `mesh.simplifyError` (meters from the original surface); `kit.simplify(data, opts)`, `kit.simplifyChain(data, [{ triangles | ratio | error }])` and `kit.measureError(a, b)` work on mesh data (`mesh.toData()`, `kit.gltf` parts), and `Mesh.fromData(data)` turns data back into a mesh. Use them for an asset's own low-poly variant; the automatic levels of detail below need nothing.
+
+Modeling beyond primitives (modeling.md): `kit.sdf` (shapes from signed distances: smooth and chamfered booleans, domain operations, noise displacement, colors and regions; `await kit.sdf.mesh(shape, { voxel })` meshes it with sharp features and adaptive density), `kit.csg` (`await kit.csg.subtract(wall, door, window)`: exact booleans on meshes that keep uvs), `kit.unwrap` (`await kit.unwrap(mesh, { layout: 'tile' | 'atlas', target })`: automatic uvs) and `kit.inspect(mesh)` (what is wrong with a mesh). They run in the worker pool and are cached across visits; `kit.offthread.simplify` and `kit.offthread.simplifyChain` do the same for simplification.
 
 Generators: `terrain(...)`, `scatter(...)` (scene.md). Trees, grass, rocks and every other kind of object are built by the game with the primitives and mesh methods (`games/sandbox/foliage-test.js` builds a small tree: swept branches plus crossed leaf cards). Write a builder once per game with params and seeds, then vary it.
 
