@@ -96,6 +96,44 @@ export class AudioSystem {
     this.recipes[name] = typeof recipe === 'function' ? { render: recipe } : recipe;
     return name;
   }
+  /**
+   * A sound from an audio file (WAV, MP3, AAC/M4A, Ogg, Opus, FLAC: whatever the browser decodes), decoded once with
+   * decodeAudioData (no user gesture needed). path: relative to the game folder ('media/rain.ogg') or absolute.
+   * opts: loop, level ({ peak } or { rms }: normalized like recipes; default: as recorded). Resolves to the sample summary.
+   * Then use the name like any recipe: play(name), scene.sound(name, opts).
+   */
+  async load(name, path, opts = {}) {
+    this.define(name, { url: path, ...opts });
+    const s = await this.prepare(name, {});
+    if (!s) throw new Error(`sound "${name}" (${path}) could not be decoded: ${this.error}`);
+    return { name, seconds: +s.seconds.toFixed(3), channels: s.channels.length, sampleRate: s.sampleRate, ms: s.ms };
+  }
+  /** Decodes an audio file into a sample (cached per file). */
+  decodeFile(rec) {
+    const url = this.engine.assets ? this.engine.assets.resolve(rec.url) : rec.url;
+    this.files = this.files || new Map();
+    if (!this.files.has(url)) {
+      const t0 = performance.now();
+      this.files.set(url, (async () => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`sound file ${url}: HTTP ${res.status}`);
+        const data = await res.arrayBuffer();
+        // an offline context decodes without the user gesture a live AudioContext waits for
+        const ctx = new OfflineAudioContext(1, 1, this.ctx?.sampleRate || SR);
+        const buf = await ctx.decodeAudioData(data);
+        const channels = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i).slice());
+        const lv = rec.level;
+        if (lv) { // optional normalization, as recipes do
+          let peak = 0, sq = 0, n = 0;
+          for (const c of channels) for (const x of c) { peak = Math.max(peak, Math.abs(x)); sq += x * x; n++; }
+          const k = lv.peak ? lv.peak / (peak || 1) : lv.rms ? lv.rms / (Math.sqrt(sq / n) || 1) : 1;
+          for (const c of channels) for (let i = 0; i < c.length; i++) c[i] *= k;
+        }
+        return { channels, loop: !!rec.loop, sampleRate: buf.sampleRate, seconds: buf.duration, ms: Math.round(performance.now() - t0), file: url };
+      })());
+    }
+    return this.files.get(url);
+  }
   recipe(name) {
     const r = this.recipes[name];
     if (!r) throw new Error(`Unknown sound "${name}". Known: ${Object.keys(this.recipes).join(', ')}`);
@@ -106,7 +144,14 @@ export class AudioSystem {
   sample(name, params = {}) {
     const key = this.keyOf(name, params);
     let s = this.samples.get(key);
-    if (!s) { s = renderRecipe(this.recipe(name), params); this.samples.set(key, s); }
+    if (!s) {
+      const rec = this.recipe(name);
+      if (rec.url) { // files decode asynchronously: reuse the decoded file under any params key once it is there
+        s = [...this.samples.values()].find((x) => x.file && x.file === (this.engine.assets ? this.engine.assets.resolve(rec.url) : rec.url));
+        if (!s) throw new Error(`sound "${name}" is a file that is not decoded yet: await scene.audio.load(name, path) first`);
+      } else s = renderRecipe(rec, params);
+      this.samples.set(key, s);
+    }
     return s;
   }
   /** Renders a sample (in the worker for module recipes); resolves when it is cached. */
@@ -116,7 +161,8 @@ export class AudioSystem {
     if (this.pending.has(key)) return this.pending.get(key);
     const rec = this.recipe(name);
     let pr;
-    if (!rec.module || typeof Worker !== 'function') pr = Promise.resolve(this.sample(name, params));
+    if (rec.url) pr = this.decodeFile(rec).then((smp) => { this.samples.set(key, smp); return smp; });
+    else if (!rec.module || typeof Worker !== 'function') pr = Promise.resolve(this.sample(name, params));
     else {
       if (!this.worker) {
         this.worker = new Worker(new URL('./synth-worker.js', import.meta.url), { type: 'module' });
@@ -135,7 +181,7 @@ export class AudioSystem {
     let b = this.buffers.get(v.key);
     if (b) return b;
     if (this.failed.has(v.key)) return null;
-    const s = this.samples.get(v.key) || (v.loop ? null : this.sample(v.name, v.params));
+    const s = this.samples.get(v.key) || (v.loop || this.recipes[v.name]?.url ? null : this.sample(v.name, v.params));
     if (!s) { this.prepare(v.name, v.params); return null; }
     b = new AudioBuffer({ length: s.channels[0].length, numberOfChannels: s.channels.length, sampleRate: s.sampleRate });
     s.channels.forEach((c, i) => b.copyToChannel(c, i));
