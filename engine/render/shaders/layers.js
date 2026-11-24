@@ -301,7 +301,7 @@ function surfWGSL(plan, o) {
   const coord = S.mapping === 'world' ? 'worldTile(in.wpos.xz, mat.pbr.w)' : S.mapping === 'uv2' && hasUv2 ? 'in.uv2 * mat.pbr.w' : 'in.uv * mat.pbr.w';
   const bakeUv = S.bake ? (S.bake.uv === 'uv2' ? (hasUv2 ? 'in.uv2' : 'in.uv') : 'in.uv') : '';
   const lines = [];
-  lines.push(`var r: SurfBase; r.s.a = vec4f(1.0); r.s.o = vec4f(1.0, 1.0, 0.0, 0.5); r.s.n = geoN0; r.geo = geoN0; r.dp = vec3f(0.0); r.duv = vec2f(0.0); r.shadow = 0.0;`);
+  lines.push(`var r: SurfBase; r.s.a = vec4f(1.0); r.s.o = vec4f(1.0, 1.0, 0.0, 0.5); r.s.n = geoN0; r.geo = geoN0; r.dp = vec3f(0.0); r.duv = vec2f(0.0); r.shadow = 0.0; r.ao = 1.0;`);
   lines.push(`let dP1 = dpdx(in.wpos); let dP2 = dpdy(in.wpos);`);
   lines.push(`let ready = mat.flags.w > 0.5; let tex = ready && mat.emissive.w > 0.5;`);
   lines.push(`let camD = distance(frame.camPos.xyz, in.wpos);`);
@@ -367,10 +367,10 @@ function surfWGSL(plan, o) {
     lines.push(`if (tex) { let t = layerTri(0, in.lpos * mat.pbr.w, ln, r.geo, dL1 * mat.pbr.w, dL2 * mat.pbr.w, mat.pbr.z); r.s = t; r.s.n = normalize(mix(r.geo, t.n, 0.85)); }`);
     if (S.detail >= 0) lines.push(`if (ready) { r.s = ${detailCall('Tri', S.detail, ['r.s', `in.lpos * ${P_(1)}.x`, 'ln', `dL1 * ${P_(1)}.x`, `dL2 * ${P_(1)}.x`, P_(1), `1.0 - smoothstep(${P_(2)}.x, ${P_(2)}.y, camD)`])}; }`);
   }
-  if (S.bake && S.bake.o >= 0) lines.push(`r.s.o.x *= mix(1.0, textureSampleGrad(userTex${S.bake.o}, matSampler, bUv, dB1, dB2).x, ${P_(6)}.y);`);
+  if (S.bake && S.bake.o >= 0) lines.push(`r.ao = mix(1.0, textureSampleGrad(userTex${S.bake.o}, matSampler, bUv, dB1, dB2).x, ${P_(6)}.y);`);
   if (S.variation) lines.push(`r.s.a = vec4f(r.s.a.rgb * mix(mat.terrain.x, mat.terrain.y, fbmN((in.wpos.xz + r.dp.xz + frame.origin.xz) * mat.terrain.z, 4)), r.s.a.a);`);
   return `
-struct SurfBase { s: LayerSample, geo: vec3f, dp: vec3f, duv: vec2f, shadow: f32 };
+struct SurfBase { s: LayerSample, geo: vec3f, dp: vec3f, duv: vec2f, shadow: f32, ao: f32 };
 fn surfBase(in: VOut, geoN0: vec3f) -> SurfBase {
   ${lines.join('\n  ')}
   return r;

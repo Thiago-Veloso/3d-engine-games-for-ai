@@ -213,7 +213,8 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   {
     let lb = applyLayers(Layered(albedo.rgb * mat.color.rgb, vec4f(orm.x, orm.y * mat.pbr.x, clamp(orm.z + mat.pbr.y, 0.0, 1.0), hgt), N), ${o.layers.surf ? 'inL, in, sb.geo' : 'in, in, geoN'});
     albedo = vec4f(lb.albedo, albedo.a); orm = lb.orm.xyz; hgt = lb.orm.w; N = lb.N;
-  }` : ''}
+  }` : ''}${o.layers?.surf ? `
+  orm.x *= sb.ao;` : ''}
   ${debugPrep(o, 'select(in.uv * mat.pbr.w, triProj(in.lpos * mat.pbr.w, in.lnrm), mat.extra.x > 0.5)', 'mat.emissive.w')}
   ${alphaTest(o.alpha)}
   ${debugSurface(o, 'N', 'in.uv * mat.pbr.w')}
