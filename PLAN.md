@@ -140,6 +140,11 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] Recorded audio: streaming of long files, loop points, variation (pitch, timing, layering) for recorded samples a game brings.
 - [x] Audio observation for agents: spectrum and loudness per bus in data, offline render of a sound to WAV for review. (`motor audio`: WAV, spectrogram sheet and numbers in Node; `audioAnalyze`, `audioMeter`; judging guide in tools.md and `agents/knowledge/audio.md`)
 
+### 4.5b Audio leftovers
+- [ ] Zones: after a full scene has played, bus values read back unchanged (fresh page works).
+- [ ] Occluded knock under rain reads 2.6 dB lower live than offline.
+- [ ] Safari (needs the one-time `safaridriver` setup by the person) and Firefox (not installed) live checks.
+
 ### 4.6 General tools for any genre
 - [ ] Navigation: navmesh baked in workers from the collision world and terrain, path queries, local avoidance, crowds; streaming-aware.
 - [ ] Cameras and render targets: orthographic/isometric, several views and viewports (split screen), cameras rendering into textures (mirrors, monitors, minimaps, portraits).
