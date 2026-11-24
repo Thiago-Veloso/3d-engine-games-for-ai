@@ -122,6 +122,17 @@ export function installDebugApi(e) {
       api.setCamera(prevCam);
       return sheet.toDataURL('image/png');
     },
+    async pickPixel(x, y, opts = {}) { const { pickPixel } = await import('./pick.js'); return pickPixel(e, x, y, opts); },
+    async pickRay(origin, dir, opts = {}) { const { pickRay } = await import('./pick.js'); return pickRay(e, origin, dir, opts); },
+    async labels(opts = {}) { const { labels } = await import('./pick.js'); return labels(e, api.project, opts); },
+    async labeledScreenshot(opts = {}) {
+      const { labels, drawLabels } = await import('./pick.js');
+      const url = api.screenshot(), list = await labels(e, api.project, opts);
+      const img = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = url; });
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0); drawLabels(g, list, 0, 0, c.width);
+      return { image: c.toDataURL('image/png'), labels: list };
+    },
     async audit(opts = {}) { const { audit } = await import('./audit.js'); return audit(e, api, opts); },
     project(p, { width, height } = {}) {
       const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height, d = [p[0] - c.position[0], p[1] - c.position[1], p[2] - c.position[2]];
