@@ -119,15 +119,19 @@ fn contactShadow(wpos: vec3f, n: vec3f, L: vec3f) -> f32 {
   for (var i = 0; i < steps; i++) {
     let t = (f32(i) + noise) / f32(steps);
     let p = start + L * len * t * t;
-    let c = frame.viewProjNJ * vec4f(p, 1.0);
+    let c = frame.viewProj * vec4f(p, 1.0);
     if (c.w <= 0.0) { break; }
     let uv = vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
     if (any(uv <= vec2f(0.0)) || any(uv >= vec2f(1.0))) { break; }
-    let sd = textureLoad(linDepth, vec2i(uv * frame.res.xy), 0).r;
+    let q = vec2i(uv * frame.res.xy);
+    if (all(q == vec2i(px))) { continue; }
+    let sd = textureLoad(linDepth, q, 0).r;
     let pd = viewDepth(p);
     let gap = pd - sd;
     let bias = 0.002 + pd * 0.002;
-    if (gap > bias && gap < frame.prev.w + pd * 0.004) { occ = max(occ, 1.0 - t * t); }
+    let pixel = pd * 2.0 / (frame.proj.y * frame.res.y);
+    let reach = min(frame.prev.w + pixel * 2.0, bias + len * t * t);
+    if (gap > bias && gap < reach) { occ = max(occ, (1.0 - t * t) * (1.0 - smoothstep(0.5, 1.0, (gap - bias) / max(reach - bias, 1e-5)))); }
   }
   return 1.0 - occ;
 }
