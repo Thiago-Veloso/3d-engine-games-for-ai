@@ -2,8 +2,10 @@ import { HDR } from './resources.js';
 
 export const post = {
   postPasses(enc, env, input = this.resolvedView) {
-    const raw = this.debugRaw();
-    if (this.debugScreen() && this.screenDebug(enc, this.gpu.context.getCurrentTexture().createView())) return;
+    const raw = this.debugRaw(), up = this.upscaleMode === 'sharp';
+    const screen = this.gpu.context.getCurrentTexture().createView();
+    const final = up ? this.upscaleSource() : screen, finalFormat = up ? 'rgba8unorm' : this.gpu.format;
+    if (this.debugScreen() && this.screenDebug(enc, final, finalFormat)) { if (up) this.upscalePass(enc, screen); return; }
     const bloomOn = !this.skip.has('bloom') && !raw && !this.debug?.startsWith('wire');
     if (bloomOn) this.drawBloom(enc, env, input);
     this.gpu.write(this.toneBuf, new Float32Array([
@@ -13,20 +15,38 @@ export const post = {
       { binding: 0, resource: input }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
     const toneBG = this.toneBG;
     const effects = raw ? [] : (this.effects || []).filter((fx) => fx.enabled !== false);
-    const screen = this.gpu.context.getCurrentTexture().createView();
     const ldr = effects.length ? this.effectTargets() : null;
-    const out = enc.beginRenderPass({ label: 'tonemap', colorAttachments: [{ view: ldr ? ldr[0].view : screen, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+    const out = enc.beginRenderPass({ label: 'tonemap', colorAttachments: [{ view: ldr ? ldr[0].view : final, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
       timestampWrites: this.tsw('tonemap') });
-    out.setPipeline(this.postPipeline('tone', ldr ? 'rgba8unorm' : this.gpu.format)); out.setBindGroup(0, toneBG); out.draw(3); out.end();
+    out.setPipeline(this.postPipeline('tone', ldr ? 'rgba8unorm' : finalFormat)); out.setBindGroup(0, toneBG); out.draw(3); out.end();
     effects.forEach((fx, i) => {
-      const last = i === effects.length - 1, src = ldr[i % 2], dst = last ? screen : ldr[(i + 1) % 2].view;
+      const last = i === effects.length - 1, src = ldr[i % 2], dst = last ? final : ldr[(i + 1) % 2].view;
       fx._buf = fx._buf || this.gpu.uniform(80, 'effect');
       const v = new Float32Array(20); v.set((fx.params || []).slice(0, 16)); v.set([this.time, this.w, this.h, 0], 16);
       this.gpu.write(fx._buf, v);
       const bg = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src.view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: fx._buf } }] });
       const pass = enc.beginRenderPass({ label: 'effect ' + (fx.name || i), colorAttachments: [{ view: dst, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], timestampWrites: this.tsw('effects') });
-      pass.setPipeline(this.effectPipeline(fx, last ? this.gpu.format : 'rgba8unorm')); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+      pass.setPipeline(this.effectPipeline(fx, last ? finalFormat : 'rgba8unorm')); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     });
+    if (up) this.upscalePass(enc, screen);
+  },
+
+  upscaleSource() {
+    const u = this.upTarget;
+    if (u && u.w === this.w && u.h === this.h) return u.view;
+    u?.tex.destroy();
+    const tex = this.device.createTexture({ size: [this.w, this.h], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING, label: 'upscale source' });
+    this.upTarget = { w: this.w, h: this.h, tex, view: tex.createView() };
+    this.upBG = null;
+    return this.upTarget.view;
+  },
+  upscalePass(enc, screen) {
+    const R = this.features.resolution;
+    this.upBuf = this.upBuf || this.gpu.uniform(32, 'upscale');
+    this.gpu.write(this.upBuf, new Float32Array([this.w, this.h, 1 / this.w, 1 / this.h, R?.sharpness ?? 0.25, 0, 0, 0]));
+    if (!this.upBG) this.upBG = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: this.upTarget.view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: this.upBuf } }] });
+    const pass = enc.beginRenderPass({ label: 'upscale', colorAttachments: [{ view: screen, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], timestampWrites: this.tsw('upscale') });
+    pass.setPipeline(this.postPipeline('upscale', this.gpu.format)); pass.setBindGroup(0, this.upBG); pass.draw(3); pass.end();
   },
 
   drawBloom(enc, env, input) {

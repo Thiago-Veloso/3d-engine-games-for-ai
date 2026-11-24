@@ -13,6 +13,26 @@ scene.rendering({
 
 Call it in `setup` (pipelines compile then; changing it later compiles on the spot, a hitch). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1`, `contact=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame) and the probes.
 
+## Resolution and upscaling
+
+The display is the canvas's CSS size times `devicePixelRatio`: the most pixels a browser exposes (a full window on a 13" Retina MacBook is 2880x1800, 5.2 M pixels, against 1.3 M at one pixel per CSS pixel). The scene is drawn at a render resolution of its own and upscaled to the display, so the cost follows the pixels the game chooses, not the window or the screen.
+
+```js
+scene.rendering({ resolution: 0.75 });                              // a fraction of the display in each axis (0.1..1)
+scene.rendering({ resolution: { pixels: 2.2e6 } });                 // a drawn pixel count, the window's aspect, never above the display
+scene.rendering({ resolution: { frameMs: 14, min: 0.5, max: 1 } }); // dynamic: the scale moves between min and max to hold this GPU time
+scene.rendering({ resolution: { upscale: 'sharp', sharpness: 0.25 } });
+scene.rendering({ resolution: 'quality' });                         // back to the quality's own density
+```
+
+Without a setting, each quality draws a density of render pixels per CSS pixel, capped by the display: low 0.75, medium 1, high 1.5, ultra 2 (on a Retina screen: medium draws a quarter of the display's pixels, ultra all of them). A game offers its players a render-resolution setting with these modes (a percentage slider, a fixed pixel count, or a frame-time target), changeable at any time: a change reallocates the screen targets, never compiles a shader.
+
+- `upscale: 'browser'` (default): the canvas stays at the render size and the page stretches it (bilinear, free, softer).
+- `upscale: 'sharp'`: the frame is tone mapped at the render size, then one pass draws it to the canvas at the display size with a Catmull-Rom filter clamped to the four nearest pixels (no ringing), plus `sharpness` (0..1, 0.25) of local contrast within that range. Edges and texture stay crisper than a bilinear stretch. It costs about 1 to 2 ms on an M1 at a 2880x1800 output (sandbox, medium; a plain bilinear pass at that size already costs about 1 ms, so most of it is writing the full-size canvas), which is why it is opt-in.
+- `frameMs`: every 45 frames the scale is corrected toward the target in steps of 5% (down when the GPU time is over 92% of it, up when under 70%); it needs GPU timestamps (Chrome, Edge) and keeps them on.
+
+The game's post effects run at the render size, before the upscale. Levels of detail and other pixel-size decisions follow the render size. `rendering().resolution` reports the render size, drawn pixels, output and display sizes, the scale and the upscale in use; `profile` reports `resolution`, `pixels`, `output`, `display`; the HUD shows drawn megapixels and the upscale. URL parameters `res=0.75` (scale), `res=2000000` (pixels), `res=14ms` (frame time) and `upscale=sharp|browser` override the game's choice; `motor profile --window 1440x900 --dpr 2` measures a full Retina window.
+
 ## Anti-aliasing
 
 - **MSAA** (default): 4 samples per pixel on geometry edges; no history, no ghosting; does nothing for shading aliasing (thin highlights, alpha cutouts beyond alpha-to-coverage).

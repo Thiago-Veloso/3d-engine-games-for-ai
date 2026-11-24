@@ -6,9 +6,27 @@ import { warn } from '../core/validate.js';
 const HALTON = Array.from({ length: 8 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
 export const AA_MODES = ['msaa', 'taa', 'none'];
-export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
+export const UPSCALE_MODES = ['sharp', 'browser'];
+export const RESOLUTION_KEYS = ['scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness'];
+export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
 export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance'];
 const AO_DEFAULTS = { intensity: 1, radius: 1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.02 };
+
+function resolutionOf(v, prev) {
+  if (v === null || v === false || v === 'quality') return prev ? { ...prev, mode: 'quality' } : null;
+  if (typeof v === 'number') v = { scale: v };
+  if (typeof v !== 'object') { warn(`rendering.resolution: use a number (scale), { scale | pixels | frameMs, min, max, upscale, sharpness } or 'quality'`); return prev; }
+  for (const k of Object.keys(v)) if (!RESOLUTION_KEYS.includes(k)) warn(`rendering.resolution: unknown key "${k}" (use ${RESOLUTION_KEYS.join(', ')})`);
+  const r = { mode: 'quality', min: 0.5, max: 1, upscale: 'browser', sharpness: 0.25, ...(prev || {}) };
+  const num = (k, lo, hi) => { if (v[k] === undefined) return; if (!(v[k] >= lo && v[k] <= hi)) warn(`rendering.resolution.${k}: ${v[k]} is outside ${lo}..${hi}`); r[k] = Math.min(hi, Math.max(lo, Number(v[k]) || lo)); };
+  num('min', 0.1, 1); num('max', 0.1, 1); num('sharpness', 0, 1);
+  if (v.scale !== undefined) { num('scale', 0.1, 1); r.mode = 'scale'; }
+  if (v.pixels !== undefined) { num('pixels', 1e4, 1e9); r.mode = 'pixels'; }
+  if (v.frameMs !== undefined) { num('frameMs', 1, 200); r.mode = 'frameMs'; }
+  if (v.upscale !== undefined) { if (UPSCALE_MODES.includes(v.upscale)) r.upscale = v.upscale; else warn(`rendering.resolution.upscale: unknown "${v.upscale}" (use ${UPSCALE_MODES.join(', ')})`); }
+  if (r.min > r.max) r.min = r.max;
+  return r;
+}
 
 export const screen = {
   initScreen() {
@@ -41,6 +59,7 @@ export const screen = {
       for (const k of Object.keys(opts.shadows)) if (!SHADOW_KEYS.includes(k)) warn(`rendering.shadows: unknown key "${k}" (use ${SHADOW_KEYS.join(', ')})`);
       f.shadows = { ...f.shadows, ...opts.shadows };
     }
+    if (opts.resolution !== undefined) { f.resolution = resolutionOf(opts.resolution, f.resolution); this.dynScale = 0; }
     const defs = { ao: AO_DEFAULTS, ssr: SSR_DEFAULTS, contactShadows: CONTACT_DEFAULTS };
     for (const k of ['ao', 'ssr', 'contactShadows']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...defs[k], ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
     this.size = [0, 0];
@@ -195,7 +214,7 @@ export const screen = {
   },
   settleFrames() { const s = this.screen || {}; return (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? 12 : 1; },
 
-  screenDebug(enc, view) {
+  screenDebug(enc, view, format = this.gpu.format) {
     const dbg = this.debug, mode = { ao: 0, velocity: 1, atlas: 2, gbuffer: 3, scenecolor: 4 }[dbg];
     if (mode === undefined) return false;
     const dm = this.dummies();
@@ -204,7 +223,7 @@ export const screen = {
     const bg = this.device.createBindGroup({ layout: this.dbgLayout, entries: [{ binding: 0, resource: tex || dm.gbuf }, { binding: 1, resource: this.atlasView || dm.atlas },
       { binding: 2, resource: this.samplerPoint }, { binding: 3, resource: { buffer: this.dbgBuf } }] });
     const pass = enc.beginRenderPass({ label: 'screen debug', colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
-    pass.setPipeline(this.screenPipeline('screenDebug', this.gpu.format, this.dbgLayout)); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+    pass.setPipeline(this.screenPipeline('screenDebug', format, this.dbgLayout)); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     if (!tex && mode !== 2) warn(`debug view "${dbg}" shows nothing: turn on the feature that makes it (scene.rendering)`);
     return true;
   },

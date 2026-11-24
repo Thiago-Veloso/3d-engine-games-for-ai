@@ -76,3 +76,29 @@ fn toSrgb(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 
   return vec4f(s, 1.0);
 }
 `;
+
+export const UPSCALE_WGSL = FULLSCREEN + `
+struct P { src: vec4f, p: vec4f };
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var<uniform> U: P;
+fn ld(q: vec2f) -> vec3f { return textureLoad(src, clamp(vec2i(q), vec2i(0), vec2i(U.src.xy) - 1), 0).rgb; }
+@fragment fn fs(in: VOut) -> @location(0) vec4f {
+  let ts = U.src.zw; let pos = in.uv * U.src.xy; let c = floor(pos - 0.5) + 0.5; let f = pos - c;
+  let w0 = f * (-0.5 + f * (1.0 - 0.5 * f)); let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  let w2 = f * (0.5 + f * (2.0 - 1.5 * f)); let w3 = f * f * (-0.5 + 0.5 * f);
+  let w12 = w1 + w2; let o12 = w2 / w12;
+  let t0 = (c - 1.0) * ts; let t3 = (c + 2.0) * ts; let t12 = (c + o12) * ts;
+  var r = textureSampleLevel(src, samp, vec2f(t12.x, t0.y), 0.0).rgb * (w12.x * w0.y);
+  r += textureSampleLevel(src, samp, vec2f(t0.x, t12.y), 0.0).rgb * (w0.x * w12.y);
+  r += textureSampleLevel(src, samp, t12, 0.0).rgb * (w12.x * w12.y);
+  r += textureSampleLevel(src, samp, vec2f(t3.x, t12.y), 0.0).rgb * (w3.x * w12.y);
+  r += textureSampleLevel(src, samp, vec2f(t12.x, t3.y), 0.0).rgb * (w12.x * w3.y);
+  r /= w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+  let a = ld(c - 0.5); let b = ld(c + vec2f(0.5, -0.5)); let d = ld(c + vec2f(-0.5, 0.5)); let e = ld(c + 0.5);
+  let mn = min(min(a, b), min(d, e)); let mx = max(max(a, b), max(d, e));
+  let bil = mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+  r = clamp(r + (r - bil) * U.p.x, mn, mx);
+  return vec4f(r, 1.0);
+}
+`;
