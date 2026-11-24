@@ -8,6 +8,7 @@ import { launchSafari } from './lib/safari.mjs';
 import { contextHook } from './lib/context-hook.mjs';
 import { newTask } from './lib/tasks.mjs';
 import { decodePng, encodePng, compareImages } from './lib/png.mjs';
+import { audioCommand } from './lib/audio.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [cmd, ...rest] = process.argv.slice(2);
@@ -62,6 +63,14 @@ const HELP = `motor <command> [options]
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
+  audio --module <file.js> [--export x]    Render a sound recipe in Node (no browser) to a WAV, a sheet (waveform and
+       [--params '{json}'] [--seed 1]      spectrogram, PNG) and numbers (JSON): peak, true peak, RMS, loudness (LUFS
+       [--variants 4] [--repeat 2]         integrated, momentary and short-term max, range), crest, attack, decay times,
+       [--out out/audio/x.wav]             onsets, spectrum (centroid, rolloff, flatness, energy split, peaks, third-octave
+                                           bands), stereo, loop seam. --variants: takes 0..n-1 in a row; --repeat: a loop
+                                           played n times, to hear its seam. A module whose export is a function
+                                           (dsp, tools) => { channels, sampleRate } renders a whole mix or scene
+  audio --file <x.wav> [--compare y.wav]   The same numbers and sheet for a WAV (a reference recording), or two side by side
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
@@ -252,6 +261,7 @@ const commands = {
     const dir = newTask(ROOT, need('game'), args._.slice(1).join(' ') || args.title || 'untitled');
     console.log(JSON.stringify({ task: path.relative(process.cwd(), dir) }, null, 2));
   },
+  audio: async () => audioCommand(ROOT, args),
   'context-hook': async () => contextHook(),
 };
 

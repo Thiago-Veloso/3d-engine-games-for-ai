@@ -233,6 +233,7 @@ export function installDebugApi(e) {
     audio() { return e.audio ? e.audio.info() : null; },
     audioUnlock() { return e.audio.unlock(); },
     audioInspect(name, params, step) { return e.audio.inspect(name, params, step); },
+    audioAnalyze(name, params, opts) { return e.audio.analyze(name, params, opts); },
     audioMeasure(opts) { return e.audio.measure(opts); },
     physics() { return e.physics.summary(); },
     bodies() {

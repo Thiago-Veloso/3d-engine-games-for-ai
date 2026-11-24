@@ -27,6 +27,8 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | `profile --game <g> [--cam ...] [--q medium] [--out f.json]` | total GPU ms, `cost` = how many ms each feature takes (passes: shadows, reflection, water, sky, particles, bloom; `shadowFilter`: the soft sun shadow filter against a single tap; rendering features when they run: taa, ao, ssr, lightShadows, transparent, probes, grass, decals (rendering.md); material classes: `alphaTest` = cutout materials such as leaves, `maxDistance` = faded detail such as grass, terrain; each turned off alone and compared with the baseline before and after), `savedByEngine` = ms saved by automatic LOD, terrain occlusion, tiny-object culling, light clusters and meshlets (when a material uses them), the 12 materials with most triangles per pass, load time, and a budget check (`ok` or what is over). Use it before and after every change. In a browser without GPU timestamps (Safari, Firefox) `timing` is `frame`: costs are ms of median frame time and `gpuMs` is null (`frameMs` is always reported). |
 | `eval --game <g> "<js>"` | Runs JS in the page; `window.engine` is the debug API. Returns JSON. |
 | `task new --game <g> "<title>"` | Creates `games/<g>/tasks/NNN-slug/` from the template. |
+| `audio --module <file.js> [--export x] [--params '{json}'] [--seed 1] [--variants 4] [--repeat 2] [--out f.wav]` | Hearing for agents, in Node (no browser, fast): renders a sound recipe to a 24-bit WAV at the engine's rate (48 kHz), a sheet (`.png`: waveform with clipping marked red, spectrogram on a log frequency axis over 90 dB, take and seam marks) and numbers (`.json`, also printed). See Judging sound below. `--variants n` plays takes `variant` 0..n-1 in a row (with per-take numbers, to check that takes differ), `--repeat n` plays a loop n times so its seam can be heard and seen. An export that is a plain function `(dsp, tools) => ({ channels, sampleRate, marks })` renders a whole mix or scene offline (`tools` holds the synth module and `params`). |
+| `audio --file <x.wav> [--compare ref.wav]` | The same sheet and numbers for any WAV, such as a reference recording a game brings; `--compare` adds a second sheet and the reference's numbers to the result. |
 | `context-hook` | Claude Code hook that reports context usage (configured in `.claude/settings.json`). |
 
 Every page command exits with code 1 when the engine reported errors (WebGPU validation, shader compilation: they are also in `window.engine.info().errors`) or the console had errors, and prints engine warnings (unknown option keys and similar; they do not fail the command). Treat a non-zero exit as broken work.
@@ -121,9 +123,22 @@ Audio (no sound device or gesture needed for the checks):
 | Call | Returns |
 |---|---|
 | `audio()` | `{ available, unlocked, state ('locked' before the first gesture), volume, muted, outputDb (live master level), voices: [{ name, loop, playing, positional, active, distance, pan, level }], samples, events, recipes }`. `events` are the recent plays `{ t, sound, kind, played, at }`, logged even while locked, so sound triggers can be tested headless. |
+| `audioAnalyze(name, params, { step, loop })` | The numbers of `motor audio` for a recipe in the page (render, peaks, loudness, spectrum, onsets, decay, stereo, loop seam). |
 | `audioInspect(name, params, step)` | Levels of a recipe: `{ seconds, peak, rmsDb, zeroCrossHz, loopSeam, envelopeDb[] }` (RMS per `step` s, default 0.1). |
 | `await audioMeasure({ sound, params, source: [x,y,z], listener: { position, yaw }, maxDistance })` | Offline render through the live chain: `{ distance, gain, pan, leftDb, rightDb, balance }`. |
 | `audioUnlock()` | Starts audio as a click would. Without a real gesture Chrome may refuse; dispatch a CDP `Input.dispatchMouseEvent` click instead. |
+
+### Judging sound
+
+Nobody here hears, so sound is judged like a mix engineer reading meters, and against a description of a real recording. `motor audio` gives:
+
+- `peakDb`, `truePeakDb` (4x oversampled: what a converter would output; keep under -1 dBTP), `clippedSamples`, `dcOffset`.
+- `lufs`: `integrated` (ITU-R BS.1770 with gating: the perceived loudness of the whole), `momentaryMax` (400 ms: how loud a one-shot feels), `shortTermMax` (3 s), `range` (LRA, how much a loop or a scene breathes). Levels between sounds of one game compare by LUFS, not peak.
+- `crestDb` (peak over RMS: about 20+ for a sharp impact, 10 to 15 for a steady texture, under 8 means squashed), `attack` (when it starts and peaks), `decay` (seconds from the peak to -20, -40, -60 dB: a wooden knock rings about 0.05 to 0.2 s, a metal one seconds), `onsets` (each transient with its time: footsteps, bounces, a rhythm).
+- Spectrum: `centroidHz` (brightness), `rolloff85Hz`, `flatness` (0 tonal, toward 1 noise), `energy` split in percent (sub under 60 Hz, low, lowMid, mid, high, air over 10 kHz), the strongest `peaks` (modes of an impact, a hum, a whistle) and third-octave `bandsDb`.
+- `stereo` (`correlation` 1 mono, about 0 wide, negative phase trouble; `widthDb` side over mid; `balanceDb`) and `loop` (`seamJump`: the jump at the seam in units of the average step, about 1 is seamless; `seamLevelDb`).
+
+The sheet shows what numbers hide: a click is a vertical line through every frequency, a tone a horizontal line, aliasing lines that bend down, a too-clean synthetic sound has few sharp lines and empty space between them where a recording is dense and irregular, noise that stops above 10 kHz sounds dull, a loop that repeats shows the same picture twice.
 
 Pause first (`pause(true)`) so the live loop does not move the player between calls. Example walk test:
 

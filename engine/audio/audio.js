@@ -1,5 +1,6 @@
 import { renderRecipe, SR } from './synth.js';
 import { DEG } from '../core/math.js';
+import { analyze } from './analyze.js';
 
 const GESTURES = ['pointerdown', 'keydown', 'touchend'];
 
@@ -302,6 +303,11 @@ export class AudioSystem {
     diff /= c.length;
     return { name, params, loop: s.loop, channels: s.channels.length, seconds: +s.seconds.toFixed(3), renderMs: s.ms, peak: +peak.toFixed(3), rmsDb: +(10 * Math.log10(sq / c.length)).toFixed(1),
       zeroCrossHz: Math.round(zc / s.seconds / 2), loopSeam: s.loop ? +(Math.abs(c[c.length - 1] - c[0]) / diff).toFixed(2) : null, envelopeDb: env };
+  }
+
+  analyze(name, params = {}, opts = {}) {
+    const s = this.sample(name, params);
+    return { name, params, ...analyze(s.channels, s.sampleRate, { loop: s.loop, ...opts }) };
   }
 
   async measure({ sound, params = {}, listener = {}, source = null, seconds, volume = 1, refDistance = 2, maxDistance = 40, rolloff = 1 } = {}) {

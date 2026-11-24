@@ -1,6 +1,6 @@
 import { rng as makeRng } from '../../tools/noise.js';
 
-export const SR = 32000;
+export const SR = 48000;
 const TAU = Math.PI * 2;
 
 export function biquad(type, freq, q = 0.707) {
