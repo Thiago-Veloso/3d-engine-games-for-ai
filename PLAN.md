@@ -59,7 +59,7 @@ Status: [ ] todo, [~] doing, [x] done.
 ### 4.1c Texturing fixes found by test 3.2 (the chair's surfaces)
 - [x] Viewer lighting: set sun, sky, weather, time and local lights for an asset from the CLI (replace `lab/chair/lights.mjs`). (`view --env --lights`, named `--lighting @file` with `--lit`, per-view `lighting`/`env`/`lights`, `--rendering`; each picture starts from the viewer's environment; contact sheets settle TAA; `lab/chair/lighting.json`, `surface-views.json`, `macro-views.json`)
 - [x] Texture compression per asset or material (not only a scene-wide switch before load), and a per-asset texture memory figure in `inspect`, `view` and the debug API. (material `compress`, asset `compress`; `inspect` estimates `textures`, `view` reports what is on the GPU, `--compress`; `engine.assets()` `textureMB`, `engine.assetTextures()`. The chair game version: 32.7 MB, its occlusion map loaded twice (item 5); hero compressed 78 MB, 2048 because of the detail map (item 4))
-- [ ] Layers that can lighten, not only multiply: blend modes (multiply, screen, overlay, replace, add) for albedo, roughness and normal.
+- [x] Layers that can lighten, not only multiply: blend modes (multiply, screen, overlay, replace, add) for albedo, roughness and normal. (layer `blend`: one mode or `{ albedo, roughness, normal }`; albedo blends on the authored sRGB values so overlay with mid gray is neutral; normal `replace`, `over`, `keep`; defaults keep the old behaviour; `games/sandbox/assets/blend-modes.js`)
 - [ ] Detail maps with their own resolution, independent of the base texture.
 - [ ] One texture bound once when it serves several roles (occlusion and a mask).
 - [ ] Texture recipes that can read 3D position (and object space), so grain and patterns continue around corners: triplanar and volumetric recipes.
@@ -67,6 +67,7 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] Atlas unwrap crashes at low resolution.
 - [ ] `occlusion` debug view ignores baked occlusion.
 - [ ] Close-up quality: pores and fine detail that hold under 20 cm (detail at a smaller scale, better filtering), so a hero asset is excellent close.
+- [ ] Viewer camera for people: `view.html` opened by hand flies at 14 m/s with 0.0022 rad/px around a 1 m object. An orbit camera around the asset by default (drag orbits, wheel zooms, right-drag or shift-drag pans, double-click focuses a point), speeds scaled to the asset's size; fly stays an option. The viewer's own camera, not the game player's.
 
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).

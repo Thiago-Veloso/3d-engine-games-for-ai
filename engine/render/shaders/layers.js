@@ -6,7 +6,9 @@ export const BASE_VEC4S = 8;
 export const LAYER_FLOATS = (MAX_LAYERS * LAYER_VEC4S + BASE_VEC4S) * 4;
 const BASE = MAX_LAYERS * LAYER_VEC4S;
 export const LAYER_SCHEMA = { texture: true, scale: true, mapping: true, color: true, roughness: true, metallic: true, normalScale: true, normal: true,
-  heightBlend: true, amount: true, mask: true, name: true, antiTiling: true, detail: true };
+  heightBlend: true, amount: true, mask: true, name: true, antiTiling: true, detail: true, blend: true };
+export const BLEND_MODES = ['replace', 'multiply', 'screen', 'overlay', 'add'];
+const NORMAL_BLENDS = ['replace', 'cover', 'over', 'add', 'keep'];
 export const MASK_SCHEMA = { vertex: true, map: true, channel: true, mapUv: true, mapScale: true, facing: true, dir: true, altitude: true, noise: true, space: true,
   invert: true, wgsl: true };
 const NOISE_SCHEMA = { scale: true, octaves: true, range: true, seed: true };
@@ -52,6 +54,13 @@ export function layerPlan(spec) {
     if (!MAPPINGS.includes(mapping)) warn(`${where}: mapping "${mapping}" is not one of ${MAPPINGS.join(', ')}`);
     const map = m.map ? slot(m.map, where + ' mask map') : -1;
     const tex = l.texture ? textures.push(l.texture) - 1 : -1;
+    const bl = typeof l.blend === 'string' ? { albedo: l.blend, roughness: l.blend } : l.blend && typeof l.blend === 'object' ? l.blend : {};
+    if (l.blend && typeof l.blend === 'object') checkKeys(l.blend, { albedo: true, roughness: true, normal: true }, where + ' blend');
+    const mode = (k, def) => { const v = bl[k] || def; if (!BLEND_MODES.includes(v)) { warn(`${where}: blend ${k} "${v}" is not one of ${BLEND_MODES.join(', ')}`); return def; } return v; };
+    let nb = bl.normal || (l.normal === 'over' ? 'over' : 'replace');
+    if (!NORMAL_BLENDS.includes(nb)) { warn(`${where}: blend normal "${nb}" is not one of replace, over, add, keep`); nb = 'replace'; }
+    nb = nb === 'cover' ? 'replace' : nb === 'add' ? 'over' : nb;
+    const blend = { a: mode('albedo', tex >= 0 ? 'replace' : 'multiply'), r: mode('roughness', tex >= 0 ? 'replace' : 'multiply'), n: nb };
     let hex = !!hexOf(l.antiTiling) && tex >= 0;
     if (hex && mapping === 'triplanar') { warn(`${where}: antiTiling works on planar mappings (uv, uv2, world), not triplanar`); hex = false; }
     if (hexOf(l.antiTiling) && typeof l.antiTiling === 'object') checkKeys(l.antiTiling, HEX_SCHEMA, where + ' antiTiling');
@@ -60,7 +69,7 @@ export function layerPlan(spec) {
       checkKeys(l.detail, DETAIL_SCHEMA, where + ' detail');
       if (tex < 0 || !l.detail.texture) warn(`${where}: a detail map needs a textured layer and detail.texture`); else detail = detailTex(l.detail.texture);
     }
-    return { tex, mapping, over: l.normal === 'over', vertex: m.vertex && CH[m.vertex] ? CH[m.vertex] : '', map, channel: CH[m.channel || 'r'] || 'x',
+    return { tex, mapping, over: nb === 'over', blend, vertex: m.vertex && CH[m.vertex] ? CH[m.vertex] : '', map, channel: CH[m.channel || 'r'] || 'x',
       mapUv: m.mapUv || 'uv', facing: !!m.facing, altitude: !!m.altitude, noise: m.noise ? { octaves: Math.max(1, Math.min(8, m.noise.octaves || 4)), seed: (m.noise.seed || i * 17 + 3) >>> 0 } : null,
       object: m.space === 'object', invert: !!m.invert, wgsl: m.wgsl || '', height: (l.heightBlend || 0) > 0, hex, detail };
   });
@@ -90,7 +99,7 @@ export function layerPlan(spec) {
   if (surf) surf.detail = fix(surf.detail);
   textures.push(...details);
   const vertexMask = layers.some((l) => l.vertex);
-  const key = JSON.stringify(layers.map((l) => [l.tex, l.mapping, l.over, l.vertex, l.map, l.channel, l.mapUv, l.facing, l.altitude, l.noise, l.object, l.invert, l.wgsl, l.height, l.hex, l.detail]))
+  const key = JSON.stringify(layers.map((l) => [l.tex, l.mapping, l.over, l.vertex, l.map, l.channel, l.mapUv, l.facing, l.altitude, l.noise, l.object, l.invert, l.wgsl, l.height, l.hex, l.detail, l.blend]))
     + (spec.texture ? '|base' : '') + (surf ? '|surf' + JSON.stringify(surf) : '');
   return { layers, textures, maskMaps, vertexMask, key, base: !!spec.texture, surf };
 }
@@ -139,6 +148,10 @@ fn lfbm(p: vec3f, octaves: i32, s: u32) -> f32 {
   for (var i = 0; i < octaves; i++) { sum += amp * lnoise(q, s + u32(i) * 31u); norm += amp; amp *= 0.5; q = q * 2.03 + vec3f(17.1, 3.7, 9.3); }
   return sum / norm;
 }
+fn lgam(x: vec3f) -> vec3f { return pow(max(x, vec3f(0.0)), vec3f(1.0 / 2.2)); }
+fn lgin(x: vec3f) -> vec3f { return pow(max(x, vec3f(0.0)), vec3f(2.2)); }
+fn lover3(a: vec3f, l: vec3f) -> vec3f { return select(1.0 - 2.0 * (1.0 - a) * (1.0 - l), 2.0 * a * l, a < vec3f(0.5)); }
+fn lover1(a: f32, l: f32) -> f32 { return select(1.0 - 2.0 * (1.0 - a) * (1.0 - l), 2.0 * a * l, a < 0.5); }
 fn lstep(a: f32, b: f32, x: f32) -> f32 { if (a == b) { return select(0.0, 1.0, x >= a); } let t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
 fn layerPlanar(i: i32, uv: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, strength: f32) -> LayerSample {
   var r: LayerSample;
@@ -329,6 +342,9 @@ fn surfBase(in: VOut, geoN0: vec3f) -> SurfBase {
 `;
 }
 
+const blendA = (m) => ({ replace: 'la', multiply: 'b.albedo * la', screen: 'lgin(1.0 - (1.0 - lgam(b.albedo)) * (1.0 - lgam(la)))',
+  overlay: 'lgin(lover3(lgam(b.albedo), lgam(la)))', add: 'lgin(min(lgam(b.albedo) + lgam(la), vec3f(1.0)))' })[m];
+const blendR = (m) => ({ replace: 'lo.y', multiply: 'b.orm.y * lo.y', screen: '1.0 - (1.0 - b.orm.y) * (1.0 - lo.y)', overlay: 'lover1(b.orm.y, lo.y)', add: 'clamp(b.orm.y + lo.y, 0.0, 1.0)' })[m];
 export function layersWGSL(plan, binding, o = {}) {
   const hasT = (o.attrs || []).includes('tangent'), hasUv2 = (o.attrs || []).includes('uv2');
   const L = plan.layers, uses = (m) => L.some((l) => l.mapping === m || (m === 'uv2' && l.mapUv === 'uv2') || (m === 'world' && l.mapUv === 'world'));
@@ -372,7 +388,7 @@ export function layersWGSL(plan, binding, o = {}) {
         : ` t = detailPlanar(t, ${l.detail}, ${at(`${P(6)}.x`)}, ${d[0]} * ${P(6)}.x, ${d[1]} * ${P(6)}.x, ${Fl}, ${P(6)}, ${fade});`;
     }
     const surf = l.tex < 0
-      ? `let la = b.albedo * ${P(0)}.rgb; let lo = vec4f(b.orm.x, b.orm.y * ${P(1)}.x, clamp(b.orm.z + ${P(1)}.y, 0.0, 1.0), 0.5); let ln = normalize(mix(geoN, b.N, ${P(1)}.z));`
+      ? `let la = ${P(0)}.rgb; let lo = vec4f(b.orm.x, ${P(1)}.x, clamp(b.orm.z + ${P(1)}.y, 0.0, 1.0), 0.5); let ln = normalize(mix(geoN, b.N, ${P(1)}.z));`
       : `${sample} let la = t.a.rgb * ${P(0)}.rgb; let lo = vec4f(t.o.x, t.o.y * ${P(1)}.x, clamp(t.o.z + ${P(1)}.y, 0.0, 1.0), t.o.w); let ln = t.n;`;
     return `  {
     var m = ${P(3)}.w;
@@ -386,7 +402,7 @@ export function layersWGSL(plan, binding, o = {}) {
         let d = ${P(1)}.w; let ha = b.orm.w + (1.0 - m); let hl = lo.w + m; let top = max(ha, hl) - d;
         let wa = max(ha - top, 0.0); let wl = max(hl - top, 0.0); w = wl / max(wa + wl, 1e-5);
       }` : ''}
-      b.albedo = mix(b.albedo, la, w); b.orm = mix(b.orm, lo, w); b.N = normalize(mix(b.N, ln, w));
+      b.albedo = mix(b.albedo, ${blendA(l.blend.a)}, w); b.orm = mix(b.orm, vec4f(lo.x, ${blendR(l.blend.r)}, lo.z, lo.w), w);${l.blend.n === 'keep' ? '' : ' b.N = normalize(mix(b.N, ln, w));'}
       ${o.debug === 'layers' ? `weights[${i}] = w;` : ''}
     }
   }`;
