@@ -39,4 +39,4 @@ Chrome, Edge, Safari and Firefox must all run the game well. Safari pays more pe
 
 ## Who watches
 
-Every agent measures its own change. The reviewer fails work that breaks the budget without a reason. The optimizer is called when the profile shows a problem or before a milestone. The Director reads the profile summary at every checkpoint and keeps the budgets in the bible.
+Every author measures its own change and reports the numbers. QA is the budget gate at milestones: over budget without a reason fails. The optimizer is called only then, or when the Director sees the numbers drift. The Director keeps the game's Budget in the bible, starting from the defaults above.

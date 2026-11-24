@@ -1,10 +1,6 @@
 # Game design: thinking like a director
 
-For the Director, the game design director and everyone who shapes how the game plays.
-
-## Find the game the person imagines
-
-People rarely arrive with a finished design; they arrive with a feeling, an image, a game they loved. The craft is to draw the real game out of that: what genre and format, what the player does minute to minute, what it should feel like, how big it is. Offer concrete alternatives when they hesitate ("closer to a cozy sandbox or to a tense survival?"), say your understanding back, and show something cheap before building anything expensive. A grey-box loop the person can play teaches more than a page of design, and a mood image settles more than a conversation about style.
+For the Director, the game design director and everyone who shapes how the game plays. Finding the game the person imagines, and testing it cheaply before building, lives in `agents/protocol.md`, Understand before building; this file is the play craft, and the one home of feel.
 
 ## Start from the experience
 
@@ -16,7 +12,7 @@ A vertical slice first: one small area, one mechanic, finished to the final qual
 
 ## Feel
 
-Responsiveness is the floor: input answered in the same frame, movement and camera that feel right before any feature exists. Every action deserves feedback (motion, light, sound, a change in the world). The player must read what is interactive, what is dangerous and where to go without being told. Nothing is decided by the engine: the camera, the controls and the interface are choices for this game and are worth making carefully.
+Responsiveness is the floor: input answered in the same frame, movement and camera that feel right before any feature exists. Every action deserves feedback (motion, light, sound, a change in the world). Timing forgives: a jump pressed a moment late still counts, a hit that nearly lands is generous. The player must read what is interactive, what is dangerous and where to go without being told. Nothing is decided by the engine: the camera, the controls and the interface are choices for this game and are worth making carefully.
 
 ## Pacing and space
 

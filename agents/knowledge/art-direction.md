@@ -1,16 +1,10 @@
 # Art direction: what makes a 3D scene look good
 
-For the Director (to judge and discuss), the art director and every visual specialist.
+For the Director, the art director and everyone who makes something visible. The quality value itself (style fidelity, details, no sameness) lives in `agents/protocol.md`, Quality; this file is the visual craft that serves it.
 
 ## How to see
 
-Quality is the most important value of every game made here. The goal is not to finish an asset; it is to make the player believe in the world and enjoy looking at it. Look at your work the way a demanding art director at a great studio would: up close and from afar, in its real place, in its real light, and ask whether it belongs in a game people would admire.
-
-The game's style decides what "good" means. A cartoon game wins through charm: clear shapes, joyful color, personality, fun. A realistic game wins through believability: real scale, surfaces with history, light that behaves, the small imperfections of real things. Understand which promise your game makes and serve it in every choice.
-
-Believability and charm live in details the player feels before noticing: a foot that sinks into soft ground, an object that truly rests on the floor, wear where hands touch, light catching an edge. Train your eye to notice what breaks the spell, and fix it.
-
-Reuse is good engineering and bad art when it shows. Share code, rules and systems freely. Do not let the eye find sameness: different things deserve their own look, and repeated things deserve variety. If the player would notice it is the same, it is wrong.
+Look at your work the way a demanding art director at a great studio would: up close and from afar, in its real place, in its real light, and ask whether it belongs in a game people would admire. A cartoon image reads through clear shapes, joyful color and personality; a realistic one through real scale, surfaces with history, light that behaves and the small imperfections of real things. Train your eye to notice what breaks the spell: a foot that does not sink into soft ground, an object that does not truly rest on the floor, an edge that catches no light, the same surface on two different things.
 
 ## Composition
 - One focal point per view. Everything else supports it. If you cannot name it, the view has none.

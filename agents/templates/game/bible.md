@@ -1,33 +1,36 @@
 # <Game name>: bible
 
-Every agent follows this file. Each section has an owner who keeps it true; others propose changes through the Director.
+Every agent follows this file. Each section names its owner, who keeps it true; others propose changes through the Director. Building blocks is shared: each author appends its own lines.
 
-## Vision (Director, with the person)
+## Vision (owner: Director, with the person)
 One sentence: what the player experiences. The one image that represents the game.
 
-## Pillars (Director, with the person)
+## Pillars (owner: Director, with the person)
 Two or three words every decision is checked against.
 
-## Game design (game design director)
-Genre and format, core loop, player and camera, controls, rules and tuning, progression, interface flow.
+## Platform (owner: Director, with the person)
+In-game language(s). Target browsers and devices. Inputs (keyboard and mouse, gamepad, touch) and what each must allow. Accessibility the game commits to.
 
-## Narrative (narrative director)
+## Game design (owner: game design director)
+Genre and format, core loop, player and camera, controls, rules, progression, interface flow. Tuning: the intent of each value here, the values themselves in code (point to the file).
+
+## Narrative (owner: narrative director, or the Director when the game has none)
 Premise, world, characters, tone and voice. How much story the game wants, possibly very little.
 
-## Art direction (art director)
-Style (cartoon, stylized, realistic), palette (dominant, secondary, accent), level of detail, time of day and mood, references.
+## Art direction (owner: art director)
+Style (cartoon, stylized, realistic), palette (dominant, secondary, accent), level of detail, time of day and mood, the look of the interface, references.
 
-## Audio direction (audio director)
-Sonic identity, ambience, feedback sounds, mix priorities, where silence is used.
+## Audio direction (owner: audio)
+Sonic identity, ambience, music, feedback sounds, mix priorities, where silence is used.
 
-## Level design (level design director)
+## Level design (owner: level design director)
 Shape and scale of the world, main paths, landmarks, the player's start, rhythm of spaces.
 
-## Building blocks
-Reusable modules of this game (systems, components, ui, texture recipes, asset builders) with one line each, so later work reuses code while keeping the look varied.
+## Building blocks (every author appends its own)
+One line per reusable module: path, what it does, its params. Later work reuses the code while keeping the look varied.
 
-## Budget
-Target: 60 fps at medium on a laptop GPU (GPU under 12 ms) in every browser. Tighter limits if this game needs them (agents/knowledge/performance.md).
+## Budget (owner: Director)
+The defaults in agents/knowledge/performance.md, in every target browser. Tighter limits here only if this game needs them.
 
-## Out of scope
+## Out of scope (owner: Director)
 What we are explicitly not doing now.

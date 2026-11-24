@@ -1,8 +1,10 @@
 # Plan: {{title}}
 
-Briefs for agents, in order. Shape: agents/protocol.md.
+Briefs (B<n>) and review briefs (R<n>), in order. Shapes: agents/protocol.md.
 
 ## B1 <role>: <short title>
+Kind: direction test | production
+Gate:
 Goal:
 Scope:
 Inputs:

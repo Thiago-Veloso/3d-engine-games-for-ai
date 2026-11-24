@@ -29,7 +29,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Audio | Positional mixer, loops and one-shots, DSP toolkit for the game's recipes, worker rendering | ✅ (scene.md, Sound) | all |
 | Audio | Music, sound files, reverb zones, occlusion by walls | ⬜ | all |
 | Input | Action mapping, gamepad, touch | 🟡 (keyboard and mouse) | all |
-| Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ✅ | gameplay, reviewer |
+| Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ✅ | gameplay, qa |
 | Tools | Persistent texture cache, progressive textures | ✅ |
 | Tools | `motor profile`: cost per feature, top materials, budget | ✅ |
 | Rendering | Automatic LOD, terrain occlusion, tiny-object culling, cascade caching, optional dynamic resolution | ✅ | everyone |

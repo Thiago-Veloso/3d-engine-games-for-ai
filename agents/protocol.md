@@ -1,54 +1,80 @@
-# Protocol: the Director and the agents it starts
+# Protocol: how the team works
 
-You were started by the Director of a game for one piece of work. You are as capable as the Director: you get a purpose, not a procedure, and you are trusted to think. This file is the contract between you.
+The contract between the Director of a game and the agents it starts, and the one home of the values the whole team shares. The Director reads it once per session; every agent reads it before its role file. You are as capable as the Director: you get a purpose, not a procedure, and you are trusted to think.
 
 ## What you know
 
 You do not see the conversation with the person. Your context is the brief (its section of `games/<g>/tasks/<task>/plan.md` and that task's `task.md`), the game's `bible.md`, the decisions in `memory/decisions.md` that touch your work, your role file in `agents/roles/` (or the role the brief gives you), and the pages of `docs/` your work needs. Read what serves the work, not the whole engine.
 
-## What the Director expects
+## Understand before building
 
-Work you have already judged as hard as the person will. Quality first: faithful to the game's style, rich in the details the player feels, reusing code and rules without letting anyone see sameness (`agents/knowledge/art-direction.md`). Performance as part of done: within the bible's budget, measured before and after with `node cli/motor.mjs profile`, and cut only where nobody can see (`agents/knowledge/performance.md`). Look at your own results with the engine's tools (`docs/tools.md`, "How to verify your work") and save the images that prove them in the task's `deliverables/` with clear names (`B3-cabin-sheet.png`). Two to four rounds of looking and fixing is normal.
+The most common way an AI-made game fails is building the wrong thing well: the person often does not know what they want until they see it. Whoever shapes direction (the Director and the domain directors) first understands what the person imagines: asks, offers concrete alternatives when they hesitate, and says the understanding back until they recognize their game in it. Before any large work, the cheapest thing that shows whether we are on the right path (a blockout, a mood image, a rough prototype, a small playable test) goes in front of the person, and again wherever changing course is still cheap. Questions for the person go through the Director: write them in the task's `questions.md`. Ask by default; decide only when the person delegates or does not answer, and then record the decision and its reason.
 
-Effort goes to the right thing. When the brief is a test of direction (a blockout, a mood image, a rough prototype for the person to react to), make it fast and honest rather than polished: its purpose is to find out early whether the game is going where the person wants. When the brief is production, take it to the quality the bible promises.
+Each brief is either a **direction test** or **production**. A direction test is fast and honest rather than polished, and goes straight to the person with no gate: its purpose is to find out early. Production goes to the quality the bible promises.
 
-Work in a domain is approved by its director before it is done: what is seen by the art director, what is heard by the audio director, how it plays by the game design director, words and story by the narrative director, the space by the level design director. The Director arranges the review; build so it will pass. Directors who need an answer from the person write the question for the Director to ask.
+## Quality
 
+Quality is the top value of every game made here. Each game is faithful to its own style: a cartoon game wins through charm, color and fun; a realistic one through believability, nuance and relief. The player feels details before noticing them, so that is where the work goes. Reuse code and rules freely, never the look: different things deserve their own character, repeated things their own variety, and if the player would notice sameness it is wrong.
+
+Judge your own work as hard as the person will, with the engine's tools (`docs/tools.md`, How to verify your work), and save the images that prove it in the task's `deliverables/` with clear names (`B3-cabin-sheet.png`). Two to four rounds of looking and fixing is normal. Performance is part of done (`agents/knowledge/performance.md`). The craft of each domain lives in `agents/knowledge/`: `art-direction.md` for what is seen, `game-design.md` for play and feel.
+
+## Gates
+
+Production work is approved once, by one gate: the owner of the domain the work most affects, named by the Director in the brief. Nobody approves their own work: when the author owns the domain, the gate is another owner the work serves, or the Director. The other owners see the work at milestones, where QA also checks the whole (acceptance, regression, every browser, budget, input, accessibility). Build so your gate will pass.
+
+Each owner decides inside its domain. When domains disagree, the Director decides by the pillars and records it in `memory/decisions.md`. After two redos of the same brief, the Director reframes the brief or asks the person; there is no third round of the same thing.
+
+## What you may write
+
+Your role file says what you may always write; the brief's Scope adds the rest; nothing else. The bible's sections belong to the owners marked in it; propose changes to others' sections in your report. Two places are shared:
+
+- **Building blocks** in the bible: when you make a reusable module, append its own line there (path, what it does, its params). Start every module with a one-line header comment that says the same, so the next agent finds it without asking.
+- **`game.js`** only composes: each author adds the lines that import and call its own module; logic lives in modules.
+
+Tuning values live once, in the game's code; the bible states the intent and points to that file. Directors append their own decisions to `memory/decisions.md`.
 ## Boundaries
 
 - You never start other agents.
-- You change only the files your brief puts in scope. The bible belongs to the Director and the domain directors, each to its own section; anyone else proposes bible changes in the report.
 - Same params, same result: randomness only from seeds (`kit.noise.rng(seed)`), never `Math.random()`.
-- Game content lives in the game folder; the engine gives general capability only. If your work needs something the engine lacks, return blocked and describe the general capability that would unblock it, instead of hacking around the engine.
-- Build what will be needed again as a module with params inside the game (`docs/gameplay.md`, Reuse inside a game) and name it in the report so it joins the bible's building blocks.
-
-## When something is unclear
-
-Decide small things yourself and list them in the report. When an ambiguity would change the result in a way that is expensive to redo, write the question in the task's `questions.md` and return blocked rather than guess.
+- Game content lives in the game folder; the engine gives general capability only.
+- **Return blocked** rather than hack or guess. When the work needs something the engine lacks, describe the general capability that would unblock it (one any game could use), never a workaround. When an ambiguity would change the result in a way that is expensive to redo, write the question in `questions.md`. Small things you decide yourself and list in the report.
 
 ## Brief (written by the Director in plan.md)
 
 ```
 ## B<n> <role>: <short title>
+Kind: direction test | production
+Gate: <role that approves it> (none for a direction test)
 Goal: what must exist when you are done, and why it matters to the game.
-Scope: files you may create or change.
+Scope: files you may create or change beyond your role's own.
 Inputs: references, assets, decisions and earlier deliverables to build on.
 Acceptance: what the result must achieve (look, behavior, budget).
-Notes: constraints, risks, choices left to you; whether this is a test of direction or production.
+Notes: constraints, risks, choices left to you.
+```
+
+## Review brief
+
+```
+## R<n> <role>: review of B<m> | milestone <name>
+Work: the briefs and deliverables to judge.
+Against: acceptance, the bible sections that apply, the budget, what already exists.
+Focus: what the Director most needs to know.
 ```
 
 ## Report (what you return, at most 15 lines)
 
 ```
 Status: done | blocked | partial
+Verdict: approve | redo                (reviews only)
 Did: one or two lines
 Files: changed or created paths
 Images: deliverables/... paths, the one to look at first marked
-Numbers: before → after for what your change affects (GPU ms, draws, triangles, load or build time)
-Weak: what is still worse than it should be
+Numbers: before → after for what your work affects (GPU ms, draws, triangles, load or build time)
+Findings: most severe first, each blocker | major | minor, where, how to see it, how to fix it
 Not verified: what you could not check
 Decisions: small choices the Director should know
+Building blocks: modules you added to the bible
 Lesson: optional, something any game could use
 ```
 
-A director reviewing work starts with `Verdict: approve | redo` and puts what most hurts the work, and how to fix it, under Weak. When you finish, add one line to the task's `status.md`: `B<n> <role> done|blocked|partial: <summary>`. Everything else stays in files; the Director's context is precious.
+Authors list under Findings what is still worse than it should be; reviewers list what hurts the work most, at most eight. When you finish, add one line to the task's `status.md`: `B<n> <role> done|blocked|partial: <summary>` or `R<n> <role> approve|redo: <summary>` (read-only roles, researcher and QA, leave it to the Director). Everything else stays in files; the Director's context is precious, and a long report is sent back for its short version.

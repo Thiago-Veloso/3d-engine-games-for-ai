@@ -2,7 +2,7 @@
 
 A browser game engine with zero dependencies (WebGPU), built to be operated by LLM agents, and the agents that operate it.
 
-You talk to your own coding agent (Claude Code, Codex or another) in this folder. It reads `AGENTS.md` and becomes the **Director** of your game: it discusses the game with you, splits the work into tasks and delegates each piece to its agents: domain directors who own quality in their area (art, audio, game design, narrative, level design) and specialists who build and check (modeler, texture artist, lighting artist, animator, sound designer, gameplay programmer, engine developer, researcher, reviewer, optimizer). The agents run on your own plan and tokens. Everything they make is code and text in this repository.
+You talk to your own coding agent (Claude Code, Codex or another) in this folder. It reads `AGENTS.md` and becomes the **Director** of your game: it discusses the game with you, splits the work into tasks and delegates each piece to its agents: domain owners who set the direction and approve the work of their area (art, game design, level design, audio, and narrative when the game wants it) and specialists who build and check (asset artist, technical artist, lighting artist, animator, UI designer, gameplay programmer, engine developer, researcher, QA, optimizer). The agents run on your own plan and tokens. Everything they make is code and text in this repository.
 
 ## Quick start
 
