@@ -144,7 +144,7 @@ export class AssetLibrary {
       let build = nameOrFn;
       if (typeof nameOrFn === 'string' && /\.(glb|gltf)$/i.test(nameOrFn)) return this.loadModel(nameOrFn, params);
       if (typeof nameOrFn === 'string') {
-        const mod = await import(`/games/${this.game}/assets/${nameOrFn}.js`);
+        const mod = await import(nameOrFn.startsWith('/') ? (nameOrFn.endsWith('.js') ? nameOrFn : nameOrFn + '.js') : `/games/${this.game}/assets/${nameOrFn}.js`);
         build = mod.build || mod.default;
         if (!build) throw new Error(`asset ${nameOrFn} has no build() export`);
       }

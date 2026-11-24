@@ -1,0 +1,12 @@
+[
+  { "preset": "front", "lens": 135 },
+  { "preset": "side", "lens": 135 },
+  { "preset": "back", "lens": 135 },
+  { "preset": "3q", "lens": 50 },
+  { "preset": "3q-back", "lens": 50 },
+  { "preset": "under", "lens": 35 },
+  { "label": "joint: front leg, rail, peg, tenon", "position": [0.62, 0.34, 0.62], "target": [0.215, 0.28, 0.2], "lens": 85 },
+  { "label": "joint: crest rail, leg top, back pegs", "position": [-0.5, 1.15, -0.7], "target": [-0.16, 0.9, -0.26], "lens": 85 },
+  { "preset": "3q", "lens": 35, "figure": { "height": 1.8 } },
+  { "preset": "side", "lens": 85, "figure": { "height": 1.8, "pose": "sit", "seat": 0.43 } }
+]

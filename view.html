@@ -126,14 +126,69 @@ function uvPanel({ rep, data, label }, w, h) {
   return cv;
 }
 
+const DEG = Math.PI / 180, lensFov = (mm) => 2 * Math.atan(12 / mm) / DEG;
+const PRESETS = {
+  front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], side: [1, 0, 0], left: [-1, 0, 0], top: [0, 1, 0.0015], under: [0.25, -1, 0.35],
+  '3q': [0.62, 0.42, 0.66], 'front-3/4': [0.62, 0.42, 0.66], '3q-back': [-0.62, 0.4, -0.66], 'back-3/4': [-0.62, 0.4, -0.66], '3q-low': [0.66, 0.08, 0.74],
+};
+function figurePlacement(f) {
+  const H = f.height ?? 1.8, floor = assetRef.bounds.min[1], b = assetRef.bounds;
+  const at = f.at || (f.pose === 'sit' ? [center[0], floor, center[2]] : [b.max[0] + 0.3 * H / 1.8 + 0.12 * H, floor, center[2]]);
+  return { H, at: [at[0], at[1] ?? floor, at[2]], yaw: f.yaw ?? 0 };
+}
+function frameBox(f) {
+  const b = assetRef.bounds, min = b.min.slice(), max = b.max.slice();
+  if (f) { const { H, at } = figurePlacement(f); const w = 0.16 * H; min[0] = Math.min(min[0], at[0] - w); max[0] = Math.max(max[0], at[0] + w); min[2] = Math.min(min[2], at[2] - w); max[2] = Math.max(max[2], at[2] + w * 2); max[1] = Math.max(max[1], at[1] + H); }
+  return { c: [0, 1, 2].map((k) => (min[k] + max[k]) / 2), r: Math.max(0.05, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2) };
+}
+function resolveView(v, g, aspect) {
+  if (typeof v === 'string') v = { preset: v };
+  const fig = v.figure === false ? null : (v.figure ? { ...(g.figure || {}), ...(typeof v.figure === 'number' ? { height: v.figure } : v.figure) } : g.figure || null);
+  const fov = v.fov ?? (v.lens ? lensFov(v.lens) : g.fov ?? (g.lens ? lensFov(g.lens) : (v.preset ? lensFov(50) : 65)));
+  const out = { ...v, fov, figure: fig, debug: v.debug ?? g.debug };
+  if (v.preset === 'eye') {
+    const eyeH = (fig?.height ?? 1.8) * 0.935, b = assetRef.bounds, dist = Math.max(0.9, (b.max[2] - b.min[2]) / 2 + 0.8);
+    return { label: `eye height ${eyeH.toFixed(2)} m`, ...out, position: [center[0] + dist * 0.35, b.min[1] + eyeH, center[2] + dist], target: [center[0], b.min[1] + (b.max[1] - b.min[1]) * 0.45, center[2]] };
+  }
+  if (v.preset) {
+    const dir = PRESETS[v.preset]; if (!dir) throw new Error(`unknown view "${v.preset}" (use ${[...Object.keys(PRESETS), 'eye'].join(', ')})`);
+    const l = Math.hypot(...dir), { c, r } = frameBox(fig), half = Math.min(fov, 2 * Math.atan(aspect * Math.tan(fov * DEG / 2)) / DEG) * DEG / 2;
+    const d = r / Math.sin(half) * 1.04;
+    return { label: `${v.preset}${v.lens || g.lens ? `, ${v.lens || g.lens} mm` : `, fov ${Math.round(fov)}`}`, ...out, position: dir.map((x, k) => c[k] + x / l * d), target: c };
+  }
+  return out;
+}
+async function figureId(scene, f) {
+  const { H, at, yaw } = figurePlacement(f);
+  const a = await scene.asset('/tools/view/figure.js', { height: H, pose: f.pose || 'stand', ...(f.seat !== undefined ? { seat: f.seat } : {}) });
+  return scene.add(a, { position: at, rotation: [0, yaw, 0] });
+}
+
 window.viewer = {
-  async sheet({ turntable = 0, inspect: insp = false, uv = false } = {}) {
+  async sheet({ turntable = 0, inspect: insp = false, uv = false, views: wanted = null, lens = null, fov = null, figure = null, debug = '', cols: wantCols = 0, width: cellW = 0, height: cellH = 0 } = {}) {
     await window.viewer.loaded;
     if (window.viewerError) throw new Error(window.viewerError);
     await window.engine.idle(4);
     const E = window.engine, e = E.engine, scene = e.scene, kit = (await import('./engine/assets/library.js')).kit, d = radius * 2.6, c = center;
+    const fig0 = figure ? { height: 1.8, pose: 'stand', ...(typeof figure === 'number' ? { height: figure } : figure) } : null;
+    const g = { lens, fov, figure: fig0, debug }, W0 = cellW || 640, H0 = cellH || 400;
     let views = this.views;
     if (turntable > 0) { const dt = fit * 2.4; views = Array.from({ length: turntable }, (_, i) => { const a = (i / turntable) * Math.PI * 2; return { label: `${Math.round(a * 180 / Math.PI)} deg`, position: [c[0] + Math.sin(a) * dt, c[1] + dt * 0.35, c[2] + Math.cos(a) * dt], target: c }; }); }
+    if (wanted) views = wanted;
+    else if (turntable <= 0 && (figure || lens || fov)) views = ['3q', '3q-back', 'side', 'top'];
+    if (wanted || lens || fov || figure || debug) {
+      const prevFov = e.camera.fov, prevNear = e.camera.near;
+      views = views.map((v0) => {
+        const v = resolveView(v0, g, W0 / H0);
+        let fid = null;
+        return { ...v, before: async () => {
+          e.camera.fov = v.fov * DEG; e.camera.near = Math.max(0.005, Math.min(0.1, frameBox(v.figure).r * 0.02));
+          if (v.figure) fid = await figureId(scene, v.figure);
+          if (v.debug) E.debugView(v.debug);
+          await E.idle(3);
+        }, after: () => { if (fid !== null) e.world.destroy(fid); fid = null; if (v.debug) E.debugView(''); e.camera.fov = prevFov; e.camera.near = prevNear; } };
+      });
+    }
     const reports = (insp || uv) ? assetRef.parts.filter((pt) => pt.data).map((pt, i) => ({ data: pt.data, label: pt.material.spec.name || `part ${i}`, rep: inspect(pt.data, { detail: true, scale: pt.material.spec.scale || 1 }) })) : [];
     const whole = reports.length > 1 ? { data: mergeData(reports.map((r) => r.data)), rep: null } : reports[0];
     if (whole && !whole.rep) whole.rep = inspect(whole.data, { detail: true });
@@ -146,8 +201,8 @@ window.viewer = {
         ...(!reports.some((r) => r.rep.uv.present !== false) ? [] : [{ ...v0, label: 'uv stretch: blue 1x, green 1.6x, red 2.5x+', before: async () => { e.world.destroy(assetId); heatId = scene.add(await scene.build(() => ({ parts: heatParts(kit, reports) }), { heat: ++overlayBuilds })); await E.idle(1); }, after: () => { e.world.destroy(heatId); assetId = scene.add(assetRef); } }]),
       ];
     }
-    const cols = insp ? 3 : 2, W = 640, H = 400;
-    const tris = info.triangles, title = texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m`;
+    const cols = wantCols || (insp ? 3 : 2), W = W0, H = H0;
+    const tris = info.triangles, title = texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m${fig0 ? `  figure ${fig0.height.toFixed(2)} m` : ''}`;
     let image = await E.contactSheet(views, { cols, width: W, height: H, title });
     if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) {
       const base = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = image; });

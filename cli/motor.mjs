@@ -36,6 +36,13 @@ const HELP = `motor <command> [options]
        [--inspect]                         Adds wire, normals and uv checker views, mesh problems drawn over it, a uv
                                            stretch heat map, each part's uv layout, and the inspection report
        [--uv]                              Only adds the uv layout panels
+       [--views front,side,3q,eye | '[json]' | @views.json]  Views by name (front, back, left, right, side, top, under,
+                                           3q, 3q-back, 3q-low, eye) or as objects { label, position, target, lens|fov,
+                                           figure, debug }; named views frame the asset (and the figure) for the lens
+       [--lens 50 | --fov 27]              Lens in mm (full-frame equivalent) or vertical field of view in degrees
+       [--figure 1.8 | '{json}']           A reference human figure of that height: { height, pose: stand|sit, seat, at, yaw }
+       [--debug normals] [--cols 2] [--cell 640x400]
+       <name> may also be a module path from the repository root: --asset lab/chair/chair (no --game needed)
   inspect --game <g> --asset <name>        Mesh report of each part, in Node (no browser, fast): triangles, bounds,
        [--params '{json}'] [--uv2]         closed or open edges, non-manifold, degenerate faces, normals, uv stretch,
        [--resolution 1024]                 overlap, charts, texel density, and a list of issues
@@ -90,12 +97,14 @@ const commands = {
     });
   },
   view: async () => {
-    const game = need('game'), asset = need('asset');
-    const out = outPath(args.out, `${game}-${asset.replace(/[^\w.-]+/g, '-')}.png`);
-    const q = new URLSearchParams({ game, asset, params: args.params || '{}', q: args.q || 'high' });
+    const asset = need('asset'), file = assetFile(asset), game = file ? (args.game && args.game !== true ? args.game : 'sandbox') : need('game');
+    const out = outPath(args.out, `${file ? path.basename(file, '.js') : game + '-' + asset.replace(/[^\w.-]+/g, '-')}.png`);
+    const q = new URLSearchParams({ game, asset: file ? '/' + path.relative(ROOT, file).split(path.sep).join('/') : asset, params: args.params || '{}', q: args.q || 'high' });
     if (browser() === 'safari') q.set('capture', '1');
     if (args.inspect || args.uv) q.set('inspect', '1');
-    const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv };
+    const [cw, ch] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [0, 0];
+    const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv, views: viewsArg(args.views), lens: num(args.lens), fov: num(args.fov),
+      figure: figureArg(args.figure), debug: typeof args.debug === 'string' ? args.debug : '', cols: Number(args.cols || 0), width: cw, height: ch };
     await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {
       await readyPage(page);
       const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: 180000 });
@@ -129,10 +138,10 @@ const commands = {
     });
   },
   inspect: async () => {
-    const game = need('game'), asset = need('asset');
+    const asset = need('asset'), file = assetFile(asset), game = file ? args.game || null : need('game');
     if (/\.(glb|gltf)$/i.test(asset)) throw new Error('imported models are inspected in the browser: motor view --game <g> --asset ' + asset + ' --inspect');
     const { kit } = await import('../engine/assets/library.js');
-    const mod = await import(path.join(ROOT, 'games', game, 'assets', asset + '.js'));
+    const mod = await import(file || path.join(ROOT, 'games', game, 'assets', asset + '.js'));
     const build = mod.build || mod.default;
     if (!build) throw new Error(`asset ${asset} has no build() export`);
     const t0 = performance.now(), res = await build(JSON.parse(args.params || '{}'), kit), buildMs = Math.round(performance.now() - t0);
@@ -242,6 +251,24 @@ function parseArgs(list) {
     else o._.push(a);
   }
   return o;
+}
+function assetFile(a) {
+  if (!a.includes('/') || /\.(glb|gltf)$/i.test(a)) return null;
+  for (const f of [a, a + '.js']) { const p = path.resolve(ROOT, f); if (/\.js$/.test(p) && fs.existsSync(p) && fs.statSync(p).isFile()) return p; }
+  return null;
+}
+function num(v) { return v === undefined || v === true ? null : Number(v); }
+function viewsArg(v) {
+  if (!v || v === true) return null;
+  if (v.startsWith('@')) return JSON.parse(fs.readFileSync(path.resolve(v.slice(1)), 'utf8'));
+  if (v.trim().startsWith('[')) return JSON.parse(v);
+  return v.split(',').map((x) => x.trim()).filter(Boolean);
+}
+function figureArg(v) {
+  if (!v) return null;
+  if (v === true) return { height: 1.8 };
+  if (/^[\d.]+$/.test(v)) return { height: Number(v) };
+  return JSON.parse(v);
 }
 function need(k) { if (!args[k] || args[k] === true) throw new Error(`missing --${k}`); return args[k]; }
 function listGames() { try { return fs.readdirSync(path.join(ROOT, 'games')).filter((d) => fs.existsSync(path.join(ROOT, 'games', d, 'game.js'))); } catch { return []; } }
