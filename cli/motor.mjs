@@ -147,7 +147,7 @@ const commands = {
     const t0 = performance.now(), res = await build(JSON.parse(args.params || '{}'), kit), buildMs = Math.round(performance.now() - t0);
     const parts = (res.parts || [res]).filter((pt) => pt.mesh || pt.data);
     const opts = { uv: args.uv2 ? 'uv2' : 'uv', resolution: Number(args.resolution || 1024) };
-    const report = parts.map((pt, i) => ({ part: pt.material?.name || `part ${i}`, ...kit.inspect(pt.mesh || pt.data, { ...opts, scale: pt.material?.scale || 1 }) }));
+    const report = parts.map((pt, i) => ({ part: pt.name || pt.mesh?.name || pt.material?.name || `part ${i}`, ...kit.inspect(pt.mesh || pt.data, { ...opts, scale: pt.material?.scale || 1 }) }));
     let whole;
     if (parts.length > 1) {
       const all = kit.Mesh.merge(...parts.map((pt) => (pt.mesh ? pt.mesh.clone() : kit.Mesh.fromData(pt.data))));

@@ -51,7 +51,7 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] Atlas unwrap fills only 45% of the texture: better chart packing.
 - [ ] Bake: ambient occlusion noisy at 16 samples and slow at 64 (189 s); add denoising and speed (GPU bake), and fix the 3% of texels whose rays miss the high-poly (cage or ray distance).
 - [x] Viewer for lab assets: load assets from `lab/`, set camera views and lens from the CLI, show a reference human figure of a given height. (`motor view --asset lab/<t>/<m> --views ... --lens ... --figure ...`; `lab/chair/views.json`)
-- [ ] Part names and hard-edge (smoothing group) normals in the kit.
+- [x] Part names and hard-edge (smoothing group) normals in the kit. (`mesh.named`, `parts()`, `part()`, names kept by merge and reported per part by `inspect`; `computeNormals({ crease, groups })`; `games/sandbox/assets/smoothing.js`)
 - [ ] `inspect` reports long bevel strips as slivers: judge slivers by angle and size, not ratio alone.
 - [ ] Trim sheets: tools to author a shared texture of strips (edges, planks, bevels) and map many assets' faces to it, the way large games save texture memory.
 

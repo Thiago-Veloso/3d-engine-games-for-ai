@@ -189,7 +189,7 @@ window.viewer = {
         }, after: () => { if (fid !== null) e.world.destroy(fid); fid = null; if (v.debug) E.debugView(''); e.camera.fov = prevFov; e.camera.near = prevNear; } };
       });
     }
-    const reports = (insp || uv) ? assetRef.parts.filter((pt) => pt.data).map((pt, i) => ({ data: pt.data, label: pt.material.spec.name || `part ${i}`, rep: inspect(pt.data, { detail: true, scale: pt.material.spec.scale || 1 }) })) : [];
+    const reports = (insp || uv) ? assetRef.parts.filter((pt) => pt.data).map((pt, i) => ({ data: pt.data, label: pt.name || pt.material.spec.name || `part ${i}`, rep: inspect(pt.data, { detail: true, scale: pt.material.spec.scale || 1 }) })) : [];
     const whole = reports.length > 1 ? { data: mergeData(reports.map((r) => r.data)), rep: null } : reports[0];
     if (whole && !whole.rep) whole.rep = inspect(whole.data, { detail: true });
     if (insp) {

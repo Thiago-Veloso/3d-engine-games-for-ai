@@ -112,6 +112,16 @@ export function inspect(mesh, opts = {}) {
     if (outside) issues.push(`${outside} triangles outside the 0..1 uv square`);
     if (opts.detail) r.stretchPerTriangle = Array.from(stretch, (v) => (Number.isFinite(v) ? +v.toFixed(3) : 99));
   } else { r.uv = { set: opts.uv || 'uv', present: false }; issues.push('no uvs (all zero): use triplanar, kit.unwrap or uvBox for textures'); }
+  if (d.groups && d.groups.names.length > 1 && opts.parts !== false) {
+    r.parts = d.groups.names.map((name, g) => {
+      const tris = []; for (let t = 0; t < nt; t++) if (d.groups.ids[t] === g) tris.push(I[t * 3], I[t * 3 + 1], I[t * 3 + 2]);
+      if (!tris.length) return null;
+      const sub = inspect({ vertices: V, indices: Uint32Array.from(tris), stride: S, attributes: d.attributes }, { ...opts, parts: false, detail: false });
+      return { name, triangles: sub.triangles, closed: sub.topology.closed, openEdges: sub.topology.openEdges, nonManifoldEdges: sub.topology.nonManifoldEdges, components: sub.topology.components, issues: sub.issues.filter((x) => !/uv/.test(x)) };
+    }).filter(Boolean);
+    const bad = r.parts.filter((x) => x.issues.length);
+    if (bad.length) issues.push(`parts with issues: ${bad.map((x) => x.name).join(', ')} (see parts)`);
+  }
   r.issues = issues;
   if (opts.detail) r.detail = { openEdges: openSeg, nonManifoldEdges: nmSeg, degenerate: degenerateAt, facesAgainstNormals: againstFaces };
   return r;

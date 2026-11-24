@@ -178,7 +178,10 @@ export class AssetLibrary {
       if (!res.noLod) this.buildLods(mesh, data, name, spec, levels, skinned);
       const material = this.material(spec);
       material.layouts.add(mesh.layout + (skinned ? '+skin' : ''));
-      asset.parts.push(this.keepData ? { mesh, material, skinned, data } : { mesh, material, skinned });
+      const partName = p.name || (data.groups?.names.length === 1 ? data.groups.names[0] : undefined);
+      if (partName) levels.name = partName;
+      if (data.groups?.names.length > 1) levels.names = data.groups.names.slice();
+      asset.parts.push(this.keepData ? { mesh, material, skinned, data, name: partName } : { mesh, material, skinned, name: partName });
       asset.triangles += data.triangles;
     }
     const b = parts.map((p) => (p.data ? p.data.bounds : p.mesh.bounds()));

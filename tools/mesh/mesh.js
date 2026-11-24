@@ -8,7 +8,7 @@ const EXTRA_DEFAULT = { tangent: [1, 0, 0, 1], uv2: [0, 0], joints: [0, 0, 0, 0]
 export const BASE_FLOATS = 12;
 
 export class Mesh {
-  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.idx = []; this.x = {}; }
+  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.idx = []; this.x = {}; this.tg = null; this.groupNames = null; }
   get vertexCount() { return this.p.length / 3; }
   get triangleCount() { return this.idx.length / 3; }
   get attributes() { return Object.keys(EXTRA).filter((k) => this.x[k]); }
@@ -29,7 +29,35 @@ export class Mesh {
   addTri(a, b, c) { this.idx.push(a, b, c); return this; }
   addQuad(a, b, c, d) { this.idx.push(a, b, c, a, c, d); return this; }
 
-  clone() { const m = new Mesh(); m.p = this.p.slice(); m.n = this.n.slice(); m.uv = this.uv.slice(); m.c = this.c.slice(); m.idx = this.idx.slice(); for (const k in this.x) m.x[k] = this.x[k].slice(); return m; }
+  clone() { const m = new Mesh(); m.p = this.p.slice(); m.n = this.n.slice(); m.uv = this.uv.slice(); m.c = this.c.slice(); m.idx = this.idx.slice(); for (const k in this.x) m.x[k] = this.x[k].slice(); if (this.tg) { m.tg = this.tg.slice(); m.groupNames = this.groupNames.slice(); } return m; }
+
+  named(name) { this.groupNames = [String(name)]; this.tg = new Array(this.triangleCount).fill(0); return this; }
+  get name() { return this.groupNames && this.groupNames.length === 1 ? this.groupNames[0] : undefined; }
+  set name(v) { this.named(v); }
+  groupOf(t) { return this.tg ? this.groupNames[this.tg[t]] : undefined; }
+  syncGroups() { if (this.tg && this.tg.length !== this.triangleCount) { const last = this.tg[this.tg.length - 1] ?? 0; while (this.tg.length < this.triangleCount) this.tg.push(last); this.tg.length = this.triangleCount; } return this; }
+  parts() {
+    this.syncGroups();
+    if (!this.tg) return [];
+    const out = this.groupNames.map((name) => ({ name, triangles: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }));
+    for (let t = 0; t < this.tg.length; t++) {
+      const g = out[this.tg[t]]; g.triangles++;
+      for (let k = 0; k < 3; k++) { const v = this.idx[t * 3 + k]; for (let a = 0; a < 3; a++) { g.min[a] = Math.min(g.min[a], this.p[v * 3 + a]); g.max[a] = Math.max(g.max[a], this.p[v * 3 + a]); } }
+    }
+    return out.filter((g) => g.triangles).map((g) => ({ name: g.name, triangles: g.triangles, bounds: { min: g.min, max: g.max } }));
+  }
+  part(name) {
+    this.syncGroups();
+    const want = typeof name === 'function' ? name : (n) => n === name, m = new Mesh(), map = new Map();
+    for (const k in this.x) m.enableAttribute(k);
+    for (let t = 0; t < this.triangleCount; t++) {
+      if (!this.tg || !want(this.groupNames[this.tg[t]])) continue;
+      const ids = [0, 1, 2].map((k) => { const v = this.idx[t * 3 + k]; if (!map.has(v)) map.set(v, m.addVertex(this.p.slice(v * 3, v * 3 + 3), this.n.slice(v * 3, v * 3 + 3), this.uv.slice(v * 2, v * 2 + 2), this.c.slice(v * 4, v * 4 + 4), this.extraOf(v))); return map.get(v); });
+      m.addTri(ids[0], ids[1], ids[2]);
+    }
+    if (typeof name === 'string') m.named(name);
+    return m;
+  }
 
   transform(t) {
     let m = t;
@@ -63,6 +91,15 @@ export class Mesh {
   scale(x, y = x, z = x) { return this.transform({ scale: [x, y, z] }); }
 
   merge(...meshes) {
+    if (meshes.some((o) => o.tg) || this.tg) {
+      this.syncGroups();
+      if (!this.tg) { this.tg = new Array(this.triangleCount).fill(0); this.groupNames = ['unnamed']; if (!this.triangleCount) this.groupNames = []; }
+      for (const o of meshes) {
+        o.syncGroups?.();
+        const names = o.tg ? o.groupNames : ['unnamed'], ids = names.map((nm) => { let k = this.groupNames.indexOf(nm); if (k < 0) { k = this.groupNames.length; this.groupNames.push(nm); } return k; });
+        for (let t = 0; t < o.triangleCount; t++) this.tg.push(ids[o.tg ? o.tg[t] : 0]);
+      }
+    }
     for (const o of meshes) {
       const base = this.vertexCount, count = o.vertexCount;
       for (const k in o.x) this.enableAttribute(k);
@@ -74,7 +111,8 @@ export class Mesh {
   }
   static merge(...meshes) { return new Mesh().merge(...meshes); }
 
-  computeNormals({ flat = false } = {}) {
+  computeNormals({ flat = false, crease, groups } = {}) {
+    if (!flat && (crease !== undefined || groups !== undefined)) return this.autoSmooth(crease ?? 180, groups);
     if (flat) {
       const m = new Mesh();
       for (let i = 0; i < this.idx.length; i += 3) {
@@ -102,6 +140,43 @@ export class Mesh {
     return this;
   }
 
+  autoSmooth(crease = 40, groups) {
+    this.syncGroups();
+    const nt = this.triangleCount, nv = this.vertexCount, P = this.p, I = this.idx;
+    const grp = groups === 'parts' ? (t) => (this.tg ? this.tg[t] : 0) : Array.isArray(groups) ? (t) => groups[t] : typeof groups === 'function' ? groups : () => 0;
+    const b = this.bounds(), q = Math.max(1e-9, (b.radius || 1) * 1e-6), posKey = new Map(), pid = new Int32Array(nv);
+    for (let i = 0; i < nv; i++) { const k = `${Math.round(P[i * 3] / q)},${Math.round(P[i * 3 + 1] / q)},${Math.round(P[i * 3 + 2] / q)}`; let id = posKey.get(k); if (id === undefined) { id = posKey.size; posKey.set(k, id); } pid[i] = id; }
+    const FN = new Float64Array(nt * 3), CW = new Float64Array(nt * 3), G = new Array(nt);
+    for (let t = 0; t < nt; t++) {
+      const v = [I[t * 3], I[t * 3 + 1], I[t * 3 + 2]], X = v.map((k) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]);
+      const n = cross3([X[1][0] - X[0][0], X[1][1] - X[0][1], X[1][2] - X[0][2]], [X[2][0] - X[0][0], X[2][1] - X[0][1], X[2][2] - X[0][2]]), l = Math.hypot(n[0], n[1], n[2]) || 1;
+      FN[t * 3] = n[0] / l; FN[t * 3 + 1] = n[1] / l; FN[t * 3 + 2] = n[2] / l; G[t] = grp(t);
+      for (let k = 0; k < 3; k++) {
+        const a = X[k], e1 = X[(k + 1) % 3].map((x, j) => x - a[j]), e2 = X[(k + 2) % 3].map((x, j) => x - a[j]), d = Math.hypot(...e1) * Math.hypot(...e2);
+        CW[t * 3 + k] = d > 0 ? Math.acos(Math.max(-1, Math.min(1, (e1[0] * e2[0] + e1[1] * e2[1] + e1[2] * e2[2]) / d))) : 0;
+      }
+    }
+    const around = new Map();
+    for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) { const id = pid[I[t * 3 + k]]; let L = around.get(id); if (!L) around.set(id, L = []); L.push(t * 3 + k); }
+    const cosC = Math.cos(Math.min(180, crease) * Math.PI / 180) - 1e-9, m = new Mesh(), made = new Map(), out = [];
+    for (const k in this.x) m.enableAttribute(k);
+    for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) {
+      const v = I[t * 3 + k], L = around.get(pid[v]), n = [0, 0, 0];
+      for (const c of L) {
+        const u = (c / 3) | 0;
+        if (G[u] !== G[t] || FN[u * 3] * FN[t * 3] + FN[u * 3 + 1] * FN[t * 3 + 1] + FN[u * 3 + 2] * FN[t * 3 + 2] < cosC) continue;
+        const w = CW[c]; n[0] += FN[u * 3] * w; n[1] += FN[u * 3 + 1] * w; n[2] += FN[u * 3 + 2] * w;
+      }
+      const l = Math.hypot(n[0], n[1], n[2]) || 1, nn = [n[0] / l, n[1] / l, n[2] / l];
+      const key = v + ':' + nn.map((x) => Math.round(x * 1e4)).join(',');
+      let id = made.get(key);
+      if (id === undefined) { id = m.addVertex(P.slice(v * 3, v * 3 + 3), nn, this.uv.slice(v * 2, v * 2 + 2), this.c.slice(v * 4, v * 4 + 4), this.extraOf(v)); made.set(key, id); }
+      out.push(id);
+    }
+    Object.assign(this, { p: m.p, n: m.n, uv: m.uv, c: m.c, idx: out, x: m.x });
+    return this;
+  }
+
   weld(eps = 1e-4) {
     const map = new Map(), remap = new Int32Array(this.vertexCount), m = new Mesh();
     for (let i = 0; i < this.vertexCount; i++) {
@@ -109,11 +184,13 @@ export class Mesh {
       if (map.has(key)) remap[i] = map.get(key);
       else { const v = m.addVertex(this.p.slice(i * 3, i * 3 + 3), this.n.slice(i * 3, i * 3 + 3), this.uv.slice(i * 2, i * 2 + 2), this.c.slice(i * 4, i * 4 + 4), this.extraOf(i)); map.set(key, v); remap[i] = v; }
     }
+    this.syncGroups();
+    const tg = this.tg ? [] : null;
     for (let i = 0; i < this.idx.length; i += 3) {
       const a = remap[this.idx[i]], b = remap[this.idx[i + 1]], c = remap[this.idx[i + 2]];
-      if (a !== b && b !== c && a !== c) m.addTri(a, b, c);
+      if (a !== b && b !== c && a !== c) { m.addTri(a, b, c); if (tg) tg.push(this.tg[i / 3]); }
     }
-    Object.assign(this, { p: m.p, n: m.n, uv: m.uv, c: m.c, idx: m.idx, x: m.x });
+    Object.assign(this, { p: m.p, n: m.n, uv: m.uv, c: m.c, idx: m.idx, x: m.x, tg });
     return this;
   }
 
@@ -226,6 +303,7 @@ export class Mesh {
       for (const k of attrs) { for (let j = 0; j < EXTRA[k]; j++) m.x[k].push(v[off + j]); off += EXTRA[k]; }
     }
     m.idx = Array.from(d.indices);
+    if (d.groups && d.groups.ids.length === m.triangleCount) { m.groupNames = d.groups.names.slice(); m.tg = Array.from(d.groups.ids); }
     return m;
   }
 
@@ -239,7 +317,9 @@ export class Mesh {
       o += BASE_FLOATS;
       for (const k of attributes) { const z = EXTRA[k]; for (let j = 0; j < z; j++) v[o + j] = this.x[k][i * z + j]; o += z; }
     }
-    return { vertices: v, indices: new Uint32Array(this.idx), bounds: this.bounds(), triangles: this.triangleCount, attributes, stride };
+    const d = { vertices: v, indices: new Uint32Array(this.idx), bounds: this.bounds(), triangles: this.triangleCount, attributes, stride };
+    if (this.tg) { this.syncGroups(); d.groups = { names: this.groupNames.slice(), ids: Uint16Array.from(this.tg) }; }
+    return d;
   }
 }
 
