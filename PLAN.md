@@ -70,6 +70,10 @@ Status: [ ] todo, [~] doing, [x] done.
 - [x] The chair redone on the new tools (`lab/chair/textured.js`, `wood.js`): one solid oak recipe (`oakSolid`, pith and grain axis per part in vertex colors read as data) baked over the atlas, so grain runs around every corner, pegs show walnut end grain, the seat's rings follow the carving; game version one material 2048 compressed with a sized, anti-tiled fibre detail; hero two 2048 atlases. The test-3.2 version is kept as `textured-v1.js` / `wood-v1.js`, and the trim versions as modes `trim` and `trim-hero`. Engine additions on the way: material `vertexColor: 'data'`, `col` in solid recipes, detail `antiTiling` options.
 - [x] Viewer comparison: `view --asset a,b` and `view.html?asset=a,b` put several assets side by side at the same scale and light, labeled, with per-asset params and memory (serves 4.3's object comparison).
 
+### 4.1d Follow-ups from the chair fixes
+- [ ] The normal-error bound in mesh simplification (default 3 degrees) multiplied triangle counts on organic SDF shapes (stump 1.9k to 16.8k, mushroom 4k to 10k, chair seat 1.3k to 3.6k). Keep the smooth shading at a sane cost: spend triangles only where large triangles would visibly break shading (shallow curvature under grazing light), let baked normal maps carry the rest, and make the bound a per-asset choice with the cost reported.
+- [ ] Jagged shadow edges on grazing light at small objects (shadow-map resolution near the camera).
+
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).
 - [ ] Bug: the sky goes black about 8 degrees below the horizon even with +16 stops (multiple scattering or LUT range below the horizon).
