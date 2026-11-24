@@ -89,6 +89,7 @@ Status: [ ] todo, [~] doing, [x] done.
 
 ### 4.4 Performance and stutter
 - [ ] Asynchronous pipeline compilation (`createRenderPipelineAsync`), prewarm every variant behind loading, fallback until ready: no compile mid-frame.
+- [ ] Render resolution decoupled from window size and pixel density: today the quality presets multiply the window by up to 2x on Retina screens (ultra: maxDpr 2), so a full Chrome or Safari window draws 2 to 3 times the pixels of the small Claude browser pane, which is why the same scene holds 60 fps there and stutters in a full window. Give games a render-resolution setting (fixed pixel count, percentage, or target frame time) with high-quality upscaling to the screen, and report the drawn pixel count in the HUD and `profile`.
 - [ ] Temporal upscaling (render at 0.6-0.75, reconstruct with TAA history and motion vectors), opt-in per game, with dynamic resolution from a CPU-side frame estimate where GPU timers are missing.
 - [ ] Hi-Z occlusion culling, two-phase, on the GPU, for instances and meshlets.
 - [ ] GPU-driven drawing for static opaque and cutout geometry and shadow cascades: per-instance frustum and occlusion culling in compute, indirect draws per (mesh, material); render bundles for static lists that remain. Per-object frustum culling replaces the coarse per-cell culling everywhere.
