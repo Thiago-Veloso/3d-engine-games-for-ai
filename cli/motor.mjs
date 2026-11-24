@@ -36,6 +36,13 @@ const HELP = `motor <command> [options]
   view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count); <name> may be an
                                            imported model in the game folder: --asset media/hero.glb
        [--params '{json}'] [--out f.png]
+       [--turntable 8]                     N views around the asset instead of the 4 fixed ones
+       [--inspect]                         Adds wire, normals and uv checker views, mesh problems drawn over it, a uv
+                                           stretch heat map, each part's uv layout, and the inspection report
+       [--uv]                              Only adds the uv layout panels
+  inspect --game <g> --asset <name>        Mesh report of each part, in Node (no browser, fast): triangles, bounds,
+       [--params '{json}'] [--uv2]         closed or open edges, non-manifold, degenerate faces, normals, uv stretch,
+       [--resolution 1024]                 overlap, charts, texel density, and a list of issues
   stats --game <g> [--cam ...] [--seconds 3] Performance numbers as JSON
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
@@ -89,12 +96,36 @@ const commands = {
     const out = outPath(args.out, `${game}-${asset.replace(/[^\w.-]+/g, '-')}.png`);
     const q = new URLSearchParams({ game, asset, params: args.params || '{}', q: args.q || 'high' });
     if (browser() === 'safari') q.set('capture', '1');
+    if (args.inspect || args.uv) q.set('inspect', '1');
+    const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv };
     await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {
       await readyPage(page);
-      const r = await page.evaluate('window.viewer.sheet()', { timeout: 180000 });
+      const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: 180000 });
       fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
       console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...r.info }, null, 2));
     });
+  },
+  inspect: async () => {
+    // in Node, no browser: builds the asset with the same kit and reports each part's mesh (docs/tools.md)
+    const game = need('game'), asset = need('asset');
+    if (/\.(glb|gltf)$/i.test(asset)) throw new Error('imported models are inspected in the browser: motor view --game <g> --asset ' + asset + ' --inspect');
+    const { kit } = await import('../engine/assets/library.js');
+    const mod = await import(path.join(ROOT, 'games', game, 'assets', asset + '.js'));
+    const build = mod.build || mod.default;
+    if (!build) throw new Error(`asset ${asset} has no build() export`);
+    const t0 = performance.now(), res = await build(JSON.parse(args.params || '{}'), kit), buildMs = Math.round(performance.now() - t0);
+    const parts = (res.parts || [res]).filter((pt) => pt.mesh || pt.data);
+    const opts = { uv: args.uv2 ? 'uv2' : 'uv', resolution: Number(args.resolution || 1024) };
+    const report = parts.map((pt, i) => ({ part: pt.material?.name || `part ${i}`, ...kit.inspect(pt.mesh || pt.data, { ...opts, scale: pt.material?.scale || 1 }) }));
+    // the asset as a whole: borders between parts (a region boundary, a cut and its reveal) are not holes
+    let whole;
+    if (parts.length > 1) {
+      const all = kit.Mesh.merge(...parts.map((pt) => (pt.mesh ? pt.mesh.clone() : kit.Mesh.fromData(pt.data))));
+      const w = kit.inspect(all, opts);
+      whole = { topology: w.topology, faces: w.faces, issues: w.issues.filter((x) => !/uv/.test(x)) };
+    }
+    const issues = report.reduce((n, r) => n + r.issues.length, 0);
+    console.log(pretty({ game, asset, params: JSON.parse(args.params || '{}'), buildMs, parts: report.length, triangles: report.reduce((s, r) => s + r.triangles, 0), issues, ...(whole ? { whole } : {}), report }));
   },
   diff: async () => {
     const [aPath, bArg] = args._;
@@ -215,6 +246,8 @@ const commands = {
   'context-hook': async () => contextHook(),
 };
 
+/** JSON with 2-space indents but short arrays of numbers on one line (bounds, sizes). */
+function pretty(o) { return JSON.stringify(o, null, 2).replace(/\[\s+([-\d.e,\s]+?)\s+\]/g, (m, inner) => '[' + inner.split(/,\s*/).join(', ') + ']'); }
 function parseArgs(list) {
   const o = { _: [] };
   for (let i = 0; i < list.length; i++) {

@@ -98,11 +98,13 @@ export function installDebugApi(e) {
       const prevSize = e.renderer.fixedSize, prevCam = api.getCamera();
       e.renderer.fixedSize = [width, height];
       for (let i = 0; i < views.length; i++) {
+        if (views[i].before) await views[i].before(); // per-view setup (a debug view, overlays): docs/tools.md
         api.setCamera(views[i]);
         e.render(); e.render(); e.render(); // cached shadow cascades settle; game time does not move
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (e.physicsDebug?.on) e.physicsDebug.draw(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
-        if (views[i].label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, 200, 22); g.fillStyle = '#fff'; g.fillText(views[i].label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }
+        if (views[i].label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, Math.max(200, g.measureText(views[i].label).width + 16), 22); g.fillStyle = '#fff'; g.fillText(views[i].label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }
+        if (views[i].after) await views[i].after();
       }
       e.renderer.fixedSize = prevSize;
       api.setCamera(prevCam);

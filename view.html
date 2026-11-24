@@ -14,13 +14,17 @@
 <script src="engine/debug/capture.js"></script>
 <script type="module">
 // Asset viewer: /view.html?game=<g>&asset=<name>&params={json}   (name may be an imported model: media/x.glb)
-// Shows one asset on a neutral ground under daylight. window.viewer.sheet() renders a 4-view contact sheet.
+// Shows one asset on a neutral ground under daylight. window.viewer.sheet({ turntable, inspect, uv }) renders a contact
+// sheet: 4 views by default, `turntable: N` views around it, `inspect: true` adds the wire, normals and uv checker views,
+// the mesh problems drawn over it (open edges red, non-manifold edges magenta, degenerate triangles yellow, faces against
+// their normals orange), a uv stretch heat map and the uv layout of each part, plus the inspection report (docs/tools.md).
 import { Engine } from './engine/engine.js';
+import { inspect } from './tools/mesh/inspect.js';
 const p = new URLSearchParams(location.search);
 const game = p.get('game'), name = p.get('asset');
 let params = {};
 try { params = JSON.parse(p.get('params') || '{}'); } catch (e) { window.viewerError = 'bad params JSON: ' + e.message; }
-let info = {};
+let overlayBuilds = 0, info = {}, assetRef = null, assetId = null, center = [0, 0, 0], radius = 1, fit = 1;
 
 const studio = async (scene, kit) => {
   scene.environment({ time: p.get('time') ? Number(p.get('time')) : 14, clouds: 0.25, fog: { density: 0.0005 } });
@@ -30,8 +34,9 @@ const studio = async (scene, kit) => {
   const r = Math.max(0.5, Math.hypot(...size) / 2);
   const ground = await scene.build((pp, k) => ({ mesh: k.plane(r * 30, r * 30), material: { name: 'studio-floor', texture: k.tex('solid', { color: '#7f8a86', noise: 0.08 }), roughness: 0.9, scale: r } }));
   scene.add(ground, { position: [0, min[1] - 0.001, 0] });
-  scene.add(asset);
+  assetRef = asset; assetId = scene.add(asset);
   const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+  center = c; radius = r; fit = Math.max(0.05, Math.hypot(...size) / 2); // fit: the asset's own radius (close views)
   info = { asset: name, params, triangles: asset.triangles, parts: asset.parts.length, size: size.map((v) => +v.toFixed(2)), buildMs: Math.round(asset.buildMs), materials: asset.parts.map((pt) => pt.material.spec.name || 'unnamed'), ...(asset.model ? { model: asset.model.summary() } : {}) };
   const d = r * 2.6;
   window.viewer.views = [
@@ -45,18 +50,133 @@ const studio = async (scene, kit) => {
   scene.camera(window.viewer.views[0]);
 };
 
+/** All parts' mesh data as one (positions, normals, uvs, colors): the asset as a whole for the topology checks. */
+function mergeData(list) {
+  const n = list.reduce((s, d) => s + d.vertices.length / d.stride, 0), V = new Float32Array(n * 12), I = [];
+  let base = 0;
+  for (const d of list) { const S = d.stride, m = d.vertices.length / S; for (let i = 0; i < m; i++) V.set(d.vertices.subarray(i * S, i * S + 12), (base + i) * 12); for (const x of d.indices) I.push(x + base); base += m; }
+  return { vertices: V, indices: Uint32Array.from(I), stride: 12, attributes: [] };
+}
+// ---------- inspection overlays (built from the asset's own mesh data) ----------
+const HEAT = [[0, [0.15, 0.35, 1]], [0.25, [0.1, 0.8, 0.9]], [0.5, [0.2, 0.85, 0.2]], [0.75, [1, 0.85, 0.1]], [1, [1, 0.15, 0.1]]];
+function heat(x) { // 0..1 -> blue, cyan, green, yellow, red
+  x = Math.min(1, Math.max(0, x));
+  for (let i = 1; i < HEAT.length; i++) if (x <= HEAT[i][0]) { const [a, ca] = HEAT[i - 1], [b, cb] = HEAT[i], t = (x - a) / (b - a); return ca.map((v, k) => v + (cb[k] - v) * t); }
+  return HEAT[HEAT.length - 1][1];
+}
+const stretchHeat = (s) => heat(Math.log2(Math.max(1, s)) / Math.log2(2.5)); // 1x blue .. 2.5x and more red
+function issueParts(kit, reports) {
+  const r = radius * 0.006, parts = [];
+  const tubes = (seg, color, name) => {
+    if (!seg.length) return;
+    const m = new kit.Mesh();
+    for (let i = 0; i < seg.length; i += 6) {
+      const a = seg.slice(i, i + 3), b = seg.slice(i + 3, i + 6), d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1;
+      const t = d.map((v) => v / l), up = Math.abs(t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+      let u = [t[1] * up[2] - t[2] * up[1], t[2] * up[0] - t[0] * up[2], t[0] * up[1] - t[1] * up[0]]; const ul = Math.hypot(...u); u = u.map((v) => v / ul * r);
+      const w = [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]];
+      const ring = [u, w, u.map((v) => -v), w.map((v) => -v)];
+      const ids = [];
+      for (const q of [a, b]) for (const o of ring) ids.push(m.addVertex([q[0] + o[0], q[1] + o[1], q[2] + o[2]], o.map((v) => v / r)));
+      for (let k = 0; k < 4; k++) m.addQuad(ids[k], ids[(k + 1) % 4], ids[4 + (k + 1) % 4], ids[4 + k]);
+    }
+    parts.push({ mesh: m, material: { name, color: '#000000', emissive: color, emissiveStrength: 6, castShadow: false, lod: false } });
+  };
+  const dots = (pts, color, name) => {
+    if (!pts.length) return;
+    const m = new kit.Mesh();
+    for (const q of pts) m.merge(kit.icosphere(r * 2.5, 1).translate(q[0], q[1], q[2]));
+    parts.push({ mesh: m, material: { name, color: '#000000', emissive: color, emissiveStrength: 6, castShadow: false, lod: false } });
+  };
+  for (const { rep, data } of reports) {
+    tubes(rep.detail.openEdges, '#ff2020', 'inspect open edges');
+    tubes(rep.detail.nonManifoldEdges, '#ff20ff', 'inspect non-manifold edges');
+    const S = data.stride, V = data.vertices, I = data.indices, cen = (t) => [0, 1, 2].map((k) => (V[I[t * 3] * S + k] + V[I[t * 3 + 1] * S + k] + V[I[t * 3 + 2] * S + k]) / 3);
+    dots(rep.detail.degenerate.slice(0, 2000).map(cen), '#ffe020', 'inspect degenerate');
+    dots(rep.detail.facesAgainstNormals.slice(0, 2000).map(cen), '#ff8a10', 'inspect against normals');
+  }
+  return parts;
+}
+function heatParts(kit, reports) {
+  return reports.map(({ rep, data }) => {
+    const S = data.stride, V = data.vertices, I = data.indices, m = new kit.Mesh(), st = rep.stretchPerTriangle || [];
+    for (let t = 0; t < I.length / 3; t++) {
+      const c = rep.uv.present === false ? [0.5, 0.5, 0.5] : stretchHeat(st[t]);
+      const ids = [0, 1, 2].map((k) => { const v = I[t * 3 + k]; return m.addVertex([V[v * S], V[v * S + 1], V[v * S + 2]], [V[v * S + 3], V[v * S + 4], V[v * S + 5]], [0, 0], [...c, 0]); });
+      m.addTri(...ids);
+    }
+    return { mesh: m, material: { name: 'inspect heat', color: '#ffffff', roughness: 1, lod: false, shader: { color: 'col = s.albedo;' } } };
+  });
+}
+/** The uv layout of a part drawn flat: triangles colored by stretch, overlaps brighter (additive). */
+function uvPanel({ rep, data, label }, w, h) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'); g.fillStyle = '#16191c'; g.fillRect(0, 0, w, h);
+  const S = data.stride, V = data.vertices, I = data.indices, off = 6, st = rep.stretchPerTriangle || [];
+  const atlas = rep.uv.layout === 'atlas', b = atlas || !rep.uv.bounds ? { min: [0, 0], max: [1, 1] } : rep.uv.bounds;
+  const pad = 30, sc = Math.min((w - 2 * pad) / Math.max(1e-6, b.max[0] - b.min[0]), (h - 2 * pad - 20) / Math.max(1e-6, b.max[1] - b.min[1]));
+  const X = (u) => pad + (u - b.min[0]) * sc, Y = (v) => h - pad - (v - b.min[1]) * sc;
+  if (atlas) { g.strokeStyle = '#555'; g.strokeRect(X(0), Y(1), sc, sc); }
+  g.globalCompositeOperation = 'lighter';
+  for (let t = 0; t < I.length / 3; t++) {
+    const c = stretchHeat(st[t] ?? 1).map((v) => Math.round(v * 150));
+    g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+    g.beginPath();
+    for (let k = 0; k < 3; k++) { const v = I[t * 3 + k]; (k ? g.lineTo : g.moveTo).call(g, X(V[v * S + off]), Y(V[v * S + off + 1])); }
+    g.closePath(); g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 0, w, 22); g.fillStyle = '#fff'; g.font = '14px system-ui';
+  const u = rep.uv;
+  g.fillText(u.present === false ? `${label}: no uvs` : `${label}: uv ${u.layout}, ${u.charts} charts, stretch p95 ${u.stretch.p95}, overlap ${u.overlap}, ${u.texelsPerMeter} px/m @${u.resolution}`, 8, 16);
+  return cv;
+}
+
 window.viewer = {
-  async sheet() {
+  /** opts: turntable (N views around), inspect (debug views, problems, stretch, uv layout), uv (just the uv layout panels). */
+  async sheet({ turntable = 0, inspect: insp = false, uv = false } = {}) {
     await window.viewer.loaded;
+    if (window.viewerError) throw new Error(window.viewerError);
     await window.engine.idle(4);
-    const image = await window.engine.contactSheet(this.views, { title: `${name}  ${JSON.stringify(params)}  ${info.triangles} tris  size ${info.size?.join(' x ')} m` });
-    return { image, info };
+    const E = window.engine, e = E.engine, scene = e.scene, kit = (await import('./engine/assets/library.js')).kit, d = radius * 2.6, c = center;
+    let views = this.views;
+    if (turntable > 0) { const dt = fit * 2.4; views = Array.from({ length: turntable }, (_, i) => { const a = (i / turntable) * Math.PI * 2; return { label: `${Math.round(a * 180 / Math.PI)} deg`, position: [c[0] + Math.sin(a) * dt, c[1] + dt * 0.35, c[2] + Math.cos(a) * dt], target: c }; }); }
+    const reports = (insp || uv) ? assetRef.parts.filter((pt) => pt.data).map((pt, i) => ({ data: pt.data, label: pt.material.spec.name || `part ${i}`, rep: inspect(pt.data, { detail: true, scale: pt.material.spec.scale || 1 }) })) : [];
+    const whole = reports.length > 1 ? { data: mergeData(reports.map((r) => r.data)), rep: null } : reports[0];
+    if (whole && !whole.rep) whole.rep = inspect(whole.data, { detail: true });
+    if (insp) {
+      const dn = fit * 1.5, v0 = { position: [c[0] + dn * 0.7, c[1] + dn * 0.45, c[2] + dn * 0.7], target: c }; // closer than the lit views
+      const dv = (nm) => ({ ...v0, label: nm, before: async () => { E.debugView(nm); await E.idle(4); }, after: () => E.debugView('') });
+      let overlay = null, heatId = null;
+      views = [...views.slice(0, turntable > 0 ? views.length : 2), dv('wire'), dv('normals'), dv('uv'),
+        { ...v0, label: 'problems: open red, non-manifold magenta, degenerate yellow, against normals orange', before: async () => { const parts = issueParts(kit, [whole]); if (parts.length) overlay = scene.add(await scene.build(() => ({ parts }), { inspect: ++overlayBuilds })); await E.idle(1); }, after: () => { if (overlay !== null) e.world.destroy(overlay); overlay = null; } },
+        ...(!reports.some((r) => r.rep.uv.present !== false) ? [] : [{ ...v0, label: 'uv stretch: blue 1x, green 1.6x, red 2.5x+', before: async () => { e.world.destroy(assetId); heatId = scene.add(await scene.build(() => ({ parts: heatParts(kit, reports) }), { heat: ++overlayBuilds })); await E.idle(1); }, after: () => { e.world.destroy(heatId); assetId = scene.add(assetRef); } }]),
+      ];
+    }
+    const cols = insp ? 3 : 2, W = 640, H = 400;
+    const tris = info.triangles, title = `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m`;
+    let image = await E.contactSheet(views, { cols, width: W, height: H, title });
+    if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) { // uv layout panels appended as more cells
+      const base = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = image; });
+      const cells = views.length, extra = reports.length, rows = Math.ceil((cells + extra) / cols), pad = 28;
+      const sheet = document.createElement('canvas'); sheet.width = cols * W; sheet.height = rows * H + pad;
+      const g = sheet.getContext('2d'); g.fillStyle = '#111'; g.fillRect(0, 0, sheet.width, sheet.height); g.drawImage(base, 0, 0);
+      reports.forEach((r, i) => { const k = cells + i; g.drawImage(uvPanel(r, W, H), (k % cols) * W, pad + Math.floor(k / cols) * H); });
+      image = sheet.toDataURL('image/png');
+    }
+    const out = { ...info };
+    if (reports.length) {
+      out.inspect = reports.map(({ label, rep }) => { const { detail, stretchPerTriangle, ...rest } = rep; return { part: label, ...rest }; });
+      if (reports.length > 1) out.whole = { topology: whole.rep.topology, faces: whole.rep.faces, issues: whole.rep.issues.filter((x) => !/uv/.test(x)) };
+    }
+    return { image, info: out };
   },
 };
 
 // register the studio as an inline game
 const e = await Engine.start({ canvas: document.getElementById('view'), game: null, quality: p.get('q') || 'high', params: p });
 e.assets.game = game;
+e.assets.keepData = p.get('inspect') === '1';
 window.viewer.loaded = studio(e.scene, (await import('./engine/assets/library.js')).kit).catch((err) => { window.viewerError = String(err.stack || err); e.fail(err); });
 </script>
 </body>
