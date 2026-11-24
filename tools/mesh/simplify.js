@@ -43,6 +43,8 @@ export function simplifyChain(data, targets, opts = {}) {
   return out;
 }
 
+const VOTE = [[1 / 3, 1 / 3, 1 / 3, 2], [0.6, 0.2, 0.2, 1], [0.2, 0.6, 0.2, 1], [0.2, 0.2, 0.6, 1], [0.45, 0.45, 0.1, 0.5], [0.1, 0.45, 0.45, 0.5], [0.45, 0.1, 0.45, 0.5]];
+
 class Relaxed {
   constructor(d) {
     const S = d.stride || 12, V = d.vertices, n = V.length / S, b = boundsOf(V, S, n);
@@ -89,10 +91,8 @@ class Relaxed {
     const uvOff = at.includes('uv2') ? 12 + (at.includes('tangent') ? 4 : 0) : 6;
     const parent = Int32Array.from({ length: n }, (_, i) => i), find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
     for (let t = 0; t < I.length; t += 3) { const a = find(I[t]); parent[find(I[t + 1])] = a; parent[find(I[t + 2])] = a; }
-    for (const list of wedges) for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) {
-      const a = list[i], b = list[j];
-      if (V[a * S + uvOff] === V[b * S + uvOff] && V[a * S + uvOff + 1] === V[b * S + uvOff + 1]) parent[find(a)] = find(b);
-    }
+    const sets = [6, ...(uvOff !== 6 ? [uvOff] : [])], same = (a, b) => sets.every((o) => V[a * S + o] === V[b * S + o] && V[a * S + o + 1] === V[b * S + o + 1]);
+    for (const list of wedges) for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) if (same(list[i], list[j])) parent[find(list[i])] = find(list[j]);
     const chart = new Int32Array(n), tris = new Map();
     for (let i = 0; i < n; i++) chart[i] = find(i);
     for (let t = 0; t < I.length; t += 3) { const c = chart[I[t]]; let l = tris.get(c); if (!l) tris.set(c, l = []); l.push(t); }
@@ -103,18 +103,31 @@ class Relaxed {
     const { d, S } = this, V = d.vertices, I = d.indices, out = V.slice(base * S, base * S + S);
     let best = -1, bd = Infinity;
     for (const t of this.chartTris.get(c) || []) {
-      let dd = 0; for (let k = 0; k < 3; k++) { const m = (V[I[t] * S + k] + V[I[t + 1] * S + k] + V[I[t + 2] * S + k]) / 3 - p[k]; dd += m * m; }
+      const dd = pointTriangle(p[0], p[1], p[2], V, I[t] * S, I[t + 1] * S, I[t + 2] * S);
       if (dd < bd) { bd = dd; best = t; }
     }
     if (best < 0) return out;
-    const a = I[best] * S, b = I[best + 1] * S, e = I[best + 2] * S;
-    const v0 = [0, 1, 2].map((k) => V[b + k] - V[a + k]), v1 = [0, 1, 2].map((k) => V[e + k] - V[a + k]), v2 = [0, 1, 2].map((k) => p[k] - V[a + k]);
-    const d00 = v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2], d01 = v0[0] * v1[0] + v0[1] * v1[1] + v0[2] * v1[2], d11 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2];
-    const d20 = v2[0] * v0[0] + v2[1] * v0[1] + v2[2] * v0[2], d21 = v2[0] * v1[0] + v2[1] * v1[1] + v2[2] * v1[2], den = d00 * d11 - d01 * d01;
-    if (Math.abs(den) < 1e-30) return out;
-    const wy = (d11 * d20 - d01 * d21) / den, wz = (d00 * d21 - d01 * d20) / den, wx = 1 - wy - wz;
+    const a = I[best] * S, b = I[best + 1] * S, e = I[best + 2] * S, [wx, wy, wz] = barycentric(p, V, [a, b, e], false);
     for (const o of this.uvSets) for (let j = 0; j < 2; j++) out[o + j] = wx * V[a + o + j] + wy * V[b + o + j] + wz * V[e + o + j];
     return out;
+  }
+  vote(p, fn) {
+    const { d, S } = this, V = d.vertices, I = d.indices, chart = this.charts();
+    if (!this.grid) {
+      this.grid = new TriangleGrid(d); this.faceN = new Float32Array(I.length);
+      for (let t = 0; t < I.length; t += 3) {
+        const a = I[t] * S, b = I[t + 1] * S, c = I[t + 2] * S, n = cross(V[b] - V[a], V[b + 1] - V[a + 1], V[b + 2] - V[a + 2], V[c] - V[a], V[c + 1] - V[a + 1], V[c + 2] - V[a + 2]), l = Math.hypot(n[0], n[1], n[2]) || 1;
+        this.faceN.set([n[0] / l, n[1] / l, n[2] / l], t);
+      }
+    }
+    const N = this.faceN, accept = (t) => N[t * 3] * fn[0] + N[t * 3 + 1] * fn[1] + N[t * 3 + 2] * fn[2] > 0.5, votes = new Map();
+    for (const w of VOTE) {
+      const x = w[0] * p[0][0] + w[1] * p[1][0] + w[2] * p[2][0], y = w[0] * p[0][1] + w[1] * p[1][1] + w[2] * p[2][1], z = w[0] * p[0][2] + w[1] * p[1][2] + w[2] * p[2][2];
+      const { triangle } = this.grid.closest(x, y, z, accept);
+      if (triangle < 0) continue;
+      const c = chart[I[triangle * 3]]; votes.set(c, (votes.get(c) || 0) + w[3]);
+    }
+    return votes.size ? votes : null;
   }
   output() {
     const { d, S, wedges, W } = this, V = d.vertices, I = this.s.I, map = new Map(), idx = [], extra = [], chart = this.charts();
@@ -124,7 +137,8 @@ class Relaxed {
       const p = [I[t], I[t + 1], I[t + 2]].map((v) => [W[v * 12], W[v * 12 + 1], W[v * 12 + 2]]);
       const fn = cross(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2], p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]);
       const fl = Math.hypot(fn[0], fn[1], fn[2]) || 1; fn[0] /= fl; fn[1] /= fl; fn[2] /= fl;
-      const score = new Map();
+      const score = new Map(), votes = this.vote(p, fn);
+      if (votes) for (const [c, v] of votes) score.set(c, [v + 3, 0]);
       for (let k = 0; k < 3; k++) {
         const seen = new Map();
         for (const w of wedges[I[t + k]]) { const c = chart[w], f = fit(w, fn); if (!seen.has(c) || seen.get(c) < f) seen.set(c, f); }
@@ -512,11 +526,11 @@ export class TriangleGrid {
     }
     Object.assign(this, { S, v, I, min: b.min, cell, dims, off: count, list: tris[0], stamp: new Uint32Array(T), tick: 0 });
   }
-  closest(x, y, z) {
-    this.hit = -1; const d = this.distance(x, y, z, 0, true);
+  closest(x, y, z, accept = null) {
+    this.hit = -1; const d = this.distance(x, y, z, 0, true, accept);
     return { distance: d, triangle: this.hit };
   }
-  distance(x, y, z, enough = 0, track = false) {
+  distance(x, y, z, enough = 0, track = false, accept = null) {
     const { cell, dims, min, off, list, S, v, I, stamp } = this;
     const cx = Math.floor((x - min[0]) / cell), cy = Math.floor((y - min[1]) / cell), cz = Math.floor((z - min[2]) / cell);
     let best = Infinity; const tick = ++this.tick;
@@ -533,6 +547,7 @@ export class TriangleGrid {
             const c = (zz * dims[1] + yy) * dims[0] + xx;
             for (let k = off[c]; k < off[c + 1]; k++) {
               const t = list[k]; if (stamp[t] === tick) continue; stamp[t] = tick;
+              if (accept && !accept(t)) continue;
               const d = pointTriangle(x, y, z, v, I[t * 3] * S, I[t * 3 + 1] * S, I[t * 3 + 2] * S);
               if (d < best) { best = d; if (track) this.hit = t; }
             }
@@ -574,11 +589,12 @@ export function shadingSize(a, b, { angle = 2, gridA } = {}) {
   for (const [edge, area] of sizes) { acc += area; if (acc > total * 0.002) return edge; }
   return 0;
 }
-function barycentric(p, v, [a, b, c]) {
+function barycentric(p, v, [a, b, c], clamp = true) {
   const v0 = [0, 1, 2].map((k) => v[b + k] - v[a + k]), v1 = [0, 1, 2].map((k) => v[c + k] - v[a + k]), v2 = [0, 1, 2].map((k) => p[k] - v[a + k]);
   const d00 = v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2], d01 = v0[0] * v1[0] + v0[1] * v1[1] + v0[2] * v1[2], d11 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2];
   const d20 = v2[0] * v0[0] + v2[1] * v0[1] + v2[2] * v0[2], d21 = v2[0] * v1[0] + v2[1] * v1[1] + v2[2] * v1[2], den = d00 * d11 - d01 * d01;
   if (Math.abs(den) < 1e-30) return [1, 0, 0];
+  if (!clamp) { const y = (d11 * d20 - d01 * d21) / den, z = (d00 * d21 - d01 * d20) / den; return [1 - y - z, y, z]; }
   const y = Math.min(1, Math.max(0, (d11 * d20 - d01 * d21) / den)), z = Math.min(1 - y, Math.max(0, (d00 * d21 - d01 * d20) / den));
   return [1 - y - z, y, z];
 }

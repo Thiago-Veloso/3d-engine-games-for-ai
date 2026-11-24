@@ -80,7 +80,7 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] The inspection zoom does not bias texture mips: textures look slightly sharper zoomed than in play.
 
 ### 4.1e Left open after 4.1d
-- [ ] Simplest LOD levels show small wrong-texture patches on leg ends.
+- [x] Simplest LOD levels show small wrong-texture patches on leg ends. (relaxed levels chose each triangle's uv chart by the charts its corners touched and charts were split by `uv2` only: a face whose corners sat on a collapsed bevel took the bevel's chart and stretched it, or the atlas's neighbours, over the whole face; now charts are continuous in every uv set, each triangle takes the chart under most of its area, outside corners continue from the chart's nearest point: chair at 778 tris 12% to 1% of area on wrong texels, 428: 13% to 1.6%, 274: 15% to 3.6%; `out/lab/chair/4.1e/legend-*.png`)
 - [ ] Inspection zoom does not adjust texture mip selection.
 - [ ] Contact shadows leave a small dark fringe at a foot.
 
