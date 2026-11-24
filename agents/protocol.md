@@ -12,6 +12,8 @@ The most common way an AI-made game fails is building the wrong thing well: the 
 
 Each brief is either a **direction test** or **production**. A direction test is fast and honest rather than polished, and goes straight to the person with no gate: its purpose is to find out early. Production goes to the quality the bible promises.
 
+Work in small parts the person can see one at a time. A big ask is a sequence of small deliveries, each finished, reviewed and shown before the next begins (for a day cycle: the sun moving across the sky, then dusk, then night, then the lights of the house at night). Doing many things at once is how work gets slow and how flaws slip through unseen; one part at a time is how each part gets the attention it deserves and how the person steers while it is still cheap. This holds for engine work as much as for games.
+
 ## Quality
 
 Quality is the top value of every game made here. Each game is faithful to its own style: a cartoon game wins through charm, color and fun; a realistic one through believability, nuance and relief. The player feels details before noticing them, so that is where the work goes. Reuse code and rules freely, never the look: different things deserve their own character, repeated things their own variety, and if the player would notice sameness it is wrong.
