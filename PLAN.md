@@ -41,7 +41,7 @@ Status: [ ] todo, [~] doing, [x] done.
 ### 4.1 Cleanup
 - [x] Remove automated tests (playtests, golden mode, `motor play`).
 - [x] Remove the lake2 test game.
-- [~] Remove every code comment; move the knowledge into `docs/`; rules updated.
+- [x] Remove every code comment; move the knowledge into `docs/`; rules updated (905c9e8..6c79599). Found: the full sandbox `shot` times out (before and after); `motor --help` exits 1.
 
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).
