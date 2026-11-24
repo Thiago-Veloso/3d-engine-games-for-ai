@@ -6,7 +6,8 @@ import { warn } from '../core/validate.js';
 const HALTON = Array.from({ length: 8 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
 export const AA_MODES = ['msaa', 'taa', 'none'];
-export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false };
+export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
+export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance'];
 const AO_DEFAULTS = { intensity: 1, radius: 1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.02 };
 
 export const screen = {
@@ -36,6 +37,10 @@ export const screen = {
     }
     if (opts.taa) f.taa = { ...f.taa, ...opts.taa };
     if (opts.textures) f.textures = { ...(f.textures || {}), ...opts.textures };
+    if (opts.shadows) {
+      for (const k of Object.keys(opts.shadows)) if (!SHADOW_KEYS.includes(k)) warn(`rendering.shadows: unknown key "${k}" (use ${SHADOW_KEYS.join(', ')})`);
+      f.shadows = { ...f.shadows, ...opts.shadows };
+    }
     const defs = { ao: AO_DEFAULTS, ssr: SSR_DEFAULTS, contactShadows: CONTACT_DEFAULTS };
     for (const k of ['ao', 'ssr', 'contactShadows']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...defs[k], ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
     this.size = [0, 0];
@@ -43,6 +48,10 @@ export const screen = {
     return f;
   },
   mainSamples() { return this.features.antialias === 'msaa' ? this.q.msaa : 1; },
+  shadowFilter() {
+    const o = { ...(this.q.shadowFilter || { samples: 12, blockers: 8 }), ...this.features.shadows };
+    return { samples: Math.max(1, Math.round(o.samples)), blockers: Math.max(0, Math.round(o.blockers)), softness: Math.max(0, o.softness), minRadius: Math.max(0, o.minRadius), split: Math.min(1, Math.max(0, o.split)), distance: o.distance > 0 ? o.distance : 0 };
+  },
 
   screenState(env, viewProjNJ, camPos) {
     const F = this.features, Q = this.q, raw = this.debugRaw?.(), prev = this.screen || {};

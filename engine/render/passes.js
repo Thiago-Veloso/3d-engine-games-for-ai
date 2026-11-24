@@ -12,7 +12,7 @@ function screenRect(vp, p, r) {
   const e = (r / (w - r)) * Math.max(Math.abs(vp[0]), Math.abs(vp[5]));
   return [x - e, y - e, x + e, y + e];
 }
-const CASCADE_REACH = 400, SPLIT_LOG = 0.92;
+const CASCADE_REACH = 400, CASCADE_SLACK = 0.1;
 const overlaps = (a, b) => !a || !b || (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]);
 
 export const passes = {
@@ -51,7 +51,8 @@ export const passes = {
       cascades.list.forEach((c, i) => {
         const every = this.q.shadowInterval?.[i] || 1, old = cache[i];
         const turned = old && old.dir[0] * dir[0] + old.dir[1] * dir[1] + old.dir[2] * dir[2] < 0.99996;
-        const due = lit && shadowOn && (!old || turned || (this.frameNo + i) % every === 0);
+        const moved = old && (old.r !== c.r || Math.abs(old.cx - c.cx) > old.slack || Math.abs(old.cy - c.cy) > old.slack || Math.abs(old.cz - c.cz) > old.slack);
+        const due = lit && shadowOn && (!old || turned || moved || (this.frameNo + i) % every === 0);
         if (due) { cache[i] = { ...c, dir: dir.slice() }; jobs.push({ layer: li * nC + i, cascade: i, viewProj: c.viewProj }); }
         else if (old) cascades.list[i] = old;
       });
@@ -370,10 +371,10 @@ export const passes = {
   },
 
   computeCascades(camera, fwd, fov, aspect, near, sunDir) {
-    const n = this.q.cascades, far = this.q.shadowDistance, size = this.q.shadowSize;
+    const sf = this.shadowFilter(), n = this.q.cascades, far = sf.distance || this.q.shadowDistance, size = this.q.shadowSize, lambda = sf.split;
     const splits = [];
     const nr = Math.max(near, 0.5);
-    for (let i = 1; i <= n; i++) { const t = i / n; splits.push(SPLIT_LOG * nr * Math.pow(far / nr, t) + (1 - SPLIT_LOG) * (nr + (far - nr) * t)); }
+    for (let i = 1; i <= n; i++) { const t = i / n; splits.push(lambda * nr * Math.pow(far / nr, t) + (1 - lambda) * (nr + (far - nr) * t)); }
     const up = Math.abs(sunDir[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
     const lightView = m4.lookAt(sunDir, [0, 0, 0], up);
     const O = this.origin, RO = [lightView[0] * O[0] + lightView[4] * O[1] + lightView[8] * O[2], lightView[1] * O[0] + lightView[5] * O[1] + lightView[9] * O[2]];
@@ -390,12 +391,14 @@ export const passes = {
       const center = corners.reduce((a, c) => v3.add(a, c), [0, 0, 0]).map((x) => x / 8);
       let r = 0; for (const c of corners) r = Math.max(r, v3.dist(c, center));
       r = Math.ceil(r * 16) / 16;
+      const slack = (this.q.shadowInterval?.[i] || 1) > 1 ? r * CASCADE_SLACK : 0, need = r;
+      r += slack;
       const lc = m4.point(lightView, center);
       const texel = (2 * r) / size;
       const ox = RO[0] % texel, oy = RO[1] % texel;
       const sx = Math.floor((lc[0] + ox) / texel) * texel - ox, sy = Math.floor((lc[1] + oy) / texel) * texel - oy;
       const proj = m4.ortho(sx - r, sx + r, sy - r, sy + r, -lc[2] - r - CASCADE_REACH, -lc[2] + r);
-      list.push({ viewProj: m4.mul(proj, lightView), split: df, texel });
+      list.push({ viewProj: m4.mul(proj, lightView), split: df, texel, r: need, cx: lc[0], cy: lc[1], cz: lc[2], slack });
       prev = df;
     }
     return { list, splits };
@@ -443,6 +446,8 @@ export const passes = {
     if (opts.dirs !== false && this.dirFrame) f.set(this.dirFrame, 240);
     else f.set([0, 0.99995, 0.99998, 0], 240);
     if (fog.color) f.set([...(typeof fog.color === 'string' ? linearColor(fog.color) : fog.color), 1], 420);
+    const sf = this.shadowFilter();
+    f.set(this.skip.has('shadowFilter') ? [1, 0, 0, 0] : [sf.samples, sf.blockers, 2 * Math.tan(sf.softness * Math.PI / 360), sf.minRadius], 424);
     return f;
   },
 };

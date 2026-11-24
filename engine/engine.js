@@ -104,6 +104,7 @@ export class Engine {
     if (p.get('aa')) fx.antialias = p.get('aa');
     for (const k of ['ao', 'ssr']) if (p.get(k)) fx[k] = p.get(k) !== '0';
     if (p.get('contact')) fx.contactShadows = p.get('contact') !== '0';
+    if (p.get('shadows')) { const [samples, blockers, softness] = p.get('shadows').split(',').map(Number); fx.shadows = { samples, ...(blockers >= 0 ? { blockers } : {}), ...(softness >= 0 ? { softness } : {}) }; }
     if (Object.keys(fx).length) this.renderer.setFeatures(fx);
     if (p.get('debug')) this.renderer.setDebugView(p.get('debug'));
     if (p.get('fly') === '1') this.player.mode = 'fly';
