@@ -42,7 +42,7 @@ Two layers only: you, and the agents you start. Agents never start agents. Run o
 
 | Role | Does | Usual gate |
 |---|---|---|
-| `asset-artist` | Objects and their surfaces together: geometry, parts, colliders, variants, texture recipes, materials; characters with the animator until skeletal animation exists | art-director |
+| `asset-artist` | Objects and their surfaces together: geometry, parts, colliders, variants, texture recipes, materials; skinned characters and creatures, animated by the animator | art-director |
 | `technical-artist` | Custom material shaders, VFX and particles, post effects | art-director |
 | `lighting-artist` | Environment, local lights, interiors, exposure and grading | art-director |
 | `animator` | Everything that moves, keyed or procedural | art-director; game-design-director when the motion is play |
