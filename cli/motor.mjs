@@ -28,6 +28,8 @@ const HELP = `motor <command> [options]
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
        [--paused]                          Deterministic picture: no game time passes (same scene, same pixels); for goldens
        [--debug normals|uv|wire|overdraw|lod|cascades]  Debug view
+       [--frames 8 --step 0.125 --cols 4]  Filmstrip: frames over game time in one image (animation checks)
+  --query 'k=v&k2=v2'                      Any page command: extra URL parameters for the game (read with location.search)
   diff <a.png> <b.png> [--out d.png]       Compare two images: score (mean difference, % of range), psnr, changed pixels,
        [--max 0.05] [--tolerance 4]        and a diff image (changes in red). Exit code 1 when score > --max.
   diff <golden.png> --game <g> [shot options]  Render a --paused shot of the game and compare it with the golden
@@ -74,7 +76,9 @@ const commands = {
       if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
       if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
       await page.evaluate('window.engine.idle(6)');
-      const png = await page.evaluate('window.engine.screenshot()');
+      // --frames N: a filmstrip over game time (--step s between frames) instead of one picture
+      const png = args.frames ? await page.evaluate(`window.engine.filmstrip(${JSON.stringify({ frames: Number(args.frames), step: Number(args.step || 0.2), cols: Number(args.cols || Math.min(4, Number(args.frames))), title: game + ' every ' + (args.step || 0.2) + ' s' })})`, { timeout: 600000 })
+        : await page.evaluate('window.engine.screenshot()');
       fs.writeFileSync(out, Buffer.from(png.split(',')[1], 'base64'));
       console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...summary(await page.evaluate('window.engine.info()')), loadInfo: info.loadMs + ' ms' }, null, 2));
     });
@@ -230,6 +234,7 @@ function gameUrl(game, { paused = false } = {}) {
   if (args.look) q.set('look', args.look);
   if (args.time) q.set('time', args.time);
   if (args.size) q.set('size', args.size);
+  if (typeof args.query === 'string') for (const [k, v] of new URLSearchParams(args.query)) q.set(k, v); // the game's own URL options
   return '/?' + q;
 }
 function summary(i) { const { env, ...rest } = i; return { ...rest, time: env?.time }; }
