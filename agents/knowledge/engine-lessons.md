@@ -6,7 +6,7 @@ Things learned while making games with this engine that help any game. Newest fi
 - In zsh an unquoted `$args` is not split, so CLI flags like `--cam`/`--look` passed that way are silently ignored and every shot is the start view: pass flags directly.
 - When several sessions share the repo, commit with explicit paths (git add <paths>) and check `git diff --cached --name-only` first: files staged by another session get swept into your commit otherwise.
 - Player ground detection must use the whole player footprint, not its center; otherwise steps narrower than the player (0.30 m tread vs 0.35 m radius) block the climb (the built-in player does this; custom controllers should too).
-- Wooden boards from boxes: give each piece UVs along its longest axis pointing at one plank of a planks texture recipe, so every box reads as a single board with its own tone; no new recipe needed.
+- Wooden boards from boxes: give each piece UVs along its longest axis pointing at one plank of the game's planks texture recipe, so every box reads as a single board with its own tone; no extra recipe needed.
 - Never scale trees, rocks or props by `scene.density`: the layout changed with the quality level and a tree appeared inside the camera at ultra. Only grass-like decoration may scale.
 - Very low sun (time after about 17.5 with default maxElevation) puts hilly foregrounds fully in shadow; check the player start view at the chosen time.
 - Foliage keeps its normals on both sides (translucent materials do not flip back faces); otherwise back-facing leaves and grass render black.

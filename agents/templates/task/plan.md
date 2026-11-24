@@ -1,11 +1,10 @@
 # Plan: {{title}}
 
-Briefs for specialists, in order. Format: agents/protocol.md.
+Briefs for agents, in order. Shape: agents/protocol.md.
 
 ## B1 <role>: <short title>
 Goal:
 Scope:
 Inputs:
 Acceptance:
-Verify:
 Notes:

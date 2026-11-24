@@ -1,27 +1,33 @@
 # <Game name>: bible
 
-Every agent follows this file. The Director keeps it current with the person.
+Every agent follows this file. Each section has an owner who keeps it true; others propose changes through the Director.
 
-## Vision
-One sentence: what the player experiences.
+## Vision (Director, with the person)
+One sentence: what the player experiences. The one image that represents the game.
 
-## Pillars
-2 or 3 words every decision is checked against.
+## Pillars (Director, with the person)
+Two or three words every decision is checked against.
 
-## Player and camera
-First person / third person / top-down. Movement, scale of the world.
+## Game design (game design director)
+Genre and format, core loop, player and camera, controls, rules and tuning, progression, interface flow.
 
-## Art direction
-Style (realistic, stylized), time of day, mood, palette (dominant, secondary, accent), references.
+## Narrative (narrative director)
+Premise, world, characters, tone and voice. How much story the game wants, possibly very little.
 
-## World
-Setting, era, what exists, landmarks.
+## Art direction (art director)
+Style (cartoon, stylized, realistic), palette (dominant, secondary, accent), level of detail, time of day and mood, references.
 
-## Rules for assets
-Scale (meters, 1.8 m player), level of detail, naming, materials to reuse.
+## Audio direction (audio director)
+Sonic identity, ambience, feedback sounds, mix priorities, where silence is used.
+
+## Level design (level design director)
+Shape and scale of the world, main paths, landmarks, the player's start, rhythm of spaces.
+
+## Building blocks
+Reusable modules of this game (systems, components, ui, texture recipes, asset builders) with one line each, so later work reuses code while keeping the look varied.
 
 ## Budget
-Target: 60 fps at medium on a laptop GPU (GPU under 12 ms). Triangles, draws and instance limits if tighter than docs/scene.md.
+Target: 60 fps at medium on a laptop GPU (GPU under 12 ms) in every browser. Tighter limits if this game needs them (agents/knowledge/performance.md).
 
 ## Out of scope
 What we are explicitly not doing now.

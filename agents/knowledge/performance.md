@@ -1,10 +1,12 @@
-# Performance: always on
+# Performance: fast because nothing is wasted
 
-Every agent keeps the game fast while making it, never by making it uglier: optimize what the eye cannot see (distance, occlusion, sub-pixel detail, redundant work), not what it can. Cutting a visible feature is the last resort and needs the Director's yes.
+For every agent. Performance is part of done, never a later phase, and it never costs beauty: a game here is fast because it does no work the player cannot see, not because what they see got worse. Cutting a visible feature is the last resort and needs the Director's yes.
 
-Every agent keeps the game fast while making it. Performance is part of "done", not a later phase. Measure, do not guess: `node cli/motor.mjs profile --game <g>` shows the total frame cost, how many milliseconds each feature takes (shadows, reflection, water, foliage, grass, bloom), the materials with the most triangles, the load time, and whether the budget holds.
+## Measure, do not guess
 
-## Budgets (default; the bible may set tighter ones)
+`node cli/motor.mjs profile --game <g> --q medium` gives the frame cost, the cost of each feature, the materials with most triangles, the load time and the budget check (`docs/tools.md`). Measure before and after your change and report what moved. A change that adds more than 1 ms of GPU says why it is worth it.
+
+## Budgets (defaults; the bible may set tighter ones)
 
 | Target | Medium quality, laptop GPU (M1 class) |
 |---|---|
@@ -14,40 +16,27 @@ Every agent keeps the game fast while making it. Performance is part of "done", 
 | Load (first visit / cached) | under 20 s / under 5 s |
 | One asset build | under 200 ms if placed many times |
 
-Report the numbers that changed with every deliverable (`Numbers:` in the report). A change that adds more than 1 ms GPU must say why it is worth it.
+## Where the cost comes from
 
-## How the frame cost is made here
-- **Fragment cost** dominates: pixels × overdraw × shader work. Alpha-tested foliage is the usual culprit (many overlapping cards, each pixel shaded several times). Fewer, larger cards beat many small ones.
-- **Shadows** render the scene again once per cascade. Things that do not need to cast (grass, small pebbles, decals) set `castShadow: false`.
-- **Reflections** render the scene again for water at a lower resolution. Small props can set `reflect: false`.
-- **Draw calls** come from (mesh, material, 24 m cell) groups. Fewer materials and fewer distinct meshes mean fewer draws.
-- **Triangles** matter less than pixels on modern GPUs, until millions: keep far and repeated things simple.
+- **Pixels**: shaded pixels times overdraw times shader work. Overlapping alpha-tested cards (foliage) are the usual suspect.
+- **Extra passes**: shadows render the scene again per cascade, water reflection once more. What does not show in them stays out of them (`castShadow: false`, `reflect: false`).
+- **Draw calls**: one per mesh, material and 24 m cell. Fewer distinct materials and meshes, more instancing.
+- **Triangles** matter less than pixels until the millions; far and repeated things stay simple.
+- **CPU**: allocations every frame, work on what did not change, searching everything to find what is near.
+- **Load**: every distinct texture recipe and param set is generated once (then cached), and every sound recipe is rendered once.
 
-## Techniques to reach for (in this order)
-1. **Do less work for things far away**: `maxDistance` fade on small things; simpler variants for far scatter; denser detail only near paths and focal points.
-2. **Instancing** for anything repeated (`scene.instances`), with 3 to 5 variants instead of hundreds of unique meshes.
-3. **Share materials**: identical specs are shared automatically; reuse specs across assets.
-4. **Merge static small parts** of one asset into as few parts as materials allow.
-5. **Cut overdraw**: fewer leaf cards, tighter alpha shapes, `alphaTest` near 0.5, no huge transparent surfaces.
-6. **Shadow casters**: only what reads in the shadow.
-7. **Texture sizes**: `textureSize` 512 for small or far things; procedural textures cost load time (cached after the first visit).
-8. **CPU side**: no per-frame allocations in systems (reuse arrays and objects), work only on what changed, spatial grids for "what is near me" queries, events instead of polling, `dt`-based logic.
-9. **Load time**: fewer distinct texture recipes and params; reuse the same `kit.tex(...)` specs.
+## How to think about cuts
 
-What the engine already does for you (automatic):
-- Frustum culling per 24 m cell; terrain occlusion (cells hidden behind hills are skipped); tiny-object culling (meshes under about 1.5 px).
-- Automatic LOD for every mesh over 300 triangles: solid meshes simplified by vertex clustering, leaf/grass cards thinned and enlarged; shadows and reflections switch to simpler levels sooner. Turn off per material with `lod: false`.
-- Terrain shading skips layers with no weight; far shadow cascades refresh every few frames; persistent texture cache.
-- Optional dynamic resolution (`environment({ dynamicResolution: true, targetFps: 60 })`) for games that prefer smoothness over sharpness.
+The best cut is invisible work: distance (`maxDistance` fades, simpler far variants, detail concentrated near paths and focal points), occlusion, things too small to see, work repeated when nothing changed. Next comes sharing: instancing (`scene.instances`) with a few variants, shared material specs, static parts merged per material. Simplifying what is barely seen comes after that, and lowering quality settings last. Variety and speed are not enemies: variants made from params and seeds cost little when they share materials and instancing.
 
-Next engine techniques (engine-developer, `docs/roadmap.md`): impostors for far trees, GPU-driven culling, texture compression (BC7), clustered lights, half-resolution effects, temporal upsampling.
+## What the engine already does
+
+Culling per cell, terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (off per material with `lod: false`), cached shadow cascades, a persistent texture cache, optional dynamic resolution (`environment({ dynamicResolution: true, targetFps: 60 })`). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
 
 ## Every browser
 
-The game must run well in Chrome, Edge, Safari and Firefox. Safari's WebGPU has a higher cost per draw call and per shader compile: keep draws low (shared materials, instancing) and never create materials or pipelines mid-game. Check with `?bench=1` in each browser (docs/tools.md).
+Chrome, Edge, Safari and Firefox must all run the game well. Safari pays more per draw call and per shader compile: keep draws low and never create materials or pipelines mid-game. Check with `?bench=1` in each browser (`docs/tools.md`).
 
-## Who watches what
-- **Every specialist**: measures before and after its change (`profile`), reports the numbers, keeps within budget.
-- **Reviewer**: fails a deliverable that breaks the budget without a reason.
-- **Optimizer** (role): called by the Director when the profile shows a problem or before a milestone; finds the biggest cost and removes it without visible loss.
-- **Director**: checks the profile summary at every checkpoint and keeps budgets in the bible.
+## Who watches
+
+Every agent measures its own change. The reviewer fails work that breaks the budget without a reason. The optimizer is called when the profile shows a problem or before a milestone. The Director reads the profile summary at every checkpoint and keeps the budgets in the bible.

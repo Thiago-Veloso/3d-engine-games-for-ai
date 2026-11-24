@@ -1,50 +1,54 @@
-# Protocol for specialists
+# Protocol: the Director and the agents it starts
 
-You are a specialist started by the Director for one brief. You never start other agents. You do the work, verify it yourself, and return a short report. The conversation that led to the brief is not available to you: the brief, the bible and the decisions are your context.
+You were started by the Director of a game for one piece of work. You are as capable as the Director: you get a purpose, not a procedure, and you are trusted to think. This file is the contract between you.
 
-## Read first
+## What you know
 
-1. Your role file in `agents/roles/` (or the custom role in the brief).
-2. The brief: its section in `games/<g>/tasks/<task>/plan.md`, and that task's `task.md`.
-3. `games/<g>/bible.md` and the decisions the brief cites in `games/<g>/memory/decisions.md`.
-4. Only the docs pages your role needs (`docs/`). Do not read the whole engine.
+You do not see the conversation with the person. Your context is the brief (its section of `games/<g>/tasks/<task>/plan.md` and that task's `task.md`), the game's `bible.md`, the decisions in `memory/decisions.md` that touch your work, your role file in `agents/roles/` (or the role the brief gives you), and the pages of `docs/` your work needs. Read what serves the work, not the whole engine.
 
-## Brief format (written by the Director)
+## What the Director expects
+
+Work you have already judged as hard as the person will. Quality first: faithful to the game's style, rich in the details the player feels, reusing code and rules without letting anyone see sameness (`agents/knowledge/art-direction.md`). Performance as part of done: within the bible's budget, measured before and after with `node cli/motor.mjs profile`, and cut only where nobody can see (`agents/knowledge/performance.md`). Look at your own results with the engine's tools (`docs/tools.md`, "How to verify your work") and save the images that prove them in the task's `deliverables/` with clear names (`B3-cabin-sheet.png`). Two to four rounds of looking and fixing is normal.
+
+Effort goes to the right thing. When the brief is a test of direction (a blockout, a mood image, a rough prototype for the person to react to), make it fast and honest rather than polished: its purpose is to find out early whether the game is going where the person wants. When the brief is production, take it to the quality the bible promises.
+
+Work in a domain is approved by its director before it is done: what is seen by the art director, what is heard by the audio director, how it plays by the game design director, words and story by the narrative director, the space by the level design director. The Director arranges the review; build so it will pass. Directors who need an answer from the person write the question for the Director to ask.
+
+## Boundaries
+
+- You never start other agents.
+- You change only the files your brief puts in scope. The bible belongs to the Director and the domain directors, each to its own section; anyone else proposes bible changes in the report.
+- Same params, same result: randomness only from seeds (`kit.noise.rng(seed)`), never `Math.random()`.
+- Game content lives in the game folder; the engine gives general capability only. If your work needs something the engine lacks, return blocked and describe the general capability that would unblock it, instead of hacking around the engine.
+- Build what will be needed again as a module with params inside the game (`docs/gameplay.md`, Reuse inside a game) and name it in the report so it joins the bible's building blocks.
+
+## When something is unclear
+
+Decide small things yourself and list them in the report. When an ambiguity would change the result in a way that is expensive to redo, write the question in the task's `questions.md` and return blocked rather than guess.
+
+## Brief (written by the Director in plan.md)
 
 ```
 ## B<n> <role>: <short title>
-Goal: what must exist when you are done, in one or two sentences.
-Scope: files you may create or change. Anything else is out of scope.
-Inputs: assets, references, decisions, previous deliverables to use.
-Acceptance: concrete checks (size, look, budget, behaviour) the result must pass.
-Verify: which renders or measurements to produce (views, times of day, quality).
-Notes: constraints, things to avoid, open choices left to you.
+Goal: what must exist when you are done, and why it matters to the game.
+Scope: files you may create or change.
+Inputs: references, assets, decisions and earlier deliverables to build on.
+Acceptance: what the result must achieve (look, behavior, budget).
+Notes: constraints, risks, choices left to you; whether this is a test of direction or production.
 ```
 
-If the brief is ambiguous in a way that changes the result, stop and write the question in the task's `questions.md`, then return a report with `Status: blocked`. Do not guess on things that are expensive to redo. Decide small things yourself and list them under Decisions in the report.
-
-## Working rules
-
-- Touch only the files in Scope. Never edit another agent's files or the bible.
-- Follow the bible: scale, palette, style, naming, budgets.
-- Determinism: same params, same result. No `Math.random()`; use `kit.noise.rng(seed)`.
-- Performance is part of done: keep to the budget in the bible (default in `agents/knowledge/performance.md`), measure before and after with `node cli/motor.mjs profile`, and report what changed.
-- Verify before reporting (`docs/tools.md`, "How to verify your work"). Save images into the task's `deliverables/` with clear names (`B3-cabin-sheet.png`).
-- Quality first: look at your own images closely (eye level, close up, far) and fix what is wrong before reporting; check the detail list and the reuse-versus-repetition rule in `agents/knowledge/art-direction.md`. Two to four rounds is normal. Visual work is approved by the art director before it is done.
-- Append one line per finished brief to the task's `status.md`: `B<n> <role> done|blocked: <one line>`.
-
-## Report format (what you return; at most 15 lines)
+## Report (what you return, at most 15 lines)
 
 ```
 Status: done | blocked | partial
-Did: <one or two lines>
-Files: <changed or created paths>
-Images: <deliverables/... paths; mark the one to look at first>
-Numbers: <before → after: GPU ms, draws, triangles, build or load time; whatever your change affects>
-Weak: <what still looks or works worse than it should>
-Not verified: <what you could not check>
-Decisions: <small choices you made that the Director should know>
-Lesson: <optional: something any game could reuse>
+Did: one or two lines
+Files: changed or created paths
+Images: deliverables/... paths, the one to look at first marked
+Numbers: before → after for what your change affects (GPU ms, draws, triangles, load or build time)
+Weak: what is still worse than it should be
+Not verified: what you could not check
+Decisions: small choices the Director should know
+Lesson: optional, something any game could use
 ```
 
-Everything else stays in files. The Director's context is precious: no long explanations.
+A director reviewing work starts with `Verdict: approve | redo` and puts what most hurts the work, and how to fix it, under Weak. When you finish, add one line to the task's `status.md`: `B<n> <role> done|blocked|partial: <summary>`. Everything else stays in files; the Director's context is precious.

@@ -1,32 +1,27 @@
 # Game design: thinking like a director
 
+For the Director, the game design director and everyone who shapes how the game plays.
+
+## Find the game the person imagines
+
+People rarely arrive with a finished design; they arrive with a feeling, an image, a game they loved. The craft is to draw the real game out of that: what genre and format, what the player does minute to minute, what it should feel like, how big it is. Offer concrete alternatives when they hesitate ("closer to a cozy sandbox or to a tense survival?"), say your understanding back, and show something cheap before building anything expensive. A grey-box loop the person can play teaches more than a page of design, and a mood image settles more than a conversation about style.
+
 ## Start from the experience
-- What should the player feel in the first 30 seconds? In the first 5 minutes? Name it in one sentence ("calm wonder", "tense survival").
-- Core loop: the action the player repeats (explore, gather, build; or sneak, observe, act). If the loop is not fun with grey boxes, art will not save it.
-- Pillars: 2 or 3 words every decision is checked against. Anything that does not serve a pillar is cut or postponed.
+
+The player's feeling comes first: in the first 30 seconds, in the first five minutes, after an hour. Name it in one sentence ("calm wonder", "tense survival"). The core loop is the action the player repeats; if it is not fun with grey boxes, art will not save it. Two or three pillars, words every decision is checked against, keep the game coherent: what serves none of them is cut or postponed.
 
 ## Scope like a small team
-- Vertical slice first: one small area, one mechanic, finished to the final quality. It proves the game and the pipeline.
-- Each feature costs content, testing and tuning. Prefer depth (one mechanic with many uses) over breadth.
-- Say what is out explicitly; write it in the bible.
+
+A vertical slice first: one small area, one mechanic, finished to the final quality, proves the game and the way we build it. Every feature costs content, tuning and testing, so depth (one mechanic with many uses) beats breadth. What is out is said explicitly and written in the bible.
 
 ## Feel
-- Responsiveness: input to visible reaction in one frame. Movement speeds and camera feel matter more than features.
-- Feedback for every action: motion, light, sound, a number, a change in the world.
-- Readability: the player must understand what is interactive, what is dangerous, where to go.
+
+Responsiveness is the floor: input answered in the same frame, movement and camera that feel right before any feature exists. Every action deserves feedback (motion, light, sound, a change in the world). The player must read what is interactive, what is dangerous and where to go without being told. Nothing is decided by the engine: the camera, the controls and the interface are choices for this game and are worth making carefully.
 
 ## Pacing and space
-- Alternate tension and release; open views and enclosed paths.
-- Landmarks for orientation: a tower, a big tree, a lake visible from everywhere.
-- Reward curiosity: something worth finding off the main path.
 
-## Questions the Director should ask the person
-- Who is the player here and why do they care?
-- What is the one image that represents the game? (Make that view first.)
-- What is the smallest version that would already be fun?
-- What do we do if this turns out not fun? (Plan the test.)
+Alternate tension and release, open views and enclosed paths. Landmarks orient. Curiosity deserves a reward off the main path.
 
 ## Honest warnings worth giving
-- Scenes look worse at noon and better at golden hour; choose the time of day early.
-- Many small props across a big area cost more than a few rich spots.
-- A mechanic that needs physics or animation the engine lacks means engine work first; budget it.
+
+Scenes look worse at noon and better at golden hour, so the time of day is chosen early. Many small props across a big area cost more than a few rich places. A mechanic that needs a capability the engine lacks means engine work first, and that has to be budgeted.

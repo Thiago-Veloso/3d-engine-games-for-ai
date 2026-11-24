@@ -21,7 +21,7 @@ Read this first if you are the session that owns the engine (not a game Director
 - Agents understand their **role, purpose and values** and judge for themselves. No step-by-step procedures or checklists (they become chaos and limit the agent). A role file says who the agent is, what it is for, what good looks like and how to judge its own work.
 - **Quality is the top value:** fidelity to the game's style (cartoon = charm, color, fun; realistic = believability, nuance, relief), attention to the details the player feels, and "reuse code and rules, never let the eye find sameness" (in the deleted test game a barrel looked bad because one texture was reused on many things).
 - **Domain directors** (idea to design): under the main Director, quality owners per domain who talk to each other: art (exists), audio, game design, narrative, level design, maybe more. Tools like Claude Code allow only two layers (agents cannot start agents), so domain directors are specialists the main Director consults; they approve work in their domain and share decisions through the game's files (bible, decisions.md).
-- Done in this style: `agents/knowledge/art-direction.md`, `agents/roles/art-director.md`. Still step-by-step and to rewrite: every other file in `agents/roles/`, `agents/protocol.md`, `AGENTS.md` (Director guide), `agents/knowledge/performance.md`.
+- **Rewritten in this style on 2026-11-23:** the whole agent layer (`AGENTS.md`, `CLAUDE.md`, `agents/protocol.md`, every role, `agents/knowledge/performance.md` and `game-design.md`, templates, `.claude/agents/` adapters). It also carries Thiago's rule that the Director and the domain directors first understand what the person imagines (questions, confirmed understanding) and validate cheaply (blockout, mood image, small playable test) before large work, asking by default and deciding only when the person delegates. Domain directors: `art-director`, `audio-director`, `game-design-director` (also scaffolds new games), `narrative-director` (writes the text), `level-design-director` (designs and builds the layout; replaces level-designer). Specialists: `modeler`, `texture-artist`, `lighting-artist`, `animator`, `sound-designer` (new: the engine ships no sounds), `gameplay-programmer`, `engine-developer`, `researcher`, `reviewer`, `optimizer`.
 
 ## 3. Engine audit (removal approved by Thiago and done on 2026-11-23)
 
@@ -55,7 +55,7 @@ Read this first if you are the session that owns the engine (not a game Director
 
 - Git: everything is committed. Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - **Engine slimmed to general tools (2026-11-23, see section 3):** the animation tool (`engine/animation/animation.js`, `scene.animate`) and the benchmark diagnosis (`?bench=diag`) were committed with it; the public server mode now serves any game code module (`games/<g>/**/*.js` except tasks, memory and playtests) and media. Debug API change: `interaction()`, `interact()` and `simulate({ interact })` were removed with the interaction helper.
-- Next for the agents: `agents/` files still describe the old engine in places and are being rewritten in the role-and-purpose style (section 2).
+- Agents: the agent layer was rewritten in the role-and-purpose style (section 2).
 - Games: only `games/sandbox` (engine test scene: materials, the game's own texture recipes and tree, lights, animation, particles from explicit fields, custom shaders, walk rig, audio from its own recipes; `playtests/smoke.json` passes). Sandbox at medium: about 6.4 ms GPU, 62 draws, 99 k triangles. Test games (lakeside, homestead) were deleted with their tasks and memory.
 - Servers: the public ngrok link and the public server are down. A full dev server may still be running on port 8124 (`node cli/motor.mjs serve --port 8124`); restart it if needed.
 - Sessions: all Director sessions were deleted. No agents are running.
@@ -65,4 +65,4 @@ Read this first if you are the session that owns the engine (not a game Director
 
 1. Read this file, then `docs/README.md` and `docs/roadmap.md`.
 2. Tell Thiago in a few lines where things stand and ask the open questions in section 4 that are still open.
-3. With his yes: rewrite the agent files in the role-and-purpose style, then build in the agreed order, one item at a time, measuring with `profile` and the benchmark, and keeping this file current.
+3. With his yes, build in the agreed order, one item at a time, measuring with `profile` and the benchmark, and keeping this file current.

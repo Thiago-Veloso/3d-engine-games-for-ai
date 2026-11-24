@@ -2,7 +2,7 @@
 
 A browser game engine with zero dependencies (WebGPU), built to be operated by LLM agents, and the agents that operate it.
 
-You talk to your own coding agent (Claude Code, Codex or another) in this folder. It reads `AGENTS.md` and becomes the **Director** of your game: it discusses the game with you, splits the work into tasks and delegates each piece to specialist agents (modeler, texture artist, lighting artist, level designer, gameplay programmer, animator, engine developer, researcher, reviewer). The agents run on your own plan and tokens. Everything they make is code and text in this repository.
+You talk to your own coding agent (Claude Code, Codex or another) in this folder. It reads `AGENTS.md` and becomes the **Director** of your game: it discusses the game with you, splits the work into tasks and delegates each piece to its agents: domain directors who own quality in their area (art, audio, game design, narrative, level design) and specialists who build and check (modeler, texture artist, lighting artist, animator, sound designer, gameplay programmer, engine developer, researcher, reviewer, optimizer). The agents run on your own plan and tokens. Everything they make is code and text in this repository.
 
 ## Quick start
 
@@ -20,7 +20,7 @@ Then open your agent in this folder and say what you want to make.
 | Path | What |
 |---|---|
 | `AGENTS.md` | The Director's guide (Claude Code reads it through `CLAUDE.md`) |
-| `agents/` | Specialist roles, the brief/report protocol, knowledge, templates |
+| `agents/` | Agent roles (domain directors and specialists), the brief/report protocol, knowledge, templates |
 | `engine/` | Runtime: renderer, scene, animation, audio, built-in player, debug API |
 | `tools/` | Authoring kits: procedural meshes, textures, noise |
 | `games/` | One folder per game. `sandbox` is the engine's own test scene |
