@@ -25,20 +25,21 @@ Rules: origin at the base center, resting on y = 0, real size in meters, front f
 
 ## Colliders
 
-`collider` is one collider or an array. Coordinates are in the asset's local space (meters); the placement transform (position, yaw, scale) is applied when the asset is added.
+`collider` is one collider or an array. Coordinates are in the asset's local space (meters); the placement transform is applied when the asset is added (position, yaw and scale for boxes and cylinders; the full rotation for the other shapes). Every collider is solid in the physics world (physics.md): the player, characters, bodies and rays meet it.
 
 | Field | Meaning |
 |---|---|
-| `type` | `'box'` or `'cylinder'` |
+| `type` | `'box'` or `'cylinder'` (light records, thousands are cheap), or `'sphere'`, `'capsule'`, `'hull'` (convex hull of `mesh` or `points`), `'mesh'` (triangle mesh, static: concave floors, bowls, caves): physics.md, Shapes. |
 | `size: [w, h, d]` | Box size. |
 | `center: [x, y, z]` | Box offset: x and z of its center, **y of its bottom** (default `[0, 0, 0]`). |
 | `yaw` | Extra box rotation about Y in degrees (an angled wall). |
 | `radius`, `height`, `base` | Cylinder size; `base` is the y of its bottom. |
-| `walkable: true` | Its top is a floor: the player stands and walks on it, steps up onto it (rise up to 0.35 m) and falls off its edges. |
+| `walkable` | Every top with a walkable slope is a floor (the player steps up rises to 0.35 m, stands, falls off edges). `walkable: false`: never stood on (a fence top, a slippery pole). |
 | `name` | Lets game code find it (`scene.colliders(id, 'door')`). |
 | `surface` | A free tag the game reads (`scene.engine.player.ground.surface`), e.g. `'wood'` or `'stone'` for its own footstep sounds. |
+| `friction`, `restitution`, `density`, `layer`, `mask`, `trigger` | Physics material and filtering (physics.md); used when the asset becomes a body (`add(asset, { body: 'dynamic' })`). |
 
-Without `walkable` a collider is a wall: it blocks the player at any height from its bottom to its top (ledges under 0.35 m are stepped over without being stood on). A collider resting on the ground (bottom y = 0) reaches 1 m below it, so slopes leave no gap.
+A box or cylinder resting on the ground (bottom y = 0) reaches 1 m below it, so slopes leave no gap. Its sides are walls at any height; a ledge up to 0.35 m is stepped onto.
 
 ```js
 collider: [

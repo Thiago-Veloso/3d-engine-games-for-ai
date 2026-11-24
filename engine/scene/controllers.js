@@ -46,31 +46,14 @@ export function pickGround(e, clientX, clientY, maxDist = 2000) {
   }
   return null;
 }
-/** Nearest collider record hit by a screen ray. */
+/**
+ * Nearest collider hit by a screen ray (placed assets' colliders, physics colliders and bodies; the terrain and the
+ * built-in walker's capsule are skipped): { collider (the record of a placed asset, or the physics collider), point,
+ * distance, normal, body, entity } or null.
+ */
 export function pickCollider(e, clientX, clientY, maxDist = 1000) {
-  const { origin: o, dir: d } = screenRay(e, clientX, clientY);
-  let best = null, bestT = maxDist;
-  for (const c of e.colliders.alongRay(o, d, maxDist)) {
-    if (c.enabled === false) continue;
-    let t = null;
-    if (c.type === 'cylinder') {
-      const ox = o[0] - c.x, oz = o[2] - c.z, a = d[0] * d[0] + d[2] * d[2], b = 2 * (ox * d[0] + oz * d[2]), cc = ox * ox + oz * oz - c.radius * c.radius;
-      const disc = b * b - 4 * a * cc;
-      if (disc >= 0 && a > 1e-9) { const t0 = (-b - Math.sqrt(disc)) / (2 * a), y = o[1] + d[1] * t0; if (t0 > 0 && y >= c.bottom && y <= c.top) t = t0; }
-    } else if (c.type === 'box') {
-      const cs = Math.cos(c.yaw || 0), sn = Math.sin(c.yaw || 0);
-      const lx = (o[0] - c.x) * cs - (o[2] - c.z) * sn, lz = (o[0] - c.x) * sn + (o[2] - c.z) * cs;
-      const dx = d[0] * cs - d[2] * sn, dz = d[0] * sn + d[2] * cs;
-      const lo = [-c.hx, c.bottom, -c.hz], hi = [c.hx, c.top, c.hz], O = [lx, o[1], lz], D = [dx, d[1], dz];
-      let tmin = 0, tmax = maxDist;
-      for (let k = 0; k < 3; k++) {
-        if (Math.abs(D[k]) < 1e-9) { if (O[k] < lo[k] || O[k] > hi[k]) { tmin = Infinity; break; } continue; }
-        let t1 = (lo[k] - O[k]) / D[k], t2 = (hi[k] - O[k]) / D[k]; if (t1 > t2) [t1, t2] = [t2, t1];
-        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
-      }
-      if (tmin <= tmax && tmin < maxDist) t = tmin;
-    }
-    if (t !== null && t < bestT) { bestT = t; best = c; }
-  }
-  return best ? { collider: best, distance: bestT, point: v3.add(o, v3.scale(d, bestT)) } : null;
+  const { origin, dir } = screenRay(e, clientX, clientY);
+  const own = e.player?.ctrl?.collider;
+  const h = e.physics.raycast(origin, dir, maxDist, { filter: (c) => !c.terrain && c !== own });
+  return h ? { collider: h.collider.record || h.collider, point: h.point, distance: h.distance, normal: h.normal, body: h.body, entity: h.entity } : null;
 }

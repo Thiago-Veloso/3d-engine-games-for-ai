@@ -18,12 +18,12 @@ The engine grows when a game needs something. This page shows what each kind of 
 | World | Removing / changing instances at runtime | ✅ | survival, sandbox, RPG |
 | World | Level loading and switching, multiple scenes | ⬜ | most games |
 | Player | Built-in first person walk and fly (also the dev navigation) | ✅ | FPS, exploration |
-| Player | Walking on objects (decks, stairs, floors) | ✅ | all walkable games |
+| Player | Walking on objects (decks, stairs, floors, slopes; a capsule character controller) | ✅ | all walkable games |
 | Cameras | The game's own controller object, input helpers, screen picking | ✅ (third person, top-down, orbit, paths are game code) | action, platformer, strategy, racing |
 | Characters | Characters and creatures from code: skeleton, automatic weights, code clips (the look is each game's) | ✅ (animation.md) | any game with people or animals |
 | Animation | Any property: tweens, keyframes, easing, loops, events (`scene.animate`) | ✅ (animation.md) | all |
 | Animation | Skeletal animation (GPU skinning, clips, cross-fades, blends, layers, root motion, IK, animation LOD) | ✅ (animation.md; morph targets, cloth, ragdolls ⬜) | characters |
-| Physics | Raycasts, rigid bodies, character controller | 🟡 (player colliders, screen-ray picking) | action, puzzle, vehicles |
+| Physics | Collision world, queries (ray, shape cast, overlap), layers, triggers, rigid bodies, joints, character controller | ✅ (physics.md; ragdolls, continuous collision ⬜) | action, puzzle, platformer, any game with things that fall or are pushed |
 | Physics | Vehicles | ⬜ | racing |
 | AI | NPC behaviors (state machines), pathfinding on terrain | ⬜ | RPG, action, strategy |
 | Audio | Positional mixer, loops and one-shots, DSP toolkit for the game's recipes, worker rendering | ✅ (scene.md, Sound) | all |

@@ -63,7 +63,7 @@ export const ENV_SCHEMA = {
   wind: keys('direction', 'strength', 'gust'),
   sky: keys('ambient', 'reflections'),
 };
-export const ADD_SCHEMA = keys('position', 'rotation', 'scale', 'static', 'name', 'collider');
+export const ADD_SCHEMA = keys('position', 'rotation', 'scale', 'static', 'name', 'collider', 'body');
 export const INSTANCES_SCHEMA = keys('collider', 'name');
 export const COPY_SCHEMA = keys('position', 'rotation', 'scale', 'removed');
 export const LIGHT_SCHEMA = keys('position', 'type', 'color', 'intensity', 'range', 'direction', 'angle', 'softness', 'flicker', 'offset', 'enabled', 'name');

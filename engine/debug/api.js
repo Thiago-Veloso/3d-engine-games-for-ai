@@ -17,6 +17,7 @@ export function installDebugApi(e) {
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer),
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
         errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
+        physics: e.physics ? physicsStats(e.physics) : null,
       };
     },
     /** Engine errors (WebGPU validation, shader compilation with the offending line) and warnings (unknown option keys...). */
@@ -68,7 +69,10 @@ export function installDebugApi(e) {
     /** Renders the current state right now (game time does not move) and returns it as a PNG data URL. */
     screenshot({ type = 'image/png', quality } = {}) {
       e.render();
-      return e.canvas.toDataURL(type, quality);
+      if (!e.physicsDebug?.on) return e.canvas.toDataURL(type, quality);
+      const c = document.createElement('canvas'); c.width = e.canvas.width; c.height = e.canvas.height;
+      const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.draw(g, 0, 0, c.width, c.height);
+      return c.toDataURL(type, quality);
     },
     /** Renders a set of camera views into one image (contact sheet). views: [{ position, target, label }]. */
     async contactSheet(views, { cols = 2, width = 640, height = 400, title = '' } = {}) {
@@ -84,6 +88,7 @@ export function installDebugApi(e) {
         api.setCamera(views[i]);
         e.render(); e.render(); e.render(); // cached shadow cascades settle; game time does not move
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
+        if (e.physicsDebug?.on) e.physicsDebug.draw(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (views[i].label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, 200, 22); g.fillStyle = '#fff'; g.fillText(views[i].label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }
       }
       e.renderer.fixedSize = prevSize;
@@ -127,6 +132,7 @@ export function installDebugApi(e) {
         e.render(); e.render();
         const x = (i % cols) * width, y = pad + Math.floor(i / cols) * height;
         g.drawImage(e.canvas, x, y, width, height);
+        if (e.physicsDebug?.on) e.physicsDebug.draw(g, x, y, width, height);
         g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(x, y, 90, 22); g.fillStyle = '#fff'; g.fillText('t ' + t.toFixed(2) + ' s', x + 8, y + 16);
       }
       e.renderer.fixedSize = prevSize; e.running = wasRunning;
@@ -189,12 +195,28 @@ export function installDebugApi(e) {
     audioInspect(name, params, step) { return e.audio.inspect(name, params, step); },
     /** Offline render through the live chain: await audioMeasure({ sound, source: [x,y,z], listener: { position, yaw } }) -> { gain, leftDb, rightDb, balance }. */
     audioMeasure(opts) { return e.audio.measure(opts); },
+    /** Physics world summary: steps, ms per step, bodies (awake, sleeping), contacts, pairs, colliders, joints, layers. */
+    physics() { return e.physics.summary(); },
+    /** Bodies: id, name, entity, type, awake, position, rotation (quaternion), velocity, mass. */
+    bodies() {
+      const r = (a, n = 3) => a.map((v) => +v.toFixed(n));
+      return [...e.physics.bodies].map((b, i) => ({ index: i, name: b.name ?? (b.entity != null ? e.world.get(b.entity, 'name') : undefined), entity: b.entity, type: b.type, awake: b.awake,
+        position: r(b.p), rotation: r(b.q, 4), velocity: r(b.v), angularVelocity: r(b.w), mass: +b.mass.toFixed(3), colliders: b.colliders.map((c) => c.type) }));
+    },
+    /** Nearest physics hit of a ray: { name, type, point, normal, distance, entity, body } or null. */
+    raycast(origin, dir, maxDist = 1000) {
+      const h = e.physics.raycast(origin, dir, maxDist);
+      return h ? { name: h.name ?? null, type: h.collider.type, point: h.point.map((v) => +v.toFixed(4)), normal: h.normal.map((v) => +v.toFixed(4)), distance: +h.distance.toFixed(4), entity: h.entity, body: !!h.body, terrain: !!h.collider.terrain } : null;
+    },
+    /** Physics debug overlay on or off (collider wireframes, joints, contacts; also in screenshots). Same as ?physics=debug. */
+    physicsDebug(on = true) { return e.physicsDebug.set(on); },
     /** World colliders: [{ type, name, walkable, enabled, x, z, bottom, top, ... }]. */
     colliders() { return e.colliders.map((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v]))); },
   };
   return api;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function physicsStats(p) { const s = p.stats; return { bodies: p.bodies.size, awake: s.awake || 0, contacts: s.contacts || 0, points: s.points || 0, stepMs: +(s.ms || 0).toFixed(3), colliders: p.colliders.size }; }
 /** Items in this frame's visible lists (batched groups after culling): main, reflection, shadows (all cascades). */
 function visibleCounts(r) {
   const v = r?.visible; if (!v) return null;

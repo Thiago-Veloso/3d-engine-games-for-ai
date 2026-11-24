@@ -25,7 +25,7 @@ export const RUNNER = String.raw`async (steps, opts) => {
       else if (s.do === 'assert') {
         const v = await run(s.js); (v ? report.passed : report.failed).push((s.label || s.js) + (v === true || v === false ? '' : ' -> ' + JSON.stringify(v)));
       }
-      else if (s.do === 'shot') { e.frame(dt); report.shots.push({ name: s.name || 'shot' + report.shots.length, data: e.canvas.toDataURL('image/png') }); }
+      else if (s.do === 'shot') { e.frame(dt); report.shots.push({ name: s.name || 'shot' + report.shots.length, data: window.engine.screenshot() }); }
       else if (s.do === 'until') {
         const limit = s.timeout ?? 10; let ok = false, t = 0;
         while (t < limit) { if (await run(s.js)) { ok = true; break; } step(s.every ?? 0.1); t += s.every ?? 0.1; }

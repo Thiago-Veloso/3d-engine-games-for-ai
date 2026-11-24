@@ -30,7 +30,7 @@ In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles 
 
 ## Engine test scenes
 
-Two scenes in `games/` belong to the engine, not to a game (Directors ignore them): `sandbox` (small; every feature once: materials, foliage, lights, particles, custom shaders, walking, audio) and `stress` (scale: a 1 km terrain with a lake, about 42 k instance copies in many variants, about 100 materials, 54 local lights, particles, water and 200 moving models; counts fixed at every quality). Use `stress` to measure anything about scale and to compare browsers (`?game=stress&bench=1`); its content stays fixed so numbers remain comparable over time. Both have a `playtests/smoke.json`; the sandbox also has `playtests/import.json` (models, images, KTX2, sound files; the files come from `node cli/make-test-media.mjs`) and `playtests/skeletal.json` (skeletal animation: root motion, foot planting, layers, additive, look-at, two-bone IK, ground adaptation, attachments, a code-built creature, blends, cross-fades, node animation, animation LOD, palette; the walker comes from `node cli/make-test-media.mjs --only walker`).
+Two scenes in `games/` belong to the engine, not to a game (Directors ignore them): `sandbox` (small; every feature once: materials, foliage, lights, particles, custom shaders, walking, audio) and `stress` (scale: a 1 km terrain with a lake, about 42 k instance copies in many variants, about 100 materials, 54 local lights, particles, water and 200 moving models; counts fixed at every quality). Use `stress` to measure anything about scale and to compare browsers (`?game=stress&bench=1`); its content stays fixed so numbers remain comparable over time. Both have a `playtests/smoke.json`; the sandbox also has `playtests/import.json` (models, images, KTX2, sound files; the files come from `node cli/make-test-media.mjs`) and `playtests/physics.json` (collision and physics: stacks, a pyramid, ramp friction, a hinged door pushed open by a walker, stairs climbed by a walker on a character controller driven by root motion, a trigger, a kinematic platform, a pendulum, layers, a mesh bowl, hulls, queries, the built-in walker on stairs and against a pyramid; run it with `--query paused=1`), and `playtests/skeletal.json` (skeletal animation: root motion, foot planting, layers, additive, look-at, two-bone IK, ground adaptation, attachments, a code-built creature, blends, cross-fades, node animation, animation LOD, palette; the walker comes from `node cli/make-test-media.mjs --only walker`). The stress scene also has `playtests/physics.json` (300 bodies dropped on its 1 km terrain among 11 k colliders: none under the terrain, step cost, ray cost, the walker on the terrain; `--query paused=1`).
 
 ## Benchmark in any browser
 
@@ -63,7 +63,16 @@ Walking (scripted, headless):
 | `simulate({ seconds, keys, yaw, pitch, dt, every })` | Runs the world systems and the built-in player for `seconds` with `keys` held (e.g. `['KeyW', 'ShiftLeft']`), synchronously and without rendering, so the result is deterministic. `every`: trace interval in seconds. Returns the player state (+ `trace`). |
 | `player()` | `{ mode, position, feet, grounded, on, vel, yaw, pitch }`; `on` is the collider name, `'box'`, `'terrain'` or null in the air. |
 | `floorAt(x, z, maxY)` | Highest floor height there. |
-| `colliders()` | Every world collider (type, name, walkable, enabled, extents). |
+| `colliders()` | Every box and cylinder collider record of placed assets (type, name, walkable, enabled, extents). |
+
+Physics (physics.md):
+
+| Call | Returns |
+|---|---|
+| `physics()` | World summary: steps, ms per step, bodies (awake, sleeping), contacts, pairs, colliders, joints, layers, characters. |
+| `bodies()` | Every body: name, entity, type, awake, position, rotation (quaternion), velocity, angular velocity, mass, collider types. |
+| `raycast(origin, dir, maxDist)` | Nearest hit: name, type, point, normal, distance, entity, body, terrain. |
+| `physicsDebug(on)` | Collider wireframes over the game and in every screenshot (also `?physics=debug`, `shot --query physics=debug`). |
 
 Audio (no sound device or gesture needed for the checks):
 

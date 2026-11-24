@@ -1,10 +1,13 @@
 // Collider records ({ type: 'box' | 'cylinder', x, z, hx, hz | radius, yaw, bottom, top, walkable, enabled, name, surface })
 // in a uniform XZ grid, so queries touch only nearby records. Each record may belong to an entity (`owner`): destroying
 // the entity, or swapping its asset, removes its records. Iterable like the flat list it replaces (for..of, map, filter).
+// Every record is mirrored in the physics world (engine.physics) through `hooks`, so the character controller, rays and
+// rigid bodies see it; `enabled` is a live property that switches the mirror too.
 const CELL = 8, MAX_CELLS = 256;
 
 export class Colliders {
-  constructor() {
+  constructor(hooks = null) {
+    this.hooks = hooks; // { add(rec), remove(rec), update(rec), enabled(rec, on) }
     this.all = new Set();
     this.cells = new Map();   // "ix,iz" -> Set of records
     this.large = new Set();   // records covering more than MAX_CELLS cells: always candidates
@@ -32,12 +35,19 @@ export class Colliders {
     }
     this.all.add(rec);
     this.insert(rec);
+    if (this.hooks) {
+      let on = rec.enabled !== false;
+      const hooks = this.hooks;
+      Object.defineProperty(rec, 'enabled', { get: () => on, set: (v) => { v = v !== false; if (v !== on) { on = v; hooks.enabled(rec, v); } }, enumerable: true, configurable: true });
+      hooks.add(rec);
+    }
     return rec;
   }
   /** Removes one record. */
   remove(rec) {
     if (!this.all.delete(rec)) return false;
     this.unindex(rec);
+    this.hooks?.remove(rec);
     const set = rec.owner !== undefined && this.owned.get(rec.owner);
     if (set) { set.delete(rec); if (!set.size) this.owned.delete(rec.owner); }
     return true;
@@ -49,9 +59,9 @@ export class Colliders {
     for (const rec of [...set]) this.remove(rec);
     return set.size;
   }
-  clear() { this.all.clear(); this.cells.clear(); this.large.clear(); this.owned.clear(); this.index = new WeakMap(); }
+  clear() { if (this.hooks) for (const r of this.all) this.hooks.remove(r); this.all.clear(); this.cells.clear(); this.large.clear(); this.owned.clear(); this.index = new WeakMap(); }
   /** Re-indexes a record after its x, z or extents changed (a moved door, a sliding wall). */
-  update(rec) { if (this.all.has(rec)) { this.unindex(rec); this.insert(rec); } return rec; }
+  update(rec) { if (this.all.has(rec)) { this.unindex(rec); this.insert(rec); this.hooks?.update(rec); } return rec; }
 
   /** Records whose footprint may touch the circle (x, z, r). */
   near(x, z, r = 0) {

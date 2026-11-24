@@ -1,4 +1,5 @@
-// Camera and first-person player controller (walk with gravity and collisions, or free fly).
+// Camera, input and the built-in first-person player (walk: a capsule character controller in the physics world, with
+// gravity, steps, slopes and jumps; or free fly).
 import { DEG, clamp } from '../core/math.js';
 
 export class Camera {
@@ -35,24 +36,26 @@ export class Player {
     this.mode = 'walk';
     this.eye = 1.7; this.radius = 0.35;
     this.stepHeight = 0.35; // highest ledge the player walks up (and snaps down) without jumping
+    this.maxSlope = 50; // steepest walkable slope (degrees)
     this.vel = [0, 0, 0]; this.grounded = false;
     this.walkSpeed = 4.2; this.runSpeed = 8.5; this.flySpeed = 14;
     this.jumpSpeed = 5.5; this.gravity = 18; this.mouseSensitivity = 0.0022;
     this.keys = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', up: 'KeyE', down: 'KeyQ', run: 'ShiftLeft', jump: 'Space' };
     this.enabled = true;
     this.smoothY = 0; // camera lag after a step up/down (visual only), decays to 0
-    this.ground = null; // what the player stands on: null (terrain) or a collider record
+    this.ground = null; // what the player stands on: null (terrain, ground plane) or a collider (a record of a placed asset, or a physics collider)
+    this.ctrl = null; // the capsule character controller (engine/physics/character.js), made on first walk
   }
   terrainAt(x, z) { return this.engine.heightAt ? this.engine.heightAt(x, z) : 0; }
-  /** Highest floor under x,z whose top is at most `maxY` (terrain or a walkable collider). pad: footprint radius. */
-  groundAt(x, z, maxY = Infinity, pad = 0) { return this.floorAt(x, z, maxY, pad).y; }
-  floorAt(x, z, maxY = Infinity, pad = 0) {
-    let y = this.terrainAt(x, z), hit = null;
-    for (const col of this.engine.colliders.near(x, z, pad)) {
-      if (!col.walkable || col.enabled === false || col.top > maxY || col.top <= y) continue;
-      if (inside(col, x, z, pad)) { y = col.top; hit = col; }
-    }
-    return { y, collider: hit };
+  /** Height of the highest floor under x,z at most `maxY` (terrain, ground plane or the top of any collider). */
+  groundAt(x, z, maxY = Infinity) { return this.floorAt(x, z, maxY).y; }
+  /** { y, collider } of the first surface a ray going down from maxY (default: above everything) meets at x,z. */
+  floorAt(x, z, maxY = Infinity) {
+    const ph = this.engine.physics;
+    const top = Number.isFinite(maxY) ? maxY + 1e-4 : Math.max(this.terrainAt(x, z), ph.topY()) + 1;
+    const h = ph.raycast([x, top, z], [0, -1, 0], top + 1e4, { exclude: this.ctrl ? [this.ctrl.collider] : [], filter: (c) => !c.body?.dynamic && !c.character });
+    if (!h) return { y: this.terrainAt(x, z), collider: null };
+    return { y: h.point[1], collider: groundOf(h.collider) };
   }
   place(x, z, yawDeg) {
     const c = this.engine.camera;
@@ -62,6 +65,15 @@ export class Player {
   }
   /** Feet height (walk mode). */
   get feet() { return this.engine.camera.position[1] - this.eye - this.smoothY; }
+  /** The capsule controller, rebuilt when radius, eye height or step height changed. */
+  controller() {
+    const h = this.eye + 0.1, c = this.ctrl;
+    if (c && c.radius === this.radius && c.height === h && c.stepHeight === this.stepHeight) { c.maxSlope = this.maxSlope; return c; }
+    if (c) c.remove();
+    const p = this.engine.camera.position;
+    this.ctrl = this.engine.physics.character({ position: [p[0], p[1] - this.eye - this.smoothY, p[2]], radius: this.radius, height: h, stepHeight: this.stepHeight, maxSlope: this.maxSlope, name: 'player' });
+    return this.ctrl;
+  }
   update(dt, input) {
     if (!this.enabled) return;
     const c = this.engine.camera;
@@ -80,11 +92,17 @@ export class Player {
     const fwd = [-sy, 0, -cy], right = [cy, 0, -sy];
     if (this.mode === 'fly') {
       this.smoothY = 0;
+      if (this.ctrl) this.ctrl.enabled = false; // the fly camera is not in the world
       const sp = this.flySpeed * (run ? 3 : 1) * dt, fw = c.forward();
       for (let k = 0; k < 3; k++) c.position[k] += (fw[k] * f + right[k] * s) * sp;
       c.position[1] += u * sp;
       return;
     }
+    const ctrl = this.controller();
+    ctrl.enabled = true;
+    // the camera was moved from outside (place, setCamera, a cut): the capsule follows
+    const want = [c.position[0], c.position[1] - this.eye - this.smoothY, c.position[2]], at = ctrl.position;
+    if (Math.abs(want[0] - at[0]) + Math.abs(want[1] - at[1]) + Math.abs(want[2] - at[2]) > 1e-4) ctrl.teleport(want);
     const speed = run ? this.runSpeed : this.walkSpeed;
     let mvx = fwd[0] * f + right[0] * s, mvz = fwd[2] * f + right[2] * s;
     const l = Math.hypot(mvx, mvz); if (l > 0) { mvx /= l; mvz /= l; }
@@ -92,29 +110,23 @@ export class Player {
     this.vel[0] += (mvx * speed - this.vel[0]) * Math.min(1, accel * dt);
     this.vel[2] += (mvz * speed - this.vel[2]) * Math.min(1, accel * dt);
     const wasGrounded = this.grounded;
-    if (this.grounded && input.down(this.keys.jump)) { this.vel[1] = this.jumpSpeed; this.grounded = false; }
+    if (this.grounded && input.down(this.keys.jump)) { this.vel[1] = this.jumpSpeed; this.grounded = false; ctrl.grounded = false; }
     this.vel[1] -= this.gravity * dt;
-    const feet0 = this.feet;
-    let x = c.position[0] + this.vel[0] * dt, z = c.position[2] + this.vel[2] * dt;
-    [x, z] = this.collide(x, z, feet0);
-    let feet = feet0 + this.vel[1] * dt;
-    // floors reachable from where the feet were: a step up, or anything below (never a deck above the head)
-    // the whole footprint counts (like a capsule): steps narrower than the player still work, edges are left at one radius
-    const floor = this.floorAt(x, z, feet0 + this.stepHeight, this.radius * 0.9);
-    const g = floor.y;
-    if (feet <= g) {
-      if (wasGrounded && g > feet0) this.smoothY -= g - feet0; // stepped up: the camera follows smoothly
-      feet = g; this.vel[1] = 0; this.grounded = true;
-    } else if (wasGrounded && this.vel[1] <= 0 && feet0 - g <= this.stepHeight) {
-      this.smoothY += feet0 - g; // stepped down: stick to the floor instead of hopping
-      feet = g; this.vel[1] = 0; this.grounded = true;
-    } else this.grounded = feet - g < 0.05;
-    this.ground = this.grounded ? floor.collider : null;
+    const feet0 = ctrl.position[1], wantDy = this.vel[1] * dt;
+    const r = ctrl.move([this.vel[0] * dt, wantDy, this.vel[2] * dt], dt);
+    if (r.grounded && this.vel[1] <= 0) this.vel[1] = 0;
+    if (r.ceiling && this.vel[1] > 0) this.vel[1] = 0;
+    this.grounded = r.grounded;
+    this.ground = r.grounded ? groundOf(r.ground) : null;
+    // steps up and down move the camera smoothly (visual only)
+    const rise = ctrl.position[1] - feet0 - wantDy;
+    if (wasGrounded && r.grounded && Math.abs(rise) > 0.05) this.smoothY -= rise;
     this.smoothY *= Math.exp(-dt * 14);
     if (Math.abs(this.smoothY) < 1e-4) this.smoothY = 0;
-    c.position = [x, feet + this.eye + this.smoothY, z];
+    const p = ctrl.position;
+    c.position = [p[0], p[1] + this.eye + this.smoothY, p[2]];
   }
-  /** Pushes the player out of cylinder and box colliders on the XZ plane. Ledges up to stepHeight are walked onto. */
+  /** Pushes x,z out of box and cylinder collider records on the XZ plane (a simple helper; the capsule controller is the full tool). */
   collide(x, z, feet) {
     for (const col of this.engine.colliders.near(x, z, this.radius + 0.5)) {
       if (col.enabled === false || feet > col.top - this.stepHeight || feet + this.eye < col.bottom) continue;
@@ -137,6 +149,9 @@ export class Player {
     return [x, z];
   }
 }
+
+/** What a game sees as "the ground": the record of a placed asset's collider, a physics collider, or null for terrain. */
+function groundOf(col) { return !col || col.terrain ? null : col.record || col; }
 
 /** Is the point x,z inside the collider footprint grown by `pad`? */
 export function inside(col, x, z, pad = 0) {

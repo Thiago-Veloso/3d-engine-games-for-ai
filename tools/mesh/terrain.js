@@ -5,7 +5,8 @@ import { rng } from '../noise.js';
 /**
  * Builds a heightfield terrain in world coordinates, split into chunks for culling.
  * opts: size (m), resolution (quads per side), chunks (per side), height(x,z) -> y, color(x,z,y,normal) -> [r,g,b].
- * Returns { chunks: Mesh[], heightAt(x,z), normalAt(x,z), heightmap: { data, res, size } }.
+ * Returns { chunks: Mesh[], heightAt(x,z), normalAt(x,z), heightmap: { data, res, size }, grid } where grid holds the
+ * mesh's own vertex heights ({ heights, columns, rows, cellSize, origin, chunkCells }) for an exact collision heightfield.
  */
 export function terrain({ size = 200, resolution = 256, chunks = 8, height, color, heightmapResolution = 256 }) {
   const step = size / resolution, h = height;
@@ -14,12 +15,14 @@ export function terrain({ size = 200, resolution = 256, chunks = 8, height, colo
     const n = [-dx, 2 * e, -dz], l = Math.hypot(...n); return [n[0] / l, n[1] / l, n[2] / l];
   };
   const per = Math.ceil(resolution / chunks), out = [];
+  const cols = resolution + 1, heights = new Float32Array(cols * cols);
   for (let cz = 0; cz < chunks; cz++) for (let cx = 0; cx < chunks; cx++) {
     const m = new Mesh();
     const i0 = cx * per, j0 = cz * per, i1 = Math.min(resolution, i0 + per), j1 = Math.min(resolution, j0 + per);
     const w = i1 - i0 + 1;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const x = -size / 2 + i * step, z = -size / 2 + j * step, y = h(x, z), n = normalAt(x, z);
+      heights[j * cols + i] = y;
       m.addVertex([x, y, z], n, [x, z], color ? [...color(x, z, y, n).slice(0, 3), 0] : [1, 1, 1, 0]);
     }
     for (let j = 0; j < j1 - j0; j++) for (let i = 0; i < i1 - i0; i++) {
@@ -31,7 +34,8 @@ export function terrain({ size = 200, resolution = 256, chunks = 8, height, colo
   }
   const res = heightmapResolution, data = new Float32Array(res * res);
   for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) data[j * res + i] = h(-size / 2 + (i / (res - 1)) * size, -size / 2 + (j / (res - 1)) * size);
-  return { chunks: out, heightAt: h, normalAt, size, heightmap: { data, res, size } };
+  const grid = { heights, columns: cols, rows: cols, cellSize: step, origin: [-size / 2, -size / 2], chunkCells: per };
+  return { chunks: out, heightAt: h, normalAt, size, heightmap: { data, res, size }, grid };
 }
 
 /**

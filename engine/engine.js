@@ -11,6 +11,9 @@ import { Animator } from './animation/animation.js';
 import { SkeletalSystem } from './animation/skeletal.js';
 import { Wheel, Pointer, screenRay, pickGround, pickCollider } from './scene/controllers.js';
 import { Colliders } from './scene/colliders.js';
+import { EnginePhysics } from './physics/engine-physics.js';
+import { Collider } from './physics/world.js';
+import { PhysicsDebug } from './physics/debug-draw.js';
 import { AudioSystem } from './audio/audio.js';
 import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
@@ -53,10 +56,14 @@ export class Engine {
     this.debugKeys = { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', quality: true };
     this.audio = new AudioSystem(this); // silent until the first click or key press
     if (params.get('mute') === '1') this.audio.muted = true;
-    this.colliders = new Colliders();
-    // destroying an entity removes what the engine made for it: its colliders and the lights its asset declared
+    this.physics = new EnginePhysics(this); // collision world, bodies, joints, characters (docs/physics.md)
+    this.colliders = new Colliders(this.physics.recordHooks()); // placed assets' box and cylinder colliders, mirrored in physics
+    this.physicsDebug = new PhysicsDebug(this); // collider wireframes over the game (?physics=debug)
+    this.world.addSystem((w, dt) => this.physics.update(dt), 40); // after the game's systems, before skeletal animation
+    // destroying an entity removes what the engine made for it: its colliders, bodies and the lights its asset declared
     this.world.onDestroy((id) => {
       this.colliders.removeOwner(id);
+      this.physics.entityDestroyed(id);
       for (const lid of this.world.get(id, 'lightIds') || []) this.world.destroy(lid);
     });
     this.heightAt = null;
@@ -93,6 +100,7 @@ export class Engine {
     if (p.get('alphaPrepass') === '0') this.renderer.alphaPrepass = false; // alpha-tested in one pass (A/B comparisons)
     if (p.get('debug')) this.renderer.setDebugView(p.get('debug')); // normals | uv | wire | overdraw | lod | cascades
     if (p.get('fly') === '1') this.player.mode = 'fly';
+    if (p.get('physics') === 'debug') this.physicsDebug.set(true);
     const cam = p.get('cam');
     if (cam) {
       const v = cam.split(',').map(Number);
@@ -124,10 +132,14 @@ export class Engine {
   /** Simulates and renders one frame. */
   frame(dt) {
     this.world.update(dt, this.renderer.time);
-    if (this.controller) { if (this.player.enabled) this.controller.update(dt, this.input, this); } else this.player.update(dt, this.input);
+    if (this.controller) {
+      if (this.player.ctrl) this.player.ctrl.enabled = false; // the built-in walker's capsule leaves the world
+      if (this.player.enabled) this.controller.update(dt, this.input, this);
+    } else this.player.update(dt, this.input);
     this.envAnim.update(dt);
     this.audio.update(dt);
     this.renderer.render(this.world, this.camera, this.env, this.canvas, dt);
+    this.physicsDebug.frame();
     this.frames++;
     this.fps = this.fps ? this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05 : 60;
     this.hud.update(this);
@@ -138,6 +150,7 @@ export class Engine {
     if (!this.ready || this.failed) return;
     this.skeletal.flush(); // poses changed since the last update (play, IK goals) show without advancing time
     this.renderer.render(this.world, this.camera, this.env, this.canvas, 0);
+    this.physicsDebug.frame();
   }
 
   fail(err) {
@@ -163,10 +176,13 @@ export class SceneAPI {
   /** Builds an asset from an inline function (params, kit) => parts. */
   build(fn, params) { return this.engine.assets.load(fn, params); }
 
-  /** Places one asset. opts: position, rotation [x,y,z] degrees, scale, static (default true), name, collider (default true). */
+  /**
+   * Places one asset. opts: position, rotation [x,y,z] degrees, scale, static (default true), name, collider (default true),
+   * body ('dynamic' | 'kinematic' | { type, mass, shapes, ... }: a rigid body made from its colliders, docs/physics.md).
+   */
   add(asset, opts = {}) {
     checkKeys(opts, ADD_SCHEMA, `add(${asset?.name || 'asset'}) options`);
-    const { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true } = opts;
+    const { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true, body } = opts;
     // an asset with a skeleton is animated: always dynamic, with its own pose (scene.skeleton(id))
     const id = this.engine.world.create({ transform: { position, rotation, scale }, model: { asset, static: asset.skeleton ? false : isStatic }, name: name || asset.name });
     if (asset.skeleton) this.engine.skeletal.create(id, asset);
@@ -175,6 +191,7 @@ export class SceneAPI {
       this.engine.world.add(id, 'colliders', cols);
     }
     if (asset.lights) this.engine.world.add(id, 'lightIds', this.placeLights(asset.lights, { position, rotation, scale }));
+    if (body) this.engine.physics.body(id, typeof body === 'string' ? { type: body } : body);
     return id;
   }
   /** Creates the lights an asset declares (positions relative to the asset) at a placement. Returns their ids. */
@@ -243,12 +260,15 @@ export class SceneAPI {
   changedInstance(copy) { if (!this.engine.renderer.updateStatic(copy)) this.engine.world.renderVersion++; }
   /**
    * Adds collider(s) in world space for a transform. c: one collider or an array:
-   * { type: 'box', size: [w, h, d], center: [x, baseY, z], walkable, name } or { type: 'cylinder', radius, height, base, walkable, name }.
-   * owner: optional entity id; its colliders are removed when it is destroyed. Returns the live world records
-   * (set .enabled = false to switch one off; after changing x, z or extents call scene.engine.colliders.update(rec)).
+   * { type: 'box', size: [w, h, d], center: [x, baseY, z], walkable, name } or { type: 'cylinder', radius, height, base, walkable, name }
+   * (records, yaw only), or any physics shape { type: 'sphere' | 'capsule' | 'hull' | 'mesh', ... } placed with the full
+   * transform (docs/physics.md). owner: optional entity id; its colliders are removed when it is destroyed. Returns the
+   * live colliders (set .enabled = false to switch one off; after changing a record's x, z or extents call
+   * scene.engine.colliders.update(rec)).
    */
   addCollider(c, t = {}, owner) {
     if (Array.isArray(c)) return c.flatMap((one) => this.addCollider(one, t, owner));
+    if (c.type !== 'box' && c.type !== 'cylinder') return [this.engine.physics.placeCollider(c, t, owner)];
     const s = typeof t.scale === 'number' ? t.scale : t.scale ? Math.max(t.scale[0], t.scale[2]) : 1;
     const sy = typeof t.scale === 'number' ? t.scale : t.scale ? t.scale[1] : 1;
     const p = t.position || [0, 0, 0], yaw = ((t.rotation && t.rotation[1]) || 0) * DEG;
@@ -270,13 +290,18 @@ export class SceneAPI {
     this.engine.colliders.add(rec, owner);
     return [rec];
   }
-  /** Removes collider records (one or a list) from the world for good. */
-  removeCollider(recs) { for (const r of [].concat(recs)) this.engine.colliders.remove(r); }
+  /** Removes colliders (records or physics colliders; one or a list) from the world for good. */
+  removeCollider(recs) { for (const r of [].concat(recs)) { if (r instanceof Collider) { if (r.body) r.body.remove(); else r.remove(); } else this.engine.colliders.remove(r); } }
   /** World collider records of an entity placed with add() (optionally only the one with that name). */
   colliders(entity, name) {
     const list = this.engine.world.get(entity, 'colliders') || [];
     return name === undefined ? list : list.filter((c) => c.name === name);
   }
+  /**
+   * The physics world (docs/physics.md): colliders, bodies (body(entity, opts) or body(opts)), joints, character
+   * controllers, raycast / castShape / overlap queries, layers, triggers, gravity, rate.
+   */
+  get physics() { return this.engine.physics; }
   /** The audio system (engine/audio/audio.js): volume, muted, play(name, opts), define(name, recipe), preload(name). */
   get audio() { return this.engine.audio; }
   /**
@@ -290,6 +315,7 @@ export class SceneAPI {
     const asset = this.engine.assets.fromParts({ parts: t.chunks.map((mesh) => ({ mesh, material })) }, 'terrain');
     this.engine.heightAt = t.heightAt;
     this.engine.terrainData = t;
+    this.engine.physics.terrain(t); // an exact heightfield of the terrain mesh (replaces the ground plane)
     this.engine.renderer.occluder = t.heightmap; // lets the renderer skip what hills hide
     this.engine.world.create({ transform: { position: [0, 0, 0] }, model: { asset, static: true }, name: 'terrain' });
     return asset;

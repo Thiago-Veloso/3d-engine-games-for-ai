@@ -20,13 +20,14 @@ Options are checked: an unknown key in `environment`, `transition`, `envKeyframe
 | `environment(env)` | Merges sky, sun, fog, wind and grading settings (see below). |
 | `await asset(name, params)` | Loads and builds `assets/<name>.js`, or imports a model when the name is a `.glb` / `.gltf` path (`'media/hero.glb'`, import.md). Cached by name + params. |
 | `await build(fn, params)` | Builds an inline asset from `fn(params, kit)`. |
-| `add(asset, { position, rotation, scale, static, name, collider })` | Places one copy. `scale` is a number or `[x, y, z]` (non-uniform scale lights and triplanar-textures correctly). `static: false` for things that move (their transform is uploaded every frame). Adds the asset's collider(s) unless `collider: false`. Returns the entity id. `scene.world.destroy(id)` removes it with its colliders and the lights its asset declared. |
+| `add(asset, { position, rotation, scale, static, name, collider, body })` | Places one copy. `scale` is a number or `[x, y, z]` (non-uniform scale lights and triplanar-textures correctly). `static: false` for things that move (their transform is uploaded every frame). Adds the asset's collider(s) unless `collider: false`. `body: 'dynamic'` (or `'kinematic'`, or `{ type, mass, ... }`) makes it a rigid body from its colliders (physics.md). Returns the entity id. `scene.world.destroy(id)` removes it with its colliders, body and the lights its asset declared. |
 | `colliders(id, name?)` | The live world colliders of an entity placed with `add` (all, or the ones with that name). Set `.enabled = false` to switch one off (an open door). |
-| `addCollider(c, transform, owner?)` / `removeCollider(recs)` | A collider not tied to an asset (an invisible wall, a trigger shape the game tests itself); with `owner` (an entity id) it goes away when that entity is destroyed. Returns the live records. After moving a record (`x`, `z`, extents), call `scene.engine.colliders.update(rec)`. |
+| `addCollider(c, transform, owner?)` / `removeCollider(recs)` | A collider not tied to an asset (an invisible wall, a ramp hull, a mesh floor); with `owner` (an entity id) it goes away when that entity is destroyed. Returns the live colliders. After moving a box or cylinder record (`x`, `z`, extents), call `scene.engine.colliders.update(rec)`. Triggers and everything else about collision: physics.md. |
 | `instances(asset, list, { collider })` | Places many copies cheaply. `list` = `[{ position, rotation, scale }]` (what `kit.scatter` returns). Use this for vegetation, rocks, props in numbers. |
-| `await terrain(t, material)` | Adds a terrain from `kit.terrain(...)`. Enables walking on it and water depth. |
+| `await terrain(t, material)` | Adds a terrain from `kit.terrain(...)`: its chunks, an exact collision heightfield (replacing the default ground plane at y = 0), water depth. |
 | `water({ level, size, center, deep, shallow, clarity, waveScale, waveStrength, foam })` | Water plane. Depth color, transparency and foam come from the terrain heightmap. |
-| `player({ position: [x, z], yaw, mode })` | Start point. `mode`: `'walk'` (gravity, collisions) or `'fly'`. |
+| `player({ position: [x, z], yaw, mode })` | Start point. `mode`: `'walk'` (a capsule character controller: gravity, steps, slopes, collisions) or `'fly'`. |
+| `scene.physics` | The collision and physics world: queries (ray, shape cast, overlap), rigid bodies, joints, triggers, layers, character controllers. See physics.md. |
 | `camera({ position, target \| yaw, pitch })` | Sets the camera directly. |
 | `system(fn, order)` | Per-frame logic `fn(world, dt, time)`. See gameplay.md. |
 | `animate(entity, props, opts)` | Tweens and keyframes on any component property. See animation.md. |
@@ -83,7 +84,7 @@ Inside the code: `color` (the sample at `uv`), `uv`, `sampleSrc(uv)`, `luma(rgb)
 
 ## Cameras and controllers
 
-One controller drives the camera (and, for characters, the character). The engine has the built-in first-person walker (gravity, colliders, steps) and a free fly camera, used by default and for development; anything else (third person, top-down, orbit, rails, vehicles, cinematics) is the game's own object:
+One controller drives the camera (and, for characters, the character). The engine has the built-in first-person walker (a capsule character controller: gravity, steps, slopes, physics.md) and a free fly camera, used by default and for development; anything else (third person, top-down, orbit, rails, vehicles, cinematics) is the game's own object:
 
 ```js
 scene.player({ position: [0, 5], walkSpeed: 3, runSpeed: 7, jumpSpeed: 6, gravity: 20, eye: 1.6, keys: { jump: 'KeyJ' } }); // first person (default)
@@ -98,9 +99,9 @@ scene.controller({ pointerLock: false, update(dt, input, engine) {              
 scene.controller('first-person');                                                         // back to the walker
 ```
 
-The object's `update(dt, input, engine)` runs every frame while `scene.engine.player.enabled` is true. `pointerLock: false` keeps the cursor visible (mouse-driven games). Input helpers: `input.down(code)`, `input.consumeMouse()`, `engine.wheel.take()`, `engine.pointer` (buttons, x, y, drag `take()`). Useful engine pieces for your own controller: `engine.camera` (`position`, `yaw`, `pitch`, `fov`, `lookAt`, `forward()`), `engine.heightAt(x, z)`, `engine.player.floorAt(x, z, maxY)` and `engine.player.collide(x, z, y)` (resolve a position against walls), `scene.animate` for camera moves.
+The object's `update(dt, input, engine)` runs every frame while `scene.engine.player.enabled` is true. `pointerLock: false` keeps the cursor visible (mouse-driven games). Input helpers: `input.down(code)`, `input.consumeMouse()`, `engine.wheel.take()`, `engine.pointer` (buttons, x, y, drag `take()`). Useful engine pieces for your own controller: `engine.camera` (`position`, `yaw`, `pitch`, `fov`, `lookAt`, `forward()`), a character controller of its own (`scene.physics.character()`: walls, steps, slopes, ground; physics.md), `scene.physics.raycast` / `castShape` (a third-person camera pulled in front of walls), `engine.heightAt(x, z)`, `engine.player.floorAt(x, z, maxY)`, `scene.animate` for camera moves.
 
-Picking: `scene.pick.ground(clientX, clientY)` → `[x, y, z]` on the terrain, `scene.pick.collider(x, y)` → `{ collider, point, distance }`, `scene.pick.ray(x, y)` → `{ origin, dir }`.
+Picking: `scene.pick.ground(clientX, clientY)` → `[x, y, z]` on the terrain, `scene.pick.collider(x, y)` → `{ collider, point, distance, normal, body, entity }` (any collider or body, the terrain excluded), `scene.pick.ray(x, y)` → `{ origin, dir }`.
 
 Engine debug keys (F fly, H stats, M mute, [ ] time, 1-4 quality) are for development: `scene.debugKeys(false)` turns them off, `scene.debugKeys({ fly: 'KeyV' })` remaps.
 
@@ -186,7 +187,7 @@ Rules, controls, interface and saving are game code (gameplay.md). Systems run e
 
 ## Walking
 
-The built-in player (walk mode) stands on the terrain and on the top of `walkable` colliders (assets.md, Colliders), walks up rises of up to 0.35 m (`scene.engine.player.stepHeight`), sticks to stairs going down, falls off edges and is blocked by every other collider. Add placed assets before `scene.player()` or after: the start is re-settled on the highest floor once `setup` returns. `scene.engine.player.ground` is the collider the player stands on (null on terrain), with its `name` and `surface` tag, so the game can choose footstep sounds, dust or slip.
+The built-in player (walk mode) is a capsule character controller in the physics world (physics.md): it stands on the terrain, the ground plane and the top of anything solid with a walkable slope (up to `maxSlope`, 50 degrees), walks up rises of up to 0.35 m (`scene.engine.player.stepHeight`), sticks to stairs and slopes going down, slides off what is too steep, falls off edges, is blocked by every collider and pushes bodies. Add placed assets before `scene.player()` or after: the start is re-settled on the highest floor once `setup` returns. `scene.engine.player.ground` is the collider the player stands on (null on terrain), with its `name` and `surface` tag, so the game can choose footstep sounds, dust or slip; `scene.engine.player.ctrl` is its controller.
 
 ## Sound
 
