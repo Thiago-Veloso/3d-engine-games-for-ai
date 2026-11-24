@@ -42,8 +42,10 @@ export const passes = {
     const shadowCount = this.skip.has('shadows') ? 0 : Math.min(this.q.cascades, this.shadowLayers.length);
     const f = { env, camera, camPos: camera.position, sunDir, sunCol, fov, aspect, near, view, proj, viewProj, planes, water, cascades, renderCascade, shadowCount };
 
+    // water: drawn and reflected only while some of it is in view (wet tiles in the frustum, not behind hills)
+    f.waterOn = !!water && this.waterVisible(water, planes, camera.position);
     // planar reflection view
-    f.reflOn = !!(water && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection'));
+    f.reflOn = !!(f.waterOn && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection'));
     if (f.reflOn) {
       const R = m4.reflectY(water.level);
       f.rView = m4.mul(view, R);
@@ -105,7 +107,7 @@ export const passes = {
     } else this.drawList(main, this.visible.main, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main');
     if (dbg === 'wire') this.drawWire(main, this.visible.main, S);
     if (!raw) {
-      if (f.water && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
+      if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
       if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
       if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
     }

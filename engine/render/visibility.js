@@ -55,24 +55,69 @@ export const visibility = {
 
   /** True when hills of the terrain block the view from the camera to the top of a cell box (all of its top corners). */
   hiddenByTerrain(cam, min, max) {
-    const hm = this.occluder, res = hm.res, size = hm.size, data = hm.data;
-    const h = (x, z) => {
-      const fx = ((x / size) + 0.5) * (res - 1), fz = ((z / size) + 0.5) * (res - 1);
-      if (fx < 0 || fz < 0 || fx > res - 1 || fz > res - 1) return -Infinity;
-      const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * res + ix;
-      const a = data[i], b = data[i + (ix < res - 1 ? 1 : 0)], c = data[i + (iz < res - 1 ? res : 0)], d = data[i + (ix < res - 1 ? 1 : 0) + (iz < res - 1 ? res : 0)];
-      return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
-    };
     const top = max[1] + 0.5;
     const pts = [[min[0], min[2]], [max[0], min[2]], [min[0], max[2]], [max[0], max[2]], [(min[0] + max[0]) / 2, (min[2] + max[2]) / 2]];
-    for (const [px, pz] of pts) {
-      let blocked = false;
-      for (let k = 1; k < 24 && !blocked; k++) {
-        const u = k / 24, x = cam[0] + (px - cam[0]) * u, z = cam[2] + (pz - cam[2]) * u, y = cam[1] + (top - cam[1]) * u;
-        if (h(x, z) > y + 0.3) blocked = true;
-      }
-      if (!blocked) return false;
-    }
+    for (const [px, pz] of pts) if (!this.terrainBlocks(cam, px, top, pz)) return false;
     return true;
+  },
+  /** Terrain height (occluder heightmap, bilinear) at x, z; -Infinity outside it. */
+  occluderHeight(x, z) {
+    const hm = this.occluder, res = hm.res, size = hm.size, data = hm.data;
+    const fx = ((x / size) + 0.5) * (res - 1), fz = ((z / size) + 0.5) * (res - 1);
+    if (fx < 0 || fz < 0 || fx > res - 1 || fz > res - 1) return -Infinity;
+    const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * res + ix;
+    const a = data[i], b = data[i + (ix < res - 1 ? 1 : 0)], c = data[i + (iz < res - 1 ? res : 0)], d = data[i + (ix < res - 1 ? 1 : 0) + (iz < res - 1 ? res : 0)];
+    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  },
+  /** True when the terrain rises above the straight line from the camera to the point (x, y, z). */
+  terrainBlocks(cam, x, y, z) {
+    for (let k = 1; k < 24; k++) {
+      const u = k / 24;
+      if (this.occluderHeight(cam[0] + (x - cam[0]) * u, cam[2] + (z - cam[2]) * u) > cam[1] + (y - cam[1]) * u + 0.3) return true;
+    }
+    return false;
+  },
+
+  /**
+   * True when some of the water surface is in view: its wet tiles (where the terrain is below the water level) against
+   * the frustum and, with a terrain, terrain occlusion. Without it the planar reflection and the water draw are skipped
+   * (a plane that spans the whole map costs a reflection pass even when the lake is behind a hill or the camera).
+   */
+  waterVisible(water, planes, camPos) {
+    const tiles = this.waterTiles(water), occl = this.occluder && !this.skip.has('occlusion');
+    for (const t of tiles) {
+      if (!sphereInFrustum(planes, t.center, t.radius)) continue;
+      if (!occl) return true;
+      for (const p of t.points) if (!this.terrainBlocks(camPos, p[0], p[1], p[2])) return true;
+    }
+    return false;
+  },
+  /**
+   * Wet tiles of a water plane, cached per level and heightmap: a 32x32 grid over the plane; each tile with any point below
+   * the level keeps a bounding sphere (terrain bottom to the level) and up to 9 wet points on the surface (the lowest of
+   * each 3x3 block) as occlusion targets. Without a terrain heightmap the whole plane is wet.
+   */
+  waterTiles(water) {
+    const size = water.size || 2000, cx = water.center?.[0] || 0, cz = water.center?.[1] || 0, level = water.level;
+    const key = level + '|' + size + '|' + cx + '|' + cz + '|' + (this.occluder ? this.occluder.res : 0);
+    if (water._tiles?.key === key) return water._tiles.list;
+    const N = 32, ts = size / N, S = 9, list = [];
+    const hAt = this.occluder ? (x, z) => this.occluderHeight(x, z) : () => -Infinity;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x0 = cx - size / 2 + i * ts, z0 = cz - size / 2 + j * ts;
+      let low = Infinity; const best = new Map();
+      for (let b = 0; b < S; b++) for (let a = 0; a < S; a++) {
+        const x = x0 + (a / (S - 1)) * ts, z = z0 + (b / (S - 1)) * ts, h = hAt(x, z);
+        if (h >= level) continue;
+        low = Math.min(low, h);
+        const blk = Math.min(2, Math.floor(a / 3)) + 3 * Math.min(2, Math.floor(b / 3)), cur = best.get(blk);
+        if (!cur || h < cur.h) best.set(blk, { h, p: [x, level, z] });
+      }
+      if (low === Infinity) continue;
+      const bottom = Math.max(low, level - 50), half = (level - bottom) / 2;
+      list.push({ center: [x0 + ts / 2, bottom + half, z0 + ts / 2], radius: Math.hypot(ts / 2, ts / 2, half) + 0.5, points: [...best.values()].map((v) => v.p) });
+    }
+    water._tiles = { key, list };
+    return list;
   },
 };
