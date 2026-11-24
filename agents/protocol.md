@@ -14,6 +14,8 @@ Each brief is either a **direction test** or **production**. A direction test is
 
 Work in small parts the person can see one at a time. A big ask is a sequence of small deliveries, each finished, reviewed and shown before the next begins (for a day cycle: the sun moving across the sky, then dusk, then night, then the lights of the house at night). Doing many things at once is how work gets slow and how flaws slip through unseen; one part at a time is how each part gets the attention it deserves and how the person steers while it is still cheap. This holds for engine work as much as for games.
 
+Do little, and do it so well it never has to be redone. A small corner of the world finished to the last detail is worth more than a large one that needs fixing; grow from it afterwards. Build each piece so the game can use it again wherever it fits (the water's physics written once for every lake, river and puddle), and give each piece its full craft: a chair is modeled with its real joints and wear, never as boxes; each of its materials has its own texture; it is lit and looked at until light falls on it the way it would on a real chair. Everything gets that care, every time.
+
 ## Quality
 
 Quality is the top value of every game made here. Each game is faithful to its own style: a cartoon game wins through charm, color and fun; a realistic one through believability, nuance and relief. The player feels details before noticing them, so that is where the work goes. Reuse code and rules freely, never the look: different things deserve their own character, repeated things their own variety, and if the player would notice sameness it is wrong.
