@@ -1,0 +1,118 @@
+# Motor 3D: plan after v1
+
+Written 2026-11-24 by the engine owner from the person's decisions. This is the working plan for the engine after the v1 checklist in `ENGINE.md` section 10. Read it with `ENGINE.md` sections 0-2. Keep it current: mark each part when done, add what each part reveals, never delete a decision without the person.
+
+## 1. Target and philosophy (the person's words, condensed)
+
+- **Target:** an engine at the level of a modern AAA open world (the person said GTA 6) in texturing, modeling, animation, lighting, audio, game configuration and logic tools. Do not economize on capability.
+- **The user is an AI.** The engine gives general, essential, hard-to-build tools; game agents make every piece of content. No assets, presets, blueprints, widgets or behaviors in the engine. Not even a flashlight: a game may want any color, shape or aesthetic. Every tool is open, parameterized and has hooks; defaults exist only so something shows when a game sets nothing, and are fully replaceable. An alien green dusk must be as easy as an Earth one.
+- **Do not derive engine work from one game's needs** without generalizing it. There is no test game now; the engine is verified with isolated quality tests (section 3).
+- **Quality first, and in the details.** Little, done so well it never has to be redone. Small parts, each finished, reviewed and shown before the next.
+- **Performance through smart techniques**, never by looking worse; visual tradeoffs are opt-in. Device-specific optimizations are chosen by capability detection (features, limits, measured behavior), never by brand, and never change the image.
+- **Every browser**: Chrome, Safari, Firefox; desktop first.
+
+## 2. Working rules
+
+- **No automated tests and no code comments**, in engine and games. Verification is critical review by eye with the engine's tools (screenshots from many angles and hours, filmstrips, profiles, inspection). Knowledge lives in `docs/` and in clear names.
+- **Small parts.** Each part below is one delivery: built, looked at critically, committed, shown to the person with one image or number, then the next. A part that grows is split.
+- **Critical review always.** Speed shortens a review, never skips it. The reviewer looks from everywhere, over time, against reality, and lists every flaw.
+- **Machine load (MacBook Air M1, 8 GB, often in calls).** Before starting an agent, check `sysctl -n vm.loadavg` and `memory_pressure`. Run a second agent only when the 1-minute load is under 6 and free memory is above 30%, and only if the two touch different files (use worktrees). Only one headless Chrome at a time across all agents; close it after each look. Never leave dev servers running; start one only when the person wants to see something.
+- **Agents' briefs** state tools, parameters and hooks, never a look. Each brief names its part, what done looks like, and asks for a report under 150 words with one image path.
+
+## 3. Isolated quality tests (the loop that drives engine work)
+
+Each test is made by the matching specialist agent using only the engine's tools and docs, in a throwaway folder under `out/lab/<test>/` (not committed unless it becomes a doc example), then judged by a different agent (art-director or a reviewer) against real references, with no mercy. What fell short because of the engine becomes an engine part, built, and the test is redone until it is excellent. Each test is one small part.
+
+1. **Model a chair** (asset-artist): real proportions for a 1.8 m body, real joinery, bevels, wear; separate parts where they are separate in reality. Judge silhouette, proportions, topology, how it sits on the floor.
+2. **Texture the chair**: one material per real material (wood, metal, fabric), each with its own texture, correct PBR values, wear that follows use. Judge under several lights.
+3. **Light the chair** in an interior and outdoors at several hours: does light fall on it the way it would on a real chair.
+4. **Make it usable**: a body can sit on it, it can be pushed, it falls over and rests correctly (physics and animation tools).
+5. **A rock, a tree, a patch of ground with grass**: organic modeling, bark, foliage, ground blending.
+6. **A character**: modeling, skinning, a walk and an idle, IK on stairs.
+7. **Sounds**: footsteps on three surfaces, a door, wind in trees, an impact; mixed in a small space.
+8. **Water**: a pond with shore, from above and below.
+9. **A night scene**: a dark sky made by a game through the sky hooks, a lamp, exposure.
+
+## 4. Engine parts, in order
+
+Status: [ ] todo, [~] doing, [x] done.
+
+### 4.1 Cleanup
+- [x] Remove automated tests (playtests, golden mode, `motor play`).
+- [x] Remove the lake2 test game.
+- [~] Remove every code comment; move the knowledge into `docs/`; rules updated.
+
+### 4.2 Sky (first part done in c45d9ac)
+- [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).
+- [ ] Bug: the sky goes black about 8 degrees below the horizon even with +16 stops (multiple scattering or LUT range below the horizon).
+- [ ] Auto exposure as an opt-in tool: GPU luminance histogram, min/max EV, separate up/down speeds, metering weights, compensation curve; the game's manual exposure still possible. Check lamps at night read correctly with it (bloom and emissive energy).
+- [ ] A sandbox example of a game-made night sky through the hooks (stars and moon written in the sandbox, not the engine).
+
+### 4.3 Observation for the AI (agents debug, measure and judge with data)
+- [ ] `motor audit`: JSON offenders with coordinates and names: floating or sunk objects (gap to floor/terrain), interpenetrating meshes, colliders that do not match the visible shape, sizes wrong for a body of the game's stated height (doors, steps, ceilings, seats, tables), physically implausible albedo/roughness/metalness, different assets sharing one material or texture, broken geometry (degenerate, inverted, open where it should be closed, ropes and thin parts that kink).
+- [ ] Live session: `motor session start` keeps one server and one Chrome page; `shot`, `eval`, `stats`, `profile` attach and reload only changed modules. Also receives live telemetry when the person plays in their own browser.
+- [ ] Pick by pixel: `engine.pickPixel(x, y)` returns entity, asset, part, material, LOD; `shot --labels` writes names over objects.
+- [ ] Sweep: `shot --sweep` over cameras x hours x qualities, with automatic eye-height viewpoints across the walkable area; one labeled contact sheet.
+- [ ] Flicker and pop detector over N frames: heat map and numbers (z-fighting, shadow acne, LOD pops, TAA shimmer, streaming pops).
+- [ ] Profile along a path: p95/p99 frame time, each hitch with place and cause (pipeline compile, texture build, streaming, GC, upload); `--compare before.json` prints only differences.
+- [ ] Light numbers on every shot: luminance histogram, % clipped and % crushed, exposure per screen region, color cast, NaN or black pixels, a plain flag.
+- [ ] Schemas with types, ranges and units as the single source: errors name the game file and line; `motor api <topic>`; CLI help generated from it.
+- [ ] Object comparison sheets: the pieces of a scene side by side at the same scale and light, to see sameness or misfit.
+
+### 4.4 Performance and stutter
+- [ ] Asynchronous pipeline compilation (`createRenderPipelineAsync`), prewarm every variant behind loading, fallback until ready: no compile mid-frame.
+- [ ] Temporal upscaling (render at 0.6-0.75, reconstruct with TAA history and motion vectors), opt-in per game, with dynamic resolution from a CPU-side frame estimate where GPU timers are missing.
+- [ ] Hi-Z occlusion culling, two-phase, on the GPU, for instances and meshlets.
+- [ ] GPU-driven drawing for static opaque and cutout geometry and shadow cascades: per-instance frustum and occlusion culling in compute, indirect draws per (mesh, material); render bundles for static lists that remain. Per-object frustum culling replaces the coarse per-cell culling everywhere.
+- [ ] Shadow caching by static and dynamic casters; culling in shadow passes; screen-space contact shadows.
+- [ ] Planar water reflection without a second full scene render (SSR with fallbacks, or a reduced reflection pass with coarse LODs and impostors), and later ray-traced reflections (4.8).
+- [ ] Capability-based tuning: `shader-f16` where present, `storeOp: 'discard'` for targets not read later, merged passes for tile-based GPUs; never by brand, never a visual change.
+- [ ] Frame pacing: ring buffers, no per-frame allocation of buffers or bind groups, uploads and builds spread under a per-frame budget, garbage-free frame loop.
+
+### 4.5 Audio toolkit (the person finds the current procedural audio poor)
+- [ ] Better synthesis tools: modal synthesis for impacts, granular synthesis for textures (wind, water, rain, fire), FM and wavetable, band-limited oscillators, quality filters and envelopes, noise shaping; all parameters and hooks, no ready sounds.
+- [ ] Processing: convolution reverb with game-made or recorded impulse responses, EQ, compression, saturation, delay; per voice and per bus.
+- [ ] Mixing: buses and submixes, sends, ducking and sidechain, snapshots, loudness metering for agents (LUFS, peaks) in data.
+- [ ] Spatial audio: HRTF, distance models, occlusion and obstruction by ray, reverb zones, Doppler.
+- [ ] Music tools: sample-accurate scheduling on the beat and bar, stems and transitions driven by game state.
+- [ ] Recorded audio: streaming of long files, loop points, variation (pitch, timing, layering) for recorded samples a game brings.
+- [ ] Audio observation for agents: spectrum and loudness per bus in data, offline render of a sound to WAV for review.
+
+### 4.6 General tools for any genre
+- [ ] Navigation: navmesh baked in workers from the collision world and terrain, path queries, local avoidance, crowds; streaming-aware.
+- [ ] Cameras and render targets: orthographic/isometric, several views and viewports (split screen), cameras rendering into textures (mirrors, monitors, minimaps, portraits).
+- [ ] Time control and state: global and per-system time scale (hitstop, slow motion, pause), fixed deterministic game tick, save and restore of world, physics and animation state (save games, replays, rewind, rollback base).
+- [ ] Scene lifecycle: load and unload scenes, free GPU and physics resources, background loading with progress, state kept across scenes.
+- [ ] Continuous collision for fast bodies (no vehicles: games build those from physics).
+- [ ] Volumetric fog and light as a tool: density fields and hooks, lit by any light the game makes (flashlight beams, god rays), every look the game's.
+- [ ] Large animated crowds: GPU pose evaluation or vertex animation textures; world-to-screen helper; selection outlines via stencil or ID buffer.
+- [ ] Networking (last, largest): WebSocket and WebRTC data channels, clock sync, snapshot interpolation, delta compression, client prediction and reconciliation.
+
+### 4.7 Remaining items carried from v1 (`ENGINE.md` section 10)
+Safari and Firefox measurement of every step; TAA sharpening; motion vectors for transparents, particles and in-place moves; colored shadows through glass; order-independent transparency; probes relit over time and probe irradiance; parallax on layers and triplanar; impostor fade band; persistent trampling; instance buffer compaction; merged stand-ins for far streamed cells; dual-quaternion skinning; morph targets; cloth and hair; ragdolls; Basis/Zstd/Draco/meshopt decoders; sculpt brushes and baking to atlas; recipes reading other textures.
+
+### 4.8 Ray tracing (opt-in, general, software on WebGPU compute)
+
+WebGPU has no hardware ray tracing API, so ray tracing runs in compute shaders over a BVH in storage buffers. It must stay optional, scale by quality, and never be required for a game to look right. Each item is a small part; measure rays per second and memory on the M1 first, and stop at the first part that cannot pay for itself.
+
+- [ ] **Feasibility spike:** BVH build for static meshes (SAH in a worker, compact node layout), top-level structure over instances rebuilt or refit on the GPU each frame, a compute traversal kernel (stack-based or stackless), and a debug view that traces primary rays and shows depth and normals. Report Mrays/s at 1280x720 on the M1 in Chrome and Safari, memory per million triangles, build and refit times. Decide go or no-go with numbers.
+- [ ] **Geometry coverage:** alpha-tested foliage (opacity test in traversal), skinned meshes (refit of their bottom-level structures), streamed cells (add and remove), LOD choice for ray geometry, terrain as a heightfield or mesh in the BVH.
+- [ ] **Ray-traced shadows:** sun and local lights, soft shadows from area and disk sources, at reduced rays per pixel with temporal accumulation and a denoiser; fallback to shadow maps.
+- [ ] **Ray-traced reflections:** glossy and mirror, including water surfaces, replacing SSR and planar reflections where enabled; hit shading through the material system with a simplified path; roughness-aware denoising.
+- [ ] **Ray-traced ambient occlusion** as an alternative to GTAO.
+- [ ] **Dynamic diffuse global illumination:** ray-traced irradiance probes (DDGI-style) with visibility, updated over frames; light bouncing off walls, colored bleeding, interiors lit by windows; works with time of day.
+- [ ] **Denoising:** spatiotemporal (SVGF-like) with history rejection, shared by shadows, reflections and AO.
+- [ ] **Path-traced reference view** for agents: a progressive path tracer of the same scene and materials, so an agent can compare the real-time image against ground truth and judge lighting and materials (offline, not for play).
+- [ ] **Controls for games:** per-feature on/off, rays per pixel, distance, which objects are in the ray world, quality levels; the same hooks as raster where they apply.
+- [ ] **Docs and agent knowledge:** `docs/rendering.md` ray tracing section, costs per feature, when to use; the lighting-artist and technical-artist know it.
+
+## 5. Order of work
+
+1. 4.1 comments (running).
+2. Test 3.1 (model a chair), then 3.2 (texture it), with the engine parts they reveal.
+3. 4.2 remaining sky parts.
+4. 4.3 observation parts 1 to 4 (audit, session, pick, sweep), then 4.4 performance parts 1 to 4. These can run as two agents in worktrees when the machine has room (section 2).
+5. Tests 3.3 to 3.9, each followed by the engine parts it reveals.
+6. 4.5 audio, then 4.8 ray tracing (spike first), then 4.6, then the rest of 4.3 and 4.4, then 4.7.
+
+Each item above is one delivery to the person.
