@@ -30,7 +30,7 @@ export function addDoor(scene, { entity, hinge, openAngle = 100, reach = TUNE.re
     const isOpen = ang > 6;
     if (state.wasOpen && !isOpen && w > 0.4) scene.audio.play('thud', { position: hinge, refDistance: 2, maxDistance: 30, volume: 0.8 });
     state.wasOpen = isOpen;
-    if (prompt) prompt.show(lookingAtDoor(), ang < Math.abs(openAngle) / 2 ? 'open the door' : 'close the door');
+    if (prompt && scene.engine.controller == null && lookingAtDoor()) prompt.want(ang < Math.abs(openAngle) / 2 ? 'open the door' : 'close the door');
   });
   return { joint, state, open: swingTo };
 }

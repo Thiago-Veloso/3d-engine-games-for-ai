@@ -20,6 +20,7 @@ import { installDebugApi } from './debug/api.js';
 import { Streamer } from './world/streaming.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
+import { isTerrainLayers } from './render/shaders/layers.js';
 import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, warn } from './core/validate.js';
 
 export class Engine {
@@ -398,6 +399,9 @@ export class SceneAPI {
   sound(name, opts) { return this.engine.audio.add(name, opts); }
   /** Adds a terrain built with kit.terrain(): renders its chunks, enables walking on it and water depth. */
   async terrain(t, material) {
+    // a layered material (texture + layers with masks, docs/scene.md Terrain) is sampled on world x and z by default and
+    // keeps every chunk at full detail (levels of detail would open cracks between chunks)
+    if (!isTerrainLayers(material.layers)) material = { mapping: 'world', lod: false, ...material };
     const asset = this.engine.assets.fromParts({ parts: t.chunks.map((mesh) => ({ mesh, material })) }, 'terrain');
     this.engine.heightAt = t.heightAt;
     this.engine.terrainData = t;

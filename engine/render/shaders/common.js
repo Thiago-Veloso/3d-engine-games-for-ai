@@ -266,9 +266,10 @@ fn traceSSR(wpos: vec3f, R: vec3f, V: vec3f, rough: f32) -> vec4f {
 // specular: dielectric reflectance at normal incidence is 0.08 * specular (0.5: 4%, most materials); sheen: color of a soft
 // retroreflective fuzz (cloth, velvety leaves, grass blades; zero: none) and its roughness; transmit: tint of the light that
 // passes through thin translucent surfaces (multiplies albedo * translucency); sheet: the face normal of a thin translucent
-// surface (zero: use N), which decides the lit side when the shading normals are authored for volume (crowns, clumps)
+// surface (zero: use N), which decides the lit side when the shading normals are authored for volume (crowns, clumps);
+// selfShadow: sun shadow cast by the surface's own relief (parallax occlusion mapping); 0 (the zero default) is none
 struct Surface { albedo: vec3f, N: vec3f, rough: f32, metal: f32, ao: f32, translucency: f32, emissive: vec3f,
-  specular: f32, sheen: vec3f, sheenRough: f32, transmit: vec3f, sheet: vec3f };
+  specular: f32, sheen: vec3f, sheenRough: f32, transmit: vec3f, sheet: vec3f, selfShadow: f32 };
 
 /** Default values of the surface fields added after the first ones (shaders that build a Surface call it first). */
 fn surfaceDefaults() -> Surface { var s: Surface; s.specular = 0.5; s.transmit = vec3f(1.0); s.sheenRough = 0.5; s.ao = 1.0; return s; }
@@ -306,8 +307,8 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let a = max(s.rough * s.rough, 0.002);
   let F0 = mix(vec3f(0.08 * s.specular), s.albedo, s.metal);
   let diffuseCol = s.albedo * (1.0 - s.metal);
-  // thin foliage lets some light through, so its shadows are a little softer
-  let shadow = mix(sampleShadow(wpos, geoN), 1.0, s.translucency * 0.2);
+  // thin foliage lets some light through, so its shadows are a little softer; relief shadows its own pixels (parallax)
+  let shadow = mix(sampleShadow(wpos, geoN), 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow);
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
   // reflected sun: on a thin sheet only where the sun is on the side the viewer sees (smooth across edge-on views), with

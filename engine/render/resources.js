@@ -1,7 +1,7 @@
 // Renderer resources: bind group layouts, built-in shader modules, default textures and samplers, meshes, materials and
 // render targets. Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS, EMISSIVE_BINDING, LAYER_BINDING } from './layouts.js';
-import { layerPlan, packLayers, isTerrainLayers, LAYER_FLOATS } from './shaders/layers.js';
+import { layerPlan, packLayers, isTerrainLayers, hasSurfaceFeatures, LAYER_FLOATS } from './shaders/layers.js';
 import { ImageLoader } from '../assets/images.js';
 import { TextureGen } from '../assets/texgen.js';
 import { checkKeys, reportError, warn, MATERIAL_SCHEMA } from '../core/validate.js';
@@ -169,8 +169,9 @@ export const resources = {
     if (this.memory) this.memory.materials++;
     if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
     mat.kind = isTerrainLayers(spec.layers) ? 'terrain' : 'std';
-    if (spec.layers?.length && mat.kind === 'std') {
-      // layered material: its own surface under coats placed by masks; the structure compiles into its shader
+    if ((spec.layers?.length || hasSurfaceFeatures(spec)) && mat.kind === 'std') {
+      // layered material (or one with surface features: anti-tiling, detail, parallax, baked maps, world mapping): its own
+      // surface under coats placed by masks; the structure compiles into its shader
       mat.layered = layerPlan(spec);
       mat.shaderKey = (mat.shaderKey || '') + '|layers ' + mat.layered.key;
       mat.layerBuffer = g.uniform(LAYER_FLOATS * 4, 'layers ' + (spec.name || ''));
@@ -186,8 +187,9 @@ export const resources = {
     this.bindMaterial(mat, this.defaults.albedo, this.defaults.normal, this.defaults.orm);
     this.loadMaps(mat);
     const imagesReady = this.loadImages(mat);
-    const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
     const sets = mat.layered ? (mat.layered.textures.length ? mat.layered.textures : null) : spec.layers || (spec.texture ? [spec.texture] : null);
+    const compress = !!this.features?.textures?.compress;
+    const size = this.fitTextureBudget(Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2), sets?.length || 0, compress, spec.name);
     if (sets) {
       const own = (t) => () => [t.albedo, t.normal, t.orm].forEach((x) => x.destroy()), shared = (t) => () => this.texgen.unref(t);
       // `release` gives the set back: a set made for this material is destroyed, a shared one loses one use
@@ -195,6 +197,7 @@ export const resources = {
         if (mat.destroyed) return release(); // released while its textures were being made
         const old = mat.textureHold;
         mat.textures = [t.albedo, t.normal, t.orm];
+        mat.normalFormat = t.normal.format; // a two-channel (BC5) normal: the shaders rebuild z (layouts.js flags.z)
         mat.textureSet = t; mat.textureHold = release;
         this.bindMaterial(mat, ...mat.textures);
         mat.hasTexture = true; this.writeMaterial(mat);
@@ -205,10 +208,10 @@ export const resources = {
       // GPU recipes: the full set at once, shared by materials with equal sets. With a JS recipe in the set: a small
       // preview first so the scene is visible in seconds, then the full resolution (the worker pool is slower)
       mat.ready = Promise.all([imagesReady, this.texgen.allGpu(sets).then((gpu) => {
-        if (gpu) return this.texgen.set(sets, size, { share: true, label }).then((t) => { mat.fullReady = true; apply(t, shared(t)); });
+        if (gpu) return this.texgen.set(sets, size, { share: true, label, compress }).then((t) => { mat.fullReady = true; apply(t, shared(t)); });
         const preview = Math.min(256, size);
         if (preview < size) this.texgen.set(sets, preview, { label, preview: true }).then((t) => { if (!mat.fullReady) apply(t, own(t)); else own(t)(); }).catch(fail);
-        return this.texgen.set(sets, size, { label, preview: preview >= size }).then((t) => { mat.fullReady = true; apply(t, own(t)); });
+        return this.texgen.set(sets, size, { label, preview: preview >= size, compress }).then((t) => { mat.fullReady = true; apply(t, own(t)); });
       }).catch(fail)]);
     } else mat.ready = imagesReady;
     return mat;
@@ -232,6 +235,21 @@ export const resources = {
       if (n > 0) this.shaderRefs.set(k, n);
       else { this.shaderRefs.delete(k); for (const key of [...this.pipelines.keys()]) if (key.endsWith('|' + k)) this.pipelines.delete(key); } // every pipeline key ends with its material's shader key
     }
+  },
+  /**
+   * The size a new texture set may have under the texture budget (rendering({ textures: { budgetMB } }), else the
+   * quality's textureBudgetMB): halved while the textures alive plus this set would pass it, never under 256, with a
+   * warning, so a scene asking more than the machine should hold degrades instead of failing. Compressed sets count a
+   * quarter.
+   */
+  fitTextureBudget(size, layers, compress, name) {
+    if (!layers || !this.memory) return size;
+    const budget = (this.features?.textures?.budgetMB ?? this.q.textureBudgetMB ?? Infinity) * 1048576, bpp = compress && this.device.features.has('texture-compression-bc') ? 1 : 4;
+    const need = (s) => s * s * layers * 3 * bpp * 4 / 3;
+    let s = size;
+    while (s > 256 && this.memory.textureBytes + need(s) > budget) s /= 2;
+    if (s < size) warn(`material "${name || 'unnamed'}": textures at ${s} instead of ${size}: the texture budget (${Math.round(budget / 1048576)} MB) is full (${Math.round(this.memory.textureBytes / 1048576)} MB in use); raise rendering({ textures: { budgetMB } }), compress, or share sets`);
+    return s;
   },
   /** Counts a texture in memory().textureMB until it is destroyed (any path that destroys it). */
   trackTexture(tex, bytes) {
@@ -303,7 +321,7 @@ export const resources = {
     mat.maps = [];
     list.slice(0, MATERIAL_MAPS).forEach((ref, i) => {
       // recipe refs: `map` picks the output (default albedo) and `srgb` the encoding; image refs: `srgb` (default linear data)
-      const mode = ref.srgb ? 'color' : (ref.image || ref.orm) ? 'data' : ({ normal: 'normal', orm: 'data' })[ref.map] || 'data';
+      const mode = ref.as || (ref.srgb ? 'color' : (ref.image || ref.orm) ? 'data' : ({ normal: 'normal', orm: 'data' })[ref.map] || 'data');
       this.slotTexture((ref.image || ref.orm) ? ref : { ...ref, map: ref.map || 'albedo' }, mode, mat.spec)
         .then(({ tex, release }) => { if (!this.hold(mat, release)) return; mat.maps[i] = tex; this.bindMaterial(mat, ...mat.base); })
         .catch((e) => console.error('texture failed for material map', mat.spec.name, i, e));

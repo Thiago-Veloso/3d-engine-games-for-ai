@@ -229,7 +229,11 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   var albedo = vec4f(1.0);
   var orm = vec3f(1.0, 1.0, 0.0);
   var hgt = 0.5;
-  var N = geoN;
+  var N = geoN;${o.layers?.surf ? `
+  // surface features (layers.js surfBase): mapping, anti-tiling, parallax, detail, baked maps, variation
+  let sb = surfBase(in, geoN);
+  albedo = sb.s.a; orm = sb.s.o.xyz; hgt = sb.s.o.w; N = sb.s.n;
+  var inL = in; inL.wpos += sb.dp; inL.uv += sb.duv;` : `
   if (mat.emissive.w > 0.5) {
     if (mat.extra.x > 0.5) {
       var ln = normalize(in.lnrm);
@@ -244,9 +248,9 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
       let tn = unpackN(textureSample(normalTex, matSampler, uv, 0), mat.pbr.z);
       N = ${has(o, 'tangent') ? 'tbn(in.nrm * sign(dot(in.nrm, geoN)), in.tan, tn)' : 'perturb(geoN, in.wpos, uv, tn)'};
     }
-  }${o.layers ? `
+  }`}${o.layers ? `
   { // layered material: the base (tinted, with its roughness and metallic) under the material's layers (layers.js)
-    let lb = applyLayers(Layered(albedo.rgb * mat.color.rgb, vec4f(orm.x, orm.y * mat.pbr.x, clamp(orm.z + mat.pbr.y, 0.0, 1.0), hgt), N), in, geoN);
+    let lb = applyLayers(Layered(albedo.rgb * mat.color.rgb, vec4f(orm.x, orm.y * mat.pbr.x, clamp(orm.z + mat.pbr.y, 0.0, 1.0), hgt), N), ${o.layers.surf ? 'inL, in, sb.geo' : 'in, in, geoN'});
     albedo = vec4f(lb.albedo, albedo.a); orm = lb.orm.xyz; hgt = lb.orm.w; N = lb.N;
   }` : ''}
   ${debugPrep(o, 'select(in.uv * mat.pbr.w, triProj(in.lpos * mat.pbr.w, in.lnrm), mat.extra.x > 0.5)', 'mat.emissive.w')}
@@ -265,9 +269,10 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.ao = orm.x;
   s.translucency = mat.extra.z;
   s.specular = mat.shading.x; s.sheen = mat.sheen.rgb; s.sheenRough = mat.shading.y; s.transmit = mat.transmit.rgb; s.sheet = sheet;
-  s.emissive = mat.emissive.rgb;
+  s.emissive = mat.emissive.rgb;${o.layers?.surf ? `
+  s.selfShadow = sb.shadow;` : ''}
   if (mat.flags.x > 0.5) { s.emissive *= textureSample(emissiveTex, matSampler, in.uv * mat.pbr.w, 0).rgb; } // emissiveMap${o.ext ? `
-  if (mat.flags.w > 0.5) { s.albedo = grassTint(s.albedo, in.wpos); } // ground of a grass field` : ''}${o.decals ? `
+  if (mat.shading.w > 0.5) { s.albedo = grassTint(s.albedo, in.wpos); } // ground of a grass field` : ''}${o.decals ? `
   if (mat.shading.z > 0.5 && mat.color.a <= 0.0) { s = applyDecals(s, in.wpos, geoN, dpx, dpy); } // decals on opaque surfaces` : ''}
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});${o.alpha === 'blend' ? BLEND_WGSL(o) : `
   let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : o.debug === 'lights' ? ' * lightsTint(in.wpos)' : ''};

@@ -52,7 +52,7 @@ export class ImageLoader {
     this.pending = 0;
     this.resolve = (u) => u;  // relative path -> URL (set by the asset library: relative to the game folder)
   }
-  /** An in-memory image (a Blob or a promise of one) that refs can name as { image: key }. */
+  /** An in-memory image (a Blob, a promise of one, or raw RGBA8 pixels { width, height, data }) that refs can name as { image: key }. */
   register(key, blob) { this.sources.set(key, blob); return key; }
 
   /**
@@ -113,6 +113,7 @@ export class ImageLoader {
   /** PNG / JPEG / WebP...: decoded by the browser (off the main thread), copied to the GPU, mips rendered on the GPU. */
   async loadRaster(url, mode, cap) {
     const blob = await this.blob(url);
+    if (blob && blob.data && blob.width) return this.loadPixels(url, blob, mode);
     const opts = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }; // raw values: normal and data maps stay exact
     let bmp = await createImageBitmap(blob, opts);
     const original = [bmp.width, bmp.height], max = Math.min(cap, this.device.limits.maxTextureDimension2D);
@@ -128,6 +129,18 @@ export class ImageLoader {
     bmp.close();
     this.mips(tex, format, mode, levels);
     tex.motor = { url, source: (blob.type || '').replace('image/', '') || 'image', width: w, height: h, original, format, levels, bytes: Math.round(w * h * 4 * 4 / 3) };
+    return tex;
+  }
+
+  /** Raw RGBA8 pixels (kit.pixels, kit.bake, terrain masks): written as they are, mips rendered on the GPU. */
+  loadPixels(url, px, mode) {
+    const { width: w, height: h } = px, format = SRGB[mode] ? 'rgba8unorm-srgb' : 'rgba8unorm';
+    const levels = Math.floor(Math.log2(Math.max(w, h))) + 1;
+    const tex = this.device.createTexture({ size: [w, h, 1], format, mipLevelCount: levels, label: url,
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT });
+    this.device.queue.writeTexture({ texture: tex }, px.data, { bytesPerRow: w * 4, rowsPerImage: h }, [w, h, 1]);
+    this.mips(tex, format, mode, levels);
+    tex.motor = { url, source: 'pixels', width: w, height: h, original: [w, h], format, levels, bytes: Math.round(w * h * 4 * 4 / 3) };
     return tex;
   }
 

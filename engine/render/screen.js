@@ -42,6 +42,7 @@ export const screen = {
       else f.antialias = opts.antialias;
     }
     if (opts.taa) f.taa = { ...f.taa, ...opts.taa };
+    if (opts.textures) f.textures = { ...(f.textures || {}), ...opts.textures }; // compress, budgetMB: sets made from now on
     for (const k of ['ao', 'ssr']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...(k === 'ao' ? AO_DEFAULTS : SSR_DEFAULTS), ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
     this.size = [0, 0]; // targets follow the antialias mode
     if (this.prewarmList) this.prewarm(this.prewarmList);
