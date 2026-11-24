@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// motor: command line for the engine. Zero dependencies (Node 22+ and a Chrome install; Safari via safaridriver on macOS).
-// Run `node cli/motor.mjs help` for the command list.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,7 +83,6 @@ const commands = {
       if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
       if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
       await page.evaluate('window.engine.idle(6)');
-      // --frames N: a filmstrip over game time (--step s between frames) instead of one picture
       const png = args.frames ? await page.evaluate(`window.engine.filmstrip(${JSON.stringify({ frames: Number(args.frames), step: Number(args.step || 0.2), cols: Number(args.cols || Math.min(4, Number(args.frames))), title: game + ' every ' + (args.step || 0.2) + ' s' })})`, { timeout: 600000 })
         : await page.evaluate('window.engine.screenshot()');
       fs.writeFileSync(out, Buffer.from(png.split(',')[1], 'base64'));
@@ -107,8 +104,6 @@ const commands = {
     });
   },
   texture: async () => {
-    // one texture recipe: a sheet of its channels (albedo, normal, ao, roughness, metallic, height), a 3x3 tiling and the
-    // mips, with numbers (stats per channel, seam, repetition, GPU or CPU, ms); --lit adds a lit preview
     const game = need('game'), recipe = need('recipe');
     const out = outPath(args.out, `${game}-texture-${recipe}.png`);
     const module = args.module || `/games/${game}/textures/${args.file || 'surfaces'}.js`;
@@ -134,7 +129,6 @@ const commands = {
     });
   },
   inspect: async () => {
-    // in Node, no browser: builds the asset with the same kit and reports each part's mesh (docs/tools.md)
     const game = need('game'), asset = need('asset');
     if (/\.(glb|gltf)$/i.test(asset)) throw new Error('imported models are inspected in the browser: motor view --game <g> --asset ' + asset + ' --inspect');
     const { kit } = await import('../engine/assets/library.js');
@@ -145,7 +139,6 @@ const commands = {
     const parts = (res.parts || [res]).filter((pt) => pt.mesh || pt.data);
     const opts = { uv: args.uv2 ? 'uv2' : 'uv', resolution: Number(args.resolution || 1024) };
     const report = parts.map((pt, i) => ({ part: pt.material?.name || `part ${i}`, ...kit.inspect(pt.mesh || pt.data, { ...opts, scale: pt.material?.scale || 1 }) }));
-    // the asset as a whole: borders between parts (a region boundary, a cut and its reveal) are not holes
     let whole;
     if (parts.length > 1) {
       const all = kit.Mesh.merge(...parts.map((pt) => (pt.mesh ? pt.mesh.clone() : kit.Mesh.fromData(pt.data))));
@@ -183,18 +176,14 @@ const commands = {
       await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
       const loadMs = Date.now() - t0;
       await page.evaluate('window.engine.engine.renderer.profiling = true');
-      // GPU timestamps when the browser has them; otherwise the median frame interval (Safari, Firefox)
       const timed = await page.evaluate('window.engine.timing(true)');
       await sleep(Number(args.seconds || 3) * 1000);
-      // differential cost: turn one feature off and compare with the baseline measured right before and after it
-      // (A/B/A cancels drift from heat or other programs). Negative = the engine optimization saves that much.
       const gpu = async () => timed ? page.evaluate('window.engine.engine.renderer.stats.gpuMs') : (await page.evaluate('window.engine.frameTimes(40)')).median;
       const measure = async (f) => { await page.evaluate(`window.engine.engine.renderer.skip = new Set(${JSON.stringify(f ? [f] : [])})`); await sleep(timed ? 1200 : 300); return gpu(); };
       const cost = {};
-      // rendering features (docs/rendering.md) are measured only when this frame runs them; 'clusters' is a saving
       const act = await page.evaluate('window.engine.rendering()');
       const feats = [act.active.taa && 'taa', act.active.ao && 'ao', act.active.ssr && 'ssr', act.lights.shadowed && 'lightShadows', 'transparent', act.probes?.count && 'probes', act.grass?.length && 'grass', act.decals?.active && 'decals'].filter(Boolean);
-      const ml = await page.evaluate('window.engine.info().meshlets?.active || false'); // meshlets: a saving against the usual path
+      const ml = await page.evaluate('window.engine.info().meshlets?.active || false');
       for (const f of ['shadows', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'particles', 'bloom', ...feats, 'lod', 'occlusion', 'tiny', ...(act.lights.clustered ? ['clusters'] : []), ...(ml ? ['meshlets'] : [])]) {
         const a = await measure(null), b = await measure(f), c = await measure(null);
         cost[f] = Math.round(((a + c) / 2 - b) * 100) / 100;
@@ -204,7 +193,7 @@ const commands = {
 
       const r = await page.evaluate(`(() => {
         const e = window.engine.engine, s = e.renderer.stats, r2 = (x) => Math.round(x * 100) / 100;
-        const passes = Object.fromEntries(Object.entries(s.passes || {}).map(([k, v]) => [k, r2(v)])); // raw timestamps; overlap on tile GPUs
+        const passes = Object.fromEntries(Object.entries(s.passes || {}).map(([k, v]) => [k, r2(v)]));
         const top = Object.values(s.byMaterial || {}).sort((a, b) => b.triangles - a.triangles).slice(0, 12);
         return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], fps: Math.round(e.fps), gpuMs: ${timed} ? r2(s.gpuMs) : null, cpuMs: r2(s.cpuMs),
           passes, draws: s.draws, triangles: s.triangles, instances: s.instances, lights: e.renderer.lightCount, rendering: window.engine.rendering(), textures: e.textures.done, camera: window.engine.getCamera(), top };
@@ -244,7 +233,6 @@ const commands = {
   'context-hook': async () => contextHook(),
 };
 
-/** JSON with 2-space indents but short arrays of numbers on one line (bounds, sizes). */
 function pretty(o) { return JSON.stringify(o, null, 2).replace(/\[\s+([-\d.e,\s]+?)\s+\]/g, (m, inner) => '[' + inner.split(/,\s*/).join(', ') + ']'); }
 function parseArgs(list) {
   const o = { _: [] };
@@ -261,16 +249,15 @@ function outPath(p, def) { const f = path.resolve(p || path.join(ROOT, 'out', de
 function sizeOf() { const [w, h] = (args.size || '1280x720').split('x').map(Number); return { width: w, height: h }; }
 function browser() { return args.browser === 'safari' ? 'safari' : 'chrome'; }
 function gameUrl(game, { paused = false } = {}) {
-  // timing=1: GPU timestamps on (the CLI measures); capture=1: console kept in window.__motorLogs (Safari has no log API)
   const q = new URLSearchParams({ game, q: args.q || 'high', hud: '0', timing: '1' });
-  if (paused) q.set('paused', '1'); // no frame loop: pictures render the scene at game time 0 (deterministic)
-  if (args.debug) q.set('debug', args.debug); // debug view
+  if (paused) q.set('paused', '1');
+  if (args.debug) q.set('debug', args.debug);
   if (browser() === 'safari') { q.set('capture', '1'); if (!args.size) q.set('size', '1280x720'); }
   if (args.cam) q.set('cam', args.cam);
   if (args.look) q.set('look', args.look);
   if (args.time) q.set('time', args.time);
   if (args.size) q.set('size', args.size);
-  if (typeof args.query === 'string') for (const [k, v] of new URLSearchParams(args.query)) q.set(k, v); // the game's own URL options
+  if (typeof args.query === 'string') for (const [k, v] of new URLSearchParams(args.query)) q.set(k, v);
   return '/?' + q;
 }
 function summary(i) { const { env, ...rest } = i; return { ...rest, time: env?.time }; }
@@ -293,12 +280,11 @@ async function withPage(url, size, fn) {
     await page.navigate(base + url);
     await fn(page);
     await page.flushLogs?.();
-    // engine errors (WebGPU validation, shader compilation) and console errors make the command fail (exit code 1)
     let engineIssues = null;
     try { engineIssues = await page.evaluate('window.engine && window.engine.issues ? window.engine.issues() : null', { timeout: 10000 }); } catch {}
     if (engineIssues?.warnings.length) console.error('engine warnings:\n' + engineIssues.warnings.slice(0, 20).join('\n'));
     if (engineIssues?.errors.length) { console.error('engine errors:\n' + engineIssues.errors.slice(0, 20).join('\n')); process.exitCode = 1; }
-    const errors = page.logs.filter((l) => /^\[(error|exception|assert)\]/i.test(l)); // only console errors and uncaught exceptions (a log line mentioning 'error' is not one)
+    const errors = page.logs.filter((l) => /^\[(error|exception|assert)\]/i.test(l));
     if (errors.length) { console.error('console errors:\n' + errors.slice(0, 20).join('\n')); process.exitCode = 1; }
   } finally {
     await page.close();

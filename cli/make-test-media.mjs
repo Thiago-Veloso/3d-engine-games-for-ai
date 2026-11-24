@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Writes the engine's import test files into games/sandbox/media/ (zero dependencies; JPEG and WebP are encoded by the
-// headless Chrome the CLI already uses): PNG/JPEG/WebP textures, KTX2 (BC1, ASTC 4x4, RGBA8, RGBA8 zlib), a GLB with
-// every feature the glTF loader reads, a .gltf + .bin with external and data-URI images, a WAV sound, and a skinned
-// walker with walk, idle and wave clips (cli/lib/walker-glb.mjs).
-// Usage: node cli/make-test-media.mjs [--out games/sandbox/media] [--only walker]
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -18,10 +13,8 @@ const OUT = path.resolve(outArg > 0 ? process.argv[outArg + 1] : path.join(ROOT,
 fs.mkdirSync(OUT, { recursive: true });
 const write = (name, data) => { fs.writeFileSync(path.join(OUT, name), data); console.log(name.padEnd(28), data.length, 'bytes'); };
 
-// ---------------- images (RGBA8 arrays) ----------------
 const img = (w, h, fn) => { const d = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d.set(fn(x, y).map((v) => Math.max(0, Math.min(255, Math.round(v)))), (y * w + x) * 4); return { width: w, height: h, data: d }; };
 const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) >>> 0; h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-// bricks: height 1 on the brick, 0 in the mortar, bevelled edges; rows of 4 bricks, every other row offset
 const S = 256, BW = 64, BH = 32, M = 4;
 function brickAt(x, y) {
   const row = Math.floor(y / BH), ox = (row % 2) * (BW / 2), bx = Math.floor(((x + ox) % S) / BW);
@@ -33,7 +26,6 @@ const brickAlbedo = img(S, S, (x, y) => {
   return h > 0 ? [150 + id * 50 + n, 62 + id * 22 + n, 44 + id * 12 + n, 255] : [176 + n, 170 + n, 158 + n, 255];
 });
 const heightAt = (x, y) => brickAt((x + S) % S, (y + S) % S).h;
-// OpenGL / glTF convention: green points toward the top of the image
 const brickNormal = img(S, S, (x, y) => {
   const dx = (heightAt(x + 1, y) - heightAt(x - 1, y)) * 2.5, dy = (heightAt(x, y + 1) - heightAt(x, y - 1)) * 2.5;
   const n = [-dx, dy, 1], l = Math.hypot(...n);
@@ -41,22 +33,18 @@ const brickNormal = img(S, S, (x, y) => {
 });
 const brickRough = img(S, S, (x, y) => { const v = (brickAt(x, y).h > 0 ? 0.55 : 0.95) * 255 + hash(x + 3, y) * 20; return [v, v, v, 255]; });
 const brickAo = img(S, S, (x, y) => { const v = (0.45 + 0.55 * Math.min(1, brickAt(x, y).h * 1.5)) * 255; return [v, v, v, 255]; });
-// glTF metallicRoughness (G roughness, B metallic) and a packed ORM (R occlusion too)
 const brickMR = img(S, S, (x, y) => [0, brickRough.data[(y * S + x) * 4], 0, 255]);
 const brickORM = img(S, S, (x, y) => [brickAo.data[(y * S + x) * 4], brickRough.data[(y * S + x) * 4], 0, 255]);
-// checker for KTX2 (colored, with a gradient so mips are visible)
 const checker = img(128, 128, (x, y) => {
   const c = ((x >> 4) + (y >> 4)) % 2;
   return c ? [40 + x, 120, 200 - y, 255] : [235, 220 - x, 60 + y, 255];
 });
-// emissive: glowing stripes; leaf: an alpha cutout
 const glow = img(64, 64, (x, y) => (Math.floor(y / 8) % 2 ? [255, 160, 40, 255] : [30, 10, 0, 255]));
 const leaf = img(128, 128, (x, y) => {
   const u = (x - 64) / 64, v = (y - 64) / 64, inside = u * u * 2.2 + v * v * 0.9 < 0.8 && Math.abs(u) + Math.abs(v) < 1.1;
   return [70 + 60 * (1 - Math.abs(u)), 130 + 50 * (1 - Math.abs(v)), 50, inside ? 255 : 0];
 });
 
-// ---------------- KTX2 ----------------
 function downsample(im) {
   const w = Math.max(1, im.width >> 1), h = Math.max(1, im.height >> 1);
   return img(w, h, (x, y) => [0, 1, 2, 3].map((c) => {
@@ -68,7 +56,6 @@ const mipChain = (im) => { const l = [im]; while (l[l.length - 1].width > 1 || l
 const px = (im, x, y) => { const o = (Math.min(im.height - 1, y) * im.width + Math.min(im.width - 1, x)) * 4; return [...im.data.subarray(o, o + 4)]; };
 const to565 = ([r, g, b]) => ((Math.round(r / 255 * 31) << 11) | (Math.round(g / 255 * 63) << 5) | Math.round(b / 255 * 31));
 const from565 = (c) => [((c >> 11) & 31) * 255 / 31, ((c >> 5) & 63) * 255 / 63, (c & 31) * 255 / 31];
-/** BC1: per 4x4 block, endpoints = darkest and brightest texel, 4-color mode, nearest palette index. */
 function encodeBC1(im) {
   const bx = Math.ceil(im.width / 4), by = Math.ceil(im.height / 4), out = Buffer.alloc(bx * by * 8);
   for (let j = 0; j < by; j++) for (let i = 0; i < bx; i++) {
@@ -85,7 +72,6 @@ function encodeBC1(im) {
   }
   return out;
 }
-/** ASTC 4x4 with void-extent blocks: each 4x4 block one constant color (its average). Valid ASTC, mosaic-like. */
 function encodeASTCConst(im) {
   const bx = Math.ceil(im.width / 4), by = Math.ceil(im.height / 4), out = Buffer.alloc(bx * by * 16);
   for (let j = 0; j < by; j++) for (let i = 0; i < bx; i++) {
@@ -96,10 +82,8 @@ function encodeASTCConst(im) {
   }
   return out;
 }
-/** KTX2 file: levels (largest first, each a Buffer), vkFormat, block info for the DFD; scheme 3 compresses with zlib. */
 function ktx2({ vkFormat, width, height, levels, model, bw = 1, bh = 1, bytes, srgb = false, zlibbed = false }) {
   const n = levels.length, data = levels.map((l) => (zlibbed ? zlib.deflateSync(l) : l));
-  // DFD: one basic descriptor block with one sample (enough for readers that check it)
   const dfd = Buffer.alloc(4 + 24 + 16);
   dfd.writeUInt32LE(dfd.length, 0);
   dfd.writeUInt32LE(0, 4); dfd.writeUInt16LE(2, 8); dfd.writeUInt16LE(24 + 16, 10);
@@ -110,7 +94,7 @@ function ktx2({ vkFormat, width, height, levels, model, bw = 1, bh = 1, bytes, s
   const headerLen = 80 + n * 24, dfdOff = headerLen;
   let off = Math.ceil((dfdOff + dfd.length) / 16) * 16;
   const offsets = new Array(n);
-  for (let i = n - 1; i >= 0; i--) { offsets[i] = off; off = Math.ceil((off + data[i].length) / 16) * 16; } // smallest level first in the file
+  for (let i = n - 1; i >= 0; i--) { offsets[i] = off; off = Math.ceil((off + data[i].length) / 16) * 16; }
   const file = Buffer.alloc(off);
   Buffer.from([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]).copy(file, 0);
   [vkFormat, 1, width, height, 0, 0, 1, n, zlibbed ? 3 : 0].forEach((v, i) => file.writeUInt32LE(v, 12 + i * 4));
@@ -123,7 +107,6 @@ function ktx2({ vkFormat, width, height, levels, model, bw = 1, bh = 1, bytes, s
   return file;
 }
 
-// ---------------- glTF builder ----------------
 class Gltf {
   constructor() {
     this.json = { asset: { version: '2.0', generator: 'motor make-test-media' }, scene: 0, scenes: [{ name: 'test', nodes: [] }], nodes: [], meshes: [], materials: [], textures: [], images: [], samplers: [{}], accessors: [], bufferViews: [], buffers: [] };
@@ -159,7 +142,6 @@ class Gltf {
   material(m) { this.json.materials.push(m); return this.json.materials.length - 1; }
   mesh(name, primitives) { this.json.meshes.push({ name, primitives }); return this.json.meshes.length - 1; }
   node(n, root = false) { this.json.nodes.push(n); const i = this.json.nodes.length - 1; if (root) this.json.scenes[0].nodes.push(i); return i; }
-  /** Standard primitive from a geometry { pos, nrm, uv, idx } (+ extra attributes). */
   prim(g, material, extra = {}) {
     const attributes = { POSITION: this.accessor(new Float32Array(g.pos), 'VEC3') };
     if (g.nrm) attributes.NORMAL = this.accessor(new Float32Array(g.nrm), 'VEC3', { minmax: false });
@@ -181,7 +163,6 @@ class Gltf {
   }
 }
 
-// ---------------- geometry ----------------
 function box(w, h, d) {
   const g = { pos: [], nrm: [], uv: [], idx: [] };
   const face = (n, u, v) => {
@@ -189,7 +170,7 @@ function box(w, h, d) {
     for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       g.pos.push(...[0, 1, 2].map((k) => (n[k] * [w, h, d][k] + u[k] * s * [w, h, d][k] + v[k] * t * [w, h, d][k]) / 2));
       const su = Math.abs(u[0]) * w + Math.abs(u[1]) * h + Math.abs(u[2]) * d, sv = Math.abs(v[0]) * w + Math.abs(v[1]) * h + Math.abs(v[2]) * d;
-      g.nrm.push(...n); g.uv.push((s + 1) / 2 * su, (1 - t) / 2 * sv); // uv in meters (textures tile per meter)
+      g.nrm.push(...n); g.uv.push((s + 1) / 2 * su, (1 - t) / 2 * sv);
     }
     g.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   };
@@ -218,8 +199,6 @@ function cylinder(r, h, seg = 16, rings = 8) {
 const quad = (w, h) => ({ pos: [-w / 2, 0, 0, w / 2, 0, 0, w / 2, h, 0, -w / 2, h, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uv: [0, 1, 1, 1, 1, 0, 0, 0], idx: [0, 1, 2, 0, 2, 3] });
 const quatAxis = (axis, deg) => { const a = deg * Math.PI / 360, s = Math.sin(a), l = Math.hypot(...axis); return [axis[0] / l * s, axis[1] / l * s, axis[2] / l * s, Math.cos(a)]; };
 
-// ---------------- write ----------------
-// --only walker: just the skeletal animation test model (no browser needed)
 if (process.argv.includes('--only') && process.argv[process.argv.indexOf('--only') + 1] === 'walker') { write('walker.glb', buildWalker(Gltf)); process.exit(0); }
 write('walker.glb', buildWalker(Gltf));
 const png = (im) => encodePng(im);
@@ -227,7 +206,6 @@ const pngs = { albedo: png(brickAlbedo), normal: png(brickNormal), rough: png(br
 write('brick-albedo.png', pngs.albedo); write('brick-normal.png', pngs.normal); write('brick-rough.png', pngs.rough); write('brick-ao.png', pngs.ao);
 write('checker.png', pngs.checker);
 
-// JPEG and WebP through the browser's own encoders
 {
   const page = await launch({ width: 200, height: 200 });
   try {
@@ -249,7 +227,6 @@ write('checker-astc.ktx2', ktx2({ vkFormat: 158, width: 128, height: 128, levels
 write('checker-rgba.ktx2', ktx2({ vkFormat: 43, width: 128, height: 128, levels: [Buffer.from(checker.data)], model: 1, bytes: 4, srgb: true }));
 write('checker-rgba-zlib.ktx2', ktx2({ vkFormat: 43, width: 128, height: 128, levels: lv.map((l) => Buffer.from(l.data)), model: 1, bytes: 4, srgb: true, zlibbed: true }));
 
-// ---------- test-model.glb: every feature the loader reads ----------
 {
   const g = new Gltf();
   g.json.extensionsUsed = ['KHR_materials_emissive_strength', 'KHR_texture_transform', 'KHR_lights_punctual', 'KHR_mesh_quantization'];
@@ -267,20 +244,17 @@ write('checker-rgba-zlib.ktx2', ktx2({ vkFormat: 43, width: 128, height: 128, le
   const mPaint = g.material({ name: 'vertex paint', pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.6 } });
   const mSkin = g.material({ name: 'arm', pbrMetallicRoughness: { baseColorFactor: [0.35, 0.55, 0.8, 1], metallicFactor: 0, roughnessFactor: 0.45 } });
 
-  // pedestal: brick box (separate occlusion + metallicRoughness: composed) with an interleaved position+normal buffer view
   const b = box(1.6, 0.8, 1.6), nV = b.pos.length / 3, inter = new Float32Array(nV * 6);
   for (let i = 0; i < nV; i++) inter.set([...b.pos.slice(i * 3, i * 3 + 3), ...b.nrm.slice(i * 3, i * 3 + 3)], i * 6);
   const iv = g.view(inter, { byteStride: 24, target: 34962 });
   const pedestal = { attributes: { POSITION: g.accessor(inter, 'VEC3', { view: iv, count: nV, source: b.pos }), NORMAL: g.accessor(inter, 'VEC3', { view: iv, byteOffset: 12, count: nV, minmax: false }),
     TEXCOORD_0: g.accessor(new Float32Array(b.uv), 'VEC2') }, indices: g.accessor(new Uint16Array(b.idx), 'SCALAR'), material: mBrick };
-  // a second primitive in the same mesh: a packed-ORM slab on top, texcoords quantized (unsigned short normalized)
   const slab = box(1.2, 0.1, 1.2); slab.pos = slab.pos.map((v, i) => (i % 3 === 1 ? v + 0.45 : v));
   const qUv = Uint16Array.from(slab.uv.map((v) => Math.round(Math.min(1, v / 1.2) * 65535)));
   const slabPrim = g.prim({ ...slab, uv: null }, mPacked, { TEXCOORD_0: g.accessor(qUv, 'VEC2', { normalized: true }) });
   const mPed = g.mesh('pedestal', [pedestal, slabPrim]);
   const nPed = g.node({ name: 'pedestal', mesh: mPed, translation: [0, 0.4, 0] }, true);
 
-  // gold sphere as a child: rotation + non-uniform scale; its positions get a sparse edit (a few vertices pushed out)
   const s = sphere(0.35);
   const sp = g.prim(s, mGold);
   const sparseIdx = Uint16Array.from([0, 1, 2, 3, 4, 5]), sparseVal = new Float32Array(sparseIdx.length * 3);
@@ -290,50 +264,41 @@ write('checker-rgba-zlib.ktx2', ktx2({ vkFormat: 43, width: 128, height: 128, le
   const nGold = g.node({ name: 'statue', mesh: g.mesh('gold ball', [sp]), translation: [0, 0.85, 0], rotation: quatAxis([0, 0, 1], 20), scale: [1, 1.3, 1] });
   g.json.nodes[nPed].children = [nGold];
 
-  // emissive cube (texture * factor * strength) with a point light
   g.json.extensions = { KHR_lights_punctual: { lights: [{ name: 'glow light', type: 'point', color: [1, 0.6, 0.2], intensity: 5, range: 6 }] } };
   const nGlow = g.node({ name: 'emitter', mesh: g.mesh('glow cube', [g.prim(box(0.3, 0.3, 0.3), mGlow)]), translation: [1.2, 0.3, 0.6], extensions: { KHR_lights_punctual: { light: 0 } } }, true);
 
-  // alpha-tested leaves (double sided), two crossed quads
   const q1 = quad(0.9, 0.9), q2 = { ...quad(0.9, 0.9), pos: quad(0.9, 0.9).pos.map((v, i) => (i % 3 === 0 ? 0 : i % 3 === 2 ? quad(0.9, 0.9).pos[i - 2] : v)), nrm: [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0] };
   g.node({ name: 'leaves', mesh: g.mesh('leaf cards', [g.prim(q1, mLeaf), g.prim(q2, mLeaf)]), translation: [-1.2, 0, 0.5] }, true);
 
-  // crystal: no normals (flat normals made by the loader), no indices, vertex colors as normalized unsigned bytes
   const tip = [0, 0.9, 0], base = [[0.25, 0, 0], [-0.15, 0, 0.22], [-0.15, 0, -0.22]], cpos = [], ccol = [];
   const cols = [[255, 80, 80, 255], [80, 255, 120, 255], [90, 140, 255, 255], [250, 230, 90, 255]];
   for (let i = 0; i < 3; i++) { cpos.push(...base[i], ...base[(i + 1) % 3], ...tip); for (let k = 0; k < 3; k++) ccol.push(...cols[i]); }
   cpos.push(...base[0], ...base[2], ...base[1]); for (let k = 0; k < 3; k++) ccol.push(...cols[3]);
   g.node({ name: 'crystal', mesh: g.mesh('crystal', [{ attributes: { POSITION: g.accessor(new Float32Array(cpos), 'VEC3'), COLOR_0: g.accessor(Uint8Array.from(ccol), 'VEC4', { normalized: true }) }, material: mPaint }]),
     translation: [1.2, 0, -0.6] }, true);
-  // ribbon: a triangle strip
-  const rpos = []; for (let i = 0; i <= 8; i++) rpos.push(-0.8 + i * 0.2, 0.25 + Math.sin(i * 0.8) * 0.05, -1.1, -0.8 + i * 0.2, 0.05 + Math.sin(i * 0.8) * 0.05, -1.1); // top, bottom: counter-clockwise from +z
+  const rpos = []; for (let i = 0; i <= 8; i++) rpos.push(-0.8 + i * 0.2, 0.25 + Math.sin(i * 0.8) * 0.05, -1.1, -0.8 + i * 0.2, 0.05 + Math.sin(i * 0.8) * 0.05, -1.1);
   const rnrm = []; for (let i = 0; i < rpos.length / 3; i++) rnrm.push(0, 0, 1);
   g.node({ name: 'ribbon', mesh: g.mesh('ribbon', [{ attributes: { POSITION: g.accessor(new Float32Array(rpos), 'VEC3'), NORMAL: g.accessor(new Float32Array(rnrm), 'VEC3', { minmax: false }) }, mode: 5, material: mGold }]) }, true);
 
-  // skinned arm: 2 joints, rest pose bent 35 degrees at the elbow, joints as unsigned bytes
   const arm = cylinder(0.09, 1.0, 14, 10), jn = [], wt = [];
   for (let i = 0; i < arm.pos.length / 3; i++) { const h = arm.pos[i * 3 + 1], w1 = Math.max(0, Math.min(1, (h - 0.4) / 0.2)); jn.push(0, 1, 0, 0); wt.push(1 - w1, w1, 0, 0); }
   const armPrim = g.prim(arm, mSkin, { JOINTS_0: g.accessor(Uint8Array.from(jn), 'VEC4'), WEIGHTS_0: g.accessor(new Float32Array(wt), 'VEC4') });
   const nArmRoot = g.node({ name: 'arm-root', translation: [-0.6, 0.8, -0.6] }, true);
   const nElbow = g.node({ name: 'arm-elbow', translation: [0, 0.5, 0], rotation: quatAxis([0, 0, 1], 35) });
   g.json.nodes[nArmRoot].children = [nElbow];
-  // inverse bind matrices: the joints' world transforms in the bind pose (root at the arm-root, elbow 0.5 m up, straight)
   const ibm = new Float32Array(32); ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.6, -0.8, 0.6, 1], 0); ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.6, -1.3, 0.6, 1], 16);
   g.json.skins = [{ name: 'arm skin', joints: [nArmRoot, nElbow], inverseBindMatrices: g.accessor(ibm, 'MAT4'), skeleton: nArmRoot }];
-  // the skinned mesh's vertices are in the bind space (model space here: the arm stands at the arm-root)
   arm.pos = arm.pos.map((v, i) => v + [-0.6, 0.8, -0.6][i % 3]);
   g.json.accessors[armPrim.attributes.POSITION] = { ...g.json.accessors[armPrim.attributes.POSITION], bufferView: g.view(new Float32Array(arm.pos)),
     min: [-0.69, 0.8, -0.69], max: [-0.51, 1.8, -0.51] };
   g.node({ name: 'arm', mesh: g.mesh('arm', [armPrim]), skin: 0 }, true);
 
-  // camera
   g.json.cameras = [{ name: 'view', type: 'perspective', perspective: { yfov: 0.8, znear: 0.1, aspectRatio: 1.6 } }];
   g.node({ name: 'camera', camera: 0, translation: [0, 1.5, 4] }, true);
 
-  // animations: LINEAR rotation, CUBICSPLINE translation, STEP rotation; a second clip
   const t3 = new Float32Array([0, 1, 2]);
   const rot = new Float32Array([...quatAxis([0, 1, 0], 0), ...quatAxis([0, 1, 0], 180), ...quatAxis([0, 1, 0], 360)]);
-  const cub = new Float32Array([0, 0, 0, 1.2, 0.3, 0.6, 0, 1, 0, /**/ 0, 0, 0, 1.2, 0.8, 0.6, 0, 0, 0, /**/ 0, -1, 0, 1.2, 0.3, 0.6, 0, 0, 0]);
+  const cub = new Float32Array([0, 0, 0, 1.2, 0.3, 0.6, 0, 1, 0, 0, 0, 0, 1.2, 0.8, 0.6, 0, 0, 0, 0, -1, 0, 1.2, 0.3, 0.6, 0, 0, 0]);
   const step = new Float32Array([...quatAxis([0, 0, 1], 35), ...quatAxis([0, 0, 1], 70), ...quatAxis([0, 0, 1], 35)]);
   const inT = g.accessor(t3, 'SCALAR', { minmax: true });
   g.json.animations = [
@@ -346,7 +311,6 @@ write('checker-rgba-zlib.ktx2', ktx2({ vkFormat: 43, width: 128, height: 128, le
   write('test-model.glb', g.glb());
 }
 
-// ---------- test-crate.gltf + .bin: external images (PNG, JPEG), a data-URI image, external buffer ----------
 {
   const g = new Gltf();
   const tAlb = g.texture(null, null, { uri: 'brick-albedo.jpg' }), tNrm = g.texture(null, null, { uri: 'brick-normal.png' });
@@ -359,7 +323,6 @@ write('checker-rgba-zlib.ktx2', ktx2({ vkFormat: 43, width: 128, height: 128, le
   write('test-crate.gltf', Buffer.from(JSON.stringify(g.json, null, 1)));
 }
 
-// ---------- chime.wav: 1.2 s bell-like tone, 16-bit mono 44.1 kHz ----------
 {
   const sr = 44100, n = Math.round(sr * 1.2), pcm = Buffer.alloc(n * 2);
   for (let i = 0; i < n; i++) {

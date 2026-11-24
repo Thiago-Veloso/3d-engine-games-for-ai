@@ -1,8 +1,3 @@
-// Test model for skeletal animation (written by cli/make-test-media.mjs into games/sandbox/media/walker.glb): a simple
-// humanoid built with the engine's mesh kit and skinned with its automatic weights, as a glTF skin under an "Armature"
-// node (thighs with a 180-degree rest rotation, as many exporters write legs; the skinned mesh's node has a transform
-// that the spec says to ignore), two materials, and three clips: "walk" (1 s cycle with 1.4 m of root travel), "idle"
-// (breathing, 2 s) and "wave" (right arm, for an upper-body layer). Sampled at 30 keys per second, LINEAR.
 import * as kit from '../../tools/mesh/index.js';
 import { Skeleton } from '../../engine/animation/skeleton.js';
 import { m4, quat, DEG } from '../../engine/core/math.js';
@@ -11,7 +6,6 @@ const qx = (deg) => quat.axisAngle([1, 0, 0], deg * DEG), qz = (deg) => quat.axi
 const qm = (...q) => q.reduce((a, b) => quat.mul(a, b));
 const THIGH_REST = qz(180);
 
-// joints: name, parent, local translation, rest rotation (the glTF hierarchy); model positions follow
 export const JOINTS = [
   ['hips', null, [0, 0.95, 0]], ['spine', 'hips', [0, 0.12, 0]], ['chest', 'spine', [0, 0.2, 0]],
   ['neck', 'chest', [0, 0.22, 0]], ['head', 'neck', [0, 0.1, 0]],
@@ -22,11 +16,10 @@ export const JOINTS = [
 ];
 
 export function buildWalker(Gltf) {
-  // the code skeleton (same joints, model space) only drives the automatic weights; the file gets its own hierarchy
   const skel = new Skeleton(JOINTS.map(([name, parent, t, r]) => ({ name, parent: parent ? JOINTS.findIndex((j) => j[0] === parent) : -1, t, r: r || [0, 0, 0, 1],
     tail: name.startsWith('foot') ? null : name === 'head' ? null : undefined })));
   const P = (n) => skel.restPosition(n);
-  const limb = (a, b, r0, r1, seg = 6) => { // tapered capsule from joint a to joint b
+  const limb = (a, b, r0, r1, seg = 6) => {
     const A = Array.isArray(a) ? a : P(a), B = Array.isArray(b) ? b : P(b), d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], L = Math.hypot(...d);
     const m = kit.cylinder(r0, L, { radiusTop: r1, segments: 14, heightSegments: seg, caps: false });
     const n = d.map((x) => x / L), ax = [n[2], 0, -n[0]], al = Math.hypot(...ax), ang = Math.acos(Math.max(-1, Math.min(1, n[1])));
@@ -39,7 +32,7 @@ export function buildWalker(Gltf) {
     limb([0, 0.9, 0], [0, 1.47, 0], 0.15, 0.17, 10), ball([0, 1.42, 0], 0.17, [1.25, 0.6, 0.75]),
     ball(P('upperarm.L'), 0.065), limb('upperarm.L', 'forearm.L', 0.055, 0.045), ball(P('forearm.L'), 0.045), limb('forearm.L', 'hand.L', 0.045, 0.035), ball([0.2, 0.86, 0], 0.05, [0.7, 1.3, 1]),
     ball(P('upperarm.R'), 0.065), limb('upperarm.R', 'forearm.R', 0.055, 0.045), ball(P('forearm.R'), 0.045), limb('forearm.R', 'hand.R', 0.045, 0.035), ball([-0.2, 0.86, 0], 0.05, [0.7, 1.3, 1]),
-    ball([0.035, 1.72, 0.105], 0.018), ball([-0.035, 1.72, 0.105], 0.018), // eyes: show which way the head faces
+    ball([0.035, 1.72, 0.105], 0.018), ball([-0.035, 1.72, 0.105], 0.018),
   );
   const legs = kit.Mesh.merge(
     ball([0, 0.92, 0], 0.16, [1.1, 0.7, 0.8]),
@@ -61,7 +54,6 @@ export function buildWalker(Gltf) {
     }
     return g.prim({ pos, nrm, uv, idx: Array.from(d.indices) }, mat, { JOINTS_0: g.accessor(Uint8Array.from(jn), 'VEC4'), WEIGHTS_0: g.accessor(new Float32Array(wt), 'VEC4') });
   };
-  // nodes: the armature, the joint hierarchy in the code skeleton's order (skin joint k = skeleton joint k), the mesh
   const nArm = g.node({ name: 'Armature' }, true), first = g.json.nodes.length;
   skel.names.forEach((name) => { const j = JOINTS.find((x) => x[0] === name); g.node({ name, translation: j[2], ...(j[3] ? { rotation: j[3] } : {}) }); });
   skel.names.forEach((name, k) => { const p = skel.parents[k]; const parent = p >= 0 ? first + p : nArm; (g.json.nodes[parent].children ||= []).push(first + k); });
@@ -69,9 +61,8 @@ export function buildWalker(Gltf) {
   const world = (k) => { const j = JOINTS.find((x) => x[0] === skel.names[k]), local = m4.trs(j[2], j[3] || [0, 0, 0, 1], 1), p = skel.parents[k]; return p >= 0 ? m4.mul(world(p), local) : local; };
   for (let k = 0; k < skel.count; k++) ibm.set(m4.invert(world(k)), k * 16);
   g.json.skins = [{ name: 'walker', joints: skel.names.map((_, k) => first + k), inverseBindMatrices: g.accessor(ibm, 'MAT4'), skeleton: first }];
-  g.node({ name: 'walker body', mesh: g.mesh('walker', [prim(skin, mSkin), prim(legs, mCloth)]), skin: 0, translation: [5, 0, 0] }, true); // ignored for skinned meshes (glTF spec)
+  g.node({ name: 'walker body', mesh: g.mesh('walker', [prim(skin, mSkin), prim(legs, mCloth)]), skin: 0, translation: [5, 0, 0] }, true);
 
-  // clips, sampled at 30 keys per second
   const node = (name) => first + skel.names.indexOf(name);
   const clip = (name, duration, tracks) => {
     const n = Math.round(duration * 30), times = new Float32Array(n + 1).map((_, i) => (i / n) * duration), samplers = [], channels = [];
@@ -84,16 +75,14 @@ export function buildWalker(Gltf) {
     return { name, samplers, channels };
   };
   const S = (u, ph = 0) => Math.sin(2 * Math.PI * (u + ph)), C = (u, ph = 0) => Math.cos(2 * Math.PI * (u + ph));
-  // legs by two-bone IK from foot paths: each foot is planted for half the cycle (still in model space while the hips
-  // travel 1.4 m per cycle) and swings to the next plant 1.4 m ahead, lifted; thigh, knee and ankle angles follow
-  const L1 = 0.45, L2 = 0.4, hipY = (u) => 0.875 - 0.015 * Math.cos(4 * Math.PI * u) - 0.05; // hips highest at mid-stance
-  const footPath = (u) => { // left foot, model space (z forward, y up): planted at z 0.35 for u in [0, 0.5)
+  const L1 = 0.45, L2 = 0.4, hipY = (u) => 0.875 - 0.015 * Math.cos(4 * Math.PI * u) - 0.05;
+  const footPath = (u) => {
     u = ((u % 1) + 1) % 1;
     if (u < 0.5) return [0.35, 0.05];
     const s = (u - 0.5) / 0.5, e = s - Math.sin(2 * Math.PI * s) / (2 * Math.PI);
     return [0.35 + 1.4 * e, 0.05 + 0.12 * Math.sin(Math.PI * s) ** 1.5];
   };
-  const legAngles = (u, ph) => { // [thigh, knee bend, ankle] in degrees; the right leg runs half a cycle (and half a stride) apart
+  const legAngles = (u, ph) => {
     const v = u + ph, k = Math.floor(v), [z0, fy] = footPath(v - k), fz = 1.4 * k + z0 - 1.4 * ph;
     const dz = fz - 1.4 * u, dy = fy - hipY(u);
     const d = Math.min(Math.hypot(dz, dy), (L1 + L2) * 0.9999), alpha = Math.atan2(dz, -dy);

@@ -1,5 +1,3 @@
-// Claude Code hook (UserPromptSubmit / PostToolUse): measures the real context usage of the session from its transcript
-// and tells the Director when it is time to save memory and hand off. Silent below the first threshold.
 import fs from 'node:fs';
 
 const WARN = Number(process.env.MOTOR_CONTEXT_WARN || 50);
@@ -22,7 +20,6 @@ export async function contextHook() {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: hook.hook_event_name || 'UserPromptSubmit', additionalContext: msg } }));
 }
 
-/** Reads the last assistant message usage from a Claude Code transcript (JSONL). */
 export function measure(file) {
   if (!file || !fs.existsSync(file)) return null;
   const size = fs.statSync(file).size, fd = fs.openSync(file, 'r');

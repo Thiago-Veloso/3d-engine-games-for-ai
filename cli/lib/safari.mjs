@@ -1,6 +1,3 @@
-// Drives Safari through macOS's built-in safaridriver (W3C WebDriver over HTTP). Zero dependencies.
-// One-time setup on the Mac (needs an admin): `safaridriver --enable`, and in Safari Settings > Developer turn on "Allow
-// remote automation". Safari opens a visible automation window (no headless); one session at a time.
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
@@ -10,7 +7,6 @@ const DRIVER = ['/usr/bin/safaridriver', '/System/Cryptexes/App/usr/bin/safaridr
 export const SAFARI_SETUP = 'Safari automation is not enabled. Once on this Mac: run `safaridriver --enable` in Terminal (asks for an admin password), '
   + 'then turn on "Allow remote automation" in Safari Settings > Developer (if there is no Developer tab: Settings > Advanced > "Show features for web developers" first).';
 
-/** Launches Safari under WebDriver and returns a page session { evaluate, navigate, close, logs, flushLogs }. */
 export async function launchSafari({ width = 1280, height = 720 } = {}) {
   if (process.platform !== 'darwin') throw new Error('--browser safari needs macOS (safaridriver ships with Safari).');
   const port = await freePort();

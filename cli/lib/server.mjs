@@ -1,4 +1,3 @@
-// Static file server for the engine. Zero dependencies.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,17 +11,15 @@ const MIME = {
   '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.webm': 'audio/webm', '.avif': 'image/avif', '.gif': 'image/gif',
 };
 
-/** Starts a static server on `root`. Port 0 picks a free port. Resolves to { server, port, url }. */
-// `publicGame`: serve only what the player needs to run that one game (no docs, agents, tasks, memory, CLI).
 export function startServer(root, port = 0, { quiet = true, publicGame = null } = {}) {
   const allow = publicGame && [
     /^\/index\.html$/, /^\/engine\/.+\.js$/, /^\/tools\/.+\.js$/,
-    new RegExp(`^/games/${publicGame}/((?!tasks/|memory/)[\\w/-]+\\.js|media/.+)$`), // game code modules and media
+    new RegExp(`^/games/${publicGame}/((?!tasks/|memory/)[\\w/-]+\\.js|media/.+)$`),
   ];
   const server = http.createServer((req, res) => {
     let p;
-    try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end('bad url'); return; } // a malformed escape must not stop the server
-    if (req.method === 'POST' && p === '/__bench' && !publicGame) { // benchmark results from any browser (dev server only)
+    try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end('bad url'); return; }
+    if (req.method === 'POST' && p === '/__bench' && !publicGame) {
       let body = '';
       req.on('data', (d) => { body += d; if (body.length > 1e6) req.destroy(); });
       req.on('end', () => {
@@ -36,7 +33,7 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null } 
       return;
     }
     if (p.endsWith('/')) p += 'index.html';
-    if (p.split('/').some((seg) => seg.startsWith('.'))) { res.writeHead(404); return res.end('not found'); } // never serve .git, .claude, dotfiles
+    if (p.split('/').some((seg) => seg.startsWith('.'))) { res.writeHead(404); return res.end('not found'); }
     if (allow && !allow.some((re) => re.test(p))) { res.writeHead(404); return res.end('not found'); }
     const file = path.join(root, path.normalize(p));
     if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }

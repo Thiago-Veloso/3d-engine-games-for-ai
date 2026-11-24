@@ -1,4 +1,3 @@
-// Task folders: games/<game>/tasks/<NNN-slug>/ created from agents/templates/task.
 import fs from 'node:fs';
 import path from 'node:path';
 

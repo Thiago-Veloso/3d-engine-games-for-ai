@@ -1,9 +1,7 @@
-// PNG decode/encode (8-bit, non-interlaced; grey, grey+alpha, RGB, RGBA, palette) and image comparison. node:zlib only.
 import zlib from 'node:zlib';
 
 const SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-/** Buffer -> { width, height, data: Uint8Array RGBA }. */
 export function decodePng(buf) {
   if (!buf.subarray(0, 8).equals(SIG)) throw new Error('not a PNG');
   let off = 8, w = 0, h = 0, depth = 0, type = 0, interlace = 0, palette = null, trns = null;
@@ -44,7 +42,6 @@ export function decodePng(buf) {
   return { width: w, height: h, data: out };
 }
 
-/** { width, height, data: RGBA } -> PNG Buffer. */
 export function encodePng({ width, height, data }) {
   const raw = Buffer.alloc((width * 4 + 1) * height);
   for (let y = 0; y < height; y++) Buffer.from(data.buffer, data.byteOffset + y * width * 4, width * 4).copy(raw, y * (width * 4 + 1) + 1);
@@ -65,11 +62,6 @@ function crc32(b) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/**
- * Compares two RGBA images of the same size. tolerance: per-channel difference (0..255) under which a pixel counts as
- * unchanged. Returns { score (mean absolute difference, % of full range), psnr (dB, Infinity when identical),
- * changed (% of pixels over tolerance), maxDiff, image (diff picture: the second image dimmed, changes in red) }.
- */
 export function compareImages(a, b, { tolerance = 4 } = {}) {
   if (a.width !== b.width || a.height !== b.height) throw new Error(`sizes differ: ${a.width}x${a.height} vs ${b.width}x${b.height}`);
   const n = a.width * a.height, out = new Uint8Array(n * 4);

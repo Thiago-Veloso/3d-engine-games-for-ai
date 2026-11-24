@@ -1,4 +1,3 @@
-// Drives a headless Chrome through the DevTools Protocol. Zero dependencies (Node 22 global WebSocket).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +17,6 @@ export function findChrome() {
   return found;
 }
 
-/** Launches headless Chrome with WebGPU and returns a page session { send, evaluate, close }. */
 export async function launch({ width = 1280, height = 720, headless = true } = {}) {
   const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'motor-chrome-'));
   const args = [
