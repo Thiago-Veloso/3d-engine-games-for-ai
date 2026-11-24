@@ -92,6 +92,18 @@ Status: [ ] todo, [~] doing, [x] done.
 ### 4.7 Remaining items carried from v1 (`ENGINE.md` section 10)
 Safari and Firefox measurement of every step; TAA sharpening; motion vectors for transparents, particles and in-place moves; colored shadows through glass; order-independent transparency; probes relit over time and probe irradiance; parallax on layers and triplanar; impostor fade band; persistent trampling; instance buffer compaction; merged stand-ins for far streamed cells; dual-quaternion skinning; morph targets; cloth and hair; ragdolls; Basis/Zstd/Draco/meshopt decoders; sculpt brushes and baking to atlas; recipes reading other textures.
 
+### 4.9 Game build (what ships to players)
+
+Today the player's browser loads the engine's source modules as they are, plus the game's code, and then generates the game's content on the player's machine at first visit (procedural textures, meshes, LODs, impostors, bakes), cached in IndexedDB. Like a commercial engine, the player should receive only a build of the game: everything that can be computed ahead is computed ahead, and nothing of the development tooling ships.
+
+- [ ] `motor build --game <g>`: an output folder ready for static hosting with only what this game uses. Zero dependencies: the bundler, minifier and compression are written in the CLI with Node's built-ins.
+- [ ] Code: bundle the engine and the game into a few files, keep only the engine modules the game reaches (tree shaking), minify, strip the debug API, HUD, dev cameras, inspection and CLI-only paths, and anything that only serves agents.
+- [ ] Content baked at build time: every generated texture (compressed to BC/ASTC/ETC2 with an uncompressed fallback, mips included), every built mesh with its LODs, meshlets, colliders, impostors, baked maps and future ray tracing structures, written as binary packs; the game's build functions do not run on the player's machine unless the game marks them as runtime (seeded variety the player triggers).
+- [ ] Shaders: the set of pipeline variants the game uses, recorded at build time and created asynchronously behind loading, so no compile happens in play.
+- [ ] Loading: packs streamed by priority (what the first view needs first), progress the game can show, HTTP caching with content hashes, Brotli/gzip.
+- [ ] Report: size per part (engine code, game code, textures, meshes, audio), first-view load time, and what a game could cut.
+- [ ] Docs and agents: how a game ships; the Director knows the build is how the person sees the final game.
+
 ### 4.8 Ray tracing (opt-in, general, software on WebGPU compute)
 
 WebGPU has no hardware ray tracing API, so ray tracing runs in compute shaders over a BVH in storage buffers. It must stay optional, scale by quality, and never be required for a game to look right. Each item is a small part. Measure rays per second and memory on the M1 as the low-end reference and estimate how it scales to larger GPUs; a feature that is too heavy for the M1 still ships, as a setting games offer their players.
@@ -112,7 +124,7 @@ WebGPU has no hardware ray tracing API, so ray tracing runs in compute shaders o
 1. 4.1 comments (running).
 2. Test 3.1 (model a chair), then 3.2 (texture it), with the engine parts they reveal.
 3. 4.2 remaining sky parts.
-4. 4.3 observation parts 1 to 4 (audit, session, pick, sweep), then 4.4 performance parts 1 to 4. These can run as two agents in worktrees when the machine has room (section 2).
+4. 4.3 observation parts 1 to 4 (audit, session, pick, sweep), then 4.4 performance parts 1 to 4, then 4.9 game build. These can run as two agents in worktrees when the machine has room (section 2).
 5. Tests 3.3 to 3.9, each followed by the engine parts it reveals.
 6. 4.5 audio, then 4.8 ray tracing (spike first), then 4.6, then the rest of 4.3 and 4.4, then 4.7.
 
