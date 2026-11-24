@@ -165,7 +165,8 @@ export class Renderer {
       const t = new BigInt64Array(this.tsRead.getMappedRange());
       const per = {};
       let t0n = t[0], t1n = t[1];
-      names.forEach((n, i) => { const a = t[i * 2], b = t[i * 2 + 1]; if (a < t0n) t0n = a; if (b > t1n) t1n = b; per[n] = (per[n] || 0) + Number(b - a) / 1e6; });
+      let prevEnd = t[0];
+      names.forEach((n, i) => { const a = t[i * 2], b = t[i * 2 + 1]; if (a < t0n) t0n = a; if (b > t1n) t1n = b; const from = a > prevEnd ? a : prevEnd; per[n] = (per[n] || 0) + (b > from ? Number(b - from) / 1e6 : 0); if (b > prevEnd) prevEnd = b; });
       const total = Number(t1n - t0n) / 1e6;
       if (total > 0 && total < 1000) {
         this.stats.gpuMs = this.stats.gpuMs * 0.9 + total * 0.1;
