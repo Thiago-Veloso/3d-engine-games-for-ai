@@ -209,12 +209,14 @@ export class Mesh {
   deform(fn, { normals = true } = {}) {
     const n = this.vertexCount, out = new Float64Array(n * 3), tg = this.x.tangent;
     const h = Math.max(1e-7, (this.bounds().radius || 1) * 1e-5);
+    let negDet = 0;
     for (let i = 0; i < n; i++) {
       const p = [this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]], q = fn(p.slice(), i);
       out[i * 3] = q[0]; out[i * 3 + 1] = q[1]; out[i * 3 + 2] = q[2];
       if (!normals) continue;
       const J = [0, 1, 2].map((k) => { const a = p.slice(), b = p.slice(); a[k] += h; b[k] -= h; const qa = fn(a, i), qb = fn(b, i); return [(qa[0] - qb[0]) / (2 * h), (qa[1] - qb[1]) / (2 * h), (qa[2] - qb[2]) / (2 * h)]; });
       const [c0, c1, c2] = J, cof = [cross3(c1, c2), cross3(c2, c0), cross3(c0, c1)];
+      if (c0[0] * cof[0][0] + c0[1] * cof[0][1] + c0[2] * cof[0][2] < 0) negDet++;
       const nn = [this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2]];
       const r = [cof[0][0] * nn[0] + cof[1][0] * nn[1] + cof[2][0] * nn[2], cof[0][1] * nn[0] + cof[1][1] * nn[1] + cof[2][1] * nn[2], cof[0][2] * nn[0] + cof[1][2] * nn[1] + cof[2][2] * nn[2]];
       const l = Math.hypot(r[0], r[1], r[2]);
@@ -226,6 +228,11 @@ export class Mesh {
       }
     }
     for (let i = 0; i < n * 3; i++) this.p[i] = out[i];
+    if (normals && n && negDet === n) {
+      for (let i = 0; i < this.idx.length; i += 3) { const t = this.idx[i + 1]; this.idx[i + 1] = this.idx[i + 2]; this.idx[i + 2] = t; }
+      for (let i = 0; i < n * 3; i++) this.n[i] = -this.n[i];
+      if (tg) for (let i = 3; i < tg.length; i += 4) tg[i] = -tg[i];
+    }
     return this;
   }
   taper(fn) { return this.deform(([x, y, z]) => { const s = fn(y); return [x * s, y, z * s]; }); }

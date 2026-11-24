@@ -80,13 +80,42 @@ export function triangulate(poly) {
   for (const [a, b, c] of tris) {
     const ring = [a, ...(between.get(a + ',' + b) || []), b, ...(between.get(b + ',' + c) || []), c, ...(between.get(c + ',' + a) || [])];
     if (ring.length === 3) { out.push([a, b, c]); continue; }
-    fan(P, ring, out);
+    fan(P, ring, out, eps);
   }
+  delaunayFlips(P, out, eps);
   return out.map((t) => (flip ? [id(t[0]), id(t[2]), id(t[1])] : t));
 }
 
-function fan(P, ring, out) {
-  for (const t of earClip(P, ring, 0)) out.push(t);
+function delaunayFlips(P, tris, eps) {
+  const key = (a, b) => (a < b ? a + ',' + b : b + ',' + a), n = P.length, boundary = new Set();
+  for (let i = 0; i < n; i++) boundary.add(key(i, (i + 1) % n));
+  const opp = (t, a, b) => tris[t].find((v) => v !== a && v !== b);
+  const angleAt = (o, a, b) => { const u = [P[a][0] - P[o][0], P[a][1] - P[o][1]], v = [P[b][0] - P[o][0], P[b][1] - P[o][1]], d = Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]); return d ? Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / d))) : 0; };
+  const minAngle = (a, b, c) => Math.min(angleAt(a, b, c), angleAt(b, c, a), angleAt(c, a, b));
+  for (let pass = 0; pass < 64; pass++) {
+    const edges = new Map();
+    tris.forEach((t, i) => { for (let k = 0; k < 3; k++) { const e = key(t[k], t[(k + 1) % 3]); if (!edges.has(e)) edges.set(e, []); edges.get(e).push(i); } });
+    const touched = new Set();
+    let flips = 0;
+    for (const [e, ts] of edges) {
+      if (ts.length !== 2 || boundary.has(e) || touched.has(ts[0]) || touched.has(ts[1])) continue;
+      const [a, b] = e.split(',').map(Number), c = opp(ts[0], a, b), d = opp(ts[1], a, b);
+      if (c === undefined || d === undefined || c === d) continue;
+      if (cross(P[c], P[d], P[a]) * cross(P[c], P[d], P[b]) >= -eps) continue;
+      if (angleAt(c, a, b) + angleAt(d, a, b) <= Math.PI + 1e-9) continue;
+      const now = Math.min(minAngle(a, b, c), minAngle(a, b, d)), t0 = tris[ts[0]];
+      const k0 = t0.indexOf(c), x = t0[(k0 + 1) % 3], y = t0[(k0 + 2) % 3];
+      const n0 = [c, x, d], n1 = [c, d, y];
+      if (cross(P[n0[0]], P[n0[1]], P[n0[2]]) <= eps || cross(P[n1[0]], P[n1[1]], P[n1[2]]) <= eps) continue;
+      if (Math.min(minAngle(...n0), minAngle(...n1)) <= now + 1e-9) continue;
+      tris[ts[0]] = n0; tris[ts[1]] = n1; touched.add(ts[0]); touched.add(ts[1]); flips++;
+    }
+    if (!flips) break;
+  }
+}
+
+function fan(P, ring, out, eps) {
+  for (const t of earClip(P, ring, eps)) out.push(t);
 }
 
 function earClip(P, list, eps) {
