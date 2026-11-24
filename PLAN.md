@@ -22,7 +22,7 @@ Written 2026-11-24 by the engine owner from the person's decisions. This is the 
 
 ## 3. Isolated quality tests (the loop that drives engine work)
 
-Each test is made by the matching specialist agent using only the engine's tools and docs, in a throwaway folder under `out/lab/<test>/` (not committed unless it becomes a doc example), then judged by a different agent (art-director or a reviewer) against real references, with no mercy. What fell short because of the engine becomes an engine part, built, and the test is redone until it is excellent. Each test is one small part.
+Each test is made by the matching specialist agent using only the engine's tools and docs, in `lab/<test>/` (committed, so later tests build on earlier ones: the texturing test textures the chair of the modeling test; images go to `out/lab/<test>/`), then judged by a different agent (art-director or a reviewer) against real references, with no mercy. What fell short because of the engine becomes an engine part, built, and the test is redone until it is excellent. Each test is one small part.
 
 1. **Model a chair** (asset-artist): real proportions for a 1.8 m body, real joinery, bevels, wear; separate parts where they are separate in reality. Judge silhouette, proportions, topology, how it sits on the floor.
 2. **Texture the chair**: one material per real material (wood, metal, fabric), each with its own texture, correct PBR values, wear that follows use. Judge under several lights.
@@ -42,6 +42,18 @@ Status: [ ] todo, [~] doing, [x] done.
 - [x] Remove automated tests (playtests, golden mode, `motor play`).
 - [x] Remove the lake2 test game.
 - [x] Remove every code comment; move the knowledge into `docs/`; rules updated (905c9e8..6c79599). Found: the full sandbox `shot` times out (before and after); `motor --help` exits 1.
+
+### 4.1b Modeling and baking fixes found by test 3.1 (the chair)
+- [ ] Extrude with eased edges: profile extrusion with per-edge rounding and 2D corner rounding, for boards, rails and any machined or worked part.
+- [ ] `kit.triangulate` leaves holes when several points are collinear.
+- [ ] `deform`, `bend`, `taper`, `twist` leave stale normals: recompute or transform them.
+- [ ] Automatic LOD gives no levels for a detailed multi-part model like the chair (12.5k): QEM must produce a proper chain.
+- [ ] Atlas unwrap fills only 45% of the texture: better chart packing.
+- [ ] Bake: ambient occlusion noisy at 16 samples and slow at 64 (189 s); add denoising and speed (GPU bake), and fix the 3% of texels whose rays miss the high-poly (cage or ray distance).
+- [ ] Viewer for lab assets: load assets from `lab/`, set camera views and lens from the CLI, show a reference human figure of a given height.
+- [ ] Part names and hard-edge (smoothing group) normals in the kit.
+- [ ] `inspect` reports long bevel strips as slivers: judge slivers by angle and size, not ratio alone.
+- [ ] Trim sheets: tools to author a shared texture of strips (edges, planks, bevels) and map many assets' faces to it, the way large games save texture memory.
 
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).
@@ -122,7 +134,7 @@ WebGPU has no hardware ray tracing API, so ray tracing runs in compute shaders o
 ## 5. Order of work
 
 1. 4.1 comments (running).
-2. Test 3.1 (model a chair), then 3.2 (texture it), with the engine parts they reveal.
+2. Test 3.1 (model a chair) done; 4.1b fixes it revealed; then test 3.2 (texture the chair) and the parts it reveals.
 3. 4.2 remaining sky parts.
 4. 4.3 observation parts 1 to 4 (audit, session, pick, sweep), then 4.4 performance parts 1 to 4, then 4.9 game build. These can run as two agents in worktrees when the machine has room (section 2).
 5. Tests 3.3 to 3.9, each followed by the engine parts it reveals.
