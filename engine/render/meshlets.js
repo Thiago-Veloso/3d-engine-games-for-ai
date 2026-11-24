@@ -120,7 +120,9 @@ export const meshlets = {
     const vel = !!this.screen?.velocity;
     for (const b of this.mlBatches) {
       const m = b.material, layout = b.mesh.layout;
-      pass.setPipeline(this.meshletPipeline(m, mode, samples, layout, vel));
+      const pipe = this.meshletPipeline(m, mode, samples, layout, vel);
+      if (!pipe) continue;
+      pass.setPipeline(pipe);
       pass.setBindGroup(0, mode === 'pre' ? this.frameBindGroups.pre : this.frameBindGroups.main);
       pass.setBindGroup(1, m.bindGroup);
       if (!b.drawBG) b.drawBG = this.device.createBindGroup({ layout: this.mlDrawLayout, entries: [b.ml.buffer, b.records, b.ml.info].map((buffer, i) => ({ binding: i, resource: { buffer } })) });
@@ -134,27 +136,27 @@ export const meshlets = {
 
   meshletPipeline(m, mode, samples, layout, vel) {
     const key = `ml|${mode}|${m.doubleSided}|${samples}|${layout}|${mode === 'pre' ? vel : ''}|${m.shaderKey || ''}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const d = this.device;
-    if (!this.mlDrawLayout) {
-      this.mlDrawLayout = d.createBindGroupLayout({ label: 'meshlet draw', entries: this.mlDrawEntries = [
-        { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-        { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-        { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }] });
-      this.checkStageLimits('meshlet pass', [this.frameEntries, this.matEntries, this.mlDrawEntries]);
-      this.mlPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.matLayout, this.mlDrawLayout] });
-    }
-    const pre = mode === 'pre';
-    const mod = this.shaderModule('std', m, { layout, meshlet: true, pre, vel: pre && vel, alpha: mode === 'equal' ? 'prepass' : false });
-    const p = d.createRenderPipeline({
-      label: key, layout: this.mlPL,
-      vertex: { module: mod, entryPoint: 'vs', buffers: [] },
-      fragment: pre ? { module: mod, entryPoint: 'fsPre', targets: vel ? [{ format: GBUF }, { format: LINDEPTH }, { format: VELOCITY }] : [{ format: GBUF }, { format: LINDEPTH }] }
-        : { module: mod, entryPoint: 'fs', targets: [{ format: HDR }], constants: { MSAA: samples > 1 } },
-      primitive: { topology: 'triangle-list', cullMode: m.doubleSided ? 'none' : 'back', frontFace: 'ccw' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: mode !== 'equal', depthCompare: mode === 'equal' ? 'equal' : 'greater' },
-      multisample: { count: pre ? 1 : samples },
-    });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const d = this.device;
+      if (!this.mlDrawLayout) {
+        this.mlDrawLayout = d.createBindGroupLayout({ label: 'meshlet draw', entries: this.mlDrawEntries = [
+          { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+          { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+          { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }] });
+        this.checkStageLimits('meshlet pass', [this.frameEntries, this.matEntries, this.mlDrawEntries]);
+        this.mlPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.matLayout, this.mlDrawLayout] });
+      }
+      const pre = mode === 'pre';
+      const mod = this.shaderModule('std', m, { layout, meshlet: true, pre, vel: pre && vel, alpha: mode === 'equal' ? 'prepass' : false });
+      return ({
+        label: key, layout: this.mlPL,
+        vertex: { module: mod, entryPoint: 'vs', buffers: [] },
+        fragment: pre ? { module: mod, entryPoint: 'fsPre', targets: vel ? [{ format: GBUF }, { format: LINDEPTH }, { format: VELOCITY }] : [{ format: GBUF }, { format: LINDEPTH }] }
+          : { module: mod, entryPoint: 'fs', targets: [{ format: HDR }], constants: { MSAA: samples > 1 } },
+        primitive: { topology: 'triangle-list', cullMode: m.doubleSided ? 'none' : 'back', frontFace: 'ccw' },
+        depthStencil: { format: DEPTH, depthWriteEnabled: mode !== 'equal', depthCompare: mode === 'equal' ? 'equal' : 'greater' },
+        multisample: { count: pre ? 1 : samples },
+      });
+    }, false);
   },
 };

@@ -47,8 +47,8 @@ export const screen = {
     this.samplerPoint = this.gpu.sampler({ magFilter: 'nearest', minFilter: 'nearest' });
   },
 
-  setFeatures(opts = {}) {
-    const f = this.features;
+  setFeatures(opts = {}, { defer = false } = {}) {
+    const f = structuredClone(this.pendingFeatures || this.features);
     if (opts.antialias !== undefined) {
       if (!AA_MODES.includes(opts.antialias)) warn(`rendering: unknown antialias "${opts.antialias}" (use ${AA_MODES.join(', ')})`);
       else f.antialias = opts.antialias;
@@ -59,11 +59,21 @@ export const screen = {
       for (const k of Object.keys(opts.shadows)) if (!SHADOW_KEYS.includes(k)) warn(`rendering.shadows: unknown key "${k}" (use ${SHADOW_KEYS.join(', ')})`);
       f.shadows = { ...f.shadows, ...opts.shadows };
     }
-    if (opts.resolution !== undefined) { f.resolution = resolutionOf(opts.resolution, f.resolution); this.dynScale = 0; }
+    if (opts.resolution !== undefined) f.resolution = resolutionOf(opts.resolution, f.resolution);
     const defs = { ao: AO_DEFAULTS, ssr: SSR_DEFAULTS, contactShadows: CONTACT_DEFAULTS };
     for (const k of ['ao', 'ssr', 'contactShadows']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...defs[k], ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
-    this.size = [0, 0];
-    if (this.prewarmList) this.prewarm(this.prewarmList);
+    const apply = () => {
+      if (this.pendingFeatures !== f) return;
+      this.pendingFeatures = null; this.features = f; this.size = [0, 0];
+      if (opts.resolution !== undefined) this.dynScale = 0;
+    };
+    this.pendingFeatures = f;
+    if (!defer || !this.pipelinesReady || !this.prewarmList || this.asyncPipelines === false) { apply(); if (this.prewarmList) this.prewarm(this.prewarmList); return f; }
+    const f0 = this.features;
+    this.features = f;
+    const ready = this.warm(() => this.prewarm(this.prewarmList));
+    this.features = f0;
+    if (!this.pipelinesPending()) apply(); else ready.then(apply);
     return f;
   },
   taaWanted() { return this.features.antialias === 'taa' || this.features.resolution?.upscale === 'temporal'; },
@@ -154,11 +164,11 @@ export const screen = {
   },
   screenPipeline(name, format, layout) {
     const key = 'screen|' + name + '|' + format;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.modules[name];
-    const p = this.device.createRenderPipeline({ label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-      vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const mod = this.modules[name];
+      return ({ label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
+    }, true);
   },
 
   prepass(enc, f, stats) {

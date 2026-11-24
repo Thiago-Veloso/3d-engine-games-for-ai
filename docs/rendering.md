@@ -11,11 +11,21 @@ scene.rendering({
 });
 ```
 
-Call it in `setup` (pipelines compile then; changing it later compiles on the spot, a hitch). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1`, `contact=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame) and the probes.
+Call it in `setup` (pipelines compile behind the loading screen); called while the game runs, the new choices take effect once their pipelines have compiled in the background, a fraction of a second later, with no hitch (Pipelines, below). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1`, `contact=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame) and the probes.
 
 ## Quality levels
 
 `low`, `medium`, `high`, `ultra` and `max` (debug keys 1 to 5, `?q=`, `--q`, `engine.setQuality`) set how each feature runs; the tables on this page give each level's numbers. `max` is the reference for what the engine can show, not a setting for players: the full display resolution (window times devicePixelRatio, no cap), 32 shadow taps with a 24-tap blocker search, every cascade redrawn every frame, 400 m of shadows, cloud octaves 8, finest levels of detail (`lodScale` 3), full-resolution AO with 6 slices and 12 steps, 96 SSR steps, 128 lights per cluster, 48 shadowed local lights redrawing up to 96 tiles a frame, 512 probe faces, 16 refraction copies, grass x1.5. Texture sizes, shadow map size and the scatter `density` stay at ultra's (memory, not speed, limits them; the world's layout is the same). On an M1 at a 1440x900 window with devicePixelRatio 2 (5.2 M pixels): sandbox 44 ms at ultra and 81 at max, stress 58 and 60. Games define their own settings from these pieces (`scene.rendering`, `resolution`); the levels are only starting points.
+
+## Pipelines: compiled before they are needed
+
+Every pipeline variant the materials and settings in use need (main, prepass, shadow, reflection, meshlet, grass, sky, water, particles, post, TAA, AO, the game's effects) is created with `createRenderPipelineAsync` before the first frame, behind the loading screen ("Compiling shaders"), and the game becomes ready when they are all done. While the game runs, nothing compiles inside a frame:
+
+- A material that appears later (streaming, a new asset) compiles in the background, one pipeline at a time so the GPU process keeps presenting frames; its objects are drawn from the frame its pipeline is ready (a few frames later), never with a stall.
+- A quality change (keys 1 to 5) or `scene.rendering` while running keeps the current settings until every pipeline of the new ones is ready, then switches in one frame. Tools (`engine.setQuality`, `engine.setRendering`, paused renders, screenshots) switch at once and compile on the spot, since they need the complete picture now.
+- Pipelines the engine cannot know in advance and must have whole (the grass ground capture, impostor bakes) are compiled before they run.
+
+In Chrome on an M1, turning TAA and AO on at runtime in the sandbox froze one frame for 570 to 880 ms with direct compilation and leaves the worst frame at 70 to 80 ms with this (switch applied 1 to 2.8 s later); the first 3 s after loading had one 83 ms frame before and none now; the load spends 0.1 to 0.7 s compiling. `rendering().pipelines` reports `async`, `sync`, `syncAfterReady` (must stay 0 in play; `lastSync` names them), `pending` and `loadCompileMs`; `?pipelines=sync` compiles the old way for A/B. `engine.idle()` waits for pending pipelines and switches.
 
 ## Resolution and upscaling
 

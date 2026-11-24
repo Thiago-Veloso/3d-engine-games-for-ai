@@ -94,12 +94,24 @@ export class Renderer {
     this.tsBusy = false;
   }
 
-  setQuality(name) {
+  setQuality(name, { defer = false } = {}) {
     if (!QUALITY[name]) throw new Error('unknown quality ' + name);
-    this.q = { ...QUALITY[name] }; this.qualityName = name;
-    if (this.prewarmList) this.prewarm(this.prewarmList = this.prewarmList.filter((m) => !m.destroyed));
-    this.size = [0, 0]; this.shadowTex?.destroy(); this.shadowTex = null; this.staticVersion = -1;
-    this.bakeProbes?.();
+    const apply = () => {
+      if (this.pendingQuality !== name) return;
+      this.pendingQuality = null;
+      this.q = { ...QUALITY[name] }; this.qualityName = name;
+      if (this.prewarmList && !defer) this.prewarm(this.prewarmList = this.prewarmList.filter((m) => !m.destroyed));
+      this.size = [0, 0]; this.shadowTex?.destroy(); this.shadowTex = null; this.staticVersion = -1;
+      this.bakeProbes?.();
+    };
+    this.pendingQuality = name;
+    if (!defer || !this.pipelinesReady || !this.prewarmList || this.asyncPipelines === false) { defer = false; apply(); return null; }
+    const q0 = this.q;
+    this.q = { ...QUALITY[name] };
+    const ready = this.warm(() => this.prewarm(this.prewarmList = this.prewarmList.filter((m) => !m.destroyed)));
+    this.q = q0;
+    if (!this.pipelinesPending()) { apply(); return null; }
+    return ready.then(apply);
   }
 
   render(world, camera, env, canvas, dt) {

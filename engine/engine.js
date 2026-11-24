@@ -79,7 +79,12 @@ export class Engine {
     if (game) await this.loadGame(game);
     this.applyUrl(params);
     this.renderer.prewarmList = [...this.assets.materials.values()];
-    this.renderer.prewarm(this.renderer.prewarmList);
+    if (params.get('pipelines') === 'sync') this.renderer.asyncPipelines = false;
+    const tc = performance.now();
+    this.hud.loading('Compiling shaders...');
+    if (this.renderer.asyncPipelines === false) this.renderer.prewarm(this.renderer.prewarmList);
+    else await this.renderer.prewarmAsync(this.renderer.prewarmList);
+    this.renderer.pipelinesReady = true; this.renderer.live = () => this.running && !this.failed; this.renderer.compileMs = performance.now() - tc;
     this.lastT = performance.now();
     this.running = params.get('paused') !== '1';
     this.ready = true;
@@ -133,7 +138,7 @@ export class Engine {
     if (ev.code === d.view) { const modes = VIEW_MODES, i = modes.indexOf(this.renderer.debug || ''); this.renderer.setDebugView(modes[(i + 1) % modes.length]); }
     if (ev.code === d.timeForward) this.env.time = (this.env.time ?? 12) + 0.25;
     if (ev.code === d.timeBack) this.env.time = (this.env.time ?? 12) - 0.25;
-    if (d.quality) { const q = { Digit1: 'low', Digit2: 'medium', Digit3: 'high', Digit4: 'ultra', Digit5: 'max' }[ev.code]; if (q) this.renderer.setQuality(q); }
+    if (d.quality) { const q = { Digit1: 'low', Digit2: 'medium', Digit3: 'high', Digit4: 'ultra', Digit5: 'max' }[ev.code]; if (q) this.renderer.setQuality(q, { defer: true }); }
   }
 
   loop(t) {
@@ -164,7 +169,8 @@ export class Engine {
     if (!this.ready || this.failed) return;
     this.skeletal.flush();
     if (!this.running) for (const s of this.streams) s.update();
-    this.renderer.render(this.world, this.camera, this.env, this.canvas, 0);
+    this.renderer.toolRender = true;
+    try { this.renderer.render(this.world, this.camera, this.env, this.canvas, 0); } finally { this.renderer.toolRender = false; }
     this.physicsDebug.frame();
   }
 
@@ -183,7 +189,7 @@ export class SceneAPI {
   get density() { return this.engine.renderer.q.density; }
 
   environment(env, opts) { checkKeys(env, ENV_SCHEMA, 'environment'); return applyEnv(this.engine.env, env, opts); }
-  rendering(opts) { checkKeys(opts, RENDER_SCHEMA, 'rendering'); return this.engine.renderer.setFeatures(opts); }
+  rendering(opts) { checkKeys(opts, RENDER_SCHEMA, 'rendering'); return this.engine.renderer.setFeatures(opts, { defer: !!this.engine.running && !!this.engine.ready }); }
   reflectionProbe(opts) { checkKeys(opts, PROBE_SCHEMA, 'reflectionProbe'); return this.engine.renderer.addProbe(opts); }
   grass(opts = {}) {
     const check = (o) => { checkKeys(o, GRASS_SCHEMA, 'grass'); (o.kinds || []).forEach((k, i) => checkKeys(k, GRASS_KIND_SCHEMA, 'grass kind ' + i)); };

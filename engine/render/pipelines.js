@@ -7,6 +7,7 @@ import { particlesWGSL } from './shaders/particles.js';
 import { HDR, DEPTH, VERTEX_LAYOUT, GBUF, LINDEPTH, VELOCITY } from './resources.js';
 import { vertexLayout } from './layouts.js';
 import { castsShadow } from './visibility.js';
+import { reportError } from '../core/validate.js';
 
 export function splitLayout(layout = '') {
   const [a, flag] = layout.split('+');
@@ -14,6 +15,47 @@ export function splitLayout(layout = '') {
 }
 
 export const pipelines = {
+  pipe(key, build, essential) {
+    const have = this.pipelines.get(key);
+    if (have) return have;
+    const C = this.compiles || (this.compiles = { async: 0, sync: 0, syncAfterReady: 0, asyncMs: 0, pending: new Map(), lastSync: [] });
+    const pending = C.pending.has(key);
+    if (this.warming) { if (!pending) this.compileAsync(key, build); return null; }
+    if (essential || this.asyncPipelines === false || !this.live?.() || this.toolRender) {
+      const p = this.device.createRenderPipeline(build());
+      this.pipelines.set(key, p); C.sync++;
+      if (this.pipelinesReady) { C.syncAfterReady++; C.lastSync.push(key.slice(0, 80)); if (C.lastSync.length > 8) C.lastSync.shift(); }
+      return p;
+    }
+    if (!pending) this.compileAsync(key, build);
+    return null;
+  },
+  compileAsync(key, build) {
+    const C = this.compiles, Q = C.queue || (C.queue = []);
+    C.pending.set(key, new Promise((resolve) => { Q.push({ key, build, resolve }); this.pumpCompiles(); }));
+  },
+  pumpCompiles() {
+    const C = this.compiles, Q = C.queue, limit = this.pipelinesReady ? 1 : 8;
+    while (Q.length && (C.inFlight || 0) < limit) {
+      const { key, build, resolve } = Q.shift(), t0 = performance.now();
+      C.inFlight = (C.inFlight || 0) + 1;
+      let desc;
+      try { desc = build(); } catch (e) { reportError(`pipeline "${key}": ${e.message || e}`); C.pending.delete(key); C.inFlight--; resolve(); continue; }
+      this.device.createRenderPipelineAsync(desc).then((p) => {
+        if (!this.pipelines.has(key)) this.pipelines.set(key, p);
+        C.async++; C.asyncMs += performance.now() - t0;
+      }, (e) => reportError(`pipeline "${desc.label}": ${e.message || e}`)).finally(() => {
+        C.pending.delete(key); C.inFlight--; resolve(); this.pumpCompiles();
+      });
+    }
+  },
+  warm(fn) {
+    this.warming = true;
+    try { fn(); } finally { this.warming = false; }
+    return Promise.all([...(this.compiles?.pending.values() || [])]);
+  },
+  prewarmAsync(materials) { return this.warm(() => this.prewarm(materials)); },
+  pipelinesPending() { return this.compiles?.pending.size || 0; },
   shaderModule(kind, mat, { clip = false, alpha = false, layout = '', debug = '', pre = false, vel = false, meshlet = false } = {}) {
     const L = splitLayout(layout);
     if (kind === 'shadow' && !mat?.shaderKey && !L.skin) return this.modules.shadow;
@@ -31,59 +73,59 @@ export const pipelines = {
   },
   meshPipeline(kind, doubleSided, alpha, samples, mirrored, mat, layout = '', debug = '') {
     const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}|${layout}|${debug}|${mat?.shaderKey || ''}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const pre = alpha === 'depth' || alpha === 'equal', blend = alpha === 'blend' || alpha === 'blendBack';
-    const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha: pre ? 'prepass' : blend ? 'blend' : alpha, layout, debug });
-    const pm = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
-    const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, over = debug === 'overdraw', wire = debug.startsWith('wire') && debug !== 'wirefill', tint = wire && debug !== 'wireframe';
-    const mul = { srcFactor: 'dst', dstFactor: 'one-minus-src-alpha', operation: 'add' };
-    const p = this.device.createRenderPipeline({
-      label: key, layout: this.mainPL,
-      vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
-      fragment: { module: mod, entryPoint: alpha === 'depth' ? 'fsDepth' : 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : tint ? { color: mul, alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' } } : blend ? { color: pm, alpha: pm } : undefined, writeMask: alpha === 'depth' ? 0 : GPUColorWrite.ALL }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
-      primitive: wire ? { topology: 'line-list' } : { topology: 'triangle-list', cullMode: alpha === 'blendBack' ? 'front' : blend ? 'back' : doubleSided || over ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire && alpha !== 'equal' && !blend, depthCompare: over ? 'always' : wire ? 'greater-equal' : alpha === 'equal' ? 'equal' : 'greater' },
-      multisample: { count: samples, alphaToCoverageEnabled: alpha === true && samples > 1 && !over && !wire },
-    });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const pre = alpha === 'depth' || alpha === 'equal', blend = alpha === 'blend' || alpha === 'blendBack';
+      const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha: pre ? 'prepass' : blend ? 'blend' : alpha, layout, debug });
+      const pm = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
+      const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, over = debug === 'overdraw', wire = debug.startsWith('wire') && debug !== 'wirefill', tint = wire && debug !== 'wireframe';
+      const mul = { srcFactor: 'dst', dstFactor: 'one-minus-src-alpha', operation: 'add' };
+      return ({
+        label: key, layout: this.mainPL,
+        vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
+        fragment: { module: mod, entryPoint: alpha === 'depth' ? 'fsDepth' : 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : tint ? { color: mul, alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' } } : blend ? { color: pm, alpha: pm } : undefined, writeMask: alpha === 'depth' ? 0 : GPUColorWrite.ALL }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
+        primitive: wire ? { topology: 'line-list' } : { topology: 'triangle-list', cullMode: alpha === 'blendBack' ? 'front' : blend ? 'back' : doubleSided || over ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
+        depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire && alpha !== 'equal' && !blend, depthCompare: over ? 'always' : wire ? 'greater-equal' : alpha === 'equal' ? 'equal' : 'greater' },
+        multisample: { count: samples, alphaToCoverageEnabled: alpha === true && samples > 1 && !over && !wire },
+      });
+    }, false);
   },
   prePipeline(kind, doubleSided, alphaTest, vel, mat, layout = '') {
     const key = `pre|${kind}|${doubleSided}|${alphaTest}|${vel}|${layout}|${mat?.shaderKey || ''}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.shaderModule(kind, mat, { alpha: alphaTest, layout, pre: true, vel });
-    const p = this.device.createRenderPipeline({
-      label: key, layout: this.mainPL,
-      vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
-      fragment: { module: mod, entryPoint: 'fsPre', targets: vel ? [{ format: GBUF }, { format: LINDEPTH }, { format: VELOCITY }] : [{ format: GBUF }, { format: LINDEPTH }] },
-      primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back', frontFace: 'ccw' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
-    });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const mod = this.shaderModule(kind, mat, { alpha: alphaTest, layout, pre: true, vel });
+      return ({
+        label: key, layout: this.mainPL,
+        vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
+        fragment: { module: mod, entryPoint: 'fsPre', targets: vel ? [{ format: GBUF }, { format: LINDEPTH }, { format: VELOCITY }] : [{ format: GBUF }, { format: LINDEPTH }] },
+        primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back', frontFace: 'ccw' },
+        depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
+      });
+    }, false);
   },
   shadowPipeline(alpha, mat, layout = '', sun = false) {
     const key = `shadow|${alpha}|${layout}|${mat?.shaderKey || ''}|${sun ? 'sun' : 'local'}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.shaderModule('shadow', mat, { layout });
-    const p = this.device.createRenderPipeline({
-      label: key, layout: this.shadowPL,
-      vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
-      fragment: alpha ? { module: mod, entryPoint: 'fsAlpha', targets: [] } : undefined,
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-      depthStencil: sun ? { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } : { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0, depthBiasClamp: 0.01 },
-    });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const mod = this.shaderModule('shadow', mat, { layout });
+      return ({
+        label: key, layout: this.shadowPL,
+        vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
+        fragment: alpha ? { module: mod, entryPoint: 'fsAlpha', targets: [] } : undefined,
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: sun ? { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } : { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0, depthBiasClamp: 0.01 },
+      });
+    }, false);
   },
   skyPipeline(samples) {
     const hook = this.skyHook, hv = hook ? hook.version : 0;
-    const key = `sky|${samples}|${this.q.cloudOctaves}|${hv}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = hook ? (hook.module || (hook.module = this.compile(skyDrawWGSL(hook), 'sky ' + (hook.name || 'hook')))) : this.modules.sky;
-    const p = this.device.createRenderPipeline({
-      label: key, layout: this.skyPL,
-      vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR }], constants: { CLOUD_OCT: this.q.cloudOctaves || 6 } },
-      depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'equal' }, multisample: { count: samples },
-    });
-    this.pipelines.set(key, p); return p;
+    const oct = this.q.cloudOctaves || 6, key = `sky|${samples}|${oct}|${hv}`;
+    return this.pipe(key, () => {
+      const mod = hook ? (hook.module || (hook.module = this.compile(skyDrawWGSL(hook), 'sky ' + (hook.name || 'hook')))) : this.modules.sky;
+      return ({
+        label: key, layout: this.skyPL,
+        vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR }], constants: { CLOUD_OCT: oct } },
+        depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'equal' }, multisample: { count: samples },
+      });
+    }, true);
   },
   setSky(hook) {
     if (hook && this.skyHook && ['code', 'functions', 'clouds', 'after'].every((k) => hook[k] === this.skyHook[k])) { hook.version = this.skyHook.version; hook.module = this.skyHook.module; }
@@ -102,52 +144,52 @@ export const pipelines = {
   },
   waterPipeline(samples) {
     const key = `water|${samples}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const p = this.device.createRenderPipeline({
-      label: key, layout: this.waterPL,
-      vertex: { module: this.modules.water, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
-      fragment: { module: this.modules.water, entryPoint: 'fs', targets: [{ format: HDR, blend: {
-        color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: samples },
-    });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      return ({
+        label: key, layout: this.waterPL,
+        vertex: { module: this.modules.water, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
+        fragment: { module: this.modules.water, entryPoint: 'fs', targets: [{ format: HDR, blend: {
+          color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: samples },
+      });
+    }, true);
   },
   particlePipeline(samples, shader) {
     const code = shader ? JSON.stringify(shader) : '';
     const key = `particles|${samples}|${code}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const pm = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
-    const mod = shader ? this.compile(particlesWGSL(shader), 'particles ' + code.slice(0, 40)) : this.modules.particles;
-    const p = this.device.createRenderPipeline({
-      label: key.slice(0, 80), layout: this.particlePL,
-      vertex: { module: mod, entryPoint: 'vs' },
-      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: pm, alpha: pm } }] },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, multisample: { count: samples },
-    });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const pm = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
+      const mod = shader ? this.compile(particlesWGSL(shader), 'particles ' + code.slice(0, 40)) : this.modules.particles;
+      return ({
+        label: key.slice(0, 80), layout: this.particlePL,
+        vertex: { module: mod, entryPoint: 'vs' },
+        fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: pm, alpha: pm } }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, multisample: { count: samples },
+      });
+    }, !shader);
   },
   postPipeline(name, format, additive = false) {
     const key = `post|${name}|${format}|${additive}`;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.modules[name];
-    const blend = additive ? { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } } : undefined;
-    const p = this.device.createRenderPipeline({
-      label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [name === 'tone' ? this.toneLayout : this.postLayout] }),
-      vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format, blend }] },
-    });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const mod = this.modules[name];
+      const blend = additive ? { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } } : undefined;
+      return ({
+        label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [name === 'tone' ? this.toneLayout : this.postLayout] }),
+        vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format, blend }] },
+      });
+    }, true);
   },
   effectPipeline(fx, format) {
     const code = fx.code;
     if (!code) throw new Error('effect ' + (fx.name || '') + ' needs code (the WGSL body of effect(color, uv))');
     const key = 'fx|' + format + '|' + code;
-    if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.compile(effectWGSL(code), 'effect ' + (fx.name || ''));
-    const p = this.device.createRenderPipeline({ label: key.slice(0, 40), layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.postLayout] }),
-      vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
-    this.pipelines.set(key, p); return p;
+    return this.pipe(key, () => {
+      const mod = this.compile(effectWGSL(code), 'effect ' + (fx.name || ''));
+      return ({ label: key.slice(0, 40), layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.postLayout] }),
+        vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
+    }, true);
   },
 
   prewarm(materials) {
@@ -172,6 +214,10 @@ export const pipelines = {
     this.prewarmGrass(S, prepass, shared, vel);
     this.skyPipeline(S); if (this.q.reflection > 0) this.skyPipeline(1);
     this.waterPipeline(S); this.particlePipeline(S);
+    if (this.taaWanted()) { this.screenPipeline('taa', HDR, this.taaLayout); this.screenPipeline('taau', HDR, this.taaLayout); }
+    if (F.ao && Q.ao) { this.screenPipeline('gtao', 'rg16float', this.gtaoLayout); this.screenPipeline('aoBlur', 'rg16float', this.aoBlurLayout); }
+    if (F.ssr || Q.refractionCopies > 0) this.screenPipeline('mip', HDR, this.mipLayout);
+    for (const fx of this.effects || []) if (fx.code) { this.effectPipeline(fx, 'rgba8unorm'); this.effectPipeline(fx, this.gpu.format); }
     this.postPipeline('down', HDR); this.postPipeline('up', HDR, true); this.postPipeline('tone', this.gpu.format); this.postPipeline('tone', 'rgba8unorm'); this.postPipeline('upscale', this.gpu.format);
   },
 };
