@@ -1,9 +1,3 @@
-// Skinning helpers for meshes built in code: automatic joint weights for simple shapes (each vertex follows the bones
-// nearest to it, blended smoothly where bones meet) and rigid binding of a whole mesh to one joint. The mesh must be
-// in the skeleton's bind pose (its rest pose, model space: build the body where the joints are).
-// Pure functions on kit meshes (tools/mesh/mesh.js); the skeleton is a kit.skeleton (engine/animation/skeleton.js).
-
-/** Bone segments per joint in model space: to each child, or along `tail`, or a short stub past a leaf. */
 export function boneSegments(skel) {
   const P = (i) => skel.restPosition(i), segs = Array.from({ length: skel.count }, () => []);
   for (let i = 0; i < skel.count; i++) {
@@ -22,11 +16,6 @@ function distSeg(p, [a, b]) {
   return Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t);
 }
 
-/**
- * Automatic weights: every vertex gets up to 4 joints by distance to their bones. opts: blend (m: how far past the
- * nearest bone others still share the vertex; default a fifth of the median bone length), only / exclude (joint
- * names), weight(p, jointName, distance) to bias by hand (return a multiplier). Returns the mesh (joints and weights set).
- */
 export function autoWeights(mesh, skel, { blend, only, exclude = [], weight } = {}) {
   const segs = boneSegments(skel);
   const allowed = new Set((only ? [].concat(only) : skel.names).map((n) => skel.joint(n)));
@@ -52,7 +41,6 @@ export function autoWeights(mesh, skel, { blend, only, exclude = [], weight } = 
   return mesh;
 }
 
-/** Binds every vertex of a mesh to one joint (rigid parts: armor plates, robot limbs, props held in a hand). */
 export function bindJoint(mesh, skel, joint) {
   const j = skel.joint(joint);
   for (let v = 0; v < mesh.vertexCount; v++) mesh.setAttribute(v, 'joints', [j, 0, 0, 0]).setAttribute(v, 'weights', [1, 0, 0, 0]);

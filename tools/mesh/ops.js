@@ -1,22 +1,17 @@
-// The heavy modeling operations as plain jobs on mesh data, so the same code runs inline (Node, CLI) or in the worker
-// pool with a persistent cache (engine/assets/texture-worker.js, job type 'mesh'). Each returns transferable mesh data.
 import { contourShape } from './contour.js';
 import { csg } from './csg.js';
 import { unwrap } from './unwrap.js';
 import { simplify, simplifyChain } from './simplify.js';
 import { bake } from './bake.js';
 
-/** Source files a result depends on (the worker hashes them into its cache key). */
 export const SOURCES = ['ops.js', 'bake.js', 'sdf.js', 'contour.js', 'csg.js', 'unwrap.js', 'simplify.js', 'meshdist.js', 'flip.js', '../noise.js', '../../engine/core/math.js'];
 
-/** op: 'sdf' ({ shape, opts }) | 'csg' ({ op, meshes, opts }) | 'unwrap' ({ mesh, opts }) | 'simplify' ({ mesh, opts }) | 'simplifyChain' ({ mesh, targets, opts }) | 'bake' ({ low, high, opts }). */
 export function runOp(op, args) {
   switch (op) {
     case 'sdf': return contourShape(args.shape, args.opts || {});
     case 'csg': {
       const [first, ...rest] = args.meshes, o = args.opts || {};
       if (!rest.length) return { data: first };
-      // subtract a - (b u c ...) and intersect a n b n c ...: cutters are joined first (one pass over the base)
       if (args.op === 'subtract') {
         const cutter = rest.reduce((acc, m) => (acc ? csg('union', acc, m) : m), null);
         return { data: csg('subtract', first, cutter, o) };
@@ -33,7 +28,6 @@ export function runOp(op, args) {
   }
 }
 
-/** Buffers of a result, for postMessage transfer. */
 export function transferables(r, out = []) {
   if (!r || typeof r !== 'object') return out;
   if (ArrayBuffer.isView(r)) { if (!out.includes(r.buffer)) out.push(r.buffer); return out; }
@@ -41,7 +35,6 @@ export function transferables(r, out = []) {
   return out;
 }
 
-/** Stable hash of any value made of plain objects, arrays, numbers, strings and typed arrays (the cache key of a job). */
 export function hashValue(v) {
   let h1 = 2166136261, h2 = 0x9e3779b9;
   const mix = (x) => { h1 = Math.imul(h1 ^ x, 16777619); h2 = Math.imul(h2 ^ x, 2246822519); };

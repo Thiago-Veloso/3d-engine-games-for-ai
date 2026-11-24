@@ -1,6 +1,3 @@
-// Deterministic random numbers and noise. Pure functions, usable in pages, workers and Node.
-
-/** Seeded RNG (mulberry32). rng() -> [0,1). Helpers: range(a,b), int(a,b), pick(arr), sign(). */
 export function rng(seed = 1) {
   let s = (hashString(String(seed)) ^ 0x9e3779b9) >>> 0;
   const r = () => {
@@ -33,7 +30,6 @@ const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 const mod = (a, n) => ((a % n) + n) % n;
 
 const G2 = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]];
-/** 2D gradient noise in about [-1,1]. `period` (integer or [px,py], optional) makes it tile. */
 export function noise2(x, y, seed = 0, period = 0) {
   const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
   const px = Array.isArray(period) ? period[0] : period, py = Array.isArray(period) ? period[1] : period;
@@ -44,7 +40,6 @@ export function noise2(x, y, seed = 0, period = 0) {
 }
 
 const G3 = [[1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1]];
-/** 3D gradient noise in about [-1,1]. */
 export function noise3(x, y, z, seed = 0) {
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi;
   const g = (ix, iy, iz, dx, dy, dz) => { const gr = G3[hash3(ix, iy, iz, seed) % 12]; return gr[0] * dx + gr[1] * dy + gr[2] * dz; };
@@ -58,7 +53,6 @@ export function noise3(x, y, z, seed = 0) {
 
 const scaleP = (p, f) => (!p ? 0 : Array.isArray(p) ? [p[0] * f, p[1] * f] : p * f);
 
-/** Fractal sum of noise2. opts: octaves, lacunarity, gain, period (tiling at base frequency). */
 export function fbm2(x, y, { octaves = 5, lacunarity = 2, gain = 0.5, seed = 0, period = 0 } = {}) {
   let sum = 0, amp = 0.5, freq = 1, norm = 0;
   for (let i = 0; i < octaves; i++) {
@@ -72,7 +66,6 @@ export function fbm3(x, y, z, { octaves = 5, lacunarity = 2, gain = 0.5, seed = 
   for (let i = 0; i < octaves; i++) { sum += amp * noise3(x * freq, y * freq, z * freq, seed + i * 31); norm += amp; amp *= gain; freq *= lacunarity; }
   return sum / norm;
 }
-/** Ridged fractal noise in [0,1]: sharp crests, good for rock and mountains. */
 export function ridged2(x, y, { octaves = 5, lacunarity = 2, gain = 0.5, seed = 0, period = 0 } = {}) {
   let sum = 0, amp = 0.5, freq = 1, norm = 0;
   for (let i = 0; i < octaves; i++) {
@@ -81,7 +74,6 @@ export function ridged2(x, y, { octaves = 5, lacunarity = 2, gain = 0.5, seed = 
   }
   return sum / norm;
 }
-/** Cellular noise. Returns { f1, f2, id } distances to the nearest and second nearest feature points. */
 export function worley2(x, y, { seed = 0, period = 0, jitter = 1 } = {}) {
   const xi = Math.floor(x), yi = Math.floor(y);
   const PX = Array.isArray(period) ? period[0] : period, PY = Array.isArray(period) ? period[1] : period;

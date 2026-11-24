@@ -1,23 +1,9 @@
-// SDF to triangles (sdf.js shapes): dual contouring on a sparse grid. Space far from the surface is skipped by the
-// distance bound (an octree of 8^3-cell blocks), edge crossings are found on the true surface (false position), each
-// surface cell gets one vertex from its crossings' tangent planes (a QEF solved with a truncated eigen decomposition, so
-// creases and corners stay sharp, smooth cells are projected onto the surface), quads join the four cells around every
-// crossing edge. Normals come from the distance gradient, split where faces meet at more than `crease` degrees; colors and
-// regions from the shape; then QEM simplification to an error tolerance makes the density adaptive (flat areas get large
-// triangles) with region borders kept closed as seams. Pure: pages, workers and Node.
 import { compile } from './sdf.js';
 import { simplify } from './simplify.js';
 import { improveTriangles } from './flip.js';
 
-const B = 8; // cells per block side
+const B = 8;
 
-/**
- * Meshes a shape. opts: voxel (cell size in meters; default the largest extent / 128), bounds ([[min], [max]]: overrides
- * the shape's own), sharp (default true: creases and corners kept; false: every vertex on the smooth surface), crease
- * (degrees, default 40: faces meeting at more get split normals), simplify (error tolerance in meters, default 0.25 voxel;
- * false keeps the raw contour), maxCells (per axis, default 1536).
- * Returns { regions: [{ name, data }] (mesh data per region, Mesh.toData() shape), stats }.
- */
 export function contourShape(shape, opts = {}) {
   const t0 = now();
   const S = compile(shape), f = S.dist;
@@ -28,14 +14,12 @@ export function contourShape(shape, opts = {}) {
   const h = opts.voxel || Math.max(...ext) / 128, pad = 2, maxCells = opts.maxCells || 1536;
   const N = ext.map((e) => Math.ceil(e / h) + 2 * pad + 1);
   if (N.some((n) => n > maxCells)) throw new Error(`sdf: voxel ${h} m gives ${N.join(' x ')} cells (more than ${maxCells} per axis): use a larger voxel`);
-  // the grid is offset by an irrational fraction of a cell so flat faces never sit exactly on samples
   const O = [0, 1, 2].map((k) => b.min[k] - pad * h - [0.01371, 0.00713, 0.01129][k] * h);
   const L = S.lipschitz * 1.15;
   const NB = N.map((n) => Math.ceil(n / B)), SB = [NB[0], NB[0] * NB[1]];
   const SX = N[0] + 1, SXY = (N[0] + 1) * (N[1] + 1);
   const stats = { voxel: h, cells: N, lipschitz: +L.toFixed(3) };
 
-  // 1. active blocks: an octree descent that skips any cube whose center is farther from the surface than its reach
   const blocks = new Map(), active = [];
   let evals = 0;
   const visit = (bx, by, bz, size) => {
@@ -48,9 +32,7 @@ export function contourShape(shape, opts = {}) {
   };
   let root = 1; while (root < Math.max(...NB)) root *= 2;
   visit(0, 0, 0, root);
-  // 2. samples of each active block ((B+1)^3 corners)
   const B1 = B + 1;
-  // only the samples of sub-blocks (4^3 cells) the surface may cross are evaluated; the others stay NaN (no crossing)
   const H = B / 2, subReach = L * H * h * Math.sqrt(3) / 2 + h;
   const sampleBlock = (key) => {
     const bx = key % SB[0], by = Math.floor(key / SB[0]) % NB[1], bz = Math.floor(key / SB[1]);
@@ -71,26 +53,23 @@ export function contourShape(shape, opts = {}) {
   stats.blocks = active.length;
   const tSample = now();
 
-  // 3. crossings (cached per grid edge) and one vertex per surface cell
   const P = [], VN = [], cellIndex = new Map(), crossCache = new Map(), cross = [];
-  const tau = opts.sharp === false ? 2 : 0.02; // eigenvalues under tau * largest are dropped (2: never sharp)
-  // gradient step well under the grid's offset from round positions (0.7 to 1.4% of a cell, below), so a crossing on a
-  // face next to a crease of a shape whose sizes are whole cells does not read a normal blended across the crease
+  const tau = opts.sharp === false ? 2 : 0.02;
   const ge = h * 0.001;
-  const grad = (x, y, z, out) => { // tetrahedral gradient (4 evaluations)
+  const grad = (x, y, z, out) => {
     const a = f(x + ge, y - ge, z - ge), c = f(x - ge, y - ge, z + ge), d = f(x - ge, y + ge, z - ge), e = f(x + ge, y + ge, z + ge);
     let gx = a - c - d + e, gy = -a - c + d + e, gz = -a + c - d + e; const l = Math.hypot(gx, gy, gz) || 1;
     out[0] = gx / l; out[1] = gy / l; out[2] = gz / l; evals += 4; return out;
   };
   const g3 = [0, 0, 0];
   const blockOf = (ci, cj, ck) => { const key = Math.floor(ci / B) + Math.floor(cj / B) * SB[0] + Math.floor(ck / B) * SB[1]; return blocks.get(key) || sampleBlock(key); };
-  const crossing = (I, J, K, axis, v0, v1) => { // edge from sample (I, J, K) along axis: index into `cross` (x y z nx ny nz)
+  const crossing = (I, J, K, axis, v0, v1) => {
     const key = ((K * (N[1] + 1) + J) * SX + I) * 3 + axis;
     let c = crossCache.get(key);
     if (c !== undefined) return c;
     const x0 = O[0] + I * h, y0 = O[1] + J * h, z0 = O[2] + K * h, dx = axis === 0 ? h : 0, dy = axis === 1 ? h : 0, dz = axis === 2 ? h : 0;
     let a = 0, fa = v0, bb = 1, fb = v1, side = 0, t = fa / (fa - fb);
-    for (let it = 0; it < 5; it++) { // false position (Illinois): the true crossing, not the linear guess
+    for (let it = 0; it < 5; it++) {
       const ft = f(x0 + dx * t, y0 + dy * t, z0 + dz * t); evals++;
       if (Math.abs(ft) < h * 1e-4) break;
       if ((ft < 0) === (fa < 0)) { a = t; fa = ft; if (side === -1) fb *= 0.5; side = -1; } else { bb = t; fb = ft; if (side === 1) fa *= 0.5; side = 1; }
@@ -106,9 +85,6 @@ export function contourShape(shape, opts = {}) {
   const EDGES = [[0, 1, 0], [2, 3, 0], [4, 5, 0], [6, 7, 0], [0, 2, 1], [1, 3, 1], [4, 6, 1], [5, 7, 1], [0, 4, 2], [1, 5, 2], [2, 6, 2], [3, 7, 2]];
   const cv = new Float64Array(8), ata = new Float64Array(6), atb = new Float64Array(3), q = new Float64Array(3);
   let sharpCells = 0;
-  // a cell may hold more than one piece of surface (two sheets closer than a cell): its crossing edges are grouped into
-  // patches the way marching cubes would join them (on a face with four crossings, the bilinear saddle decides, the same
-  // from both cells), and each patch gets its own vertex, so the mesh stays manifold
   const FACES = [[4, 10, 6, 8, 0, 2, 6, 4], [5, 11, 7, 9, 1, 3, 7, 5], [0, 9, 2, 8, 0, 1, 5, 4], [1, 11, 3, 10, 2, 3, 7, 6], [0, 5, 1, 4, 0, 1, 3, 2], [2, 7, 3, 6, 4, 5, 7, 6]];
   const EDGE_AT = new Int8Array(24).fill(-1); EDGES.forEach(([e0, , axis], e) => { EDGE_AT[axis * 8 + e0] = e; });
   const uf = new Int8Array(12), find = (x) => { while (uf[x] !== x) x = uf[x] = uf[uf[x]]; return x; };
@@ -119,7 +95,7 @@ export function contourShape(shape, opts = {}) {
     const a = blockOf(ci, cj, ck), li = ci % B, lj = cj % B, lk = ck % B;
     for (let c = 0; c < 8; c++) {
       const o = (li + CORNER[c][0]) + (lj + CORNER[c][1]) * B1 + (lk + CORNER[c][2]) * B1 * B1;
-      if (a[o] !== a[o]) { a[o] = f(O[0] + (ci + CORNER[c][0]) * h, O[1] + (cj + CORNER[c][1]) * h, O[2] + (ck + CORNER[c][2]) * h); evals++; } // a pruned sub-block
+      if (a[o] !== a[o]) { a[o] = f(O[0] + (ci + CORNER[c][0]) * h, O[1] + (cj + CORNER[c][1]) * h, O[2] + (ck + CORNER[c][2]) * h); evals++; }
       cv[c] = a[o];
     }
     for (let e = 0; e < 12; e++) uf[e] = e;
@@ -129,7 +105,7 @@ export function contourShape(shape, opts = {}) {
       if (x.length === 2) uf[find(x[0])] = find(x[1]);
       else if (x.length === 4) {
         const A = cv[p0], Bv = cv[p1], C = cv[p3], D = cv[p2], den = A + D - Bv - C, saddle = den ? (A * D - Bv * C) / den : A;
-        if ((saddle < 0) === (A < 0)) { uf[find(e01)] = find(e12); uf[find(e23)] = find(e30); } // p0 and p2 joined through the face
+        if ((saddle < 0) === (A < 0)) { uf[find(e01)] = find(e12); uf[find(e23)] = find(e30); }
         else { uf[find(e30)] = find(e01); uf[find(e12)] = find(e23); }
       }
     }
@@ -152,7 +128,7 @@ export function contourShape(shape, opts = {}) {
       const x0 = O[0] + ci * h, y0 = O[1] + cj * h, z0 = O[2] + ck * h, m = h * 0.5;
       let x = q[0], y = q[1], z = q[2];
       if (rank >= 2 && x > x0 - m && x < x0 + h + m && y > y0 - m && y < y0 + h + m && z > z0 - m && z < z0 + h + m) sharpCells++;
-      else { // smooth (or a solution that left the cell): the mass point projected onto the surface along the mean normal
+      else {
         const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
         x = rank >= 2 ? mx : x; y = rank >= 2 ? my : y; z = rank >= 2 ? mz : z;
         for (let it = 0; it < 2; it++) { const d = f(x, y, z); evals++; x -= d * nx; y -= d * ny; z -= d * nz; }
@@ -164,10 +140,8 @@ export function contourShape(shape, opts = {}) {
     cellIndex.set(key, ids);
     return ids;
   };
-  /** The vertex of cell (ci, cj, ck) on the grid edge from sample (I, J, K) along axis. */
   const cellVertex = (ci, cj, ck, I, J, K, axis) => cellVerts(ci, cj, ck)[EDGE_AT[axis * 8 + (I - ci) + 2 * (J - cj) + 4 * (K - ck)]];
 
-  // 4. a quad around every crossing edge owned by an active block (edges on a block's upper faces belong to its neighbor)
   const T = [];
   const quad = [0, 0, 0, 0], tri = (a, b, c) => { T.push(a, b, c); };
   for (const key of active) {
@@ -176,26 +150,22 @@ export function contourShape(shape, opts = {}) {
       const I = bx * B + li, J = by * B + lj, K = bz * B + lk;
       if (I >= N[0] || J >= N[1] || K >= N[2]) continue;
       const o = li + lj * B1 + lk * B1 * B1, v0 = a[o], in0 = v0 < 0;
-      if (v0 !== v0) continue; // pruned: no surface here
+      if (v0 !== v0) continue;
       for (let axis = 0; axis < 3; axis++) {
         const v1 = a[o + (axis === 0 ? 1 : axis === 1 ? B1 : B1 * B1)];
         if (v1 !== v1 || in0 === (v1 < 0)) continue;
-        // the four cells around the edge, counter-clockwise seen from +axis
         const u = (axis + 1) % 3, w = (axis + 2) % 3, c = [I, J, K];
-        if (c[u] === 0 || c[w] === 0 || c[u] >= N[u] || c[w] >= N[w]) continue; // touches the grid border (cannot happen with padding)
+        if (c[u] === 0 || c[w] === 0 || c[u] >= N[u] || c[w] >= N[w]) continue;
         for (let s = 0; s < 4; s++) {
           const cc = c.slice(); cc[u] -= s === 0 || s === 3 ? 1 : 0; cc[w] -= s < 2 ? 1 : 0;
           quad[s] = cellVertex(cc[0], cc[1], cc[2], I, J, K, axis);
         }
         let [q0, q1, q2, q3] = quad;
-        if (!in0) [q1, q3] = [q3, q1]; // outward normal along -axis
-        // split along the diagonal whose two triangles agree best (keeps creases)
+        if (!in0) [q1, q3] = [q3, q1];
         if (agree(P, q0, q1, q2, q0, q2, q3) >= agree(P, q0, q1, q3, q1, q2, q3)) { tri(q0, q1, q2); tri(q0, q2, q3); } else { tri(q0, q1, q3); tri(q1, q2, q3); }
       }
     }
   }
-  // vertices of neighboring cells that a sharp feature put on (almost) the same point are merged, and the folds this
-  // leaves (triangles with a repeated corner, pairs of opposite triangles on the same corners) are removed
   { const g = h * 1e-3, map = new Map(), remap = new Int32Array(P.length / 3);
     for (let i = 0; i < P.length / 3; i++) { const k = `${Math.round(P[i * 3] / g)},${Math.round(P[i * 3 + 1] / g)},${Math.round(P[i * 3 + 2] / g)}`; const j = map.get(k); remap[i] = j === undefined ? (map.set(k, i), i) : j; }
     const seen = new Map(), keep = [];
@@ -204,7 +174,7 @@ export function contourShape(shape, opts = {}) {
       if (a === b || b === c || a === c) continue;
       const key = [a, b, c].sort((x, y) => x - y).join(',');
       const prev = seen.get(key);
-      if (prev !== undefined && prev >= 0) { keep[prev] = null; seen.set(key, -1); continue; } // a fold: both go
+      if (prev !== undefined && prev >= 0) { keep[prev] = null; seen.set(key, -1); continue; }
       if (prev === -1) continue;
       seen.set(key, keep.length); keep.push([a, b, c]);
     }
@@ -212,12 +182,10 @@ export function contourShape(shape, opts = {}) {
   stats.rawTriangles = T.length / 3; stats.sharpCells = sharpCells;
   const tContour = now();
 
-  // 5. normals (gradient, split at creases), regions and colors
   const out = shade(P, T, f, S, grad, opts.crease ?? 40);
   evals += out.evals;
   const tShade = now();
 
-  // 6. adaptive density: QEM to the error tolerance, region borders kept as uv seams
   let data = out.data;
   const tol = opts.simplify === false ? 0 : (opts.simplify ?? h * 0.25);
   if (tol > 0 && data.triangles > 0) {
@@ -233,7 +201,6 @@ export function contourShape(shape, opts = {}) {
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
-/** How well two triangles agree: dot of their unit normals (-1..1); degenerate triangles agree least. */
 function agree(P, a, b, c, d, e, g) {
   const n1 = triNormal(P, a, b, c), n2 = triNormal(P, d, e, g);
   return n1 && n2 ? n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2] : -2;
@@ -244,13 +211,9 @@ function triNormal(P, a, b, c) {
   return l > 1e-20 ? [x / l, y / l, z / l, l / 2] : null;
 }
 
-/**
- * Minimizes |A x - b|^2 around the mass point m: x = m + V diag(1/l) V^T (A^T b - A^T A m), eigenvalues under tau times the
- * largest dropped (directions the planes do not constrain stay at the mass point). Writes x into out; returns the rank.
- */
 function solveQEF(ata, atb, mx, my, mz, tau, out) {
   const a = [[ata[0], ata[1], ata[2]], [ata[1], ata[3], ata[4]], [ata[2], ata[4], ata[5]]], V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-  for (let sweep = 0; sweep < 6; sweep++) { // cyclic Jacobi
+  for (let sweep = 0; sweep < 6; sweep++) {
     const off = a[0][1] ** 2 + a[0][2] ** 2 + a[1][2] ** 2;
     if (off < 1e-20) break;
     for (const [p, r] of [[0, 1], [0, 2], [1, 2]]) {
@@ -274,11 +237,6 @@ function solveQEF(ata, atb, mx, my, mz, tau, out) {
   return rank;
 }
 
-/**
- * Normals, regions and colors. Each vertex's faces are grouped by region, then by normal (faces within `crease` degrees of
- * the group share a vertex); a vertex whose faces all agree with the distance gradient takes the gradient as its normal.
- * Returns { data (stride 12: pos, normal, uv = region * 16 (a seam for the simplifier), color), evals }.
- */
 function shade(P, T, f, S, grad, crease) {
   const nv = P.length / 3, nt = T.length / 3, cosC = Math.cos(crease * Math.PI / 180);
   let evals = 0;
@@ -289,7 +247,6 @@ function shade(P, T, f, S, grad, crease) {
     if (!n) continue;
     keep[t] = 1; FN[t * 3] = n[0]; FN[t * 3 + 1] = n[1]; FN[t * 3 + 2] = n[2]; FA[t] = n[3];
   }
-  // face regions and colors from the full evaluation at each centroid
   const full = [0, 0, 0, 0, 0], FR = new Uint16Array(nt), FC = new Float32Array(nt * 3);
   let colored = false;
   for (let t = 0; t < nt; t++) {
@@ -299,7 +256,6 @@ function shade(P, T, f, S, grad, crease) {
     FR[t] = full[4]; FC[t * 3] = full[1]; FC[t * 3 + 1] = full[2]; FC[t * 3 + 2] = full[3];
     if (full[1] !== 1 || full[2] !== 1 || full[3] !== 1) colored = true;
   }
-  // vertex -> faces (CSR)
   const start = new Int32Array(nv + 1);
   for (let t = 0; t < nt; t++) if (keep[t]) for (let k = 0; k < 3; k++) start[T[t * 3 + k] + 1]++;
   for (let v = 0; v < nv; v++) start[v + 1] += start[v];
@@ -314,7 +270,6 @@ function shade(P, T, f, S, grad, crease) {
     grad(x, y, z, g); evals += 4;
     let vColor = null;
     if (colored) { S.full(x, y, z, full); evals++; vColor = [full[1], full[2], full[3], full[4]]; }
-    // groups: { region, n (sum), faces }
     const groups = [];
     const order = Array.from(faces.subarray(s, e)).sort((a, b) => FA[b] - FA[a]);
     for (const t of order) {
@@ -350,7 +305,6 @@ function shade(P, T, f, S, grad, crease) {
   return { data: { vertices, indices: new Uint32Array(idx), triangles: idx.length / 3, stride: 12, attributes: [], bounds: boundsOf(vertices, 12) }, evals };
 }
 
-/** One mesh data per region (uv.x / 16 is the region index); uvs reset to 0. */
 function splitRegions(data, names) {
   const S = data.stride, v = data.vertices, idx = data.indices, out = new Map();
   for (let t = 0; t < idx.length; t += 3) {

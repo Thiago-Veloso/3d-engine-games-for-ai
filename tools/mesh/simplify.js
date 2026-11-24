@@ -1,23 +1,7 @@
-// QEM mesh simplification (Garland and Heckbert 1997) with attribute quadrics (Hoppe 1999) and topology-aware edge
-// collapses (the vertex classes of meshoptimizer): every collapse moves a vertex onto a neighbor (endpoint collapse), so
-// the simplified mesh keeps exact original vertices with all their attributes (normals, uvs, colors, tangents, joints and
-// weights), UV and hard-normal seams stay closed (both sides of a seam collapse together, only along the seam), open
-// borders move only along themselves (or stay: lockBorder), and corners where three or more attribute charts meet stay.
-// Each result carries its geometric error in mesh units, measured against the original surface (measureError).
-// Pure functions on mesh data ({ vertices, indices, stride, attributes, bounds }), usable in workers.
-
 const MANIFOLD = 0, BORDER = 1, SEAM = 2, LOCKED = 3;
-// edge (k0 -> k1) appears twice in the triangle list (once per side): evaluate it once
 const HAS_OPPOSITE = [[1, 1, 1, 1], [1, 0, 1, 0], [1, 1, 1, 1], [1, 0, 1, 0]];
-const Q = 11; // quadric: a00 a11 a22 a10 a20 a21 b0 b1 b2 c w
+const Q = 11;
 
-/**
- * Simplifies a mesh. opts: ratio (fraction of triangles to keep, default 0.5) or triangles (target count), error (largest
- * geometric error allowed, in mesh units: stops before exceeding it), lockBorder (open borders never move), weights
- * ({ normal, uv, color }: how much attribute changes cost against geometry), measure (false: skip the measurement). Returns
- * mesh data plus `error` (what levels of detail switch by), `geometricError` (measured distance to the original surface),
- * `quadricError` and `attributeError` (the simplifier's own estimates: geometry, and geometry plus attributes).
- */
 export function simplify(data, opts = {}) {
   const s = new Simplifier(data, opts);
   const target = opts.triangles ?? Math.floor(s.triangleCount * (opts.ratio ?? 0.5));
@@ -27,11 +11,6 @@ export function simplify(data, opts = {}) {
   return out;
 }
 
-/**
- * A nested chain of simplified levels from one run (each level continues from the previous one): targets are
- * [{ triangles | ratio | error }]. Stops early when a level cannot remove at least `minReduction` (default 0.25) of the
- * previous level's triangles. Each level: mesh data with `error` measured against the original.
- */
 export function simplifyChain(data, targets, opts = {}) {
   const s = new Simplifier(data, opts), out = [], total = s.triangleCount, minReduction = opts.minReduction ?? 0.25;
   const gridA = opts.measure === false ? null : new TriangleGrid(data);
@@ -48,18 +27,12 @@ export function simplifyChain(data, targets, opts = {}) {
   return out;
 }
 
-// the error a level is switched by: its measured distance from the original surface, or a tenth of its attribute error
-// (normals, uvs and colors in the quadric, in distance units) when that is larger, so levels whose shading drifts (hard
-// surfaces whose rounded edges went sharp) wait until they are smaller on screen
 const levelError = (l, geo) => { l.geometricError = geo; return Math.max(geo, 0.1 * l.attributeError); };
 
 class Simplifier {
   constructor(data, { lockBorder = false, weights = {} } = {}) {
     const S = data.stride || 12, src = data.vertices, n = src.length / S;
     this.data = data; this.S = S;
-    // 1. weld vertices whose every float is identical (generators often duplicate them), then group by position
-    // positions are the same when they round to the same point of a grid 1e-6 of the mesh size (generators leave
-    // 1e-16 differences and signed zeros at poles and seams); other attributes must match exactly (signed zeros aside)
     const b = boundsOf(src, S, n);
     const scale = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) || 1;
     const qp = new Int32Array(n * 3), eps = scale * 1e-6;
@@ -67,15 +40,13 @@ class Simplifier {
     const posOf = hashGroups(n, (i) => hashWords(qp, i * 3, 3), (a, c) => sameWords(qp, a * 3, c * 3, 3));
     const bits = new Uint32Array(src.length);
     for (let k = 0; k < src.length; k++) bits[k] = src[k] === 0 ? 0 : floatBits(src[k]);
-    for (let i = 0; i < n; i++) bits[i * S] = posOf[i]; // the attribute key starts with the position's group
+    for (let i = 0; i < n; i++) bits[i * S] = posOf[i];
     const canon = hashGroups(n, (i) => hashWords(bits, i * S, S) ^ hashWords(bits, i * S + 3, S - 3), (a, c) => bits[a * S] === bits[c * S] && sameWords(bits, a * S + 3, c * S + 3, S - 3));
     const I = new Uint32Array(data.indices.length);
     for (let k = 0; k < I.length; k++) I[k] = canon[data.indices[k]];
-    // positions normalized to the unit cube (attribute weights and error limits are scale-free)
     const P = new Float64Array(n * 3);
     for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) P[i * 3 + k] = (src[i * S + k] - b.min[k]) / scale;
     this.scale = scale; this.P = P; this.I = I; this.n = n; this.pos = posOf;
-    // wedges: the referenced vertices sharing one position, as a ring
     const used = new Uint8Array(n); for (const v of I) used[v] = 1;
     const wedge = new Int32Array(n).fill(-1), last = new Int32Array(n).fill(-1);
     for (let i = 0; i < n; i++) if (used[i]) {
@@ -85,7 +56,6 @@ class Simplifier {
     this.wedge = wedge; this.used = used;
     this.triangleCount = this.removeDegenerate();
     this.classify(lockBorder);
-    // attributes in the quadrics: normal (3), uv (2), color (4), each scaled by its weight
     const wn = weights.normal ?? 0.5, wu = weights.uv ?? 0.05, wc = weights.color ?? 0.25;
     const attrs = [];
     if (wn > 0) for (let k = 0; k < 3; k++) attrs.push([3 + k, wn]);
@@ -96,15 +66,14 @@ class Simplifier {
     this.maxGeo = 0; this.maxCost = 0;
   }
 
-  /** Vertex classes from the open edges in attribute space (render vertices) and in position space. */
   classify(lockBorder) {
     const { n, I, wedge, pos } = this;
     const adj = this.adjacency();
     const openOut = new Int32Array(n).fill(-1), openIn = new Int32Array(n).fill(-1);
     for (let t = 0; t < I.length; t += 3) for (let e = 0; e < 3; e++) {
       const a = I[t + e], c = I[t + (e + 1) % 3];
-      if (hasEdge(adj, I, c, a)) continue; // the opposite half-edge exists: not open
-      openOut[a] = openOut[a] === -1 ? c : a; // a itself marks "more than one"
+      if (hasEdge(adj, I, c, a)) continue;
+      openOut[a] = openOut[a] === -1 ? c : a;
       openIn[c] = openIn[c] === -1 ? a : c;
     }
     const kind = new Uint8Array(n).fill(LOCKED), loop = new Int32Array(n).fill(-1), loopback = new Int32Array(n).fill(-1);
@@ -118,7 +87,6 @@ class Simplifier {
         else if (oi !== -1 && oo !== -1 && oi !== i && oo !== i) k = lockBorder ? LOCKED : BORDER;
       } else if (wedge[wedge[i]] === i) {
         const w = wedge[i], oiv = openIn[i], oov = openOut[i], oiw = openIn[w], oow = openOut[w];
-        // a seam: each wedge has one open edge in and one out, and the two sides run between the same positions
         if (oiv >= 0 && oiv !== i && oov >= 0 && oov !== i && oiw >= 0 && oiw !== w && oow >= 0 && oow !== w &&
           pos[oiv] === pos[oow] && pos[oov] === pos[oiw] && pos[oiv] !== pos[oov]) k = SEAM;
       }
@@ -128,7 +96,6 @@ class Simplifier {
     this.kind = kind; this.loop = loop; this.loopback = loopback;
   }
 
-  /** Triangles around each vertex: { off, list } (CSR). */
   adjacency() {
     const { n, I } = this, count = new Uint32Array(n + 1);
     for (let k = 0; k < I.length; k++) count[I[k] + 1]++;
@@ -138,7 +105,6 @@ class Simplifier {
     return { off: count, list };
   }
 
-  /** Plane quadrics per position (area weighted), edge quadrics on borders and seams, attribute quadrics per vertex. */
   fillQuadrics() {
     const { n, I, P, pos, kind, loop, A, attrs, S } = this, src = this.data.vertices;
     const QP = new Float64Array(n * Q), QA = new Float64Array(n * Q), G = new Float64Array(n * A * 4);
@@ -152,11 +118,10 @@ class Simplifier {
       const area = len * 0.5; nx /= len; ny /= len; nz /= len;
       const d = -(nx * ax + ny * ay + nz * az);
       for (const v of [i0, i1, i2]) addPlane(QP, pos[v] * Q, nx, ny, nz, d, area);
-      // edges on borders and seams: a plane through the edge, perpendicular to the face, weighted by its length
       for (let e = 0; e < 3; e++) {
         const a = I[t + e], c = I[t + (e + 1) % 3];
         if ((kind[a] !== BORDER && kind[a] !== SEAM) || loop[a] !== c) continue;
-        if (HAS_OPPOSITE[kind[a]][kind[c]] && kind[a] === SEAM && pos[c] > pos[a]) continue; // seams: once per edge
+        if (HAS_OPPOSITE[kind[a]][kind[c]] && kind[a] === SEAM && pos[c] > pos[a]) continue;
         const ex = P[c * 3] - P[a * 3], ey = P[c * 3 + 1] - P[a * 3 + 1], ez = P[c * 3 + 2] - P[a * 3 + 2], el = Math.hypot(ex, ey, ez);
         if (el < 1e-30) continue;
         let px = ey * nz - ez * ny, py = ez * nx - ex * nz, pz = ex * ny - ey * nx; const pl = Math.hypot(px, py, pz) || 1;
@@ -165,7 +130,6 @@ class Simplifier {
         addPlane(QP, pos[a] * Q, px, py, pz, pd, w); addPlane(QP, pos[c] * Q, px, py, pz, pd, w);
       }
       if (!A) continue;
-      // attribute gradients over the triangle (a(p) = g.p + gw), Hoppe's quadric in the factored form of meshoptimizer
       const d00 = e1x * e1x + e1y * e1y + e1z * e1z, d01 = e1x * e2x + e1y * e2y + e1z * e2z, d11 = e2x * e2x + e2y * e2y + e2z * e2z;
       const den = d00 * d11 - d01 * d01; if (Math.abs(den) < 1e-40) continue;
       const r = 1 / den;
@@ -191,7 +155,6 @@ class Simplifier {
     this.QP = QP; this.QA = QA; this.G = G;
   }
 
-  /** Error of moving vertex v (and its position's quadric) to vertex t: geometric part, total cost. */
   cost(v, t) {
     const { P, QP, pos } = this, x = P[t * 3], y = P[t * 3 + 1], z = P[t * 3 + 2];
     const qo = pos[v] * Q, w = QP[qo + 10];
@@ -212,19 +175,17 @@ class Simplifier {
     return Math.abs(r) / w;
   }
 
-  /** Whether v -> t is a legal collapse for the classes of both ends; returns the seam partner target or -1. */
   allowed(v, t) {
     const kv = this.kind[v], kt = this.kind[t];
     if (kv === LOCKED) return false;
     if (kv === MANIFOLD) return true;
-    if (this.loop[v] !== t && this.loopback[v] !== t) return false; // borders and seams move only along themselves
+    if (this.loop[v] !== t && this.loopback[v] !== t) return false;
     if (kv === BORDER) return kt === BORDER || kt === LOCKED;
     if (kt !== SEAM && kt !== LOCKED) return false;
     const s0 = this.wedge[v], s1 = this.loop[v] === t ? this.loopback[s0] : this.loop[s0];
     return s1 >= 0 && this.pos[s1] === this.pos[t];
   }
 
-  /** Collapses edges, cheapest first, until `target` triangles remain or the next collapse would exceed `maxError`. */
   run(target, maxError) {
     const limit = maxError === Infinity ? Infinity : (maxError / this.scale) ** 2;
     let guard = 0;
@@ -244,7 +205,7 @@ class Simplifier {
     let count = 0;
     for (let t = 0; t < m; t += 3) for (let e = 0; e < 3; e++) {
       const a = I[t + e], b = I[t + (e + 1) % 3], ka = kind[a], kb = kind[b];
-      if (HAS_OPPOSITE[ka][kb] && pos[b] > pos[a]) continue; // the other side lists it
+      if (HAS_OPPOSITE[ka][kb] && pos[b] > pos[a]) continue;
       const okA = this.allowed(a, b), okB = this.allowed(b, a);
       if (!okA && !okB) continue;
       const ca = okA ? this.cost(a, b) : null, cb = okB ? this.cost(b, a) : null;
@@ -254,13 +215,11 @@ class Simplifier {
     return { from, to, geo, cost, count };
   }
 
-  /** One pass: collapses in cost order, each touching vertices no other collapse of the pass touched. */
   collapse(adj, cand, goal, limit) {
     const { n, I, pos, wedge, kind } = this;
     const order = sortByKey(cand.cost, cand.count);
     const touched = new Uint8Array(n), remap = new Int32Array(n);
     for (let i = 0; i < n; i++) remap[i] = i;
-    // at most this much error per pass, so cheap collapses that appear after this pass are not skipped for costly ones now
     const half = Math.min(cand.count - 1, Math.max(0, (goal >> 1))), passLimit = cand.cost[order[half]] * 1.5 + 1e-12;
     let removed = 0;
     for (let oi = 0; oi < cand.count && removed < goal; oi++) {
@@ -269,12 +228,10 @@ class Simplifier {
       if (cand.cost[c] > passLimit && removed > goal / 10) break;
       if (touched[pos[v]] || touched[pos[t]]) continue;
       if (this.flips(adj, v, t)) continue;
-      // apply: every wedge of v's position goes to the matching wedge of t
       if (kind[v] === SEAM) { const s0 = wedge[v], s1 = this.loop[v] === t ? this.loopback[s0] : this.loop[s0]; remap[v] = t; remap[s0] = s1; this.merge(s0, s1); }
       else remap[v] = t;
       this.merge(v, t, true);
       this.maxGeo = Math.max(this.maxGeo, cand.geo[c]); this.maxCost = Math.max(this.maxCost, cand.cost[c]);
-      // lock the one-ring: its triangles were checked against v's old position
       let w = v; do {
         for (let k = adj.off[w]; k < adj.off[w + 1]; k++) { const tri = adj.list[k] * 3; touched[pos[I[tri]]] = touched[pos[I[tri + 1]]] = touched[pos[I[tri + 2]]] = 1; }
         w = wedge[w];
@@ -284,7 +241,6 @@ class Simplifier {
     }
     if (!removed) return 0;
     for (let k = 0; k < I.length; k++) I[k] = remap[I[k]];
-    // borders and seams: loops follow the collapses (a loop whose target collapsed onto the vertex itself skips it)
     for (const L of [this.loop, this.loopback]) for (let i = 0; i < n; i++) {
       const l = L[i]; if (l < 0) continue;
       const r = remap[l]; L[i] = r === i ? L[l] : r;
@@ -292,7 +248,6 @@ class Simplifier {
     for (let i = 0; i < n; i++) if (remap[i] !== i) this.used[i] = 0;
     return removed;
   }
-  /** Adds the quadrics of v to t (positions once). */
   merge(v, t, position) {
     const { QA, G, A, QP, pos } = this;
     for (let j = 0; j < Q; j++) QA[t * Q + j] += QA[v * Q + j];
@@ -300,11 +255,6 @@ class Simplifier {
     if (position) for (let j = 0; j < Q; j++) QP[pos[t] * Q + j] += QP[pos[v] * Q + j];
   }
 
-  /**
-   * True when moving v's position onto t's would flip (or nearly) a triangle that survives the collapse, or change the
-   * topology: the positions next to both ends must be exactly the third corners of the triangles on the edge (the link
-   * condition), else the collapse pinches the surface (a fan closing on itself, a pole or tip vanishing).
-   */
   flips(adj, v, t) {
     const { I, P, pos, wedge } = this, pt = pos[t], pv = pos[v], tx = P[t * 3], ty = P[t * 3 + 1], tz = P[t * 3 + 2];
     const mark = this.mark || (this.mark = new Uint32Array(this.n)), tick = (this.tick = (this.tick || 0) + 2);
@@ -328,17 +278,13 @@ class Simplifier {
     w = v; do {
       for (let k = adj.off[w]; k < adj.off[w + 1]; k++) {
         const tri = adj.list[k] * 3, a = I[tri], b = I[tri + 1], c = I[tri + 2];
-        if (pos[a] === pt || pos[b] === pt || pos[c] === pt) continue; // removed by the collapse
-        // rotate so the moving corner is first
+        if (pos[a] === pt || pos[b] === pt || pos[c] === pt) continue;
         const [o1, o2] = pos[a] === pos[v] ? [b, c] : pos[b] === pos[v] ? [c, a] : [a, b];
         const bx = P[o1 * 3], by = P[o1 * 3 + 1], bz = P[o1 * 3 + 2], cx = P[o2 * 3], cy = P[o2 * 3 + 1], cz = P[o2 * 3 + 2];
         const vx = P[v * 3], vy = P[v * 3 + 1], vz = P[v * 3 + 2];
         const n0 = cross(bx - vx, by - vy, bz - vz, cx - vx, cy - vy, cz - vz), n1 = cross(bx - tx, by - ty, bz - tz, cx - tx, cy - ty, cz - tz);
         const d = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2], l1 = Math.hypot(n1[0], n1[1], n1[2]);
-        if (d <= 0.25 * Math.hypot(n0[0], n0[1], n0[2]) * l1) return true; // turns more than ~75 degrees
-        // the new face must agree with the shading normals of its corners about as well as the face did before (within 30
-        // degrees, or no worse than before where it was already further off): else the corners' normals shade the face with
-        // a gradient it never had (a bevel collapsed into a flat face darkens it across), or as if seen from behind
+        if (d <= 0.25 * Math.hypot(n0[0], n0[1], n0[2]) * l1) return true;
         const src = this.data.vertices, S = this.S, l0 = Math.hypot(n0[0], n0[1], n0[2]);
         const agree = (q, n, l) => (src[q * S + 3] * n[0] + src[q * S + 4] * n[1] + src[q * S + 5] * n[2]) / l;
         const before = Math.min(agree(v, n0, l0), agree(o1, n0, l0), agree(o2, n0, l0));
@@ -349,7 +295,6 @@ class Simplifier {
     return false;
   }
 
-  /** Drops triangles with two corners at one position; returns the triangle count. */
   removeDegenerate() {
     const { I, pos } = this; let o = 0;
     for (let t = 0; t < I.length; t += 3) {
@@ -361,7 +306,6 @@ class Simplifier {
     return o / 3;
   }
 
-  /** Compact mesh data of the current state: original vertex rows of the vertices still in use. */
   output() {
     const { I, S, n } = this, src = this.data.vertices, map = new Int32Array(n).fill(-1);
     let count = 0;
@@ -374,11 +318,6 @@ class Simplifier {
   }
 }
 
-/**
- * Two-sided geometric distance between two versions of a surface (Hausdorff, sampled): the largest distance from points
- * of `a` (vertices, triangle centers) to the surface of `b` and from points of `b` (edge midpoints, centers) to `a`.
- * `samples` caps the points per side (default 20000).
- */
 export function measureError(a, b, { samples = 20000, gridA } = {}) {
   if (!b.indices.length) return Infinity;
   const ga = gridA || new TriangleGrid(a), gb = new TriangleGrid(b);
@@ -397,13 +336,11 @@ function oneSided(m, grid, samples, mid) {
   return worst;
 }
 
-/** Uniform grid of triangles for nearest-surface distance queries. */
 export class TriangleGrid {
   constructor(m) {
     const S = m.stride || 12, v = m.vertices, I = m.indices, T = I.length / 3;
     const b = boundsOf(v, S, v.length / S);
     const ext = [0, 1, 2].map((k) => b.max[k] - b.min[k]), big = Math.max(...ext) || 1;
-    // about two triangles per cell on average, at most 64 cells per side
     const area = Math.max(1e-12, ext[0] * ext[1] + ext[1] * ext[2] + ext[0] * ext[2]);
     let cell = Math.max(big / 64, Math.sqrt(area / Math.max(1, T)) * 1.5);
     const dims = ext.map((e) => Math.max(1, Math.min(64, Math.ceil(e / cell + 1e-9))));
@@ -424,14 +361,12 @@ export class TriangleGrid {
     }
     Object.assign(this, { S, v, I, min: b.min, cell, dims, off: count, list: tris[0], stamp: new Uint32Array(T), tick: 0 });
   }
-  /** Distance from (x, y, z) to the nearest triangle; stops early once it is known to be below `enough`. */
   distance(x, y, z, enough = 0) {
     const { cell, dims, min, off, list, S, v, I, stamp } = this;
     const cx = Math.floor((x - min[0]) / cell), cy = Math.floor((y - min[1]) / cell), cz = Math.floor((z - min[2]) / cell);
     let best = Infinity; const tick = ++this.tick;
     const maxR = Math.max(dims[0], dims[1], dims[2]) + Math.max(Math.abs(cx), Math.abs(cy), Math.abs(cz)) + 1;
     for (let r = 0; r <= maxR; r++) {
-      // nearest possible point of ring r is (r - 1) cells away
       if (best !== Infinity && r > 1 && ((r - 1) * cell) ** 2 > best) break;
       for (let zz = cz - r; zz <= cz + r; zz++) {
         if (zz < 0 || zz >= dims[2]) continue;
@@ -454,7 +389,6 @@ export class TriangleGrid {
     return Math.sqrt(best);
   }
 }
-// squared distance from p to triangle (a, b, c) (Ericson, Real-Time Collision Detection 5.1.5)
 function pointTriangle(px, py, pz, v, a, b, c) {
   const ax = v[a], ay = v[a + 1], az = v[a + 2];
   const abx = v[b] - ax, aby = v[b + 1] - ay, abz = v[b + 2] - az, acx = v[c] - ax, acy = v[c + 1] - ay, acz = v[c + 2] - az;
@@ -503,7 +437,6 @@ const F32 = new Float32Array(1), U32 = new Uint32Array(F32.buffer);
 function floatBits(x) { F32[0] = x; return U32[0]; }
 function hashWords(bits, o, len) { let h = 2166136261; for (let k = 0; k < len; k++) { h ^= bits[o + k]; h = Math.imul(h, 16777619); } return h >>> 0; }
 function sameWords(bits, a, b, len) { for (let k = 0; k < len; k++) if (bits[a + k] !== bits[b + k]) return false; return true; }
-/** First index of the group each of n items belongs to (open-addressing hash table). */
 function hashGroups(n, hash, same) {
   const size = 1 << Math.ceil(Math.log2(n * 2 + 2)), table = new Int32Array(size).fill(-1), out = new Int32Array(n);
   for (let i = 0; i < n; i++) {
@@ -517,7 +450,6 @@ function hashGroups(n, hash, same) {
   }
   return out;
 }
-/** Indices 0..count-1 sorted by key (non-negative floats): 11-bit radix on the float's top bits, then exact within buckets. */
 function sortByKey(keys, count) {
   const bits = new Uint32Array(keys.buffer, keys.byteOffset, count), hist = new Uint32Array(2049), order = new Uint32Array(count);
   const bucket = (i) => Math.min(2047, bits[i] >>> 20);

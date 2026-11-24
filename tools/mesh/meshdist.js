@@ -1,12 +1,6 @@
-// Signed distance to a closed triangle mesh (for sdf.fromMesh): nearest point through a bounding volume hierarchy, sign
-// from angle-weighted pseudonormals of the nearest face, edge or vertex (Baerentzen and Aanaes 2005), so a point is inside
-// exactly when the mesh encloses it. Positions are welded first (meshes split at uv or normal seams are one surface).
-
 export class MeshDistance {
-  /** data: mesh data ({ vertices, indices, stride }) or { positions: [x, y, z, ...], indices }. */
   constructor(data) {
     const S = data.positions ? 3 : (data.stride || 12), src = data.positions || data.vertices, idx = data.indices;
-    // weld positions
     const map = new Map(), P = [], remap = new Int32Array(src.length / S);
     let size = 0; for (let i = 0; i < src.length; i++) if (i % S < 3) size = Math.max(size, Math.abs(src[i]));
     const q = (size || 1) * 1e-7;
@@ -18,7 +12,6 @@ export class MeshDistance {
     for (let t = 0; t < idx.length; t += 3) { const a = remap[idx[t]], b = remap[idx[t + 1]], c = remap[idx[t + 2]]; if (a !== b && b !== c && a !== c) T.push(a, b, c); }
     this.P = Float64Array.from(P); this.T = Int32Array.from(T);
     const nt = T.length / 3, P2 = this.P;
-    // face normals, vertex pseudonormals (angle weighted), edge pseudonormals (sum of the two faces)
     this.FN = new Float64Array(nt * 3); this.VN = new Float64Array(P2.length); this.EN = new Map();
     for (let t = 0; t < nt; t++) {
       const ids = [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]];
@@ -34,7 +27,6 @@ export class MeshDistance {
     }
     this.build();
   }
-  /** BVH over triangles: nodes [minx, miny, minz, maxx, maxy, maxz, left|first, right|-count]. */
   build() {
     const T = this.T, P = this.P, nt = T.length / 3, order = new Int32Array(nt).map((_, i) => i), C = new Float64Array(nt * 3), nodes = [];
     for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) C[t * 3 + k] = (P[T[t * 3] * 3 + k] + P[T[t * 3 + 1] * 3 + k] + P[T[t * 3 + 2] * 3 + k]) / 3;
@@ -55,7 +47,6 @@ export class MeshDistance {
     if (nt) make(0, nt);
     this.nodes = Float64Array.from(nodes); this.order = order;
   }
-  /** Signed distance (negative inside). */
   distance(x, y, z) {
     const N = this.nodes, best = this.best || (this.best = { d2: 0, t: -1, feat: 0, a: 0, b: 0, px: 0, py: 0, pz: 0 }), stack = this.stack || (this.stack = new Int32Array(512));
     if (!N.length) return Infinity;
@@ -68,7 +59,6 @@ export class MeshDistance {
       const l = N[o + 6], r = N[o + 7], dl = boxDist2(N, l * 8, x, y, z), dr = boxDist2(N, r * 8, x, y, z);
       if (dl < dr) { if (dr < best.d2) stack[sp++] = r; stack[sp++] = l; } else { if (dl < best.d2) stack[sp++] = l; stack[sp++] = r; }
     }
-    // pseudonormal of the nearest feature
     let nx, ny, nz;
     if (best.feat === 0) { nx = this.FN[best.t * 3]; ny = this.FN[best.t * 3 + 1]; nz = this.FN[best.t * 3 + 2]; }
     else if (best.feat === 1) { const a = best.a, b = best.b, e = this.EN.get(a < b ? a * 4294967296 + b : b * 4294967296 + a) || [0, 1, 0]; nx = e[0]; ny = e[1]; nz = e[2]; }
@@ -76,7 +66,6 @@ export class MeshDistance {
     const d = Math.sqrt(best.d2), s = (x - best.px) * nx + (y - best.py) * ny + (z - best.pz) * nz;
     return s < 0 ? -d : d;
   }
-  /** Nearest point of triangle t (Ericson, Real-Time Collision Detection 5.1.5) and which feature it is on. */
   closest(t, x, y, z, best) {
     const T = this.T, P = this.P, ia = T[t * 3], ib = T[t * 3 + 1], ic = T[t * 3 + 2];
     const ax = P[ia * 3], ay = P[ia * 3 + 1], az = P[ia * 3 + 2], bx = P[ib * 3], by = P[ib * 3 + 1], bz = P[ib * 3 + 2], cx = P[ic * 3], cy = P[ic * 3 + 1], cz = P[ic * 3 + 2];

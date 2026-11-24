@@ -1,14 +1,3 @@
-// Mesh inspection: what is wrong with a mesh, in numbers (and, with detail, in geometry an overlay can draw). Topology on
-// positions welded at 1e-6 of the size (open edges and their loops, non-manifold edges, inconsistent winding, components,
-// closed or not, genus), degenerate and sliver triangles, duplicate faces, normals (not unit, against their face), and the
-// uv layout: stretch (anisotropy of the 3D-to-uv map), density spread, flipped triangles, overlap, outside 0..1, charts,
-// texel density. Pure: pages, workers and Node.
-
-/**
- * opts: uv ('uv' default, or 'uv2'), resolution (texture pixels per uv unit for texel density, default 1024), scale
- * (the material's meters per tile, default 1: uv / scale is what samples the texture), detail (true: also returns
- * segments and per-triangle values for overlays). Returns the report (see docs/assets.md, Inspection).
- */
 export function inspect(mesh, opts = {}) {
   const d = mesh.toData ? mesh.toData() : mesh;
   const S = d.stride || 12, V = d.vertices, I = d.indices, nv = V.length / S, nt = I.length / 3;
@@ -18,13 +7,11 @@ export function inspect(mesh, opts = {}) {
   const r = { triangles: nt, vertices: nv, bounds: { min: b.min.map(r4), max: b.max.map(r4), size: b.max.map((v, k) => r4(v - b.min[k])) } };
   const issues = [];
 
-  // positions welded (vertices split for normals or uvs share a position)
   const q = size * 1e-6, pos = new Map(), P = new Int32Array(nv);
   for (let i = 0; i < nv; i++) {
     const key = `${Math.round(V[i * S] / q)},${Math.round(V[i * S + 1] / q)},${Math.round(V[i * S + 2] / q)}`;
     let p = pos.get(key); if (p === undefined) { p = pos.size; pos.set(key, p); } P[i] = p;
   }
-  // faces: area, normal, degenerate, duplicates
   let area = 0, degenerate = 0, slivers = 0, duplicates = 0;
   const FA = new Float64Array(nt), FN = new Float64Array(nt * 3), faceKeys = new Set(), degenerateAt = [];
   for (let t = 0; t < nt; t++) {
@@ -36,12 +23,11 @@ export function inspect(mesh, opts = {}) {
     if (l > 0) { FN[t * 3] = nx / l; FN[t * 3 + 1] = ny / l; FN[t * 3 + 2] = nz / l; }
     const e1 = Math.hypot(ux, uy, uz), e2 = Math.hypot(vx, vy, vz), e3 = Math.hypot(vx - ux, vy - uy, vz - uz), emax = Math.max(e1, e2, e3);
     if (l / 2 <= 1e-12 * size * size || P[a] === P[bb] || P[bb] === P[c] || P[a] === P[c]) { degenerate++; degenerateAt.push(t); }
-    else if (l / (emax * emax) < 0.0087) slivers++; // the height is under 1% of the longest edge (angles about 1 degree)
+    else if (l / (emax * emax) < 0.0087) slivers++;
     const key = [P[a], P[bb], P[c]].sort((x, y) => x - y).join(',');
     if (faceKeys.has(key)) duplicates++; else faceKeys.add(key);
   }
   r.area = r4(area);
-  // edges on welded positions: count per undirected edge and per direction
   const edges = new Map();
   for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) {
     const a = P[I[t * 3 + k]], c = P[I[t * 3 + (k + 1) % 3]];
@@ -58,7 +44,6 @@ export function inspect(mesh, opts = {}) {
     else if (e.n > 2) { nonManifold++; if (opts.detail) seg(nmSeg, e); }
     else if (e.fwd !== 1) flippedWinding++;
   }
-  // components (union-find on welded positions through faces)
   const parent = new Int32Array(pos.size).map((_, i) => i), find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   for (let t = 0; t < nt; t++) { const a = find(P[I[t * 3]]); parent[find(P[I[t * 3 + 1]])] = a; parent[find(P[I[t * 3 + 2]])] = a; }
   const used = new Set(); for (let t = 0; t < nt; t++) used.add(P[I[t * 3]]), used.add(P[I[t * 3 + 1]]), used.add(P[I[t * 3 + 2]]);
@@ -74,7 +59,6 @@ export function inspect(mesh, opts = {}) {
   if (degenerate) issues.push(`${degenerate} degenerate triangles (zero area or repeated corners)`);
   if (slivers) issues.push(`${slivers} sliver triangles (thinner than about 1 degree)`);
   if (duplicates) issues.push(`${duplicates} duplicate triangles`);
-  // normals
   let notUnit = 0, against = 0, smoothSplit = 0;
   for (let i = 0; i < nv; i++) { const l = Math.hypot(V[i * S + 3], V[i * S + 4], V[i * S + 5]); if (Math.abs(l - 1) > 1e-3) notUnit++; }
   const againstFaces = [];
@@ -89,7 +73,6 @@ export function inspect(mesh, opts = {}) {
   if (notUnit) issues.push(`${notUnit} vertex normals are not unit length`);
   if (against) issues.push(`${against} faces whose vertex normals point away from them (inside-out or flipped)`);
 
-  // uv
   const R = opts.resolution || 1024, scale = opts.scale || 1;
   let uvAreaSum = 0, anyUv = false;
   const stretch = new Float64Array(nt), dens = new Float64Array(nt), UA = new Float64Array(nt);
@@ -102,22 +85,21 @@ export function inspect(mesh, opts = {}) {
     UA[t] = ua; if (ua > 0) pos2 += Math.abs(ua); else if (ua < 0) neg2 += Math.abs(ua);
     uvAreaSum += Math.abs(ua);
     if (!FA[t] || !ua) { stretch[t] = Infinity; continue; }
-    // 3D edges in the triangle's own frame, then the singular values of the map from uv to that frame (Sander et al.)
     const ex = V[bb * S] - V[a * S], ey = V[bb * S + 1] - V[a * S + 1], ez = V[bb * S + 2] - V[a * S + 2], fx = V[c * S] - V[a * S], fy = V[c * S + 1] - V[a * S + 1], fz = V[c * S + 2] - V[a * S + 2];
     const l1 = Math.hypot(ex, ey, ez), X1 = l1, x2 = (ex * fx + ey * fy + ez * fz) / (l1 || 1), y2 = 2 * FA[t] / (l1 || 1);
     const A = 2 * ua;
-    const Ssx = (X1 * t2 - x2 * t1) / A, Ssy = (0 * t2 - y2 * t1) / A, Stx = (x2 * s1 - X1 * s2) / A, Sty = (y2 * s1 - 0 * s2) / A; // dP/du, dP/dv (2D)
+    const Ssx = (X1 * t2 - x2 * t1) / A, Ssy = (0 * t2 - y2 * t1) / A, Stx = (x2 * s1 - X1 * s2) / A, Sty = (y2 * s1 - 0 * s2) / A;
     const aa = Ssx * Ssx + Ssy * Ssy, bb2 = Ssx * Stx + Ssy * Sty, cc = Stx * Stx + Sty * Sty, disc = Math.sqrt(Math.max(0, (aa - cc) ** 2 + 4 * bb2 * bb2));
     const smax = Math.sqrt(Math.max(0, (aa + cc + disc) / 2)), smin = Math.sqrt(Math.max(0, (aa + cc - disc) / 2));
     stretch[t] = smin > 0 ? smax / smin : Infinity;
-    dens[t] = Math.sqrt(Math.abs(ua) / FA[t]); // uv units per meter
+    dens[t] = Math.sqrt(Math.abs(ua) / FA[t]);
   }
   if (anyUv) {
     const major = pos2 >= neg2 ? 1 : -1;
     for (let t = 0; t < nt; t++) if (UA[t] * major < 0) flippedUv++;
     const w = weighted(stretch, FA), dn = weighted(dens, FA);
     const uvb = uvBounds(V, S, uvOff), mode = uvb.max[0] - uvb.min[0] > 1.01 || uvb.max[1] - uvb.min[1] > 1.01 || uvb.min[0] < -0.01 || uvb.min[1] < -0.01 ? 'tile' : 'atlas';
-    const ov = mode === 'atlas' ? overlap(V, S, I, uvOff, uvb, opts.overlapResolution || 512) : null; // tile layouts reuse the texture on purpose
+    const ov = mode === 'atlas' ? overlap(V, S, I, uvOff, uvb, opts.overlapResolution || 512) : null;
     const charts = uvCharts(V, S, I, uvOff, nv);
     let outside = 0; if (mode === 'atlas') for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) { const v = I[t * 3 + k]; const u = V[v * S + uvOff], vv = V[v * S + uvOff + 1]; if (u < -1e-4 || u > 1.0001 || vv < -1e-4 || vv > 1.0001) { outside++; break; } }
     r.uv = { set: opts.uv || 'uv', layout: mode, bounds: { min: uvb.min.map(r4), max: uvb.max.map(r4) }, charts,
@@ -147,14 +129,12 @@ function uvBounds(V, S, off) {
   for (let o = 0; o < V.length; o += S) for (let k = 0; k < 2; k++) { min[k] = Math.min(min[k], V[o + off + k]); max[k] = Math.max(max[k], V[o + off + k]); }
   return { min, max };
 }
-/** Area-weighted mean, median, 5th and 95th percentile and max of per-triangle values (infinite values count as max). */
 function weighted(vals, w) {
   const idx = [...vals.keys()].filter((i) => w[i] > 0).sort((a, b) => vals[a] - vals[b]);
   let total = 0, sum = 0, max = 0; for (const i of idx) { total += w[i]; if (Number.isFinite(vals[i])) { sum += vals[i] * w[i]; max = Math.max(max, vals[i]); } else max = Infinity; }
   const at = (f) => { let acc = 0; for (const i of idx) { acc += w[i]; if (acc >= f * total) return vals[i]; } return idx.length ? vals[idx[idx.length - 1]] : 0; };
   return { mean: total ? sum / total : 0, median: at(0.5), p05: at(0.05), p95: at(0.95), max };
 }
-/** Boundary loops: connected groups of open edges. */
 function loops(pairs) {
   if (!pairs.length) return 0;
   const m = new Map(), id = (x) => { let v = m.get(x); if (v === undefined) { v = m.size; m.set(x, v); } return v; };
@@ -163,7 +143,6 @@ function loops(pairs) {
   const roots = new Set(); for (let i = 0; i < m.size; i++) roots.add(find(i));
   return roots.size;
 }
-/** Percentage of the covered uv texels covered more than once (rasterized at res over the uv bounds). */
 function overlap(V, S, I, off, b, res) {
   const w = Math.max(b.max[0] - b.min[0], 1e-9), h = Math.max(b.max[1] - b.min[1], 1e-9), sc = res / Math.max(w, h);
   const grid = new Uint8Array(res * res);
@@ -181,7 +160,6 @@ function overlap(V, S, I, off, b, res) {
   let covered = 0, twice = 0; for (const g of grid) { if (g) covered++; if (g > 1) twice++; }
   return covered ? (twice / covered) * 100 : 0;
 }
-/** Uv charts: groups of triangles connected through vertices that share both position and uv. */
 function uvCharts(V, S, I, off, nv) {
   const key = new Map(), id = new Int32Array(nv);
   for (let i = 0; i < nv; i++) { const k = `${V[i * S].toFixed(6)},${V[i * S + 1].toFixed(6)},${V[i * S + 2].toFixed(6)},${V[i * S + off].toFixed(6)},${V[i * S + off + 1].toFixed(6)}`; let v = key.get(k); if (v === undefined) { v = key.size; key.set(k, v); } id[i] = v; }

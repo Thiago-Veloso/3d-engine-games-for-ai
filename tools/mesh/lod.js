@@ -1,21 +1,12 @@
-// Automatic levels of detail. Three strategies:
-// - solid meshes (default): QEM simplification with seams kept (simplify.js), a nested chain of levels each with its
-//   measured geometric error, so the renderer switches by projected error in pixels;
-// - solid meshes, `method: 'cluster'`: vertex clustering (vertices in the same grid cell merge), fast, switched by
-//   distance in mesh radii;
-// - card meshes (leaves, grass: alpha-tested quads): keep a subset of quads and grow them to keep the same coverage.
-// Pure functions on mesh data ({ vertices, indices, stride (floats per vertex, default 12), attributes }), usable in workers.
 import { simplifyChain } from './simplify.js';
 
-const SIZES = { tangent: 4, uv2: 2, joints: 4, weights: 4 }; // optional attributes after the 12 base floats (mesh.js EXTRA)
+const SIZES = { tangent: 4, uv2: 2, joints: 4, weights: 4 };
 
-/** Vertex clustering. cell: grid size in meters. Returns { vertices, indices, triangles }. */
 export function clusterSimplify(data, cell) {
   const STRIDE = data.stride || 12, v = data.vertices, idx = data.indices, n = v.length / STRIDE;
   const map = new Map(), remap = new Int32Array(n), acc = [];
   for (let i = 0; i < n; i++) {
     const o = i * STRIDE;
-    // normals split clusters on hard edges so faceted shapes keep their silhouette shading
     const key = `${Math.floor(v[o] / cell)},${Math.floor(v[o + 1] / cell)},${Math.floor(v[o + 2] / cell)},${v[o + 3] > 0.5 ? 1 : v[o + 3] < -0.5 ? -1 : 0}${v[o + 4] > 0.5 ? 1 : v[o + 4] < -0.5 ? -1 : 0}${v[o + 5] > 0.5 ? 1 : v[o + 5] < -0.5 ? -1 : 0}`;
     let k = map.get(key);
     if (k === undefined) { k = acc.length; map.set(key, k); acc.push({ sum: new Float64Array(STRIDE), count: 0, uv: [v[o + 6], v[o + 7]], first: o }); }
@@ -28,7 +19,6 @@ export function clusterSimplify(data, cell) {
     const nx = out[k * STRIDE + 3], ny = out[k * STRIDE + 4], nz = out[k * STRIDE + 5], l = Math.hypot(nx, ny, nz) || 1;
     out[k * STRIDE + 3] = nx / l; out[k * STRIDE + 4] = ny / l; out[k * STRIDE + 5] = nz / l;
     out[k * STRIDE + 6] = a.uv[0]; out[k * STRIDE + 7] = a.uv[1];
-    // optional attributes: tangents averaged and renormalized; uv2, joints and weights from the cluster's first vertex
     let off = 12;
     for (const name of data.attributes || []) {
       const z = SIZES[name], q = k * STRIDE + off;
@@ -48,7 +38,6 @@ export function clusterSimplify(data, cell) {
   return { vertices: out, indices: new Uint32Array(tris), triangles: tris.length / 3, bounds: data.bounds, attributes: data.attributes, stride: data.stride };
 }
 
-/** Card thinning: keeps 1 of every `keep` quads (pairs of triangles) and scales each kept quad by sqrt(keep) around its center. */
 export function thinCards(data, keep) {
   const STRIDE = data.stride || 12, v = data.vertices, idx = data.indices, quads = Math.floor(idx.length / 6);
   const outV = [], outI = [], grow = Math.sqrt(keep);
@@ -67,14 +56,6 @@ export function thinCards(data, keep) {
   return { vertices: new Float32Array(outV), indices: new Uint32Array(outI), triangles: outI.length / 3, bounds: data.bounds, attributes: data.attributes, stride: data.stride };
 }
 
-/**
- * Builds LOD levels for a mesh: [{ data, error }] (QEM: error in mesh units, measured against the original surface; the
- * renderer picks the coarsest level whose error projects under its pixel threshold) or [{ data, distance }] (clustering and
- * cards: switch when the camera is farther than radius * distance). Options (a material's `lod: { ... }`):
- * cards (alpha-tested quads), method ('qem' default | 'cluster'), levels (most levels, default 8), minTriangles (stop
- * below, default 24), maxError (stop when a level's error passes this fraction of the radius, default 0.25),
- * lockBorder (open borders stay where they are), weights ({ normal, uv, color }: simplify.js).
- */
 export function buildLods(data, { cards = false, method = 'qem', levels = 8, minTriangles = 24, maxError = 0.25, lockBorder = false, weights } = {}) {
   const r = data.bounds.radius || 1, out = [];
   if (data.triangles < 300) return out;
@@ -90,8 +71,6 @@ export function buildLods(data, { cards = false, method = 'qem', levels = 8, min
     }
     return out;
   }
-  // halve the triangles per level; stop when a level would be useless (too few triangles, or an error so large that the
-  // mesh is smaller than a pixel or two by the time it may switch)
   const targets = [];
   for (let k = 1, t = data.triangles / 2; k <= levels && t >= minTriangles; k++, t /= 2) targets.push({ triangles: Math.floor(t) });
   for (const l of simplifyChain(data, targets, { lockBorder, weights })) {

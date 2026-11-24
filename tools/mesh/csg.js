@@ -1,17 +1,6 @@
-// Booleans on triangle meshes (union, subtract, intersect) by BSP trees (the method of Naylor, Amanatides and Thibault as
-// in Evan Wallace's csg.js): exact planes, so architecture keeps its flat faces, exact sizes, sharp edges and the uvs,
-// normals, colors and extra attributes of both inputs (interpolated where a face is cut). Then the cleanup that makes the
-// result a good mesh: T-junctions from cuts are closed (the mesh stays watertight when the inputs were), identical
-// vertices welded, and coplanar fragments merged back by QEM with a near-zero error (seams and hard edges kept).
-// Inputs should be closed meshes (kit primitives with caps are). Pure: pages, workers and Node.
 import { simplify } from './simplify.js';
 import { improveTriangles } from './flip.js';
 
-/**
- * op: 'union' | 'subtract' | 'intersect'; a, b: mesh data ({ vertices, indices, stride, attributes }). opts: split (true:
- * return { a, b } with the faces that came from each input, e.g. a wall and the reveals its cutter made), cleanup (default
- * true). Returns mesh data, or { a, b }.
- */
 export function csg(op, a, b, opts = {}) {
   const attrs = mergeAttributes(a, b), S = 12 + attrs.reduce((s, k) => s + SIZES[k], 0);
   const size = Math.max(extent(a), extent(b)) || 1, eps = 1e-5 * Math.max(1, size);
@@ -28,7 +17,6 @@ export function csg(op, a, b, opts = {}) {
   return out;
 }
 
-/** Faces from the first input and from the others, as two meshes (cleaned together, so their borders still meet). */
 function splitBySource(d) {
   const S = d.stride, V = d.vertices, I = d.indices, src = d.vsrc, parts = [{ map: new Map(), V: [], I: [] }, { map: new Map(), V: [], I: [] }];
   for (let t = 0; t < I.length; t += 3) {
@@ -50,7 +38,6 @@ const DEFAULTS = { tangent: [1, 0, 0, 1], uv2: [0, 0], joints: [0, 0, 0, 0], wei
 function mergeAttributes(a, b) { const s = new Set([...(a.attributes || []), ...(b.attributes || [])]); return ORDER.filter((k) => s.has(k)); }
 function extent(d) { const S = d.stride || 12, v = d.vertices; let m = 0; const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]; for (let o = 0; o < v.length; o += S) for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], v[o + k]); max[k] = Math.max(max[k], v[o + k]); } for (let k = 0; k < 3; k++) m = Math.max(m, max[k] - min[k]); return m; }
 
-/** Convex polygons (one per triangle) with every attribute in one Float64Array per vertex (stride S, layout `attrs`). */
 function polygons(d, attrs, S, src, eps) {
   const s = d.stride || 12, v = d.vertices, I = d.indices, have = d.attributes || [], out = [];
   const vert = (i) => {
@@ -93,7 +80,6 @@ function lerp(a, b, t, attrs) {
 }
 
 const COPLANAR = 0, FRONT = 1, BACK = 2, SPANNING = 3;
-/** Splits polygon p by the plane (n, w) into the four lists. */
 function split(n, w, p, cf, cb, f, b, eps) {
   let type = 0; const types = [];
   for (const v of p.v) { const t = n[0] * v[0] + n[1] * v[1] + n[2] * v[2] - w, c = t < -eps ? BACK : t > eps ? FRONT : COPLANAR; type |= c; types.push(c); }
@@ -117,7 +103,6 @@ function split(n, w, p, cf, cb, f, b, eps) {
   }
 }
 
-/** BSP node; built and walked without recursion (deep trees on curved inputs). */
 class Node {
   constructor(polys, eps) { this.eps = eps; this.plane = null; this.front = null; this.back = null; this.polys = []; if (polys?.length) this.build(polys); }
   build(polys) {
@@ -140,7 +125,6 @@ class Node {
       [n.front, n.back] = [n.back, n.front];
     }
   }
-  /** Removes the parts of polys inside this tree's solid. */
   clip(polys) {
     const out = [], stack = [[this, polys]];
     while (stack.length) {
@@ -149,7 +133,7 @@ class Node {
       const f = [], b = [];
       for (const p of list) split(node.plane.n, node.plane.w, p, f, b, f, b, this.eps);
       if (node.front) stack.push([node.front, f]); else out.push(...f);
-      if (node.back) stack.push([node.back, b]); // without a back node, the back polygons are inside: dropped
+      if (node.back) stack.push([node.back, b]);
     }
     return out;
   }
@@ -157,12 +141,7 @@ class Node {
   all() { return this.nodes().flatMap((n) => n.polys); }
 }
 
-/**
- * Cuts leave vertices in the middle of a neighbor's edge (T-junctions: hairline cracks, open edges). Every polygon edge
- * that has another polygon's vertex on it gets that vertex (exact position, interpolated attributes).
- */
 function fixTJunctions(polys, S, eps) {
-  // every vertex is registered in the grid cells its tolerance ball touches; each edge visits exactly the cells it crosses
   const tol = eps * 2, min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (const p of polys) for (const v of p.v) for (let k = 0; k < 3; k++) { if (v[k] < min[k]) min[k] = v[k]; if (v[k] > max[k]) max[k] = v[k]; }
   const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) || 1, cell = Math.max(size / 128, tol * 8);
@@ -183,7 +162,6 @@ function fixTJunctions(polys, S, eps) {
       const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l2 = dx * dx + dy * dy + dz * dz, len = Math.sqrt(l2);
       if (len < tol) continue;
       const found = [], seen = new Set();
-      // 3D DDA through the grid from a to b
       const pos = [a[0] - min[0], a[1] - min[1], a[2] - min[2]], dir = [dx / len, dy / len, dz / len];
       const c = pos.map((x) => Math.floor(x / cell)), end = [b[0] - min[0], b[1] - min[1], b[2] - min[2]].map((x) => Math.floor(x / cell));
       const step = dir.map((x) => (x > 0 ? 1 : x < 0 ? -1 : 0));
@@ -215,7 +193,6 @@ function fixTJunctions(polys, S, eps) {
   }
 }
 
-/** Convex polygons to indexed triangles: a fan, or around a center vertex when an edge got T-junction vertices. */
 function triangulate(polys, S, attrs) {
   const V = [], I = [], vsrc = [];
   let src = 0;
@@ -234,9 +211,7 @@ function triangulate(polys, S, attrs) {
   return { vertices, indices: new Uint32Array(I), triangles: I.length / 3, stride: S, attributes: attrs, bounds: boundsOf(vertices, S), vsrc: Int8Array.from(vsrc) };
 }
 
-/** Welds identical vertices and merges coplanar fragments (QEM with an error a millionth of the size: nothing visible moves). */
 function tidy(d, size) {
-  // which input each vertex came from survives as a map from its exact row (a vertex both inputs share counts as -1)
   const S = d.stride, v = d.vertices, map = new Map(), V = [], remap = new Int32Array(v.length / S), rowSrc = new Map();
   const keyOf = (row) => Array.from(row, (x) => Math.round(x * 1e6)).join(',');
   for (let i = 0; i < v.length / S; i++) {

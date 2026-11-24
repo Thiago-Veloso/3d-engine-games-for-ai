@@ -1,52 +1,28 @@
-// Signed distance modeling: shapes are small data trees (primitives, booleans with smooth or chamfered blends, domain
-// operations, noise displacement, colors and regions) compiled to plain JS functions that contour.js meshes to triangles.
-// Pure: pages, workers and Node. A shape serializes to JSON (shape.toJSON(), sdf.fromJSON) so it can be meshed in a worker
-// and cached by its content. Distances are in meters; every primitive is centered on the origin (place it with move()).
 import { quat } from '../../engine/core/math.js';
 import { noise3 } from '../noise.js';
 import { MeshDistance } from './meshdist.js';
 
 const DEG = Math.PI / 180;
 
-/** A shape: wraps one node of the tree. Every method returns a new shape (the original is unchanged). */
 export class Shape {
   constructor(node) { this.node = node; }
   toJSON() { return this.node; }
-  /** Union with other shapes; a last number (or { blend, chamfer }) blends them: smooth radius in meters, or a chamfer. */
   union(...args) { return bool('union', [this, ...args]); }
-  /** This shape minus the others (blend as in union: a rounded or chamfered cut edge). */
   subtract(...args) { return bool('subtract', [this, ...args]); }
-  /** Only where this shape and the others overlap. */
   intersect(...args) { return bool('intersect', [this, ...args]); }
   move(x, y = 0, z = 0) { if (Array.isArray(x)) [x, y, z] = x; return wrap({ t: 'move', v: [x, y, z] }, this); }
-  /** Rotation in degrees, applied like the mesh kit's (yaw Y, then pitch X, then roll Z). */
   rotate(x = 0, y = 0, z = 0) { if (Array.isArray(x)) [x, y, z] = x; return wrap({ t: 'rotate', v: [x, y, z] }, this); }
-  /** Uniform scale (non-uniform shapes: ellipsoid, box sizes, elongate). */
   scale(s) { return wrap({ t: 'scale', s }, this); }
-  /** Mirror across the given axes ('x', 'xz', ...): the half on the positive side is copied to the negative side. */
   mirror(axes = 'x') { return wrap({ t: 'mirror', axes }, this); }
-  /** Copies on a grid: spacing [sx, sy, sz] (meters), count [nx, ny, nz], centered on the origin. Each copy must fit its cell. */
   repeat(spacing, count) { return wrap({ t: 'repeat', s: vec3(spacing), n: vec3(count, 1).map((v) => Math.max(1, Math.round(v))) }, this); }
-  /** count copies around the Y axis (the shape placed along +X is the first copy). */
   repeatPolar(count) { return wrap({ t: 'polar', n: Math.max(1, Math.round(count)) }, this); }
-  /** Twist about the Y axis (radians per meter of height). */
   twist(k) { return wrap({ t: 'twist', k }, this); }
-  /** Bend along +Y towards +X (radians per meter), like mesh.bend(). */
   bend(k) { return wrap({ t: 'bend', k }, this); }
-  /** Stretches the shape by inserting a straight section of half sizes [x, y, z] at the origin. */
   elongate(x, y = 0, z = 0) { if (Array.isArray(x)) [x, y, z] = x; return wrap({ t: 'elongate', v: [x, y, z] }, this); }
-  /** Grows the surface outward by r (rounds every edge of a sharp shape that was first made r smaller). */
   round(r) { return wrap({ t: 'round', r }, this); }
-  /** Hollow shell of the given thickness around the surface (combine with intersect or subtract to open it). */
   shell(thickness) { return wrap({ t: 'shell', r: thickness / 2 }, this); }
-  /**
-   * Surface displacement. { amount, frequency, octaves, seed, lacunarity, gain, ridged }: fractal noise (meters, cycles per
-   * meter); or { body: 'return ...;' (JS with x, y, z, p), params, amount (largest displacement, for bounds) }.
-   */
   displace(o = {}) { return wrap({ t: 'displace', ...o }, this); }
-  /** Surface color ('#rrggbb' as in materials), a vertex color multiplied with the material; blends follow smooth unions. */
   color(hex) { return wrap({ t: 'color', rgb: hexRgb(hex) }, this); }
-  /** Region name: kit.sdf.regions() returns one mesh per region (one material each). */
   region(name) { return wrap({ t: 'region', name: String(name) }, this); }
 }
 
@@ -64,41 +40,21 @@ function bool(t, list) {
 const asShape = (s) => (s instanceof Shape ? s : new Shape(s));
 function hexRgb(hex) {
   const h = String(hex).replace('#', ''), n = parseInt(h.length === 3 ? h.split('').map((x) => x + x).join('') : h, 16);
-  // linear, like material colors: a white material with this vertex color looks like a material of this color
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { const c = v / 255; return +(c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).toFixed(5); });
 }
 
-// ---------- primitives (all centered on the origin) ----------
 export const sphere = (r = 0.5) => new Shape({ t: 'sphere', r });
-/** Box of full size w x h x d; radius rounds every edge (the outer size stays w x h x d). */
 export const box = (w = 1, h = w, d = w, { radius = 0 } = {}) => new Shape({ t: 'box', s: [w / 2, h / 2, d / 2], r: Math.min(radius, w / 2, h / 2, d / 2) });
 export const ellipsoid = (rx = 0.5, ry = rx, rz = rx) => new Shape({ t: 'ellipsoid', s: Array.isArray(rx) ? rx : [rx, ry, rz] });
-/** Upright cylinder (axis Y) of radius r and full height h; radius rounds its rims. */
 export const cylinder = (r = 0.5, h = 1, { radius = 0 } = {}) => new Shape({ t: 'cylinder', r, h: h / 2, rr: Math.min(radius, r, h / 2) });
-/** Capsule: the segment a-b ([x, y, z] points) grown by radius r. */
 export const capsule = (a = [0, -0.5, 0], b = [0, 0.5, 0], r = 0.25) => new Shape({ t: 'capsule', a, b, r });
-/** Capsule with a different radius at each end (limbs, horns, roots). */
 export const roundCone = (a = [0, 0, 0], b = [0, 1, 0], r1 = 0.3, r2 = 0.1) => new Shape({ t: 'roundCone', a, b, r1, r2 });
-/** Capped cone (axis Y): radius r1 at the bottom, r2 at the top, full height h. */
 export const cone = (r1 = 0.5, r2 = 0, h = 1) => new Shape({ t: 'cone', r1, r2, h: h / 2 });
-/** Torus in the XZ plane: ring radius R, tube radius r. */
 export const torus = (R = 0.5, r = 0.15) => new Shape({ t: 'torus', R, r });
-/** Half-space below a plane: inside where dot(p, normal) < offset. Infinite: use it in intersect or subtract. */
 export const plane = (normal = [0, 1, 0], offset = 0) => { const l = Math.hypot(...normal) || 1; return new Shape({ t: 'plane', n: normal.map((v) => v / l), o: offset }); };
-/** A 2D polygon [[x, y], ...] in the XY plane extruded along Z, centered (full depth); radius rounds its edges. */
 export const extrude = (polygon, depth = 1, { radius = 0 } = {}) => new Shape({ t: 'extrude', poly: polygon.flat(), h: depth / 2 - radius, rr: radius });
-/** A 2D profile [[r, y], ...] (r >= 0, closed polygon) revolved around the Y axis: vases, columns, wheels. */
 export const revolve = (profile) => new Shape({ t: 'revolve', poly: profile.flat() });
-/**
- * Any distance function: body is JS source using x, y, z and p (params) that returns the signed distance in meters
- * (negative inside). bounds [[minX, minY, minZ], [maxX, maxY, maxZ]] (needed unless intersected with a bounded shape);
- * lipschitz: how much faster than 1 m per m the value can change (1 for exact distances; larger for distorted ones).
- */
 export const custom = (body, { params = {}, bounds = null, lipschitz = 1 } = {}) => new Shape({ t: 'custom', body, params, bounds, lip: lipschitz });
-/**
- * Signed distance to a closed triangle mesh (a kit Mesh or mesh data): any mesh joins SDF modeling (smooth blends with
- * shapes, booleans that always give a closed result, round, shell). Its uvs are not kept (unwrap the result).
- */
 export const fromMesh = (mesh) => {
   const d = mesh.toData ? mesh.toData() : mesh, S = d.stride || 12, n = d.vertices.length / S, positions = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { positions[i * 3] = d.vertices[i * S]; positions[i * 3 + 1] = d.vertices[i * S + 1]; positions[i * 3 + 2] = d.vertices[i * S + 2]; }
@@ -107,14 +63,8 @@ export const fromMesh = (mesh) => {
 export const union = (...a) => bool('union', a);
 export const subtract = (...a) => bool('subtract', a);
 export const intersect = (...a) => bool('intersect', a);
-/** Shape from its JSON (shape.toJSON()). */
 export const fromJSON = (node) => new Shape(node);
 
-// ---------- compiler ----------
-/**
- * Compiles a shape: { dist(x, y, z) -> meters, full(x, y, z, out) -> out = [d, r, g, b, region], bounds { min, max } (null
- * when unbounded), lipschitz, regions: names by index (0 = 'default') }.
- */
 export function compile(shapeOrNode) {
   const root = shapeOrNode instanceof Shape ? shapeOrNode.node : shapeOrNode;
   const info = analyze(root);
@@ -140,7 +90,6 @@ class Gen {
   helper(name, code) { if (!this.used.has(name)) { this.used.add(name); this.helpers.push(code); } }
   line(s) { this.lines.push(s); }
   leaf(d) { return this.full ? { d, r: '1', g: '1', b: '1', m: '0' } : { d }; }
-  /** Emits code for node n at coordinates (x, y, z) (variable names); returns the result's variable names. */
   emit(n, x, y, z) {
     const N = (k) => this.num(k), c = n.c || [];
     switch (n.t) {
@@ -172,7 +121,6 @@ class Gen {
         return this.leaf(d);
       }
       case 'roundCone': {
-        // exact distance to a capsule with different end radii (Inigo Quilez)
         this.helper('roundCone', `function roundCone(px, py, pz, ax, ay, az, bx, by, bz, r1, r2) {
   const bax = bx - ax, bay = by - ay, baz = bz - az, l2 = bax*bax + bay*bay + baz*baz, rr = r1 - r2, a2 = l2 - rr*rr, il2 = 1 / l2;
   const pax = px - ax, pay = py - ay, paz = pz - az, yy = pax*bax + pay*bay + paz*baz, zz = yy - l2;
@@ -322,11 +270,10 @@ class Gen {
       default: throw new Error(`sdf: unknown node "${n.t}"`);
     }
   }
-  /** Boolean of two results. Subtract and intersect show B's color only where B's surface is the result's and B is styled. */
   combine(n, a, b, bStyled) {
     const N = (k) => this.num(k), k = n.k || 0, d = this.v('d');
     const bd = n.t === 'subtract' ? `(-${b.d})` : b.d;
-    let t = null; // weight of A's style (1 = A), as an expression over d's
+    let t = null;
     if (n.t === 'union') {
       if (k > 0 && n.chamfer) this.line(`const ${d} = Math.min(${a.d}, ${b.d}, (${a.d} + ${b.d} - ${N(k)}) * Math.SQRT1_2);`);
       else if (k > 0) { const h = this.v('h'); this.line(`const ${h} = Math.max(${N(k)} - Math.abs(${a.d} - ${b.d}), 0) / ${N(k)}; const ${d} = Math.min(${a.d}, ${b.d}) - ${h}*${h}*${N(k * 0.25)};`); }
@@ -349,16 +296,14 @@ class Gen {
 const meshCache = new WeakMap();
 const meshDistance = (n) => { let m = meshCache.get(n); if (!m) { m = new MeshDistance({ positions: n.positions, indices: n.indices }); meshCache.set(n, m); } return m; };
 
-/** Inverse of the kit's euler rotation (degrees), row-major 3x3: local = M * world. */
 function invRotation([x, y, z]) {
   const q = quat.euler(x * DEG, y * DEG, z * DEG), c = [-q[0], -q[1], -q[2], q[3]];
   const col = (v) => quat.rotate(c, v);
-  const ex = col([1, 0, 0]), ey = col([0, 1, 0]), ez = col([0, 0, 1]); // images of world axes in local space
+  const ex = col([1, 0, 0]), ey = col([0, 1, 0]), ez = col([0, 0, 1]);
   return [ex[0], ey[0], ez[0], ex[1], ey[1], ez[1], ex[2], ey[2], ez[2]];
 }
 const fwdRotate = ([x, y, z], v) => quat.rotate(quat.euler(x * DEG, y * DEG, z * DEG), v);
 
-// ---------- bounds and Lipschitz bound (how fast the value may change: the mesher skips space by it) ----------
 function analyze(n) {
   const c = (n.c || []).map(analyze), first = c[0];
   const box = (min, max) => ({ min, max });
@@ -416,8 +361,6 @@ function analyze(n) {
     case 'round': case 'shell': return { bounds: grow(first.bounds, n.r), lip };
     case 'displace': {
       if (n.body) return { bounds: grow(first.bounds, Math.abs(n.amount ?? 0.1)), lip: lip + (n.lipschitz ?? 1) };
-      // fractal noise changes at most about 3 per unit (measured: 3.0 for one octave, 3.8 for four, 4.6 for six with the
-      // default lacunarity and gain); the sum of the octaves' bounds overestimates it, so 0.75 of it, never under 3.2
       const { amount = 0.05, frequency = 4, octaves = 4, lacunarity = 2, gain = 0.5, ridged = false } = n;
       let sum = 0, norm = 0, a = 0.5, fr = 1;
       for (let i = 0; i < octaves; i++) { sum += a * fr * 3; norm += a; a *= gain; fr *= lacunarity; }
@@ -427,7 +370,6 @@ function analyze(n) {
     default: throw new Error(`sdf: unknown node "${n.t}"`);
   }
 }
-/** Axis-aligned bounds of a box mapped point by point (corners and a grid of steps per axis). */
 function mapBounds(b, f, steps = 1) {
   if (!b) return null;
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];

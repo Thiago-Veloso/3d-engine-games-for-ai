@@ -1,20 +1,16 @@
-// Primitive shapes. All sizes in meters, origin at the center of the base unless noted. UVs are in meters (tile = 1 m).
 import { Mesh, faceNormal } from './mesh.js';
 
-/** Box centered on the origin. opts.radius > 0 rounds every edge (bevel), opts.segments = rounding smoothness. */
 export function box(w = 1, h = 1, d = 1, { radius = 0, segments = 3, base = false } = {}) {
   const m = new Mesh(), hx = w / 2, hy = h / 2, hz = d / 2;
   radius = Math.min(radius, hx, hy, hz);
   const axisCoords = (half) => {
     if (radius <= 0) return [-half, half];
     const inner = half - radius, out = [];
-    // angular spacing so the rounded edge is evenly tessellated; -inner..inner stays one flat span
     for (let i = segments; i >= 0; i--) out.push(-inner - radius * Math.tan((i / segments) * Math.PI / 4));
     for (let i = inner > 1e-6 ? 0 : 1; i <= segments; i++) out.push(inner + radius * Math.tan((i / segments) * Math.PI / 4));
     return out;
   };
   const inner = [hx - radius, hy - radius, hz - radius];
-  // face: axis index, sign, u axis, v axis
   const faces = [[0, 1, 2, 1], [0, -1, 2, 1], [1, 1, 0, 2], [1, -1, 0, 2], [2, 1, 0, 1], [2, -1, 0, 1]];
   const half = [hx, hy, hz];
   for (const [ax, sg, ua, va] of faces) {
@@ -34,7 +30,6 @@ export function box(w = 1, h = 1, d = 1, { radius = 0, segments = 3, base = fals
     const cols = us.length;
     for (let j = 0; j < vs.length - 1; j++) for (let i = 0; i < cols - 1; i++) {
       const a = start + j * cols + i, b = a + 1, c = a + cols + 1, dd = a + cols;
-      // orientation: make the triangle face outward
       const pa = m.p.slice(a * 3, a * 3 + 3), pb = m.p.slice(b * 3, b * 3 + 3), pc = m.p.slice(c * 3, c * 3 + 3);
       const fn = faceNormal(pa, pb, pc);
       if (fn[ax] * sg >= 0) m.addQuad(a, b, c, dd); else m.addQuad(a, dd, c, b);
@@ -45,7 +40,6 @@ export function box(w = 1, h = 1, d = 1, { radius = 0, segments = 3, base = fals
   return m;
 }
 
-/** Flat grid on XZ facing up, centered. */
 export function plane(w = 1, d = 1, { segX = 1, segZ = 1 } = {}) {
   const m = new Mesh();
   for (let j = 0; j <= segZ; j++) for (let i = 0; i <= segX; i++) {
@@ -58,7 +52,6 @@ export function plane(w = 1, d = 1, { segX = 1, segZ = 1 } = {}) {
   return m;
 }
 
-/** Cylinder standing on y=0. radiusTop defaults to radius (use 0 for a cone). */
 export function cylinder(radius = 0.5, height = 1, { radiusTop = radius, segments = 16, heightSegments = 1, caps = true, center = false } = {}) {
   const m = new Mesh();
   const slope = (radius - radiusTop) / height;
@@ -87,7 +80,6 @@ export function cylinder(radius = 0.5, height = 1, { radiusTop = radius, segment
 }
 export const cone = (radius = 0.5, height = 1, opts = {}) => cylinder(radius, height, { ...opts, radiusTop: 0 });
 
-/** UV sphere centered on the origin. */
 export function sphere(radius = 0.5, { widthSegments = 24, heightSegments = 16 } = {}) {
   const m = new Mesh();
   for (let j = 0; j <= heightSegments; j++) {
@@ -106,7 +98,6 @@ export function sphere(radius = 0.5, { widthSegments = 24, heightSegments = 16 }
   return m;
 }
 
-/** Geodesic sphere: even triangles, ideal base for rocks (displace it with noise). detail 0..5. */
 export function icosphere(radius = 0.5, detail = 3) {
   const t = (1 + Math.sqrt(5)) / 2;
   let verts = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]]
@@ -130,7 +121,6 @@ export function icosphere(radius = 0.5, detail = 3) {
   return m;
 }
 
-/** Torus around the Y axis. */
 export function torus(radius = 1, tube = 0.25, { radialSegments = 32, tubularSegments = 12 } = {}) {
   const m = new Mesh();
   for (let j = 0; j <= tubularSegments; j++) for (let i = 0; i <= radialSegments; i++) {
@@ -145,7 +135,6 @@ export function torus(radius = 1, tube = 0.25, { radialSegments = 32, tubularSeg
   return m;
 }
 
-/** Revolves a profile [[radius, y], ...] (bottom to top) around Y. Good for vases, posts, lamps, columns. */
 export function lathe(profile, { segments = 24 } = {}) {
   const m = new Mesh();
   let len = 0; const vs = [0];
@@ -160,7 +149,6 @@ export function lathe(profile, { segments = 24 } = {}) {
   return m.computeNormals();
 }
 
-/** Extrudes a 2D polygon [[x,y],...] (counter-clockwise, in the XY plane) along +Z by depth. */
 export function extrude(shape, depth = 1, { caps = true } = {}) {
   const m = new Mesh();
   if (signedArea(shape) < 0) shape = shape.slice().reverse();
@@ -184,10 +172,6 @@ export function extrude(shape, depth = 1, { caps = true } = {}) {
   return m;
 }
 
-/**
- * Sweeps a cross-section along a 3D path (branches, pipes, ropes, rails, beams).
- * profile: number (round tube radius) or closed 2D ring [[x,y],...]. radius: number or fn(t 0..1) -> scale.
- */
 export function sweep(path, { profile = 0.1, radius = 1, segments = 8, caps = false } = {}) {
   const ring = typeof profile === 'number'
     ? Array.from({ length: segments }, (_, i) => { const a = (i / segments) * Math.PI * 2; return [Math.cos(a) * profile, Math.sin(a) * profile]; })
@@ -195,7 +179,6 @@ export function sweep(path, { profile = 0.1, radius = 1, segments = 8, caps = fa
   const rf = typeof radius === 'function' ? radius : () => radius;
   const m = new Mesh();
   const n = path.length;
-  // parallel transport frames
   const T = path.map((p, i) => { const a = path[Math.max(0, i - 1)], b = path[Math.min(n - 1, i + 1)]; return norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]); });
   let N = norm(cross(T[0], Math.abs(T[0][1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
   const frames = [];
@@ -227,7 +210,6 @@ export function sweep(path, { profile = 0.1, radius = 1, segments = 8, caps = fa
   return m.computeNormals();
 }
 
-// ---------- helpers ----------
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -236,7 +218,6 @@ function rotateAxis(v, k, a) {
   return [v[0] * c + kv[0] * s + k[0] * kd * (1 - c), v[1] * c + kv[1] * s + k[1] * kd * (1 - c), v[2] * c + kv[2] * s + k[2] * kd * (1 - c)];
 }
 function signedArea(poly) { let a = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
-/** Ear clipping triangulation of a simple counter-clockwise polygon. Returns index triples. */
 export function triangulate(poly) {
   const idx = poly.map((_, i) => i), tris = [];
   const isEar = (i0, i1, i2) => {

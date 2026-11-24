@@ -1,24 +1,9 @@
-// Automatic uvs. Faces are grouped into charts by region growing (a face joins while its normal stays within `angle` of
-// the chart's and no hard edge separates them), each chart is flattened (projected on its plane, then relaxed by least
-// squares conformal maps when it is curved, keeping the projection when that would fold), scaled to its true area, and
-// either laid out in meters (`tile`: textures that repeat, the convention of every kit primitive, charts aligned with the
-// world so walls keep their courses upright) or packed without overlap into the unit square at one texel density
-// (`atlas`: baked or unique maps). Seams split vertices; every other attribute is kept. Pure: pages, workers and Node.
-
 const SIZES = { tangent: 4, uv2: 2, joints: 4, weights: 4 };
 
-/**
- * opts: layout ('tile' default | 'atlas'), target ('uv' default | 'uv2'), angle (degrees a chart's normals may spread from
- * its mean, default 60), crease (edges sharper than this always cut, default 50), density (tile: uv units per meter,
- * default 1), resolution (atlas: texture size in pixels, default 1024), padding (atlas: pixels between charts, default 4),
- * texelsPerMeter (atlas: fixed density instead of filling the square), relax (default true: conformal relaxation of curved
- * charts). Returns { data, stats: { charts, relaxed, layout, uvPerMeter, fill } }.
- */
 export function unwrap(d, opts = {}) {
   const S = d.stride || 12, V = d.vertices, I = d.indices, nv = V.length / S, nt = I.length / 3;
   const layout = opts.layout || 'tile', target = opts.target || 'uv';
   const cosA = Math.cos((opts.angle ?? 60) * Math.PI / 180), cosC = Math.cos((opts.crease ?? 50) * Math.PI / 180);
-  // welded positions and face normals
   const b = bounds(V, S), size = Math.max(...b.max.map((v, k) => v - b.min[k])) || 1, q = size * 1e-6;
   const pmap = new Map(), P = new Int32Array(nv), PX = [];
   for (let i = 0; i < nv; i++) {
@@ -32,7 +17,6 @@ export function unwrap(d, opts = {}) {
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz);
     FA[t] = l / 2; if (l > 0) { FN[t * 3] = nx / l; FN[t * 3 + 1] = ny / l; FN[t * 3 + 2] = nz / l; }
   }
-  // face adjacency through welded edges (edges with more than two faces are cuts)
   const edges = new Map();
   for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) {
     const a = P[I[t * 3 + k]], c = P[I[t * 3 + (k + 1) % 3]]; if (a === c) continue;
@@ -43,7 +27,6 @@ export function unwrap(d, opts = {}) {
     const [x, y] = f, dot = FN[x * 3] * FN[y * 3] + FN[x * 3 + 1] * FN[y * 3 + 1] + FN[x * 3 + 2] * FN[y * 3 + 2];
     if (dot >= cosC && FA[x] > 0 && FA[y] > 0) { adj[x].push(y); adj[y].push(x); }
   }
-  // smoothed normals for growing charts (noise on organic surfaces should not split charts)
   let SN = Float64Array.from(FN);
   for (let it = 0; it < 2; it++) {
     const nx = new Float64Array(nt * 3);
@@ -54,7 +37,6 @@ export function unwrap(d, opts = {}) {
     }
     SN = nx;
   }
-  // charts by region growing from the largest unassigned face
   const chart = new Int32Array(nt).fill(-1), charts = [];
   const order = [...Array(nt).keys()].sort((x, y) => FA[y] - FA[x]);
   for (const seed of order) {
@@ -71,14 +53,12 @@ export function unwrap(d, opts = {}) {
     }
     charts.push({ faces, n: norm(n) });
   }
-  // flatten each chart; output vertices are (input vertex, chart) pairs
   const outIndex = new Map(), outV = [], outI = new Uint32Array(nt * 3), uvOut = [];
   let relaxed = 0, area3 = 0;
   for (let c = 0; c < charts.length; c++) {
     const ch = charts[c], N = ch.n;
     const U = Math.abs(N[1]) < 0.9 ? norm(cross([0, 1, 0], N)) : norm(cross(N, [0, 0, 1]));
     const Vb = cross(N, U);
-    // chart-local vertices by welded position
     const local = new Map(), pos = [];
     for (const t of ch.faces) for (let k = 0; k < 3; k++) { const p = P[I[t * 3 + k]]; if (!local.has(p)) { local.set(p, pos.length / 3); pos.push(PX[p * 3], PX[p * 3 + 1], PX[p * 3 + 2]); } }
     const m = pos.length / 3, uv = new Float64Array(m * 2);
@@ -89,7 +69,6 @@ export function unwrap(d, opts = {}) {
     if (opts.relax !== false && spread < Math.cos(12 * Math.PI / 180) && m > 3) {
       const lscm = conformal(pos, tris, uv);
       if (lscm && !folds(lscm, tris) && stretchOf(pos, tris, lscm) <= stretchOf(pos, tris, uv) * 1.02) {
-        // keep the projection's mean position and the true area
         const s = Math.sqrt(A3 / (uvArea(lscm, tris) || 1)), c0 = centroid(uv), c1 = centroid(lscm);
         for (let i = 0; i < m; i++) { uv[i * 2] = c0[0] + (lscm[i * 2] - c1[0]) * s; uv[i * 2 + 1] = c0[1] + (lscm[i * 2 + 1] - c1[1]) * s; }
         relaxed++;
@@ -97,11 +76,9 @@ export function unwrap(d, opts = {}) {
     }
     ch.uv = uv; ch.tris = tris; ch.local = local; ch.area = A3;
   }
-  // layout
   const stats = { charts: charts.length, relaxed, layout };
   if (layout === 'atlas') Object.assign(stats, pack(charts, opts, area3));
   else { const dens = opts.density ?? 1; for (const ch of charts) for (let i = 0; i < ch.uv.length; i++) ch.uv[i] *= dens; stats.uvPerMeter = dens; }
-  // output
   const attrs = (d.attributes || []).slice();
   if (target === 'uv2' && !attrs.includes('uv2')) attrs.splice(attrs.includes('tangent') ? 1 : 0, 0, 'uv2');
   const OS = 12 + attrs.reduce((s2, k) => s2 + SIZES[k], 0);
@@ -135,7 +112,6 @@ const centroid = (uv) => { let x = 0, y = 0; const n = uv.length / 2; for (let i
 const triArea = (uv, [a, b, c]) => ((uv[b * 2] - uv[a * 2]) * (uv[c * 2 + 1] - uv[a * 2 + 1]) - (uv[c * 2] - uv[a * 2]) * (uv[b * 2 + 1] - uv[a * 2 + 1])) / 2;
 const uvArea = (uv, tris) => tris.reduce((s, t) => s + Math.abs(triArea(uv, t)), 0);
 function folds(uv, tris) { let pos = 0, neg = 0; for (const t of tris) { const a = triArea(uv, t); if (a > 0) pos++; else neg++; } return pos && neg; }
-/** Area-weighted mean anisotropy (largest over smallest singular value) of the 3D-to-uv map. */
 function stretchOf(P, tris, uv) {
   let sum = 0, wsum = 0;
   for (const t of tris) {
@@ -152,13 +128,8 @@ function stretchOf(P, tris, uv) {
   return wsum ? sum / wsum : 1;
 }
 
-/**
- * Least squares conformal map (Levy et al. 2002) solved by conjugate gradients on the normal equations, starting from the
- * projection, with the two projected vertices farthest apart pinned (so orientation and scale stay the projection's).
- */
 function conformal(P, tris, init) {
   const n = P.length / 3, T = tris.length;
-  // per triangle: its corners in its own orthonormal frame -> complex coefficients W_k / sqrt(2 area)
   const Wr = new Float64Array(T * 3), Wi = new Float64Array(T * 3);
   for (let t = 0; t < T; t++) {
     const [a, b, c] = tris[t], e1 = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]], e2 = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]];
@@ -167,7 +138,6 @@ function conformal(P, tris, init) {
     const x = [0, l1, (e1[0] * e2[0] + e1[1] * e2[1] + e1[2] * e2[2]) / l1], y = [0, 0, A2 / l1], s = 1 / Math.sqrt(A2);
     for (let k = 0; k < 3; k++) { const k1 = (k + 1) % 3, k2 = (k + 2) % 3; Wr[t * 3 + k] = (x[k2] - x[k1]) * s; Wi[t * 3 + k] = (y[k2] - y[k1]) * s; }
   }
-  // pins: the two vertices farthest apart along the projection's longer axis
   let p0 = 0, p1 = 0;
   { let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity, a0 = 0, a1 = 0, b0 = 0, b1 = 0;
     for (let i = 0; i < n; i++) { const u = init[i * 2], v = init[i * 2 + 1]; if (u < minU) { minU = u; a0 = i; } if (u > maxU) { maxU = u; a1 = i; } if (v < minV) { minV = v; b0 = i; } if (v > maxV) { maxV = v; b1 = i; } }
@@ -175,8 +145,7 @@ function conformal(P, tris, init) {
   if (p0 === p1) return null;
   const free = new Int32Array(n).fill(-1); let nf = 0; for (let i = 0; i < n; i++) if (i !== p0 && i !== p1) free[i] = nf++;
   const pinned = (i) => i === p0 || i === p1;
-  // A x (x = free u then free v), plus the pinned contribution b; normal equations A^T A x = -A^T b
-  const Ax = (x, out) => { // out: 2 rows per triangle
+  const Ax = (x, out) => {
     for (let t = 0; t < T; t++) {
       let re = 0, im = 0;
       for (let k = 0; k < 3; k++) {
@@ -206,7 +175,6 @@ function conformal(P, tris, init) {
   for (let i = 0; i < n; i++) if (!pinned(i)) { x[free[i]] = init[i * 2]; x[nf + free[i]] = init[i * 2 + 1]; }
   ATy(bvec, rhs); for (let i = 0; i < N2; i++) rhs[i] = -rhs[i];
   const mul = (v, out) => { Ax(v, tmpT); ATy(tmpT, out); };
-  // Jacobi preconditioner: diagonal of A^T A
   const diag = new Float64Array(N2);
   for (let t = 0; t < T; t++) for (let k = 0; k < 3; k++) { const vi = tris[t][k]; if (pinned(vi)) continue; const w2 = Wr[t * 3 + k] ** 2 + Wi[t * 3 + k] ** 2; diag[free[vi]] += w2; diag[nf + free[vi]] += w2; }
   for (let i = 0; i < N2; i++) diag[i] = diag[i] > 0 ? 1 / diag[i] : 1;
@@ -230,10 +198,6 @@ function conformal(P, tris, init) {
   return out.every(Number.isFinite) ? out : null;
 }
 
-/**
- * Packs the charts into the unit square: each turned to its smallest bounding rectangle (longer side across), then shelves
- * by height at the largest scale that fits (or at texelsPerMeter), with `padding` pixels between them.
- */
 function pack(charts, opts, area3) {
   const R = opts.resolution || 1024, pad = (opts.padding ?? 4) / R;
   for (const ch of charts) {

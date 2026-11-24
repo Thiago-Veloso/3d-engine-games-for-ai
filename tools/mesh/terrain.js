@@ -1,20 +1,6 @@
-// Terrain and scattering.
 import { Mesh } from './mesh.js';
 import { rng } from '../noise.js';
 
-/**
- * Builds a heightfield terrain, split into chunks for culling.
- * opts: size (m), resolution (quads per side), chunks (per side), height(x,z) -> y (world coordinates), color(x,z,y,normal)
- * -> [r,g,b], center [x, z] (default [0, 0]: a tile of a larger world, e.g. one streamed cell), skirt (m: a vertical strip
- * hanging from every chunk edge, hiding cracks against neighbours built at another resolution), uv2 (true: a second uv
- * set spanning the whole terrain 0..1, for terrain-wide mask maps such as `t.mask()`).
- * Vertices are relative to the center (place the chunks at [center[0], 0, center[1]]; exact far from the world's center);
- * uvs and heights are world values.
- * Returns { chunks: Mesh[], heightAt(x,z), normalAt(x,z), heightmap: { data, res, size, center }, grid, center, mask } where
- * grid holds the mesh's own vertex heights ({ heights, columns, rows, cellSize, origin (world), chunkCells }) for an exact
- * collision heightfield, and mask(fn, resolution) samples fn(x, z, y, normal) -> [r, g, b, a] (0..1) over the terrain into
- * pixels ({ width, height, data }: hand them to kit.pixels for a mask map read on uv2).
- */
 export function terrain({ size = 200, resolution = 256, chunks = 8, height, color, heightmapResolution = 256, center = [0, 0], skirt = 0, uv2 = false }) {
   const step = size / resolution, h = height, [ox, oz] = center;
   const normalAt = (x, z) => {
@@ -34,11 +20,9 @@ export function terrain({ size = 200, resolution = 256, chunks = 8, height, colo
     }
     for (let j = 0; j < j1 - j0; j++) for (let i = 0; i < i1 - i0; i++) {
       const a = j * w + i;
-      // alternate the diagonal to avoid directional artifacts
       if ((i + j) % 2) m.addQuad(a, a + w, a + w + 1, a + 1); else { m.addTri(a, a + w, a + 1); m.addTri(a + 1, a + w, a + w + 1); }
     }
     if (skirt > 0) {
-      // the border loop, counter-clockwise seen from above, each vertex copied `skirt` m down; quads face outwards
       const hgt = j1 - j0, ring = [];
       for (let i = 0; i < w - 1; i++) ring.push(i);
       for (let j = 0; j < hgt; j++) ring.push(j * w + w - 1);
@@ -53,7 +37,6 @@ export function terrain({ size = 200, resolution = 256, chunks = 8, height, colo
   const res = heightmapResolution, data = new Float32Array(res * res);
   for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) data[j * res + i] = h(ox - size / 2 + (i / (res - 1)) * size, oz - size / 2 + (j / (res - 1)) * size);
   const grid = { heights, columns: cols, rows: cols, cellSize: step, origin: [ox - size / 2, oz - size / 2], chunkCells: per };
-  // terrain-wide mask pixels: texel centers over the terrain, row 0 at the -z edge (uv2 v = 0)
   const mask = (fn, resolution = 512) => {
     const n = resolution, px = new Uint8Array(n * n * 4);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -65,12 +48,6 @@ export function terrain({ size = 200, resolution = 256, chunks = 8, height, colo
   return { chunks: out, heightAt: h, normalAt, size, center: [ox, oz], heightmap: { data, res, size, center: [ox, oz] }, grid, mask };
 }
 
-/**
- * Poisson-disk scatter: evenly spaced random points with a minimum distance.
- * opts: area { x:[min,max], z:[min,max] } or { center:[x,z], radius }, spacing (m), seed,
- * density(x,z) -> 0..1 acceptance, heightAt(x,z), scale: [min,max], tilt (degrees of random lean), max (count limit).
- * Returns [{ position:[x,y,z], rotation:[xDeg,yDeg,zDeg], scale }].
- */
 export function scatter({ area, spacing = 2, seed = 1, density = () => 1, heightAt = () => 0, scale = [1, 1], tilt = 0, max = Infinity, sink = 0 }) {
   const r = rng(seed);
   let x0, x1, z0, z1, inside = () => true;
