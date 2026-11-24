@@ -12,7 +12,8 @@ export function inspect(mesh, opts = {}) {
     const key = `${Math.round(V[i * S] / q)},${Math.round(V[i * S + 1] / q)},${Math.round(V[i * S + 2] / q)}`;
     let p = pos.get(key); if (p === undefined) { p = pos.size; pos.set(key, p); } P[i] = p;
   }
-  let area = 0, degenerate = 0, slivers = 0, duplicates = 0;
+  let area = 0, degenerate = 0, slivers = 0, thin = 0, duplicates = 0;
+  const minFeature = opts.minFeature ?? Math.max(size * 2e-4, 1e-4), sliverAt = [];
   const FA = new Float64Array(nt), FN = new Float64Array(nt * 3), faceKeys = new Set(), degenerateAt = [];
   for (let t = 0; t < nt; t++) {
     const [a, bb, c] = [I[t * 3], I[t * 3 + 1], I[t * 3 + 2]];
@@ -23,7 +24,10 @@ export function inspect(mesh, opts = {}) {
     if (l > 0) { FN[t * 3] = nx / l; FN[t * 3 + 1] = ny / l; FN[t * 3 + 2] = nz / l; }
     const e1 = Math.hypot(ux, uy, uz), e2 = Math.hypot(vx, vy, vz), e3 = Math.hypot(vx - ux, vy - uy, vz - uz), emax = Math.max(e1, e2, e3);
     if (l / 2 <= 1e-12 * size * size || P[a] === P[bb] || P[bb] === P[c] || P[a] === P[c]) { degenerate++; degenerateAt.push(t); }
-    else if (l / (emax * emax) < 0.0087) slivers++;
+    else if (l / (emax * emax) < 0.0087) {
+      const cosMax = Math.min(...[[ux, uy, uz, vx, vy, vz], [-ux, -uy, -uz, vx - ux, vy - uy, vz - uz], [-vx, -vy, -vz, ux - vx, uy - vy, uz - vz]].map(([ax, ay, az, bx, by, bz]) => (ax * bx + ay * by + az * bz) / (Math.hypot(ax, ay, az) * Math.hypot(bx, by, bz) || 1)));
+      if (cosMax < -0.9962 || l / emax < minFeature) { slivers++; sliverAt.push(t); } else thin++;
+    }
     const key = [P[a], P[bb], P[c]].sort((x, y) => x - y).join(',');
     if (faceKeys.has(key)) duplicates++; else faceKeys.add(key);
   }
@@ -55,9 +59,9 @@ export function inspect(mesh, opts = {}) {
   if (open) issues.push(`${open} open edges in ${r.topology.openLoops} loops (holes or a sheet: fine for a sheet, a hole for a solid)`);
   if (nonManifold) issues.push(`${nonManifold} non-manifold edges (more than two faces on one edge)`);
   if (flippedWinding) issues.push(`${flippedWinding} edges between faces wound in opposite directions (flipped faces)`);
-  r.faces = { degenerate, slivers, duplicates };
+  r.faces = { degenerate, slivers, thin, duplicates };
   if (degenerate) issues.push(`${degenerate} degenerate triangles (zero area or repeated corners)`);
-  if (slivers) issues.push(`${slivers} sliver triangles (thinner than about 1 degree)`);
+  if (slivers) issues.push(`${slivers} sliver triangles (a corner near 180 degrees, or narrower than ${+(minFeature * 1000).toFixed(2)} mm: shading and simplification suffer)`);
   if (duplicates) issues.push(`${duplicates} duplicate triangles`);
   let notUnit = 0, against = 0, smoothSplit = 0;
   for (let i = 0; i < nv; i++) { const l = Math.hypot(V[i * S + 3], V[i * S + 4], V[i * S + 5]); if (Math.abs(l - 1) > 1e-3) notUnit++; }
@@ -123,7 +127,7 @@ export function inspect(mesh, opts = {}) {
     if (bad.length) issues.push(`parts with issues: ${bad.map((x) => x.name).join(', ')} (see parts)`);
   }
   r.issues = issues;
-  if (opts.detail) r.detail = { openEdges: openSeg, nonManifoldEdges: nmSeg, degenerate: degenerateAt, facesAgainstNormals: againstFaces };
+  if (opts.detail) r.detail = { openEdges: openSeg, nonManifoldEdges: nmSeg, degenerate: degenerateAt, slivers: sliverAt, facesAgainstNormals: againstFaces };
   return r;
 }
 

@@ -52,7 +52,7 @@ Status: [ ] todo, [~] doing, [x] done.
 - [x] Bake: ambient occlusion noisy at 16 samples and slow at 64 (189 s); add denoising and speed (GPU bake), and fix the 3% of texels whose rays miss the high-poly (cage or ray distance). (bands of rows baked in every worker at once, per-texel hashed rays so the split never changes the result, edge-aware texture-space denoise on the source's hit points: 16 rays denoised error 6.5 vs 8.8 raw, 64 raw 4.6; misses recovered by a growing cage then nearest point: 685 of 23k to 0; chair 512 bake 3 s in the browser. GPU bake not done: it would leave Node and determinism; revisit with 4.8 ray tracing)
 - [x] Viewer for lab assets: load assets from `lab/`, set camera views and lens from the CLI, show a reference human figure of a given height. (`motor view --asset lab/<t>/<m> --views ... --lens ... --figure ...`; `lab/chair/views.json`)
 - [x] Part names and hard-edge (smoothing group) normals in the kit. (`mesh.named`, `parts()`, `part()`, names kept by merge and reported per part by `inspect`; `computeNormals({ crease, groups })`; `games/sandbox/assets/smoothing.js`)
-- [ ] `inspect` reports long bevel strips as slivers: judge slivers by angle and size, not ratio alone.
+- [x] `inspect` reports long bevel strips as slivers: judge slivers by angle and size, not ratio alone. (sliver = a corner over 175 degrees or narrower than `minFeature`; narrow strips counted as `thin`, drawn cyan in `view --inspect`; it found near-duplicate points from fillets on almost straight corners, now skipped)
 - [ ] Trim sheets: tools to author a shared texture of strips (edges, planks, bevels) and map many assets' faces to it, the way large games save texture memory.
 
 ### 4.2 Sky (first part done in c45d9ac)

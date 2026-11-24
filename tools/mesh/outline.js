@@ -16,7 +16,7 @@ export function fillet(poly, radius, { segments = 3 } = {}) {
     if (r <= 0 || l1 < 1e-12 || l2 < 1e-12) { out.push(p.slice()); continue; }
     u1[0] /= l1; u1[1] /= l1; u2[0] /= l2; u2[1] /= l2;
     const ang = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])));
-    if (ang > Math.PI - 1e-3) { out.push(p.slice()); continue; }
+    if (ang > Math.PI - Math.PI / 4 / Math.max(1, segments)) { out.push(p.slice()); continue; }
     const half = ang / 2, tMax = 0.5 * Math.min(l1, l2) * (1 - 1e-6);
     let t = r / Math.tan(half), rr = r;
     if (t > tMax) { t = tMax; rr = t * Math.tan(half); }

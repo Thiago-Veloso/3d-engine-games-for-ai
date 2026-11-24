@@ -89,6 +89,7 @@ function issueParts(kit, reports) {
     const S = data.stride, V = data.vertices, I = data.indices, cen = (t) => [0, 1, 2].map((k) => (V[I[t * 3] * S + k] + V[I[t * 3 + 1] * S + k] + V[I[t * 3 + 2] * S + k]) / 3);
     dots(rep.detail.degenerate.slice(0, 2000).map(cen), '#ffe020', 'inspect degenerate');
     dots(rep.detail.facesAgainstNormals.slice(0, 2000).map(cen), '#ff8a10', 'inspect against normals');
+    dots((rep.detail.slivers || []).slice(0, 2000).map(cen), '#20d8ff', 'inspect slivers');
   }
   return parts;
 }
@@ -197,7 +198,7 @@ window.viewer = {
       const dv = (nm) => ({ ...v0, label: nm, before: async () => { E.debugView(nm); await E.idle(4); }, after: () => E.debugView('') });
       let overlay = null, heatId = null;
       views = [...views.slice(0, turntable > 0 ? views.length : 2), dv('wire'), dv('normals'), dv('uv'),
-        { ...v0, label: 'problems: open red, non-manifold magenta, degenerate yellow, against normals orange', before: async () => { const parts = issueParts(kit, [whole]); if (parts.length) overlay = scene.add(await scene.build(() => ({ parts }), { inspect: ++overlayBuilds })); await E.idle(1); }, after: () => { if (overlay !== null) e.world.destroy(overlay); overlay = null; } },
+        { ...v0, label: 'problems: open red, non-manifold magenta, degenerate yellow, against normals orange, slivers cyan', before: async () => { const parts = issueParts(kit, [whole]); if (parts.length) overlay = scene.add(await scene.build(() => ({ parts }), { inspect: ++overlayBuilds })); await E.idle(1); }, after: () => { if (overlay !== null) e.world.destroy(overlay); overlay = null; } },
         ...(!reports.some((r) => r.rep.uv.present !== false) ? [] : [{ ...v0, label: 'uv stretch: blue 1x, green 1.6x, red 2.5x+', before: async () => { e.world.destroy(assetId); heatId = scene.add(await scene.build(() => ({ parts: heatParts(kit, reports) }), { heat: ++overlayBuilds })); await E.idle(1); }, after: () => { e.world.destroy(heatId); assetId = scene.add(assetRef); } }]),
       ];
     }
