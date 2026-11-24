@@ -115,3 +115,22 @@ Safari result after phase 1 (2026-11-23, `?game=sandbox&bench=diag` opened by Th
 Safari on the stress scene (2026-11-24, `?game=stress&bench=1` opened by Thiago): very slow and stuttering ("travando muito"); the benchmark did not finish after more than 15 minutes, so no numbers. The sandbox runs at 60 fps in Safari, so Safari's cost grows with scene size (draw calls, instance count, materials, lights, texture memory) far more than Chrome's (stress is about 13 ms GPU in Chrome). NEXT PRIORITY for the engine owner: find and fix Safari's scaling cost before asset import. Ideas: `safaridriver` is now enabled (`sudo safaridriver --enable` succeeded); quit Safari fully (Cmd+Q) before automation, then use `--browser safari` with `profile` and a reduced stress scene to bisect (draws, instances, lights, materials, textures, water reflection that costs about 3.5 ms even when not visible); use Xcode Instruments' Metal System Trace on the WebKit GPU process if needed.
 
 **Safari stress result arrived (2026-11-24):** 3.3 fps, median frame 128 ms, GPU about 86 ms, CPU 7.4 ms, 3,018 draws, one 10 s hitch (probably first-use compile or texture upload). Feature costs (frame ms saved when turned off): **alphaTest 104** (alpha-tested foliage and cards), terrain 11, maxDistance (grass) 5, reflection 4, shadows 1, water 1, bloom 1, sky 0.5. Conclusion: the Safari killer is the alpha-tested path (discard plus alpha-to-coverage with 4x MSAA on Apple GPUs through Safari, and card overdraw). First fixes to try, measuring each in Safari: a depth prepass for alpha-tested materials so the main pass uses depth-equal without discard; alpha-to-coverage off (or a Safari-specific path) with hashed/dithered alpha; fewer, larger cards and LOD card thinning sooner; then terrain shader cost.
+
+## 10. v1 execution plan (Thiago's mandate, 2026-11-24)
+
+Thiago: "do everything needed and leave the engine complete for the first version, even through context compaction; run another reviewer if useful; at the end build a test project similar to the old lake game so we can compare if it got better; fix, improve or add what is needed to conclude." Work autonomously, one agent at a time, commit each step, update this list after each step. Report to Thiago only at the end (short), unless blocked.
+
+Status (update as you go):
+- [ ] A. Safari: alpha-tested foliage cost, terrain cost, water reflection when not visible (running, agent started 2026-11-24).
+- [ ] B. Asset import: glTF/GLB (meshes, materials, skins, animations) into the extensible layouts, image textures, audio files (decodeAudioData), compressed textures (BC/ASTC) where supported.
+- [ ] C. Skeletal animation: skinning, clips, blending, simple IK (feet, look-at), driven by the animation tool; works with imported glTF skins and code-built skeletons.
+- [ ] D. Collision and physics core: spatial index, ray and shape casts, capsule character controller (as a tool, not a camera), rigid bodies basic.
+- [ ] E. Rendering quality: TAA (or equivalent), ambient occlusion, clustered lights with local shadows, sorted transparency (glass), reflection probes or SSR, tangents for normal maps.
+- [ ] F. Geometry: QEM simplification with seam preservation for LOD; meshlets plus GPU culling ("Nanite lite") if feasible in WebGPU on all browsers.
+- [ ] G. AI modeling environment: SDF modeling with smooth blends meshed to triangles, CSG, auto-UV, mesh inspection (normals, manifold, UV stretch) and a fast see-each-step loop in the CLI/view.
+- [ ] H. Textures and materials: GPU texture generation (fast first load), layered materials (skin, cloth, metal, glass, water), texture inspection views.
+- [ ] I. Input: action mapping, gamepad, touch. World scale: streaming of terrain chunks, origin rebasing.
+- [ ] J. Independent review of the whole engine (another reviewer agent); fix what it finds.
+- [ ] K. Test project `games/lake2`: a lakeside scene with a walkable cabin, made with the agent flow where possible, compared with the old lake (screenshots in git history and the numbers in this file: about 9.4 ms GPU, 760 draws, 2.2 M triangles in Chrome; Safari 4 fps); fix what it reveals; final report to Thiago.
+
+Order may change when a step reveals a dependency. Keep every step general (no game content in the engine), never uglier, every browser, zero dependencies, docs updated.
