@@ -1,7 +1,11 @@
-// Automatic levels of detail. Two strategies:
-// - solid meshes: vertex clustering (vertices in the same grid cell merge; collapsed triangles disappear);
+// Automatic levels of detail. Three strategies:
+// - solid meshes (default): QEM simplification with seams kept (simplify.js), a nested chain of levels each with its
+//   measured geometric error, so the renderer switches by projected error in pixels;
+// - solid meshes, `method: 'cluster'`: vertex clustering (vertices in the same grid cell merge), fast, switched by
+//   distance in mesh radii;
 // - card meshes (leaves, grass: alpha-tested quads): keep a subset of quads and grow them to keep the same coverage.
 // Pure functions on mesh data ({ vertices, indices, stride (floats per vertex, default 12), attributes }), usable in workers.
+import { simplifyChain } from './simplify.js';
 
 const SIZES = { tangent: 4, uv2: 2, joints: 4, weights: 4 }; // optional attributes after the 12 base floats (mesh.js EXTRA)
 
@@ -64,20 +68,35 @@ export function thinCards(data, keep) {
 }
 
 /**
- * Builds LOD levels for a mesh: [{ data, distance }] where distance is in multiples of the mesh radius
- * (switch when the camera is farther than radius * distance). cards: true for alpha-tested quad meshes.
+ * Builds LOD levels for a mesh: [{ data, error }] (QEM: error in mesh units, measured against the original surface; the
+ * renderer picks the coarsest level whose error projects under its pixel threshold) or [{ data, distance }] (clustering and
+ * cards: switch when the camera is farther than radius * distance). Options (a material's `lod: { ... }`):
+ * cards (alpha-tested quads), method ('qem' default | 'cluster'), levels (most levels, default 8), minTriangles (stop
+ * below, default 24), maxError (stop when a level's error passes this fraction of the radius, default 0.25),
+ * lockBorder (open borders stay where they are), weights ({ normal, uv, color }: simplify.js).
  */
-export function buildLods(data, { cards = false } = {}) {
-  const r = data.bounds.radius || 1, levels = [];
-  if (data.triangles < 300) return levels;
+export function buildLods(data, { cards = false, method = 'qem', levels = 8, minTriangles = 24, maxError = 0.25, lockBorder = false, weights } = {}) {
+  const r = data.bounds.radius || 1, out = [];
+  if (data.triangles < 300) return out;
   if (cards) {
-    for (const [keep, dist] of [[2, 14], [4, 32]]) { const d = thinCards(data, keep); if (d.triangles >= 2) levels.push({ data: d, distance: dist }); }
-    return levels;
+    for (const [keep, dist] of [[2, 14], [4, 32]]) { const d = thinCards(data, keep); if (d.triangles >= 2) out.push({ data: d, distance: dist }); }
+    return out;
   }
-  let prev = data.triangles;
-  for (const [cellK, dist, minRatio] of [[0.045, 10, 0.75], [0.11, 26, 0.6], [0.24, 60, 0.6]]) {
-    const d = clusterSimplify(data, r * cellK);
-    if (d.triangles >= 8 && d.triangles < prev * minRatio) { levels.push({ data: d, distance: dist }); prev = d.triangles; }
+  if (method === 'cluster') {
+    let prev = data.triangles;
+    for (const [cellK, dist, minRatio] of [[0.045, 10, 0.75], [0.11, 26, 0.6], [0.24, 60, 0.6]]) {
+      const d = clusterSimplify(data, r * cellK);
+      if (d.triangles >= 8 && d.triangles < prev * minRatio) { out.push({ data: d, distance: dist }); prev = d.triangles; }
+    }
+    return out;
   }
-  return levels;
+  // halve the triangles per level; stop when a level would be useless (too few triangles, or an error so large that the
+  // mesh is smaller than a pixel or two by the time it may switch)
+  const targets = [];
+  for (let k = 1, t = data.triangles / 2; k <= levels && t >= minTriangles; k++, t /= 2) targets.push({ triangles: Math.floor(t) });
+  for (const l of simplifyChain(data, targets, { lockBorder, weights })) {
+    if (l.error > maxError * r) break;
+    out.push({ data: l, error: l.error });
+  }
+  return out;
 }

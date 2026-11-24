@@ -5,6 +5,7 @@
 import { m4, quat, DEG } from '../../engine/core/math.js';
 import { noise3, fbm3 } from '../noise.js';
 import { mikkTangents } from './tangents.js';
+import { simplify as simplifyData } from './simplify.js';
 
 /** Optional attributes in their fixed order after the base vertex (pos3 nrm3 uv2 col4): name -> float count. */
 export const EXTRA = { tangent: 4, uv2: 2, joints: 4, weights: 4 };
@@ -215,6 +216,32 @@ export class Mesh {
     this.enableAttribute('tangent');
     this.x.tangent = Array.from(r.tangents);
     return this;
+  }
+
+  /**
+   * Fewer triangles with the same look (QEM, tools/mesh/simplify.js): UV and hard-normal seams, open borders and corners
+   * kept, every remaining vertex an original one with all its attributes. opts: ratio (fraction of triangles to keep,
+   * default 0.5) or triangles, error (largest distance from the original surface allowed, meters), lockBorder, weights
+   * ({ normal, uv, color }). Sets `this.simplifyError` to the measured distance from the original (meters).
+   */
+  simplify(opts = {}) {
+    const d = simplifyData(this.toData(), opts);
+    Object.assign(this, Mesh.fromData(d));
+    this.simplifyError = d.geometricError;
+    return this;
+  }
+  /** Mesh from typed mesh data ({ vertices, indices, stride, attributes }: toData(), kit.gltf parts, LOD levels). */
+  static fromData(d) {
+    const m = new Mesh(), S = d.stride || BASE_FLOATS, v = d.vertices, n = v.length / S, attrs = d.attributes || [];
+    for (const k of attrs) m.x[k] = [];
+    for (let i = 0; i < n; i++) {
+      const o = i * S;
+      m.p.push(v[o], v[o + 1], v[o + 2]); m.n.push(v[o + 3], v[o + 4], v[o + 5]); m.uv.push(v[o + 6], v[o + 7]); m.c.push(v[o + 8], v[o + 9], v[o + 10], v[o + 11]);
+      let off = o + BASE_FLOATS;
+      for (const k of attrs) { for (let j = 0; j < EXTRA[k]; j++) m.x[k].push(v[off + j]); off += EXTRA[k]; }
+    }
+    m.idx = Array.from(d.indices);
+    return m;
   }
 
   /**
