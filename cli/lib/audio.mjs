@@ -59,7 +59,7 @@ export async function audioCommand(ROOT, args) {
   const a = analyze(r.channels, r.sampleRate, { loop: r.loop && !(args.repeat > 1) });
   const result = { wav: out, sheet: base + '.png', renderMs: r.ms, ...a };
   if (r.takes && r.takes.length > 1) {
-    result.takes = r.takes.map((t, i) => { const x = analyze(t.channels, t.sampleRate); return { variant: i, seconds: x.seconds, peakDb: x.peakDb, lufsMax: x.lufs.momentaryMax, centroidHz: x.centroidHz, decay40: x.decay.to40dbS, peaks: x.peaks.slice(0, 3).map((p) => p.hz) }; });
+    result.takes = r.takes.map((t, i) => { const x = analyze(t.channels, t.sampleRate); return { variant: i, seconds: x.seconds, peakDb: x.peakDb, lufsTransient: x.lufs.transientMax, lufsMax: x.lufs.momentaryMax, centroidHz: x.centroidHz, decay40: x.decay.to40dbS, peaks: x.peaks.slice(0, 3).map((p) => p.hz) }; });
   }
   if (!args.file) fs.writeFileSync(out, encodeWav(r.channels, r.sampleRate, { bits: Number(args.bits || 24) }));
   const title = `${r.label}  ${a.seconds}s  peak ${a.truePeakDb} dBTP  ${a.lufs.integrated} LUFS  max ${a.lufs.momentaryMax}`;

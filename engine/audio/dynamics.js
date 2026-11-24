@@ -46,8 +46,8 @@ export function shaper(kind = 'tanh', drive = 1, bias = 0) {
   return (x) => (f((x + bias) * g) - b) / Math.max(1, Math.min(g, 4) * 0.8);
 }
 
-export function shaperCurve(kind, drive, bias = 0, n = 4096) {
+export function shaperCurve(kind, drive, bias = 0, n = 4096, mix = 1) {
   const s = shaper(kind, drive, bias), c = new Float32Array(n);
-  for (let i = 0; i < n; i++) c[i] = s((i / (n - 1)) * 2 - 1);
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = s(x) * mix + x * (1 - mix); }
   return c;
 }

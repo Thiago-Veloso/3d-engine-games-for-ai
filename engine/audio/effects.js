@@ -43,10 +43,10 @@ export const fx = {
     return chs;
   },
   saturate(chs, { curve = 'tanh', drive = 6, bias = 0, mix = 1, oversample = 4 } = {}) {
-    const s = shaper(curve, drive, bias), f = (x) => s(Math.max(-1, Math.min(1, x)));
+    const s = shaper(curve, drive, bias), f = (x) => { x = Math.max(-1, Math.min(1, x)); return s(x) * mix + x * (1 - mix); };
     return chs.map((c) => {
       const wet = oversample > 1 ? oversampled(c, f, oversample) : c.map(f), dc = dcBlock(8);
-      for (let i = 0; i < c.length; i++) wet[i] = dc(wet[i]) * mix + c[i] * (1 - mix);
+      for (let i = 0; i < c.length; i++) wet[i] = dc(wet[i]);
       return wet;
     });
   },

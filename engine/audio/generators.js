@@ -79,15 +79,17 @@ export function dust(r, rate = 10, sr = 48000) {
 }
 
 export function events(r, { seconds, rate = 10, at = 0, regular = 0, cluster = 0, clusterSize = 3, clusterSpread = 0.03, rateAt } = {}) {
-  const out = [];
+  const out = [], end = at + seconds;
+  let peak = rate;
+  if (rateAt) { peak = 0; for (let k = 0; k <= 400; k++) peak = Math.max(peak, rateAt(at + (seconds * k) / 400)); peak *= 1.05; }
+  if (!(peak > 0)) return out;
   let t = at;
-  while (t < at + seconds) {
-    const rt = rateAt ? rateAt(t) : rate;
-    const gap = (1 - regular) * (-Math.log(1 - r() * 0.9999) / Math.max(rt, 1e-6)) + regular / Math.max(rt, 1e-6);
-    t += gap;
-    if (t >= at + seconds) break;
+  while (true) {
+    t += (1 - regular) * (-Math.log(1 - r() * 0.9999) / peak) + regular / peak;
+    if (t >= end) break;
+    if (rateAt && r() * peak > rateAt(t)) continue;
     out.push(t);
-    if (cluster && r() < cluster) { const k = 1 + Math.floor(r() * clusterSize); for (let j = 0; j < k; j++) { const u = t + r() * clusterSpread; if (u < at + seconds) out.push(u); } }
+    if (cluster && r() < cluster) { const k = 1 + Math.floor(r() * clusterSize); for (let j = 0; j < k; j++) { const u = t + r() * clusterSpread; if (u < end) out.push(u); } }
   }
   return out.sort((a, b) => a - b);
 }
