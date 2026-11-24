@@ -133,7 +133,7 @@ export class Engine {
     if (ev.code === d.view) { const modes = VIEW_MODES, i = modes.indexOf(this.renderer.debug || ''); this.renderer.setDebugView(modes[(i + 1) % modes.length]); }
     if (ev.code === d.timeForward) this.env.time = (this.env.time ?? 12) + 0.25;
     if (ev.code === d.timeBack) this.env.time = (this.env.time ?? 12) - 0.25;
-    if (d.quality) { const q = { Digit1: 'low', Digit2: 'medium', Digit3: 'high', Digit4: 'ultra' }[ev.code]; if (q) this.renderer.setQuality(q); }
+    if (d.quality) { const q = { Digit1: 'low', Digit2: 'medium', Digit3: 'high', Digit4: 'ultra', Digit5: 'max' }[ev.code]; if (q) this.renderer.setQuality(q); }
   }
 
   loop(t) {

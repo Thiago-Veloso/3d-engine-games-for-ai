@@ -13,6 +13,10 @@ scene.rendering({
 
 Call it in `setup` (pipelines compile then; changing it later compiles on the spot, a hitch). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1`, `contact=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame) and the probes.
 
+## Quality levels
+
+`low`, `medium`, `high`, `ultra` and `max` (debug keys 1 to 5, `?q=`, `--q`, `engine.setQuality`) set how each feature runs; the tables on this page give each level's numbers. `max` is the reference for what the engine can show, not a setting for players: the full display resolution (window times devicePixelRatio, no cap), 32 shadow taps with a 24-tap blocker search, every cascade redrawn every frame, 400 m of shadows, cloud octaves 8, finest levels of detail (`lodScale` 3), full-resolution AO with 6 slices and 12 steps, 96 SSR steps, 128 lights per cluster, 48 shadowed local lights redrawing up to 96 tiles a frame, 512 probe faces, 16 refraction copies, grass x1.5. Texture sizes, shadow map size and the scatter `density` stay at ultra's (memory, not speed, limits them; the world's layout is the same). On an M1 at a 1440x900 window with devicePixelRatio 2 (5.2 M pixels): sandbox 44 ms at ultra and 81 at max, stress 58 and 60. Games define their own settings from these pieces (`scene.rendering`, `resolution`); the levels are only starting points.
+
 ## Resolution and upscaling
 
 The display is the canvas's CSS size times `devicePixelRatio`: the most pixels a browser exposes (a full window on a 13" Retina MacBook is 2880x1800, 5.2 M pixels, against 1.3 M at one pixel per CSS pixel). The scene is drawn at a render resolution of its own and upscaled to the display, so the cost follows the pixels the game chooses, not the window or the screen.
@@ -25,7 +29,7 @@ scene.rendering({ resolution: { upscale: 'sharp', sharpness: 0.25 } });
 scene.rendering({ resolution: 'quality' });                         // back to the quality's own density
 ```
 
-Without a setting, each quality draws a density of render pixels per CSS pixel, capped by the display: low 0.75, medium 1, high 1.5, ultra 2 (on a Retina screen: medium draws a quarter of the display's pixels, ultra all of them). A game offers its players a render-resolution setting with these modes (a percentage slider, a fixed pixel count, or a frame-time target), changeable at any time: a change reallocates the screen targets, never compiles a shader.
+Without a setting, each quality draws a density of render pixels per CSS pixel, capped by the display: low 0.75, medium 1, high 1.5, ultra 2, max the display (on a Retina screen: medium draws a quarter of the display's pixels, ultra all of them). A game offers its players a render-resolution setting with these modes (a percentage slider, a fixed pixel count, or a frame-time target), changeable at any time: a change reallocates the screen targets, never compiles a shader.
 
 - `upscale: 'browser'` (default): the canvas stays at the render size and the page stretches it (bilinear, free, softer).
 - `upscale: 'sharp'`: the frame is tone mapped at the render size, then one pass draws it to the canvas at the display size with a Catmull-Rom filter clamped to the four nearest pixels (no ringing), plus `sharpness` (0..1, 0.25) of local contrast within that range. Edges and texture stay crisper than a bilinear stretch. It costs about 1 to 2 ms on an M1 at a 2880x1800 output (sandbox, medium; a plain bilinear pass at that size already costs about 1 ms, so most of it is writing the full-size canvas), which is why it is opt-in.

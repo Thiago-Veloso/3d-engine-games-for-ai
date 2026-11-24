@@ -33,6 +33,9 @@ export const QUALITY = {
   ultra: { shadowFilter: { samples: 24, blockers: 16 }, cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, pixelDensity: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureBudgetMB: 3072, textureSize: 2048, imageSize: 8192, density: 1.5,
     maxLights: 1024, lightsPerCluster: 96, lightShadows: { count: 32, atlas: 4096, maxTile: 1024, updates: 48 }, ao: { scale: 1, slices: 4, steps: 8 }, ssr: 64, probeSize: 256, refractionCopies: 8,
     grass: { density: 1.3, radius: 1.25, capture: 2048, capacity: 500000 }, maxDecals: 1024, decalsPerCluster: 32 },
+  max: { shadowFilter: { samples: 32, blockers: 24 }, cloudOctaves: 8, shadowInterval: [1, 1, 1, 1], lodScale: 3, tinyPx: 0.4, pixelDensity: Infinity, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 400, reflection: 1, textureBudgetMB: 4096, textureSize: 2048, imageSize: 8192, density: 1.5,
+    maxLights: 1024, lightsPerCluster: 128, lightShadows: { count: 48, atlas: 4096, maxTile: 1024, updates: 96 }, ao: { scale: 1, slices: 6, steps: 12 }, ssr: 96, probeSize: 512, refractionCopies: 16,
+    grass: { density: 1.5, radius: 1.5, capture: 2048, capacity: 800000 }, maxDecals: 1024, decalsPerCluster: 48 },
 };
 
 export class Renderer {

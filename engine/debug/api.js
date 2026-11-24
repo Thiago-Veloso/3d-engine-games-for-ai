@@ -29,7 +29,7 @@ export function installDebugApi(e) {
         lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
         grass: (r.grassFields || []).map((f) => ({ id: f.id, enabled: f.enabled, ...f.stats })),
         decals: { ...r.decalStats, active: !!r.decalsOn?.(), supported: !!r.frameExt }, impostors: r.impostorStats?.() || null,
-        resolution: { render: [r.w, r.h], pixels: r.w * r.h, output: [r.ow, r.oh], display: r.display, scale: r.resScale, upscale: r.upscaleMode, dynamic: r.dynScale || null, setting: r.features.resolution || { mode: 'quality', pixelDensity: r.q.pixelDensity } } };
+        resolution: { render: [r.w, r.h], pixels: r.w * r.h, output: [r.ow, r.oh], display: r.display, scale: r.resScale, upscale: r.upscaleMode, dynamic: r.dynScale || null, setting: r.features.resolution || { mode: 'quality', pixelDensity: Number.isFinite(r.q.pixelDensity) ? r.q.pixelDensity : 'display' } } };
     },
     memory() {
       const r = e.renderer, mb = (b) => +(b / 1048576).toFixed(2), heap = performance.memory?.usedJSHeapSize;
