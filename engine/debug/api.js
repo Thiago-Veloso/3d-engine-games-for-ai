@@ -225,21 +225,28 @@ export function installDebugApi(e) {
      * time, e.g. ['KeyW']. yaw/pitch in degrees (optional). Returns the player state, plus a trace every `every` seconds.
      */
     simulate({ seconds = 1, keys = [], yaw, pitch, dt = 1 / 60, every = 0 } = {}) {
-      const held = new Set(keys), input = { down: (k) => held.has(k), consumeMouse: () => [0, 0] };
+      const input = e.input, held = [...keys].filter((k) => !input.keys.has(k));
+      for (const k of held) input.inject.key(k, true);
+      const mouse = input.consumeMouse(); // mouse moved by the page meanwhile does not turn the simulated walk
       if (yaw !== undefined) e.camera.yaw = yaw * DEG;
       if (pitch !== undefined) e.camera.pitch = pitch * DEG;
       const trace = [], n = Math.round(seconds / dt);
       let nextSample = 0;
-      for (let i = 0; i <= n; i++) {
-        const t = i * dt;
-        if (every && t >= nextSample - 1e-9) { const s = api.player(); trace.push({ t: +t.toFixed(2), x: s.position[0], z: s.position[2], feet: s.feet, on: s.on }); nextSample += every; }
-        if (i === n) break;
-        e.world.update(dt, e.renderer.time);
-        e.player.update(dt, input);
-        e.audio?.update(dt);
-      }
+      try {
+        for (let i = 0; i <= n; i++) {
+          const t = i * dt;
+          if (every && t >= nextSample - 1e-9) { const s = api.player(); trace.push({ t: +t.toFixed(2), x: s.position[0], z: s.position[2], feet: s.feet, on: s.on }); nextSample += every; }
+          if (i === n) break;
+          input.update(dt);
+          e.world.update(dt, e.renderer.time);
+          e.player.update(dt, input);
+          e.audio?.update(dt);
+        }
+      } finally { for (const k of held) input.inject.key(k, false); input.update(0); void mouse; }
       return { ...api.player(), ...(every ? { trace } : {}) };
     },
+    /** Input state: last device, context stack, every context's actions (value, vector, down, device, bindings), pads, touches, held keys. */
+    input() { return e.input.summary(); },
     /** Audio state: { available, unlocked, state, volume, muted, outputDb, voices, samples, events (recent plays), recipes }. */
     audio() { return e.audio ? e.audio.info() : null; },
     /** Starts audio as a click would (headless Chrome may refuse without a real gesture and log a warning). */

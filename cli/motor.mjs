@@ -52,7 +52,7 @@ const HELP = `motor <command> [options]
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
-  play --game <g> --script f.json|f.js     Scripted playtest: hold/tap keys, look, click, wait, run JS, assert, until, shot
+  play --game <g> --script f.json|f.js     Scripted playtest: hold/tap keys, look, click, wheel, press actions, pad, touch, wait, run JS, assert, until, shot
        [--out dir] [--q low] [--stop-on-error]
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
   task new --game <g> "<title>"            Create a task folder from the template

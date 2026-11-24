@@ -5,7 +5,7 @@ The engine gives general tools; each game writes its own rules, controls, interf
 ## The pieces you build with
 
 - **Systems:** `scene.system((world, dt, time) => { ... }, order)` runs every frame. Components are plain objects: `world.create({ transform: { position, rotation, scale }, model: { asset, static: false }, health: { value: 100 } })`; `world.query('transform', 'health')` yields `[id, transform, health]`; `world.get(id, name)`, `world.add`, `world.remove`, `world.destroy`.
-- **Input:** `scene.engine.input.down('KeyE')`, `input.consumeMouse()`, any `addEventListener('keydown', ...)`; `scene.engine.wheel.take()` and `scene.engine.pointer` (buttons, x, y, drag `take()`) for mouse-driven games; `scene.pick.ray/ground/collider(clientX, clientY)` for screen picking.
+- **Input:** the game's own actions bound to keys, mouse, gamepad and touch, in contexts (play, menu, driving), rebindable and saved by the game, with prompts for the device in use: `scene.input` (input.md). Raw devices stay open (`input.down('KeyE')`, `input.mouse`, `input.pads`, `input.touches`, `consumeMouse()`, any `addEventListener`); `scene.engine.wheel.take()` and `scene.engine.pointer` for mouse-driven games; `scene.pick.ray/ground/collider(clientX, clientY)` for screen picking.
 - **Camera and character:** the built-in first-person walker and fly camera, or your own controller object (scene.md, Cameras and controllers).
 - **Motion:** `scene.animate` for tweens and keyframes (animation.md); systems for everything procedural.
 - **Queries on the world:** `scene.physics.raycast`, `castShape`, `overlap` (everything solid: colliders, terrain, bodies, characters; layers and masks), triggers with `onEnter` / `onExit`, `scene.engine.colliders` (the box and cylinder records of placed assets in an XZ grid: `near(x, z, radius)`, `alongRay`), `scene.engine.player.floorAt(x, z)`, `scene.engine.heightAt(x, z)`, `scene.pick.*`. Physics: physics.md.
@@ -14,14 +14,14 @@ The engine gives general tools; each game writes its own rules, controls, interf
 - **Interface:** plain DOM over the canvas (`document.body.append(el)`), styled however the game wants. Images and fonts go in `games/<g>/media/`. The engine's own debug overlay is separate (`scene.debugHud(false)` hides it; `scene.debugKeys(false)` turns off the dev keys).
 - **Saving:** whatever fits the game (`localStorage`, IndexedDB), written by the game.
 
-Example: a door the player opens with E, written by the game (not an engine feature).
+Example: a door the player opens with the game's `interact` action (defined once in the game's controls module, bound to E and a gamepad button), written by the game (not an engine feature).
 
 ```js
 // games/<g>/systems/doors.js
 export function addDoor(scene, { entity, collider, pivotYaw = 0, openYaw = 95, reach = 2.2 }) {
   const door = { open: false, busy: false };
-  addEventListener('keydown', async (e) => {
-    if (e.code !== 'KeyE' || door.busy) return;
+  scene.input.onAction('interact', async () => {   // input.actions({ interact: { bindings: ['KeyE', 'pad.west'] } }) in the controls module
+    if (door.busy) return;
     const p = scene.world.get(entity, 'transform').position, c = scene.engine.camera.position;
     if (Math.hypot(p[0] - c[0], p[2] - c[2]) > reach) return;
     door.busy = true; door.open = !door.open; collider.enabled = !door.open;

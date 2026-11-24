@@ -137,6 +137,7 @@ export class Engine {
 
   /** Simulates and renders one frame. */
   frame(dt) {
+    this.input.update(dt); // devices polled and actions evaluated once, before the game's systems and the controller
     this.world.update(dt, this.renderer.time);
     if (this.controller) {
       if (this.player.ctrl) this.player.ctrl.enabled = false; // the built-in walker's capsule leaves the world
@@ -320,6 +321,12 @@ export class SceneAPI {
    * controllers, raycast / castShape / overlap queries, layers, triggers, gravity, rate.
    */
   get physics() { return this.engine.physics; }
+  /**
+   * Input (docs/input.md): the game's actions and bindings in contexts (actions, context, push, pop), their state
+   * (pressed, held, value, vector, action), rebinding (bind, listen, saveBindings, loadBindings), prompts for the last
+   * used device, gamepads, touch and gestures, rumble, and the raw devices.
+   */
+  get input() { return this.engine.input; }
   /** The audio system (engine/audio/audio.js): volume, muted, play(name, opts), define(name, recipe), preload(name). */
   get audio() { return this.engine.audio; }
   /**

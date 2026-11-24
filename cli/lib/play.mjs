@@ -15,7 +15,24 @@ export const RUNNER = String.raw`async (steps, opts) => {
       if (s.do === 'wait') step(s.seconds ?? 1);
       else if (s.do === 'hold') { const codes = [].concat(s.code); codes.forEach((c) => { e.input.keys.add(c); key('keydown', c); }); step(s.seconds ?? 1); codes.forEach((c) => { e.input.keys.delete(c); key('keyup', c); }); }
       else if (s.do === 'tap') { [].concat(s.code).forEach((c) => { e.input.keys.add(c); key('keydown', c); step(s.seconds ?? 0.05); e.input.keys.delete(c); key('keyup', c); }); }
-      else if (s.do === 'look') { e.input.dx += s.dx || 0; e.input.dy += s.dy || 0; step(dt); }
+      else if (s.do === 'look') { e.input.inject.mouse({ dx: s.dx || 0, dy: s.dy || 0 }); step(dt); }
+      else if (s.do === 'press') { // the game's action held (value: 1, an axis value or [x, y]) for seconds, then released
+        [].concat(s.action).forEach((a) => e.input.inject.action(a, s.value ?? 1)); step(s.seconds ?? 0.1);
+        [].concat(s.action).forEach((a) => e.input.inject.action(a, null)); step(dt);
+      }
+      else if (s.do === 'pad') { // a virtual gamepad: buttons and axes (+y up) held for seconds, then back at rest
+        const i = s.index ?? 0; e.input.inject.pad(i, { buttons: s.buttons, axes: s.axes, type: s.type, id: s.id }); step(s.seconds ?? 0.1);
+        if (s.release !== false) { e.input.inject.pad(i, { type: s.type, id: s.id }); step(dt); }
+      }
+      else if (s.do === 'wheel') { e.input.inject.mouse({ wheel: s.y ?? 1, wheelX: s.x ?? 0 }); step(dt); }
+      else if (s.do === 'touch') { // fingers along paths of canvas points (0..1) over seconds: taps, swipes, pinches, drags
+        const r = e.canvas.getBoundingClientRect(), px = (q) => [r.left + q[0] * r.width, r.top + q[1] * r.height];
+        const fingers = s.fingers || [s.path || [[s.x ?? 0.5, s.y ?? 0.5]]], n = Math.max(1, Math.round((s.seconds ?? 0.1) / dt));
+        const at = (path, k) => { if (path.length === 1) return px(path[0]); const u = k / n * (path.length - 1), i = Math.min(path.length - 2, Math.floor(u)), f = u - i; return px([path[i][0] + (path[i + 1][0] - path[i][0]) * f, path[i][1] + (path[i + 1][1] - path[i][1]) * f]); };
+        fingers.forEach((p, j) => e.input.inject.touch(100 + j, ...at(p, 0), 'start'));
+        for (let k = 1; k <= n; k++) { fingers.forEach((p, j) => e.input.inject.touch(100 + j, ...at(p, k), 'move')); step(dt); }
+        fingers.forEach((p, j) => e.input.inject.touch(100 + j, ...at(p, n), 'end')); step(dt);
+      }
       else if (s.do === 'click') {
         const r = e.canvas.getBoundingClientRect(), x = r.left + (s.x ?? 0.5) * r.width, y = r.top + (s.y ?? 0.5) * r.height, b = s.button ?? 0;
         for (const t of ['mousedown', 'mouseup', 'click']) e.canvas.dispatchEvent(new MouseEvent(t, { clientX: x, clientY: y, button: b, buttons: t === 'mousedown' ? 1 << b : 0, bubbles: true }));
