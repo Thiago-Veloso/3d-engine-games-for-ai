@@ -1,4 +1,4 @@
-export const FRAME_FLOATS = 424;
+export const FRAME_FLOATS = 428;
 export const MAX_VOLUMES = 16;
 
 export const FRAME = `
@@ -38,6 +38,7 @@ struct Frame {
   dirs: array<DirLight, 3>,
   dirCascade: array<mat4x4f, 8>,
   fogColor: vec4f,
+  shadowSoft: vec4f,
 };
 struct DirLight { dir: vec4f, color: vec4f, disk: vec4f, shadow: vec4f };
 struct Light { posRange: vec4f, colorInt: vec4f, dirCos: vec4f, params: vec4f };
@@ -119,17 +120,67 @@ fn contactShadow(wpos: vec3f, n: vec3f, L: vec3f) -> f32 {
   for (var i = 0; i < steps; i++) {
     let t = (f32(i) + noise) / f32(steps);
     let p = start + L * len * t * t;
-    let c = frame.viewProjNJ * vec4f(p, 1.0);
+    let c = frame.viewProj * vec4f(p, 1.0);
     if (c.w <= 0.0) { break; }
     let uv = vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
     if (any(uv <= vec2f(0.0)) || any(uv >= vec2f(1.0))) { break; }
-    let sd = textureLoad(linDepth, vec2i(uv * frame.res.xy), 0).r;
+    let q = vec2i(uv * frame.res.xy);
+    if (all(q == vec2i(px))) { continue; }
+    let sd = textureLoad(linDepth, q, 0).r;
     let pd = viewDepth(p);
     let gap = pd - sd;
     let bias = 0.002 + pd * 0.002;
-    if (gap > bias && gap < frame.prev.w + pd * 0.004) { occ = max(occ, 1.0 - t * t); }
+    let pixel = pd * 2.0 / (frame.proj.y * frame.res.y);
+    let reach = min(frame.prev.w + pixel * 2.0, bias + len * t * t);
+    if (gap > bias && gap < reach) { occ = max(occ, (1.0 - t * t) * (1.0 - smoothstep(0.5, 1.0, (gap - bias) / max(reach - bias, 1e-5)))); }
   }
   return 1.0 - occ;
+}
+
+fn shadowNoise() -> f32 {
+  let k = select(0.0, f32(u32(frame.features.w) % 16u), any(frame.proj.zw != vec2f(0.0)));
+  return fract(52.9829189 * fract(dot(floor(fragXY) + k * 5.588238, vec2f(0.06711056, 0.00583715))));
+}
+const GOLDEN = mat2x2f(-0.73736888, 0.67549029, -0.67549029, -0.73736888);
+fn cascadeShadow(wpos: vec3f, n: vec3f, c: i32, layer: i32, m: mat4x4f, L: vec3f, rot: f32) -> f32 {
+  let texel = frame.shadow.x;
+  let tw = frame.cascadeTexel[c];
+  let width = tw / texel;
+  let range = width + frame.counts.w;
+  let NoL = clamp(abs(dot(n, L)), 0.0, 1.0);
+  let p = m * vec4f(wpos + n * tw * (frame.shadow.z + 1.5 * (1.0 - NoL)), 1.0);
+  let uv = vec2f(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+  let z = p.z - frame.shadow.y * tw / range;
+  let S = frame.shadowSoft;
+  let taps = max(S.x, 1.0);
+  let a = (m * vec4f(n, 0.0)).xyz;
+  let az = select(-1.0, 1.0, a.z >= 0.0) * max(abs(a.z), 1e-6);
+  let k = 0.25 * width * width / (range * range);
+  let g = clamp(-k * vec2f(a.x, a.y) / az * vec2f(2.0, -2.0), vec2f(-0.05), vec2f(0.05));
+  var radius = S.w * texel;
+  if (S.y > 0.5 && S.z > 0.0) {
+    let search = clamp(S.z * 3.0 / width, radius, texel * 16.0);
+    let size = 1.0 / texel;
+    var sum = 0.0; var found = 0.0;
+    var dir = vec2f(cos(rot + 1.3), sin(rot + 1.3));
+    for (var i = 0.0; i < S.y; i += 1.0) {
+      let o = dir * sqrt((i + 0.5) / S.y) * search;
+      dir = GOLDEN * dir;
+      let d = textureLoad(shadowMap, vec2i(clamp(uv + o, vec2f(0.0), vec2f(1.0 - texel)) * size), layer, 0);
+      if (d < z + min(dot(g, o), 0.0)) { sum += d; found += 1.0; }
+    }
+    if (found < 0.5) { return 1.0; }
+    let pen = (z - sum / found) * range * S.z / width;
+    radius = clamp(pen, radius, texel * 24.0);
+  }
+  var lit = 0.0;
+  var dir = vec2f(cos(rot), sin(rot));
+  for (var i = 0.0; i < taps; i += 1.0) {
+    let o = dir * sqrt((i + 0.5) / taps) * radius;
+    dir = GOLDEN * dir;
+    lit += textureSampleCompareLevel(shadowMap, shadowSampler, uv + o, layer, z + min(dot(g, o), 0.0));
+  }
+  return lit / taps;
 }
 
 fn sampleCascades(wpos: vec3f, n: vec3f, slot: i32, L: vec3f) -> f32 {
@@ -139,20 +190,19 @@ fn sampleCascades(wpos: vec3f, n: vec3f, slot: i32, L: vec3f) -> f32 {
   var c = 0;
   for (var i = 0; i < 4; i++) { if (i < count && depth > frame.splits[i]) { c = i + 1; } }
   if (c >= count) { return 1.0; }
-  let texel = frame.shadow.x;
+  let rot = shadowNoise() * 6.2831853;
+  let base = select(0, (slot + 1) * count, slot >= 0);
   var m = frame.cascade[c];
-  var layer = c;
-  if (slot >= 0) { m = frame.dirCascade[slot * 4 + c]; layer = (slot + 1) * count + c; }
-  let tw = frame.cascadeTexel[c];
-  let NoL = clamp(abs(dot(n, L)), 0.0, 1.0);
-  let p = m * vec4f(wpos + n * tw * (frame.shadow.z + 1.5 * (1.0 - NoL)), 1.0);
-  let uv = vec2f(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-  let z = p.z - frame.shadow.y * tw / (tw / frame.shadow.x + frame.counts.w);
-  var sum = 0.0;
-  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    sum += textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2f(f32(x), f32(y)) * texel * 1.2, layer, z);
-  } }
-  var s = sum / 9.0;
+  if (slot >= 0) { m = frame.dirCascade[slot * 4 + c]; }
+  var s = cascadeShadow(wpos, n, c, base + c, m, L, rot);
+  let far = frame.splits[c];
+  let near = select(0.0, frame.splits[max(c - 1, 0)], c > 0);
+  let blend = smoothstep(far - (far - near) * 0.12, far, depth);
+  if (blend > 0.0 && c + 1 < count) {
+    var m2 = frame.cascade[c + 1];
+    if (slot >= 0) { m2 = frame.dirCascade[slot * 4 + c + 1]; }
+    s = mix(s, cascadeShadow(wpos, n, c + 1, base + c + 1, m2, L, rot), blend);
+  }
   let last = frame.splits[count - 1];
   s = mix(s, 1.0, smoothstep(last * 0.85, last, depth) * select(0.0, 1.0, c == count - 1));
   return s;
@@ -307,7 +357,9 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let a = max(s.rough * s.rough, 0.002);
   let F0 = mix(vec3f(0.08 * s.specular), s.albedo, s.metal);
   let diffuseCol = s.albedo * (1.0 - s.metal);
-  let shadow = mix(sampleShadow(wpos, geoN) * contactShadow(wpos, geoN, frame.sunDir.xyz), 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow);
+  var sunShadow = sampleShadow(wpos, geoN);
+  if (sunShadow > 0.5) { sunShadow *= mix(1.0, contactShadow(wpos, geoN, frame.sunDir.xyz), smoothstep(0.5, 1.0, sunShadow)); }
+  let shadow = mix(sunShadow, 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow);
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
   let sunSide = smoothstep(-0.2, 0.2, dot(Fv, L));

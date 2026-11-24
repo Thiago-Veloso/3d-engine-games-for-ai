@@ -70,7 +70,8 @@ function liveHud(e) {
     if (window.viewerError) { el.textContent = 'error: ' + String(window.viewerError).split('\n')[0]; el.style.color = '#ff8080'; return; }
     const c = e.camera, d = assetRef ? Math.hypot(c.position[0] - center[0], c.position[1] - center[1], c.position[2] - center[2]) : 0;
     let lod = ''; try { lod = assetRef ? lodTag() : ''; } catch {}
-    el.textContent = hud.status || [assetRef ? `${d.toFixed(2)} m` : '', lod, (c.zoom || 1) > 1 ? '' : `hold Z: zoom ${zoomBy}x, same LOD`].filter(Boolean).join('  |  ');
+    const mode = e.renderer.debug || 'lit', tris = e.renderer.stats.triangles;
+    el.textContent = hud.status || [assetRef ? `${d.toFixed(2)} m` : '', lod, `view ${mode}  ${(tris / 1e3).toFixed(1)}k tris`, (c.zoom || 1) > 1 ? '' : `hold Z: zoom ${zoomBy}x, same LOD`, 'V: view mode'].filter(Boolean).join('  |  ');
   }, 200);
 }
 

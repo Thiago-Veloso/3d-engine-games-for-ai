@@ -46,7 +46,8 @@ export function installDebugApi(e) {
       const t0 = performance.now();
       const settle = async () => {
         const streaming = () => e.streams?.some((s) => s.enabled && !s.settled) || e.world?.renderDirty?.size > 0;
-        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.renderer?.impostorQueue?.length || e.renderer?.impostorBaking || e.assets?.loading > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if ((streaming() || e.renderer?.impostorQueue?.length) && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
+        if (e.renderer?.debug?.startsWith('wire') && e.ready && !e.failed) e.render();
+        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.renderer?.impostorQueue?.length || e.renderer?.impostorBaking || e.assets?.loading > 0 || e.renderer?.wirePending > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if ((streaming() || e.renderer?.impostorQueue?.length) && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
         if (!e.failed) await e.assets.ready();
       };
       for (let round = 0; round < 3; round++) {

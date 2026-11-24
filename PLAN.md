@@ -82,7 +82,7 @@ Status: [ ] todo, [~] doing, [x] done.
 ### 4.1e Left open after 4.1d
 - [x] Simplest LOD levels show small wrong-texture patches on leg ends. (relaxed levels chose each triangle's uv chart by the charts its corners touched and charts were split by `uv2` only: a face whose corners sat on a collapsed bevel took the bevel's chart and stretched it, or the atlas's neighbours, over the whole face; now charts are continuous in every uv set, each triangle takes the chart under most of its area, outside corners continue from the chart's nearest point: chair at 778 tris 12% to 1% of area on wrong texels, 428: 13% to 1.6%, 274: 15% to 3.6%; `out/lab/chair/4.1e/legend-*.png`)
 - [x] Inspection zoom does not adjust texture mip selection. (`frame.misc.w` = log2(zoom) on the main pass; `viewMipBias()`/`viewMipScale()` bias every material sample: textureSample becomes textureSampleBias, gradients are scaled; `out/lab/chair/4.1e/zoom-*.png`)
-- [ ] Contact shadows leave a small dark fringe at a foot.
+- [x] Contact shadows leave a small dark fringe at a foot. (rays passing just behind the foot were counted as blocked within a 6 cm thickness, the pixel's own depth was tested at antialiased silhouettes, and the march projected without the TAA jitter the depth was drawn with: own pixel skipped, jittered projection, an occluder counts only within the distance the ray has travelled and within 2 cm plus two pixels; `out/lab/chair/4.1e/contact-*.png`. Found: the same view rendered twice can show different sun shadows (cascade refresh timing), see 4.1e item 4)
 
 ### 4.1f Shadow quality (the person: better shadows are important)
 - [~] Soft, clean sun shadows: quality filtering (rotated disk, TAA-friendly), contact-hardening penumbra (PCSS) from a light size the game sets, texel density near the camera, no shimmer; quality levels with measured cost.
@@ -90,6 +90,9 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] Local light shadows at the same quality (spot and point: filtering, penumbra, contact).
 - [ ] Shadows from translucent and colored surfaces (glass, leaves letting light through), and soft shadows from area lights.
 - [ ] Ray-traced shadows as the top tier (4.8), with this raster path as the fallback.
+
+- [x] Sun shadows soft and clean (asked after the three): contact-hardening PCSS on Vogel disks with per-pixel (TAA: per-frame) rotation and per-tap receiver-plane bias, `rendering.shadows { samples, blockers, softness, minRadius, split, distance }` with quality defaults, cascades 97% log (first about 2.5 mm a texel at medium), blended at their ends, cached cascades redrawn when the view leaves a 10% margin (the same view rendered twice showed different shadows), contact shadows only where the shadow map is lit (no hard dotted edge in a penumbra); `shadowFilter` in `profile`: 0.4 ms medium, 0.6 ms high (sandbox); `out/lab/chair/4.1e/shadows-*.png`.
+- [x] View modes on a key (V): lit, wire, wire by LOD, wireframe. (`debugKeys.view`, also in `view.html`; `?debug=wire|wirelod|wireframe`, `shot`/`view --debug`; the HUD shows mode, triangles and the LOD of the largest asset in view; wire edges brighten what is under them, no bloom; screenshots wait for edge buffers; `out/lab/chair/4.1e/view-modes.png`)
 
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).

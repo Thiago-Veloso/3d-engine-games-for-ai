@@ -165,7 +165,7 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
 `;
 
 const meshBody = (o) => o.pre ? preBody(o, false) : `
-@vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug === 'wire' ? 'o.clip.z *= 1.0005; /* reversed Z: slightly nearer than the surface */' : ''} return o; }
+@vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug?.startsWith('wire') && o.debug !== 'wirefill' ? 'o.clip.z *= 1.0005;' : ''} return o; }
 
 struct Tri { albedo: vec4f, normal: vec3f, orm: vec3f, h: f32 };
 fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
@@ -302,7 +302,7 @@ const BLEND_WGSL = (o) => `
   return vec4f(select(applyFog(col, in.wpos), fogged, a > 1e-3), a);`;
 const uv2 = (o) => has(o, 'uv2') ? 'in.uv2' : 'vec2f(0.0)';
 
-const debugFirst = (o) => o.debug === 'wire' ? 'return vec4f(0.1, 1.4, 2.0, 1.0);' : o.debug === 'overdraw' ? 'return vec4f(0.05, 0.03, 0.012, 1.0);' : '';
+const debugFirst = (o) => o.debug === 'wire' ? 'return vec4f(0.45, 1.0, 1.4, 0.6);' : o.debug?.startsWith('wirelod') ? `return vec4f(${LOD_COLORS[Math.min(8, +o.debug.slice(7) || 0)]} * 1.5, 0.6);` : o.debug === 'wireframe' ? 'return vec4f(0.1, 1.4, 2.0, 1.0);' : o.debug === 'wirefill' ? 'return vec4f(0.012, 0.014, 0.018, 1.0);' : o.debug === 'overdraw' ? 'return vec4f(0.05, 0.03, 0.012, 1.0);' : '';
 const LOD_COLORS = ['vec3f(0.3, 0.85, 0.35)', 'vec3f(0.95, 0.85, 0.2)', 'vec3f(0.95, 0.5, 0.15)', 'vec3f(0.9, 0.2, 0.2)',
   'vec3f(0.85, 0.25, 0.75)', 'vec3f(0.5, 0.3, 0.9)', 'vec3f(0.2, 0.45, 0.95)', 'vec3f(0.2, 0.8, 0.9)', 'vec3f(0.95, 0.95, 0.95)'];
 const debugSurface = (o, N, uv) => {
@@ -367,7 +367,7 @@ fn cascadeTint(wpos: vec3f) -> vec3f {
 `;
 
 const terrainBody = (o) => o.pre ? preBody(o, true) : `
-@vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug === 'wire' ? 'o.clip.z *= 1.0005; /* reversed Z: slightly nearer than the surface */' : ''} return o; }
+@vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug?.startsWith('wire') && o.debug !== 'wirefill' ? 'o.clip.z *= 1.0005;' : ''} return o; }
 
 fn layerPlanar(uv: vec2f, l: i32, dx0: vec2f, dy0: vec2f, macroMix: f32, macroUv: vec2f) -> mat3x4f {
   let dx = dx0 * viewMipScale(); let dy = dy0 * viewMipScale();

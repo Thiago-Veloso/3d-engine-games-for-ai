@@ -4,7 +4,7 @@ export const post = {
   postPasses(enc, env, input = this.resolvedView) {
     const raw = this.debugRaw();
     if (this.debugScreen() && this.screenDebug(enc, this.gpu.context.getCurrentTexture().createView())) return;
-    const bloomOn = !this.skip.has('bloom') && !raw;
+    const bloomOn = !this.skip.has('bloom') && !raw && !this.debug?.startsWith('wire');
     if (bloomOn) this.drawBloom(enc, env, input);
     this.gpu.write(this.toneBuf, new Float32Array([
       env.exposure ?? 1.2, bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0, env.saturation ?? 1,
