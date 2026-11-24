@@ -24,19 +24,22 @@ export const pipelines = {
     }
     return this.pipelines.get(key);
   },
+  // alpha: false (opaque), true (alpha test in one pass, alpha-to-coverage with MSAA), 'depth' (the alpha prepass: coverage
+  // into depth only) or 'equal' (the alpha color pass: shades with depth-equal, no discard, no alpha-to-coverage).
   meshPipeline(kind, doubleSided, alpha, samples, mirrored, mat, layout = '', debug = '') {
     const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}|${layout}|${debug}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha, layout, debug });
+    const pre = alpha === 'depth' || alpha === 'equal';
+    const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha: pre ? 'prepass' : alpha, layout, debug });
     // debug views: overdraw adds every rasterized fragment (no depth test), wire draws edge lines over the shaded scene
     const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, over = debug === 'overdraw', wire = debug === 'wire';
     const p = this.device.createRenderPipeline({
       label: key, layout: this.mainPL,
       vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(layout ? layout.split(',') : []) },
-      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : undefined }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
+      fragment: { module: mod, entryPoint: alpha === 'depth' ? 'fsDepth' : 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : undefined, writeMask: alpha === 'depth' ? 0 : GPUColorWrite.ALL }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
       primitive: wire ? { topology: 'line-list' } : { topology: 'triangle-list', cullMode: doubleSided || over ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire, depthCompare: over ? 'always' : wire ? 'greater-equal' : 'greater' },
-      multisample: { count: samples, alphaToCoverageEnabled: alpha && samples > 1 && !over && !wire },
+      depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire && alpha !== 'equal', depthCompare: over ? 'always' : wire ? 'greater-equal' : alpha === 'equal' ? 'equal' : 'greater' },
+      multisample: { count: samples, alphaToCoverageEnabled: alpha === true && samples > 1 && !over && !wire },
     });
     this.pipelines.set(key, p); return p;
   },
@@ -121,7 +124,8 @@ export const pipelines = {
   prewarm(materials) {
     const S = this.q.msaa;
     for (const m of materials) for (const layout of m.layouts?.size ? m.layouts : ['']) {
-      this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, layout);
+      if (m.alpha && this.alphaPrepass) { this.meshPipeline(m.kind, m.doubleSided, 'depth', S, false, m, layout); this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, layout); }
+      else this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, layout);
       if (this.q.reflection > 0) this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, layout);
       if (m.spec.castShadow !== false) this.shadowPipeline(m.alpha, m, layout);
     }

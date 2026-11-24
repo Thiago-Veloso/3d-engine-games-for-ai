@@ -92,7 +92,17 @@ export const passes = {
       depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
     main.setBindGroup(0, this.frameBindGroups.main);
     const shade = dbg === 'lod' ? (mesh) => 'lod' + (mesh.lodLevel || 0) : dbg === 'wire' ? () => '' : () => dbg;
-    this.drawList(main, this.visible.main, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main');
+    if (this.alphaPrepass && !dbg) {
+      // opaque first; then alpha-tested surfaces twice: their coverage into depth (cheap, the only shader with a cutout),
+      // then shaded with depth-equal, once per visible pixel and with no discard (keeps Apple GPUs' hidden-surface removal)
+      const opaque = [], cut = [];
+      for (const it of this.visible.main) (it.material.alpha ? cut : opaque).push(it);
+      this.drawList(main, opaque, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, false, S, false, m, mesh.layout), stats, 'main');
+      if (cut.length) {
+        this.drawList(main, cut, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'depth', S, false, m, mesh.layout), stats, 'main', true);
+        this.drawList(main, cut, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, mesh.layout), stats, 'main');
+      }
+    } else this.drawList(main, this.visible.main, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main');
     if (dbg === 'wire') this.drawWire(main, this.visible.main, S);
     if (!raw) {
       if (f.water && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
@@ -135,12 +145,14 @@ export const passes = {
   },
 
   /** Encodes a visible list: consecutive items with the same pipeline, material and mesh that are contiguous in the instance buffer become one draw. */
-  drawList(pass, list, pipelineFor, stats, passName) {
+  // prepass: a second encoding of the same items (alpha depth prepass) counts its draws but not triangles or instances again
+  drawList(pass, list, pipelineFor, stats, passName, prepass = false) {
     let lastPipe = null, lastMat = null, lastMesh = null, pend = null;
     const flush = () => {
       if (!pend) return;
       pass.drawIndexed(pend.mesh.indexCount, pend.count, 0, 0, pend.first);
-      stats.draws++; stats.triangles += pend.mesh.triangles * pend.count; stats.instances += pend.count;
+      stats.draws++;
+      if (!prepass) { stats.triangles += pend.mesh.triangles * pend.count; stats.instances += pend.count; }
       pend = null;
     };
     for (const it of list) {
@@ -154,7 +166,7 @@ export const passes = {
         if (mesh !== lastMesh) { pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(mesh.ib, 'uint32'); lastMesh = mesh; }
         pend = { pipe, mat: m, mesh, first: it.first, count: it.count };
       }
-      if (stats.byMaterial) {
+      if (stats.byMaterial && !prepass) {
         const key = passName + ':' + (m.spec.name || 'material#' + m.id);
         const e = stats.byMaterial[key] || (stats.byMaterial[key] = { pass: passName, material: m.spec.name || 'material#' + m.id, draws: 0, triangles: 0, instances: 0, alpha: m.alpha });
         e.draws++; e.triangles += it.group.mesh.triangles * it.count; e.instances += it.count;

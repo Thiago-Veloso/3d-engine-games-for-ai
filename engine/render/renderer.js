@@ -52,6 +52,9 @@ export class Renderer {
     this.size = [0, 0];
     this.visible = { main: [], reflection: null, shadows: [] };
     this.debug = ''; // debug view (setDebugView)
+    // alpha-tested materials in the main pass: a depth prepass of their coverage, then shading with depth-equal (no
+    // discard, no alpha-to-coverage in the shaded pass; passes.js mainPass). false: one pass with alpha-to-coverage.
+    this.alphaPrepass = true;
   }
 
   /** Debug view: '' (off), 'normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades' (shaders/mesh.js). Returns the active one. */

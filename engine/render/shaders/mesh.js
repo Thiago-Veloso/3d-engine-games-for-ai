@@ -12,7 +12,7 @@ struct VIn {
   @builtin(instance_index) ii: u32,
 };
 struct VOut {
-  @builtin(position) clip: vec4f,
+  @builtin(position) ${o.alpha === 'prepass' ? '@invariant ' : ''}clip: vec4f,
   @location(0) wpos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
   @location(4) lpos: vec3f, @location(5) lnrm: vec3f,${has(o, 'tangent') ? ' @location(6) tan: vec4f,' : ''}${has(o, 'uv2') ? ' @location(7) uv2: vec2f,' : ''}
 };
@@ -84,8 +84,11 @@ const clipTest = (on) => on ? `fn clipTest(wpos: vec3f) {
   if (dot(frame.clip.xyz, frame.clip.xyz) > 0.0 && dot(frame.clip.xyz, wpos) + frame.clip.w < 0.0) { discard; }
 }
 ` : 'fn clipTest(wpos: vec3f) {}\n';
-// Alpha test (alpha-to-coverage with MSAA): only in the variant of materials with alphaTest > 0.
-const alphaTest = (on) => on ? `
+// Alpha test (alpha-to-coverage with MSAA): only in the variant of materials with alphaTest > 0 drawn in one pass
+// (reflection, debug views). The 'prepass' variant has no test in `fs`: its depth pass (`fsDepth`) writes the cutout's
+// coverage and `fs` shades with depth-equal, so the expensive shader has no `discard` and runs once per pixel.
+const alphaTest = (on) => on === 'prepass' ? `
+  let alpha = 1.0;` : on ? `
   let cutoff = mat.color.a;
   var alpha = albedo.a;
   if (MSAA) {
@@ -154,6 +157,33 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});
   let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : ''};
   return vec4f(col, alpha);
+}
+${o.alpha === 'prepass' ? DEPTH_PREPASS : ''}`;
+// Depth prepass of alpha-tested materials (variant 'prepass'): only the cutout's coverage, no shading and no `discard`.
+// With MSAA it writes the same sharp coverage that alpha-to-coverage gives (antialiased cutout edges); the color pass then
+// shades the surviving samples with depth-equal. Same vertex entry point as `fs`, so depths match exactly (@invariant).
+const DEPTH_PREPASS = /* wgsl */ `
+struct DepthOut { @builtin(sample_mask) mask: u32 };
+@fragment fn fsDepth(in: VOut) -> DepthOut {
+  var a = 1.0;
+  if (mat.emissive.w > 0.5) {
+    if (mat.extra.x > 0.5) {
+      let n = normalize(in.lnrm); var w = pow(abs(n), vec3f(4.0)); w /= (w.x + w.y + w.z);
+      let p = in.lpos * mat.pbr.w;
+      a = textureSample(albedoTex, matSampler, p.zy, 0).a * w.x + textureSample(albedoTex, matSampler, p.xz, 0).a * w.y + textureSample(albedoTex, matSampler, p.xy, 0).a * w.z;
+    } else {
+      a = textureSample(albedoTex, matSampler, in.uv * mat.pbr.w, 0).a;
+    }
+  }
+  let cutoff = mat.color.a;
+  var o: DepthOut;
+  if (MSAA) {
+    let cov = clamp((a - cutoff) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0); // sharp alpha-to-coverage
+    o.mask = (1u << u32(cov * 4.0 + 0.5)) - 1u;
+  } else {
+    o.mask = select(0u, 0xffffffffu, a >= cutoff);
+  }
+  return o;
 }
 `;
 const uv2 = (o) => has(o, 'uv2') ? 'in.uv2' : 'vec2f(0.0)';
@@ -281,7 +311,8 @@ fn userSurface(s0: Surface, wpos: vec3f, uv: vec2f, nrm: vec3f, t: f32, uv2: vec
 fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32, uv2: vec2f) -> vec3f { var col = col0; ${h.color || ''}
   return col; }
 `;
-// opts: { clip } compiles the reflection clip plane in, { alpha } the alpha test (both off: no `discard` at all),
+// opts: { clip } compiles the reflection clip plane in, { alpha } the alpha test (both off: no `discard` at all; 'prepass':
+// `fs` without the test plus the `fsDepth` coverage entry point),
 // { attrs } the mesh's optional vertex attributes (layouts.js VERTEX_EXTRA names).
 // { debug } a debug view variant ('normals', 'uv', 'lod0'..'lod3', 'overdraw', 'wire', 'cascades').
 export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : '') + meshBody(o);

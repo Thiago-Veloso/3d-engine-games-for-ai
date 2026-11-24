@@ -88,6 +88,7 @@ export class Engine {
     if (p.get('q') && QUALITY[p.get('q')]) this.renderer.setQuality(p.get('q'));
     if (p.get('time')) this.env.time = Number(p.get('time'));
     if (p.get('timing') === '1') this.renderer.timing = true; // GPU timestamps every frame (off by default: costly in Safari)
+    if (p.get('alphaPrepass') === '0') this.renderer.alphaPrepass = false; // alpha-tested in one pass (A/B comparisons)
     if (p.get('debug')) this.renderer.setDebugView(p.get('debug')); // normals | uv | wire | overdraw | lod | cascades
     if (p.get('fly') === '1') this.player.mode = 'fly';
     const cam = p.get('cam');
