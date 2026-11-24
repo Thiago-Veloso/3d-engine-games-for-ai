@@ -13,7 +13,7 @@ export function installDebugApi(e) {
       const s = e.renderer?.stats || {};
       return {
         game: e.gameName, quality: e.renderer?.qualityName, fps: Math.round(e.fps || 0), frames: e.frames,
-        gpuMs: +(s.gpuMs || 0).toFixed(2), cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances,
+        gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances,
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, camera: api.getCamera(), env: e.env, error: e.error || null,
       };
     },
@@ -38,6 +38,15 @@ export function installDebugApi(e) {
       if (pitch !== undefined) c.pitch = pitch * DEG;
       e.player.mode = mode;
       return api.getCamera();
+    },
+    /** GPU timestamp queries on or off (off by default; the CLI turns them on). Returns whether the browser supports them. */
+    timing(on = true) { e.renderer.timing = !!on; return !!e.renderer.tsQuery; },
+    /** Median and p95 of the real frame interval over `frames` animation frames (works in every browser, even without GPU timers). */
+    async frameTimes(frames = 30) {
+      const ts = []; let last = performance.now();
+      await new Promise((res) => { let k = 0; const f = () => { const t = performance.now(); ts.push(t - last); last = t; if (++k < frames) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+      ts.shift(); ts.sort((a, b) => a - b);
+      return { median: +ts[ts.length >> 1].toFixed(2), p95: +ts[Math.min(ts.length - 1, Math.floor(ts.length * 0.95))].toFixed(2) };
     },
     setEnv(partial) { Object.assign(e.env, partial); return e.env; },
     setQuality(name) { e.renderer.setQuality(name); return name; },

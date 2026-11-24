@@ -1,31 +1,31 @@
 # Tools: run, look, measure
 
-All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rendering commands start their own server and a headless Chrome with WebGPU, so they work without a window. Images go to `out/` unless `--out` is given (inside a task, write to the task's `deliverables/`).
+All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rendering commands start their own server and a headless Chrome with WebGPU, so they work without a window. Add `--browser safari` to any page command (`doctor`, `shot`, `view`, `stats`, `profile`, `play`, `eval`) to run it in Safari through macOS's `safaridriver` instead (a visible Safari window opens; one Safari run at a time). It needs a one-time setup by a person on the Mac: `safaridriver --enable` in Terminal (admin password) and "Allow remote automation" in Safari Settings > Developer; until then the command fails with that instruction and Chrome keeps working. Images go to `out/` unless `--out` is given (inside a task, write to the task's `deliverables/`).
 
 | Command | Use |
 |---|---|
 | `serve --port 8080` | For a human to play: open `http://localhost:8080/?game=<g>`. |
-| `doctor` | Checks that headless Chrome can render with WebGPU. Run it first if anything fails. |
+| `doctor` | Checks that headless Chrome (or `--browser safari`) can render with WebGPU; also says whether GPU timestamps exist there. Run it first if anything fails. |
 | `shot --game <g> [--cam x,y,z] [--look x,y,z] [--time h] [--q low\|medium\|high\|ultra] [--size WxH] [--env '{json}'] [--before '<js>'] [--out f.png]` | Screenshot of the game. `--before` runs JS first (`engine`, `scene` in scope) to set up a state, a UI, an effect. Without `--cam` it uses the player start. Prints performance as JSON. |
 | `view --game <g> --asset <name> [--params '{json}'] [--out f.png]` | Contact sheet of one asset: 4 views in one image, with triangle count and size. |
 | `stats --game <g> [--cam ...] [--seconds 3]` | fps, GPU ms, draws, triangles, instances. |
-| `profile --game <g> [--cam ...] [--q medium] [--out f.json]` | total GPU ms, `cost` = how many ms each feature takes (shadows, reflection, water, foliage, grass, terrain, sky, particles, bloom; each turned off alone and compared with the baseline before and after), `savedByEngine` = ms saved by automatic LOD, terrain occlusion and tiny-object culling, the 12 materials with most triangles per pass, load time, and a budget check (`ok` or what is over). Use it before and after every change. |
+| `profile --game <g> [--cam ...] [--q medium] [--out f.json]` | total GPU ms, `cost` = how many ms each feature takes (shadows, reflection, water, foliage, grass, terrain, sky, particles, bloom; each turned off alone and compared with the baseline before and after), `savedByEngine` = ms saved by automatic LOD, terrain occlusion and tiny-object culling, the 12 materials with most triangles per pass, load time, and a budget check (`ok` or what is over). Use it before and after every change. In a browser without GPU timestamps (Safari, Firefox) `timing` is `frame`: costs are ms of median frame time and `gpuMs` is null (`frameMs` is always reported). |
 | `play --game <g> --script f.json [--out dir]` | Scripted playtest, deterministic and faster than real time (see below). Prints passed/failed checks and saves shots. |
 | `eval --game <g> "<js>"` | Runs JS in the page; `window.engine` is the debug API. Returns JSON. |
 | `task new --game <g> "<title>"` | Creates `games/<g>/tasks/NNN-slug/` from the template. |
 | `context-hook` | Claude Code hook that reports context usage (configured in `.claude/settings.json`). |
 
-URL parameters of `index.html`: `game`, `q`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`, `mute=1`, `bench=1 | <seconds> | diag`.
+URL parameters of `index.html`: `game`, `q`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`, `mute=1`, `bench=1 | <seconds> | diag`, `timing=1` (GPU timestamps every frame: off by default because the readback is costly in Safari; the CLI turns it on, so do `profile` and the benchmark), `capture=1` (keeps console output in `window.__motorLogs`; the CLI uses it for Safari).
 
 In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles fly (Q/E down/up), `[` `]` change the time of day, 1-4 quality, H hides the stats, M mutes. Sound starts with the first click or key press.
 
 ## Benchmark in any browser
 
-Open `http://localhost:8080/?game=<g>&bench=1` (from `motor serve`, not the public mode) in Safari, Firefox, Chrome or Edge. The game flies a fixed path for 12 s, then measures the cost of each feature and shows the result: fps, frame time average/p95/p99, hitches (frames over 33 ms), GPU time when the browser reports it, draws. The result is also saved on the dev machine in `out/bench/<date>-<browser>-<game>-<quality>.json`, so the engine owner can compare browsers. `bench=20` runs 20 s. `bench=diag` changes engine configuration instead of game features (GPU timers off, MSAA off, half resolution, no bloom, empty scene, no shadows, no reflection) and reports the median frame time of each, to find browser-specific costs (saved as `<quality>-diag`).
+Open `http://localhost:8080/?game=<g>&bench=1` (from `motor serve`, not the public mode) in Safari, Firefox, Chrome or Edge. The game flies a fixed path for 12 s, then measures the cost of each feature and shows the result: fps, frame time average/p95/p99, hitches (frames over 33 ms), GPU time when the browser reports it, draws. The result is also saved on the dev machine in `out/bench/<date>-<browser>-<game>-<quality>.json`, so the engine owner can compare browsers. `bench=20` runs 20 s. `bench=diag` changes engine configuration instead of game features (GPU timers on, MSAA off, half resolution, no bloom, empty scene, no shadows, no reflection) and reports the median frame time of each, to find browser-specific costs (saved as `<quality>-diag`).
 
 ## Debug API (`window.engine`)
 
-`ready`, `error`, `info()`, `await idle(frames)`, `getCamera()`, `setCamera({ position, target } | { position, yaw, pitch })`, `setEnv(partial)`, `setQuality(name)`, `pause(bool)`, `screenshot()` (PNG data URL), `await contactSheet(views, opts)`, `list()` (entities), `assets()` (built assets with triangles and build time), `heightAt(x, z)`.
+`ready`, `error`, `info()` (includes `gpuTiming`: whether `gpuMs` is being measured), `timing(on)` (GPU timestamps on/off; returns whether the browser has them), `await frameTimes(frames)` (`{ median, p95 }` of the real frame interval, any browser), `await idle(frames)`, `getCamera()`, `setCamera({ position, target } | { position, yaw, pitch })`, `setEnv(partial)`, `setQuality(name)`, `pause(bool)`, `screenshot()` (PNG data URL), `await contactSheet(views, opts)`, `list()` (entities), `assets()` (built assets with triangles and build time), `heightAt(x, z)`.
 
 Walking (scripted, headless):
 

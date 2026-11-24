@@ -72,13 +72,26 @@ fn perturb(N: vec3f, p: vec3f, uv: vec2f, tn: vec3f) -> vec3f {
   return normalize(T * inv * tn.x + B * inv * tn.y + N * tn.z);
 }
 fn unpackN(c: vec4f, strength: f32) -> vec3f { let n = c.xyz * 2.0 - 1.0; return normalize(vec3f(n.xy * strength, max(n.z, 0.1))); }
-fn clipTest(wpos: vec3f) {
+`;
+// The clip plane exists only in the reflection variant: any `discard` in a shader turns off hidden-surface removal on
+// Apple GPUs, so main and shadow pipelines of opaque materials must not contain one.
+const clipTest = (on) => on ? `fn clipTest(wpos: vec3f) {
   if (dot(frame.clip.xyz, frame.clip.xyz) > 0.0 && dot(frame.clip.xyz, wpos) + frame.clip.w < 0.0) { discard; }
 }
-`;
+` : 'fn clipTest(wpos: vec3f) {}\n';
+// Alpha test (alpha-to-coverage with MSAA): only in the variant of materials with alphaTest > 0.
+const alphaTest = (on) => on ? `
+  let cutoff = mat.color.a;
+  var alpha = albedo.a;
+  if (MSAA) {
+    alpha = (alpha - cutoff) / max(fwidth(alpha), 1e-4) + 0.5; // sharp alpha-to-coverage
+    if (alpha <= 0.0) { discard; }
+  } else if (alpha < cutoff) { discard; }
+  alpha = clamp(alpha, 0.0, 1.0);` : `
+  let alpha = 1.0;`;
 
 /** Standard material fragment shader. */
-const meshBody = /* wgsl */ `
+const meshBody = (o) => /* wgsl */ `
 @vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
 
 struct Tri { albedo: vec4f, normal: vec3f, orm: vec3f };
@@ -122,14 +135,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
       N = perturb(geoN, in.wpos, uv, tn);
     }
   }
-  let cutoff = mat.color.a;
-  var alpha = albedo.a;
-  if (cutoff > 0.0) {
-    if (MSAA) {
-      alpha = (alpha - cutoff) / max(fwidth(alpha), 1e-4) + 0.5; // sharp alpha-to-coverage
-      if (alpha <= 0.0) { discard; }
-    } else if (alpha < cutoff) { discard; }
-  }
+  ${alphaTest(o.alpha)}
   var s: Surface;
   s.albedo = albedo.rgb * mat.color.rgb * in.col.rgb;
   s.N = N;
@@ -140,7 +146,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.emissive = mat.emissive.rgb;
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w);
   let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w), in.wpos);
-  return vec4f(col, select(1.0, clamp(alpha, 0.0, 1.0), cutoff > 0.0));
+  return vec4f(col, alpha);
 }
 `;
 
@@ -242,7 +248,8 @@ fn userSurface(s0: Surface, wpos: vec3f, uv: vec2f, nrm: vec3f, t: f32) -> Surfa
 fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32) -> vec3f { var col = col0; ${h.color || ''}
   return col; }
 `;
-export const meshWGSL = (h = DEFAULT_HOOKS) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX + FRAGMENT_COMMON + meshBody;
-export const terrainWGSL = (h = DEFAULT_HOOKS) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX + FRAGMENT_COMMON + terrainBody;
+// opts: { clip } compiles the reflection clip plane in, { alpha } the alpha test (both off: no `discard` at all).
+export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX + FRAGMENT_COMMON + clipTest(o.clip) + meshBody(o);
+export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX + FRAGMENT_COMMON + clipTest(o.clip) + terrainBody;
 export const shadowWGSL = (h = DEFAULT_HOOKS) => MATERIAL + vertexHook(h) + shadowBody;
 export const MESH_WGSL = meshWGSL(), TERRAIN_WGSL = terrainWGSL(), SHADOW_WGSL = shadowWGSL();

@@ -2,7 +2,7 @@
 // Scene data comes from the World: `model` (+ `transform`) and `instances` components, plus one optional `water`.
 import { m4, v3, frustumPlanes, sphereInFrustum, linearColor, quat, DEG } from '../core/math.js';
 import { FRAME_FLOATS, MAX_LIGHTS, MAX_VOLUMES } from './shaders/common.js';
-import { MESH_WGSL, TERRAIN_WGSL, SHADOW_WGSL, meshWGSL, terrainWGSL, shadowWGSL } from './shaders/mesh.js';
+import { SHADOW_WGSL, meshWGSL, terrainWGSL, shadowWGSL } from './shaders/mesh.js';
 import { SKY_DRAW_WGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
@@ -44,6 +44,9 @@ export class Renderer {
     this.volumeBuffer = gpu.device.createBuffer({ size: MAX_VOLUMES * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'ambient volumes' });
     this.lightCount = 0; this.volumeCount = 0;
     this.skip = new Set(); // profiling: 'shadows' | 'reflection' | 'bloom' | 'foliage' | 'water' | 'grass'
+    // GPU timestamp queries cost a readback every frame (heavy in Safari): only while measuring. On when `timing` is set
+    // (?timing=1, the CLI, the benchmark), while `profiling`, or with env.dynamicResolution (it needs the GPU time).
+    this.timing = false;
     this.initTimestamps();
     this.size = [0, 0];
   }
@@ -92,7 +95,6 @@ export class Renderer {
     this.particleLayout = d.createBindGroupLayout({ label: 'emitter', entries: [{ binding: 0, visibility: VF, buffer: { type: 'uniform' } }] });
     this.particlePL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.particleLayout] });
     this.modules = {
-      mesh: d.createShaderModule({ code: MESH_WGSL, label: 'mesh' }), terrain: d.createShaderModule({ code: TERRAIN_WGSL, label: 'terrain' }),
       shadow: d.createShaderModule({ code: SHADOW_WGSL, label: 'shadow' }), sky: d.createShaderModule({ code: SKY_DRAW_WGSL, label: 'sky' }),
       water: d.createShaderModule({ code: WATER_WGSL, label: 'water' }), down: d.createShaderModule({ code: BLOOM_DOWN_WGSL }),
       up: d.createShaderModule({ code: BLOOM_UP_WGSL }), tone: d.createShaderModule({ code: TONEMAP_WGSL }),
@@ -192,13 +194,17 @@ export class Renderer {
 
   // ---------------- pipelines ----------------
   /** Shader module for a material: the shared default, or one built from its custom hooks (cached by code). */
-  shaderModule(kind, mat) {
-    if (!mat?.shaderKey) return kind === 'terrain' ? this.modules.terrain : kind === 'shadow' ? this.modules.shadow : this.modules.mesh;
-    const key = 'mod|' + kind + '|' + mat.shaderKey;
+  // Variants: `clip` (the reflection pass's clip plane) and `alpha` (alpha test) are compiled in only where needed, so
+  // opaque surfaces in the main and shadow passes have no `discard` (it disables hidden-surface removal on Apple GPUs).
+  shaderModule(kind, mat, { clip = false, alpha = false } = {}) {
+    if (kind === 'shadow' && !mat?.shaderKey) return this.modules.shadow;
+    const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + (mat?.shaderKey || '');
     if (!this.pipelines.has(key)) {
-      const h = mat.spec.shader, code = kind === 'terrain' ? terrainWGSL(h) : kind === 'shadow' ? shadowWGSL(h) : meshWGSL(h);
-      const mod = this.device.createShaderModule({ code, label: (mat.spec.name || 'material') + ' ' + kind });
-      mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[material ${mat.spec.name} shader] ${m.lineNum}:${m.linePos} ${m.message}`); });
+      const h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha };
+      const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h) : meshWGSL(h, opts);
+      const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (clip ? ' clip' : '') + (alpha ? ' alpha' : '');
+      const mod = this.device.createShaderModule({ code, label });
+      mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[${label} shader] ${m.lineNum}:${m.linePos} ${m.message}`); });
       this.pipelines.set(key, mod);
     }
     return this.pipelines.get(key);
@@ -206,7 +212,7 @@ export class Renderer {
   meshPipeline(kind, doubleSided, alpha, samples, mirrored, mat) {
     const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.shaderModule(kind, mat);
+    const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha });
     const p = this.device.createRenderPipeline({
       label: key, layout: this.mainPL,
       vertex: { module: mod, entryPoint: 'vs', buffers: VERTEX_LAYOUT },
@@ -272,23 +278,30 @@ export class Renderer {
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr * scale)), h = Math.max(1, Math.round(canvas.clientHeight * dpr * scale));
     if (this.fixedSize) [this.w, this.h] = this.fixedSize; else [this.w, this.h] = [w, h];
     if (canvas.width !== this.w || canvas.height !== this.h) { canvas.width = this.w; canvas.height = this.h; }
-    if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex) return;
+    const layers = Math.max(1, this.q.cascades);
+    if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex && this.shadowLayers.length === layers) return;
     this.size = [this.w, this.h];
     const d = this.device, U = GPUTextureUsage;
     const tex = (w2, h2, format, usage, samples = 1, label) => d.createTexture({ size: [w2, h2], format, usage, sampleCount: samples, label });
+    for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth, this.shadowTex, ...(this.bloom || []).map((b) => b.tex)]) t?.destroy();
     this.color = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, this.q.msaa, 'color msaa');
+    this.colorView = this.color.createView();
     this.resolved = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'color');
     this.resolvedView = this.resolved.createView(); this.toneBG = null;
     this.depth = tex(this.w, this.h, DEPTH, U.RENDER_ATTACHMENT, this.q.msaa, 'depth');
+    this.depthView = this.depth.createView();
     const rs = this.q.reflection;
     if (rs > 0) {
       const rw = Math.max(1, Math.round(this.w * rs)), rh = Math.max(1, Math.round(this.h * rs));
       this.refl = tex(rw, rh, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'reflection');
       this.reflDepth = tex(rw, rh, DEPTH, U.RENDER_ATTACHMENT, 1, 'reflection depth');
     } else { this.refl = tex(1, 1, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1); this.reflDepth = null; }
+    this.reflView = this.refl.createView(); this.reflDepthView = this.reflDepth?.createView();
+    // one layer per cascade in use (the frame bind group sees a 2d-array either way)
     const ss = this.q.shadowSize;
-    this.shadowTex = d.createTexture({ size: [ss, ss, 4], format: DEPTH, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, label: 'shadows' });
-    this.shadowLayers = [0, 1, 2, 3].map((i) => this.shadowTex.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
+    this.shadowTex = d.createTexture({ size: [ss, ss, layers], format: DEPTH, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, label: 'shadows' });
+    this.shadowLayers = Array.from({ length: layers }, (_, i) => this.shadowTex.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
+    this.cascadeCache = null;
     // bloom chain
     this.bloom = [];
     let bw = this.w, bh = this.h;
@@ -430,9 +443,9 @@ export class Renderer {
     const frame = this.frameData(env, viewProj, view, camera.position, sunDir, sunCol, cascades, null);
     this.gpu.write(this.frameMain, frame);
     const stats = { draws: 0, triangles: 0, instances: 0 };
-    this.tsActive = !!this.tsQuery && !this.tsBusy; this.tsNames = [];
+    this.tsActive = !!this.tsQuery && !this.tsBusy && (this.timing || this.profiling || env.dynamicResolution === true); this.tsNames = [];
     if (this.profiling) stats.byMaterial = {};
-    for (let c = 0; c < (this.skip.has('shadows') ? 0 : this.q.cascades); c++) {
+    for (let c = 0; c < (this.skip.has('shadows') ? 0 : Math.min(this.q.cascades, this.shadowLayers.length)); c++) {
       if (!renderCascade[c]) continue;
       const cs = cascades.list[c];
       this.gpu.write(this.shadowViews[c], new Float32Array([...cs.viewProj, ...camera.position, this.time, ...this.windVec(env), 0, 0, 0, 0]));
@@ -453,8 +466,8 @@ export class Renderer {
       const rPos = [camera.position[0], 2 * water.level - camera.position[1], camera.position[2]];
       const rFrame = this.frameData(env, rVP, rView, rPos, sunDir, sunCol, cascades, [0, 1, 0, -water.level + 0.02]);
       this.gpu.write(this.frameRefl, rFrame);
-      const pass = enc.beginRenderPass({ label: 'reflection', colorAttachments: [{ view: this.refl.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
-        depthStencilAttachment: { view: this.reflDepth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' }, timestampWrites: this.tsw('reflection') });
+      const pass = enc.beginRenderPass({ label: 'reflection', colorAttachments: [{ view: this.reflView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+        depthStencilAttachment: { view: this.reflDepthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('reflection') });
       pass.setBindGroup(0, this.frameBindGroups.refl);
       const rPlanes = frustumPlanes(m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), rView));
       this.drawGroups(pass, rPlanes, rPos, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m), stats, (m) => m.spec.reflect !== false, 0.5, 'reflection');
@@ -465,8 +478,8 @@ export class Renderer {
     // main pass
     const S = this.q.msaa;
     const main = enc.beginRenderPass({ label: 'main',
-      colorAttachments: [{ ...(S > 1 ? { view: this.color.createView(), resolveTarget: this.resolvedView, storeOp: 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: 'clear', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
-      depthStencilAttachment: { view: this.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
+      colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: 'clear', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
+      depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
     main.setBindGroup(0, this.frameBindGroups.main);
     this.drawGroups(main, planes, camera.position, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m), stats, null, 1, 'main');
     if (water && !this.skip.has('water')) this.drawWater(main, water, S, reflOn, stats);
@@ -519,7 +532,7 @@ export class Renderer {
       }).catch(() => { this.tsBusy = false; });
     }
     this.adaptResolution(env);
-    Object.assign(this.stats, stats, { dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
+    Object.assign(this.stats, stats, { gpuTiming: !!this.tsQuery && (this.timing || this.profiling || env.dynamicResolution === true), dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
   }
 
   /**
@@ -728,11 +741,11 @@ export class Renderer {
     const wg = water.gpu;
     const deep = linearColor(water.deep || '#0e2a33'), shallow = linearColor(water.shallow || '#2f6f6a');
     this.gpu.write(wg.buf, new Float32Array([...deep, water.level, ...shallow, water.clarity ?? 1.2, ...wg.area, water.waveScale ?? 1, water.waveStrength ?? 0.35, reflOn ? 1 : 0, water.foam ?? 0.6]));
-    const reflKey = reflOn ? this.refl : null;
+    const reflKey = this.reflView; // the texture is recreated with the targets: rebind
     if (!wg.bg || wg.bgRefl !== reflKey || wg.bgSize !== this.size.join()) {
       wg.bg = this.device.createBindGroup({ layout: this.waterLayout, entries: [
         { binding: 0, resource: { buffer: wg.buf } }, { binding: 1, resource: (wg.waveTex || this.defaults.normal).createView() },
-        { binding: 2, resource: wg.height.createView() }, { binding: 3, resource: this.refl.createView() }, { binding: 4, resource: this.samplerRepeatClampless() }] });
+        { binding: 2, resource: wg.height.createView() }, { binding: 3, resource: this.reflView }, { binding: 4, resource: this.samplerRepeatClampless() }] });
       wg.bgRefl = reflKey; wg.bgSize = this.size.join();
     }
     pass.setPipeline(this.waterPipeline(samples));

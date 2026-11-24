@@ -12,6 +12,8 @@
 5. Main pass: MSAA HDR (rgba16f), reversed-Z infinite projection (depth clear 0, compare `greater`), opaque groups in sorted order, water (premultiplied blend), sky last (`depth == 0`).
 6. Bloom (6-level down/up chain), then tone map (ACES, grading, vignette, dithering) to the canvas.
 
+GPU timestamps (`stats.gpuMs`, `stats.passes`) are written only while measuring: `renderer.timing` (`?timing=1`, the CLI, the benchmark), `renderer.profiling`, or `env.dynamicResolution` (it adapts to the GPU time). Every frame of timestamps costs a query resolve and a `mapAsync` readback, which Safari pays dearly for. Targets (MSAA color, depth, reflection) keep one cached view each; the shadow array has one layer per cascade in use.
+
 Culling and detail: cell bounding spheres against frustum planes (main, reflection, each cascade); `maxDistance` per material; terrain occlusion per cell in the main view (`hiddenByTerrain`, heightmap ray march to the cell's top corners); tiny-object culling by projected size (`QUALITY.tinyPx`); automatic LOD chosen per cell from `mesh.lods` (built in `tools/mesh/lod.js` at asset load) with distance in mesh radii times `QUALITY.lodScale`, biased coarser for shadows and reflections. Shadow cascades refresh at `QUALITY.shadowInterval` frames. `renderer.skip` (a Set) turns features off for profiling.
 
 ## Audio
@@ -20,7 +22,7 @@ Culling and detail: cell bounding spheres against frustum planes (main, reflecti
 
 ## Shaders
 
-`render/shaders/common.js`: `Frame` uniform (keep `FRAME_FLOATS` and `frameData()` in sync), sky lookups, fog, shadows, PBR (`shade()`). `mesh.js`: standard material, terrain (4 layers, vertex color weights), shadow pass. `sky.js`, `water.js`, `post.js`. Bind groups: 0 frame (+ instances storage), 1 material. Pipelines are cached by key in `Renderer.*Pipeline()`.
+`render/shaders/common.js`: `Frame` uniform (keep `FRAME_FLOATS` and `frameData()` in sync), sky lookups, fog, shadows, PBR (`shade()`). `mesh.js`: standard material, terrain (4 layers, vertex color weights), shadow pass. Mesh and terrain modules are built per variant (`Renderer.shaderModule(kind, mat, { clip, alpha })`): the reflection clip plane and the alpha test are compiled in only where needed, so opaque surfaces in the main pass have no `discard`, which would turn off hidden-surface removal on Apple GPUs (Safari and Chrome on Macs). Keep it that way: never add a runtime-branch `discard` to a shared shader. `sky.js`, `water.js`, `post.js`. Bind groups: 0 frame (+ instances storage), 1 material. Pipelines are cached by key in `Renderer.*Pipeline()`.
 
 Vertex format (48 bytes): position 3f, normal 3f, uv 2f, color 4f (rgb tint, a = wind weight).
 

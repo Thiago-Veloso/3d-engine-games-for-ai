@@ -80,6 +80,7 @@ export class Engine {
   applyUrl(p) {
     if (p.get('q') && QUALITY[p.get('q')]) this.renderer.setQuality(p.get('q'));
     if (p.get('time')) this.env.time = Number(p.get('time'));
+    if (p.get('timing') === '1') this.renderer.timing = true; // GPU timestamps every frame (off by default: costly in Safari)
     if (p.get('fly') === '1') this.player.mode = 'fly';
     const cam = p.get('cam');
     if (cam) {

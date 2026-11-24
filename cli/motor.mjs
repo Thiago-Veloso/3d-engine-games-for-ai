@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// motor: command line for the engine. Zero dependencies (Node 22+ and a Chrome install).
+// motor: command line for the engine. Zero dependencies (Node 22+ and a Chrome install; Safari via safaridriver on macOS).
 // Run `node cli/motor.mjs help` for the command list.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './lib/server.mjs';
 import { launch } from './lib/chrome.mjs';
+import { launchSafari } from './lib/safari.mjs';
 import { contextHook } from './lib/context-hook.mjs';
 import { newTask } from './lib/tasks.mjs';
 import { RUNNER } from './lib/play.mjs';
@@ -34,6 +35,10 @@ const HELP = `motor <command> [options]
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
 
+  --browser chrome|safari                  Any page command (doctor, shot, view, stats, profile, play, eval) in that browser.
+                                           Safari uses macOS safaridriver; enable it once: \`safaridriver --enable\` and
+                                           Safari Settings > Developer > Allow remote automation. Default chrome (headless).
+
 Images go to out/ by default. Every render command prints a JSON summary.`;
 
 const commands = {
@@ -46,7 +51,8 @@ const commands = {
   },
   doctor: async () => withPage('/cli/probe.html', {}, async (page) => {
     for (let i = 0; i < 100 && !(await page.evaluate('window.probe?.done')); i++) await sleep(100);
-    const r = await page.evaluate('({ ok: window.probe.ok, adapter: window.probe.adapter, error: window.probe.error })');
+    const r = await page.evaluate('({ ok: window.probe.ok, adapter: window.probe.adapter, timestampQuery: (window.probe.features || []).includes("timestamp-query"), error: window.probe.error })');
+    r.browser = browser();
     console.log(JSON.stringify(r, null, 2));
     if (!r.ok) process.exitCode = 1;
   }),
@@ -67,6 +73,7 @@ const commands = {
     const game = need('game'), asset = need('asset');
     const out = outPath(args.out, `${game}-${asset}.png`);
     const q = new URLSearchParams({ game, asset, params: args.params || '{}', q: args.q || 'high' });
+    if (browser() === 'safari') q.set('capture', '1');
     await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {
       await readyPage(page);
       const r = await page.evaluate('window.viewer.sheet()', { timeout: 180000 });
@@ -92,26 +99,32 @@ const commands = {
       await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
       const loadMs = Date.now() - t0;
       await page.evaluate('window.engine.engine.renderer.profiling = true');
+      // GPU timestamps when the browser has them; otherwise the median frame interval (Safari, Firefox)
+      const timed = await page.evaluate('window.engine.timing(true)');
       await sleep(Number(args.seconds || 3) * 1000);
       // differential cost: turn one feature off and compare with the baseline measured right before and after it
       // (A/B/A cancels drift from heat or other programs). Negative = the engine optimization saves that much.
-      const gpu = () => page.evaluate('window.engine.engine.renderer.stats.gpuMs');
-      const measure = async (f) => { await page.evaluate(`window.engine.engine.renderer.skip = new Set(${JSON.stringify(f ? [f] : [])})`); await sleep(1200); return gpu(); };
+      const gpu = async () => timed ? page.evaluate('window.engine.engine.renderer.stats.gpuMs') : (await page.evaluate('window.engine.frameTimes(40)')).median;
+      const measure = async (f) => { await page.evaluate(`window.engine.engine.renderer.skip = new Set(${JSON.stringify(f ? [f] : [])})`); await sleep(timed ? 1200 : 300); return gpu(); };
       const cost = {};
       for (const f of ['shadows', 'reflection', 'water', 'foliage', 'grass', 'terrain', 'sky', 'particles', 'bloom', 'lod', 'occlusion', 'tiny']) {
         const a = await measure(null), b = await measure(f), c = await measure(null);
         cost[f] = Math.round(((a + c) / 2 - b) * 100) / 100;
       }
       const base = await measure(null);
+      const frame = await page.evaluate('window.engine.frameTimes(60)');
 
       const r = await page.evaluate(`(() => {
         const e = window.engine.engine, s = e.renderer.stats, r2 = (x) => Math.round(x * 100) / 100;
         const passes = Object.fromEntries(Object.entries(s.passes || {}).map(([k, v]) => [k, r2(v)])); // raw timestamps; overlap on tile GPUs
         const top = Object.values(s.byMaterial || {}).sort((a, b) => b.triangles - a.triangles).slice(0, 12);
-        return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], fps: Math.round(e.fps), gpuMs: r2(s.gpuMs), cpuMs: r2(s.cpuMs),
+        return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], fps: Math.round(e.fps), gpuMs: ${timed} ? r2(s.gpuMs) : null, cpuMs: r2(s.cpuMs),
           passes, draws: s.draws, triangles: s.triangles, instances: s.instances, lights: e.renderer.lightCount, textures: e.textures.done, camera: window.engine.getCamera(), top };
       })()`);
+      r.browser = browser(); r.timing = timed ? 'gpu' : 'frame'; r.frameMs = frame;
+      if (!timed) r.note = 'no GPU timestamps in this browser: cost is in ms of frame time (vsync caps it near 16.7 ms)';
       const over = [];
+      if (!timed && frame.median > 1000 / 55) over.push(`frame ${frame.median} ms > 16.7`);
       if (r.gpuMs > budget.gpuMs) over.push(`GPU ${r.gpuMs} ms > ${budget.gpuMs}`);
       if (r.cpuMs > budget.cpuMs) over.push(`CPU ${r.cpuMs} ms > ${budget.cpuMs}`);
       if (r.draws > budget.draws) over.push(`draws ${r.draws} > ${budget.draws}`);
@@ -172,8 +185,11 @@ function need(k) { if (!args[k] || args[k] === true) throw new Error(`missing --
 function listGames() { try { return fs.readdirSync(path.join(ROOT, 'games')).filter((d) => fs.existsSync(path.join(ROOT, 'games', d, 'game.js'))); } catch { return []; } }
 function outPath(p, def) { const f = path.resolve(p || path.join(ROOT, 'out', def)); fs.mkdirSync(path.dirname(f), { recursive: true }); return f; }
 function sizeOf() { const [w, h] = (args.size || '1280x720').split('x').map(Number); return { width: w, height: h }; }
+function browser() { return args.browser === 'safari' ? 'safari' : 'chrome'; }
 function gameUrl(game) {
-  const q = new URLSearchParams({ game, q: args.q || 'high', hud: '0' });
+  // timing=1: GPU timestamps on (the CLI measures); capture=1: console kept in window.__motorLogs (Safari has no log API)
+  const q = new URLSearchParams({ game, q: args.q || 'high', hud: '0', timing: '1' });
+  if (browser() === 'safari') { q.set('capture', '1'); if (!args.size) q.set('size', '1280x720'); }
   if (args.cam) q.set('cam', args.cam);
   if (args.look) q.set('look', args.look);
   if (args.time) q.set('time', args.time);
@@ -195,10 +211,11 @@ async function readyPage(page) {
 }
 async function withPage(url, size, fn) {
   const { server, url: base } = await startServer(ROOT);
-  const page = await launch(size);
+  const page = browser() === 'safari' ? await launchSafari(size) : await launch(size);
   try {
     await page.navigate(base + url);
     await fn(page);
+    await page.flushLogs?.();
     const errors = page.logs.filter((l) => /error|exception/i.test(l));
     if (errors.length) console.error('console errors:\n' + errors.slice(0, 20).join('\n'));
   } finally {

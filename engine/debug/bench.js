@@ -12,27 +12,27 @@ export async function runDiagnosis(e) {
   await sleepFrames(20);
   const r = e.renderer, all = ['shadows', 'reflection', 'water', 'foliage', 'grass', 'terrain', 'sky', 'opaque', 'particles', 'bloom'];
   const median = async (n = 24) => { await sleepFrames(6); const ts = []; let l = performance.now(); await new Promise((res) => { let k = 0; const f = () => { const t = performance.now(); ts.push(t - l); l = t; if (++k < n) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); }); ts.sort((a, b) => a - b); return +ts[ts.length >> 1].toFixed(1); };
-  const ts0 = r.tsQuery, q0 = { ...r.q };
+  const ts0 = r.tsQuery, q0 = { ...r.q }, timing0 = r.timing;
   const configs = [
     ['base', () => {}],
-    ['no GPU timers', () => { r.tsQuery = null; }],
+    ['GPU timers on', () => { r.timing = true; }],
     ['no MSAA', () => { r.q.msaa = 1; r.size = [0, 0]; }],
     ['half resolution', () => { r.q.renderScale = 0.5; r.size = [0, 0]; }],
     ['no post (bloom)', () => { r.skip = new Set(['bloom']); }],
     ['empty scene', () => { r.skip = new Set(all); }],
-    ['empty + no MSAA + no timers', () => { r.skip = new Set(all); r.q.msaa = 1; r.size = [0, 0]; r.tsQuery = null; }],
+    ['empty + no MSAA', () => { r.skip = new Set(all); r.q.msaa = 1; r.size = [0, 0]; }],
     ['no shadows (cascades 0)', () => { r.q.cascades = 0; }],
     ['no reflection', () => { r.q.reflection = 0; r.size = [0, 0]; }],
-    ['scene, no MSAA, no timers', () => { r.q.msaa = 1; r.size = [0, 0]; r.tsQuery = null; }],
+    ['scene, no MSAA', () => { r.q.msaa = 1; r.size = [0, 0]; }],
   ];
   const out = { userAgent: navigator.userAgent, game: e.gameName, quality: r.qualityName, diagnosis: {} };
   for (const [name, apply] of configs) {
-    r.q = { ...q0 }; r.size = [0, 0]; r.skip = new Set(); r.tsQuery = ts0;
+    r.q = { ...q0 }; r.size = [0, 0]; r.skip = new Set(); r.tsQuery = ts0; r.timing = timing0;
     apply();
     panel.textContent = 'Diagnosis: ' + name + '...\n' + JSON.stringify(out.diagnosis, null, 1);
     out.diagnosis[name] = await median();
   }
-  r.q = { ...q0 }; r.size = [0, 0]; r.skip = new Set(); r.tsQuery = ts0;
+  r.q = { ...q0 }; r.size = [0, 0]; r.skip = new Set(); r.tsQuery = ts0; r.timing = timing0;
   let sent = false; try { sent = (await fetch('/__bench', { method: 'POST', body: JSON.stringify({ ...out, quality: r.qualityName + '-diag' }) })).ok; } catch {}
   panel.textContent = 'Diagnosis (median frame ms)\n' + Object.entries(out.diagnosis).map(([k, v]) => k.padEnd(30) + v).join('\n') + (sent ? '\n\nSent.' : '');
   return out;
@@ -69,13 +69,15 @@ export async function runBench(e, { seconds = 12 } = {}) {
   say('Benchmark: flying the path (' + seconds + ' s)...');
   frames.length = 0; last = performance.now();
   await run(seconds);
+  // GPU time, measured after the flight so the timers do not weigh on the frame times above
+  const timing0 = e.renderer.timing; e.renderer.timing = true; await sleepFrames(60); const gpuMs = e.renderer.stats.gpuMs; e.renderer.timing = timing0;
   const sorted = frames.slice(1).sort((a, b) => a - b), pct = (p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
   const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
   const result = {
     userAgent: navigator.userAgent, game: e.gameName, quality: e.renderer.qualityName, resolution: [e.renderer.w, e.renderer.h],
     gpuTiming: !!e.renderer.tsQuery, frames: sorted.length, fps: +(1000 / avg).toFixed(1),
     frameMs: { avg: +avg.toFixed(2), p50: +pct(0.5).toFixed(2), p95: +pct(0.95).toFixed(2), p99: +pct(0.99).toFixed(2), max: +sorted[sorted.length - 1].toFixed(2) },
-    hitches: sorted.filter((x) => x > 33.4).length, gpuMs: +e.renderer.stats.gpuMs.toFixed(2), cpuMs: +e.renderer.stats.cpuMs.toFixed(2),
+    hitches: sorted.filter((x) => x > 33.4).length, gpuMs: +gpuMs.toFixed(2), cpuMs: +e.renderer.stats.cpuMs.toFixed(2),
     draws: e.renderer.stats.draws, triangles: e.renderer.stats.triangles, cost: {},
   };
   // feature cost by frame time (works without GPU timing): A/B/A on a fixed view
