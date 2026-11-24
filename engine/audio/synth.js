@@ -96,11 +96,23 @@ export function renderRecipe(recipe, params = {}) {
     channels.push(out instanceof Float32Array ? out : Float32Array.from(out));
   }
   const level = recipe.level || { peak: 0.8 };
+  let leveled = null;
   if (level.lufs !== undefined) {
-    const L = loudness(channels, SR), now = recipe.loop ? L.integrated : L.momentaryMax, k = Math.pow(10, (level.lufs - now) / 20);
-    for (const c of channels) for (let i = 0; i < c.length; i++) c[i] *= k;
-    const ceil = Math.pow(10, (level.ceiling ?? -1) / 20), tp = peakOf(channels);
-    if (tp > ceil) for (const c of channels) for (let i = 0; i < c.length; i++) c[i] *= ceil / tp;
+    const ceilDb = level.ceiling ?? -1, ceil = Math.pow(10, ceilDb / 20), limit = level.limit ?? (recipe.loop ? 0 : 6), release = level.release ?? 0.012;
+    const by = level.measure ?? (recipe.loop ? 'integrated' : 'transient'), key = by === 'transient' ? 'transientMax' : by === 'momentary' ? 'momentaryMax' : 'integrated';
+    const measure = (chs) => loudness(chs, SR)[key];
+    const tp0 = peakOf(channels), fit = ceil / tp0, k0 = Math.pow(10, (level.lufs - measure(channels)) / 20);
+    const scaled = (g) => channels.map((c) => c.map((x) => x * g));
+    let best = { g: Math.min(k0, fit), chs: scaled(Math.min(k0, fit)), limited: 0 };
+    if (k0 > fit && limit > 0) {
+      let lo = fit, hi = Math.min(k0 * 4, fit * Math.pow(10, limit / 20));
+      for (let it = 0; it < 7; it++) {
+        const g = Math.sqrt(lo * hi), chs = fx.limiter(scaled(g), { ceiling: ceilDb, lookahead: 0.0015, release }, SR), m = measure(chs);
+        if (m <= level.lufs) { best = { g, chs, limited: 20 * Math.log10(g / fit) }; lo = g; } else hi = g;
+      }
+    }
+    for (let c = 0; c < channels.length; c++) channels[c] = best.chs[c];
+    leveled = { lufs: +measure(channels).toFixed(1), measure: by, target: level.lufs, limitedDb: +best.limited.toFixed(1) };
   } else normalize(channels, level);
-  return { channels, loop: !!recipe.loop, sampleRate: SR, seconds: channels[0].length / SR, ms: +(performance.now() - t0).toFixed(1) };
+  return { channels, loop: !!recipe.loop, sampleRate: SR, seconds: channels[0].length / SR, ms: +(performance.now() - t0).toFixed(1), level: leveled };
 }

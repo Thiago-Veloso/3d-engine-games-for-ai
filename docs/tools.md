@@ -133,8 +133,9 @@ Audio (no sound device or gesture needed for the checks):
 
 Nobody here hears, so sound is judged like a mix engineer reading meters, and against a description of a real recording. `motor audio` gives:
 
+- `floorDb`: the level of the quietest 5% of 50 ms windows: the noise floor (silence renders exact zeros, -120; a floor above about -70 dB between events is a bed or a hiss: find which).
 - `peakDb`, `truePeakDb` (4x oversampled: what a converter would output; keep under -1 dBTP), `clippedSamples`, `dcOffset`.
-- `lufs`: `integrated` (ITU-R BS.1770 with gating: the perceived loudness of the whole), `momentaryMax` (400 ms: how loud a one-shot feels), `shortTermMax` (3 s), `range` (LRA, how much a loop or a scene breathes). Levels between sounds of one game compare by LUFS, not peak.
+- `lufs`: `integrated` (ITU-R BS.1770 with gating: the perceived loudness of the whole), `transientMax` (the loudest 100 ms: how loud an impact or a step feels), `momentaryMax` (400 ms), `shortTermMax` (3 s), `range` (LRA, how much a loop or a scene breathes). Levels between sounds of one game compare by LUFS, not peak: one-shots by `transientMax`, loops by `integrated`.
 - `crestDb` (peak over RMS: about 20+ for a sharp impact, 10 to 15 for a steady texture, under 8 means squashed), `attack` (when it starts and peaks), `decay` (seconds from the peak to -20, -40, -60 dB: a wooden knock rings about 0.05 to 0.2 s, a metal one seconds), `onsets` (each transient with its time: footsteps, bounces, a rhythm).
 - Spectrum: `centroidHz` (brightness), `rolloff85Hz`, `flatness` (0 tonal, toward 1 noise), `energy` split in percent (sub under 60 Hz, low, lowMid, mid, high, air over 10 kHz), the strongest `peaks` (modes of an impact, a hum, a whistle) and third-octave `bandsDb`.
 - `stereo` (`correlation` 1 mono, about 0 wide, negative phase trouble; `widthDb` side over mid; `balanceDb`) and `loop` (`seamJump`: the jump at the seam in units of the average step, about 1 is seamless; `seamLevelDb`).

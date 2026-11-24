@@ -68,11 +68,10 @@ export function effectNode(ctx, e, audio) {
       return { input, output: mk, fallback: true };
     }
     case 'saturate': {
-      const ws = new WaveShaperNode(ctx, { curve: shaperCurve(e.curve || 'tanh', e.drive ?? 6, e.bias || 0), oversample: (e.oversample ?? 4) >= 4 ? '4x' : (e.oversample ?? 4) >= 2 ? '2x' : 'none' });
+      const ws = new WaveShaperNode(ctx, { curve: shaperCurve(e.curve || 'tanh', e.drive ?? 6, e.bias || 0, 4096, e.mix ?? 1), oversample: (e.oversample ?? 4) >= 4 ? '4x' : (e.oversample ?? 4) >= 2 ? '2x' : 'none' });
       const R = Math.exp((-2 * Math.PI * 8) / ctx.sampleRate), dc = new IIRFilterNode(ctx, { feedforward: [1, -1], feedback: [1, -R] });
-      ws.connect(dc);
-      const m = e.mix ?? 1, wd = wetDry(ctx, input, ws, dc, m, 1 - m);
-      return { input, output: wd.output };
+      input.connect(ws).connect(dc);
+      return { input, output: dc };
     }
     case 'delay': {
       const t = e.time ?? 0.25, d = new DelayNode(ctx, { maxDelayTime: Math.max(1, t * 2), delayTime: t });

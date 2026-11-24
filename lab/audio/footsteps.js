@@ -6,7 +6,7 @@ function plankModes(d, r) {
 }
 
 export const footstepWood = {
-  level: { lufs: -28 },
+  level: { lufs: -21 },
   defaults: { weight: 1, pace: 1 },
   render(p, r, d) {
     const n = d.sec(0.5), out = new Float32Array(n), w = p.weight * r.range(0.85, 1.1);
@@ -41,7 +41,7 @@ function pebble(d, r, len) {
 }
 
 export const footstepGravel = {
-  level: { lufs: -25 },
+  level: { lufs: -20 },
   defaults: { weight: 1, pace: 1, loose: 1 },
   render(p, r, d) {
     const n = d.sec(0.55), out = new Float32Array(n), w = p.weight * r.range(0.85, 1.1);
@@ -50,7 +50,7 @@ export const footstepGravel = {
       const u = (t - t0) / len;
       return u < 0 || u > 1 ? 0 : amount * Math.pow(u / peak, 1.5) * Math.exp(1.5 * (1 - u / peak));
     };
-    const rate = (t) => (burst(heel, r.range(0.12, 0.18), 0.18, 2600 * w)(t) + burst(toe, r.range(0.14, 0.22), 0.25, 1700 * w)(t) + 120 * p.loose) * p.loose;
+    const rate = (t) => (burst(heel, r.range(0.12, 0.18), 0.18, 2600 * w)(t) + burst(toe, r.range(0.14, 0.22), 0.25, 1700 * w)(t)) * p.loose;
     d.grains(out, r, { at: 0, seconds: 0.5, rateAt: rate, length: [0.004, 0.012], source: (len) => pebble(d, r, len), gain: [0.05, 0.4], window: 'perc', sharp: 0.02 });
     const grind = d.pink(r), bp = d.svf('bandpass', 900, 0.8), env = (t) => burst(heel, 0.16, 0.2, 1)(t) + 0.6 * burst(toe, 0.18, 0.25, 1)(t);
     const jag = d.slow(r, 90);

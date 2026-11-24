@@ -88,7 +88,7 @@ export class AudioSystem {
   dropBus(name) {
     const b = this.buses.get(name);
     if (!b) return;
-    try { b.input.disconnect(); b.fader.disconnect(); for (const g of b.sendNodes) g.disconnect(); } catch { }
+    try { b.input.disconnect(); b.filters.lowpass.disconnect(); if (name !== 'master') b.fader.disconnect(); for (const g of b.sendNodes) { g.disconnect(); b.fader.disconnect(g); } } catch { }
     this.buses.delete(name);
     for (const [n, x] of this.buses) if (x.spec.parent === name || x.spec.duck?.by === name || Object.keys(x.spec.sends || {}).includes(name)) this.dropBus(n);
     for (const v of this.voices) if ((v.bus || 'master') === name || Object.keys(v.sends || {}).includes(name)) { this.release(v, this.ctx.currentTime); this.disconnect(v); }
@@ -131,7 +131,8 @@ export class AudioSystem {
   occlude(v, lp, pos) {
     const o = v.occlusion;
     if (!o || !this.engine.physics) { v.occ = 0; return; }
-    if (this.time - v.occAt >= (o.every ?? 0.1)) {
+    const first = v.occAt < 0;
+    if (first || this.time - v.occAt >= (o.every ?? 0.1)) {
       v.occAt = this.time;
       const rays = Math.max(1, o.rays ?? 5), rad = o.radius ?? 0.4, offs = [[0, 0, 0], [rad, 0, 0], [-rad, 0, 0], [0, rad, 0], [0, -rad * 0.5, 0], [0, 0, rad], [0, 0, -rad]].slice(0, rays);
       let blocked = 0;
@@ -143,10 +144,15 @@ export class AudioSystem {
       }
       v.occTarget = blocked / offs.length;
     }
-    v.occ += (v.occTarget - v.occ) * Math.min(1, (o.smooth ?? 0.25));
+    v.occ = first ? v.occTarget : v.occ + (v.occTarget - v.occ) * Math.min(1, o.smooth ?? 0.25);
   }
   zone(name, spec) {
-    if (spec === null) { this.zones.delete(name); return name; }
+    if (spec === null) {
+      const z = this.zones.get(name);
+      this.zones.delete(name);
+      if (z && this.ctx) for (const bn of Object.keys(z.buses || {})) { const sp = this.busSpecs.get(bn), st = {}; if (!sp) continue; for (const k of ['volume', 'lowpass', 'highpass']) if (k in z.buses[bn]) st[k] = sp[k]; if (z.buses[bn].sends) st.sends = Object.fromEntries(Object.keys(z.buses[bn].sends).map((t) => [t, sp.sends?.[t] ?? 0])); this.apply({ [bn]: st }, { fade: 0.3 }); }
+      return name;
+    }
     this.zones.set(name, { blend: 2, ...spec, base: null });
     return name;
   }

@@ -38,6 +38,7 @@ export function loudness(channels, sr) {
   };
   const lufs = (z) => -0.691 + 10 * Math.log10(z + 1e-20);
   const mom = blocks(Math.round(0.4 * sr), Math.round(0.1 * sr)), st = blocks(Math.round(3 * sr), Math.round(0.1 * sr));
+  const tr = blocks(Math.round(0.1 * sr), Math.round(0.025 * sr));
   const gated = mom.filter((z) => lufs(z) > -70);
   let integrated = -120;
   if (gated.length) {
@@ -50,7 +51,7 @@ export function loudness(channels, sr) {
     const rel = lufs(stg.reduce((a, b) => a + b, 0) / stg.length) - 20, v = stg.map(lufs).filter((l) => l > rel).sort((a, b) => a - b);
     if (v.length > 1) range = v[Math.round(0.95 * (v.length - 1))] - v[Math.round(0.1 * (v.length - 1))];
   }
-  return { integrated: r1(Math.max(-120, integrated)), momentaryMax: r1(Math.max(-120, ...mom.map(lufs))), shortTermMax: r1(Math.max(-120, ...st.map(lufs))), range: r1(range) };
+  return { integrated: r1(Math.max(-120, integrated)), transientMax: r1(Math.max(-120, ...tr.map(lufs))), momentaryMax: r1(Math.max(-120, ...mom.map(lufs))), shortTermMax: r1(Math.max(-120, ...st.map(lufs))), range: r1(range) };
 }
 
 const SINC = (() => {
@@ -176,6 +177,7 @@ export function analyze(channels, sr, { loop = false, step = 0.05 } = {}) {
     peak: r3(peak), peakDb: r1(20 * Math.log10(peak + 1e-12)), truePeakDb: r1(20 * Math.log10(tp + 1e-12)), rmsDb: r1(20 * Math.log10(rms + 1e-12)),
     crestDb: r1(20 * Math.log10((peak + 1e-12) / (activeRms(env10, top) + 1e-12))), dcOffset: +(dc / (n * channels.length)).toExponential(1), clippedSamples: clipped,
     lufs: loudness(channels, sr),
+    floorDb: (() => { const e = envelope(mono, sr, 0.05).slice(0, -1).sort((x, y) => x - y); return e.length ? Math.round(e[Math.floor(e.length * 0.05)]) : -120; })(),
     attack: { startS: r3(Math.max(0, firstAbove) * 0.01), peakS: r3(at * 0.01) },
     decay: { to20dbS: below(20), to40dbS: below(40), to60dbS: below(60), tailDb: Math.round(env10[env10.length - 1] - top) },
     onsets: onsets(mono, sr).slice(0, 32),
