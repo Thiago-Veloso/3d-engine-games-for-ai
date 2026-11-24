@@ -52,7 +52,7 @@ fn waveN(uv: vec2f) -> vec3f { let c = textureSampleBias(waveTex, wSampler, uv, 
   let R = reflect(-V, N);
   if (W.params.z > 0.5) {
     let suv = in.clip.xy * frame.res.zw + N.xz * 0.025;
-    refl = textureSampleLevel(reflTex, wSampler, clamp(suv, vec2f(0.001), vec2f(0.999)), 0.0).rgb;
+    refl = unexposed(textureSampleLevel(reflTex, wSampler, clamp(suv, vec2f(0.001), vec2f(0.999)), 0.0).rgb);
   } else {
     refl = skyRadiance(normalize(vec3f(R.x, max(R.y, 0.01), R.z)), 1.0);
   }

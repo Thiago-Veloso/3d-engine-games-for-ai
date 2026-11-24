@@ -99,11 +99,12 @@ export const probes = {
   },
   writeProbes() {
     const baked = this.probes.filter((p) => p.baked), d = new Float32Array(Math.max(1, baked.length) * 16);
-    baked.forEach((p, i) => d.set([...this.toRender(p.min), p.intensity, ...this.toRender(p.max), p.blend, ...this.toRender(p.position), p.layer, 0, 0, 0, 0], i * 16));
+    baked.forEach((p, i) => d.set([...this.toRender(p.min), p.intensity / (p.exposure || 1), ...this.toRender(p.max), p.blend, ...this.toRender(p.position), p.layer, 0, 0, 0, 0], i * 16));
     this.gpu.write(this.probeBuffer, d);
     this.probeCount = baked.length;
   },
   bakeProbe(p) {
+    p.exposure = this.preExposure || 1;
     const f = this.lastFrame, S = this.probeSize, stats = { draws: 0, triangles: 0, instances: 0 }, pos = this.toRender(p.position);
     const proj = m4.mul(FLIP_X, m4.perspectiveRevInf(Math.PI / 2, 1, 0.05));
     for (let face = 0; face < 6; face++) {

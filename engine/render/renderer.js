@@ -14,6 +14,7 @@ import { meshlets } from './meshlets.js';
 import { grass } from './grass.js';
 import { decals } from './decals.js';
 import { impostors } from './impostors.js';
+import { exposure } from './exposure.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
@@ -101,7 +102,7 @@ export class Renderer {
 
   render(world, camera, env, canvas, dt) {
     const t0 = performance.now();
-    this.time += dt;
+    this.time += dt; this.frameDt = dt;
     this.ensureTargets(canvas);
     this.world = world;
     this.followOrigin(camera);
@@ -205,4 +206,4 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure);

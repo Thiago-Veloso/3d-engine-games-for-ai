@@ -90,12 +90,13 @@ export class Sky {
     this.irrBG = d.createBindGroup({ layout: this.irrPipe.getBindGroupLayout(0), entries: [
       { binding: 0, resource: this.texture.createView({ baseMipLevel: 2, mipLevelCount: 1 }) },
       { binding: 1, resource: this.irradiance.createView() }] });
-    this.lastKey = ''; this.tableKey = ''; this.updates = 0;
+    this.lastKey = ''; this.tableKey = ''; this.updates = 0; this.scale = 1;
   }
-  update(encoder, sunDir, A, { energy = SKY_INTENSITY, lights = [], albedo = 0.22, tolerance = 0.99999986 } = {}) {
+  update(encoder, sunDir, A, { energy = SKY_INTENSITY, lights = [], albedo = 0.22, tolerance = 0.99999986, scale = 1 } = {}) {
+    if (!(Math.abs(Math.log2(scale / this.scale)) <= 1)) this.scale = scale;
     const tkey = JSON.stringify(A) + albedo.toFixed(4);
     const all = [{ dir: sunDir, energy: [energy, energy, energy] }, ...lights.slice(0, MAX_DIRECTIONAL)];
-    const key = tkey + '|' + all.map((l) => l.energy.map((v) => v.toPrecision(4)).join()).join(';');
+    const key = tkey + '|' + this.scale + '|' + all.map((l) => l.energy.map((v) => v.toPrecision(4)).join()).join(';');
     const moved = !this.lastDirs || this.lastDirs.length !== all.length || all.some((l, i) => l.dir[0] * this.lastDirs[i][0] + l.dir[1] * this.lastDirs[i][1] + l.dir[2] * this.lastDirs[i][2] < tolerance);
     if (key === this.lastKey && !moved) return false;
     this.lastKey = key; this.lastDirs = all.map((l) => l.dir.slice());
@@ -103,13 +104,13 @@ export class Sky {
     const p = new Float32Array(56);
     p.set([A.planet, A.top, A.rayleighHeight, A.mieHeight, ...A.rayleigh, 0, ...A.mie, A.mieAnisotropy, ...A.absorption, A.mieExtinction,
       A.absorptionHeight, A.absorptionWidth, 0, 0, all.length, 0, albedo, 0], 0);
-    all.forEach((l, i) => { p.set([...l.dir, 0], 24 + i * 8); p.set([...l.energy, 0], 28 + i * 8); });
+    all.forEach((l, i) => { p.set([...l.dir, 0], 24 + i * 8); p.set([...l.energy.map((v) => v * this.scale), 0], 28 + i * 8); });
     this.gpu.write(this.params, p);
     const pass = encoder.beginComputePass({ label: 'sky' });
     if (tkey !== this.tableKey) {
       this.tableKey = tkey;
       pass.setPipeline(this.transPipe); pass.setBindGroup(0, this.transBG); pass.dispatchWorkgroups(TW / 8, TH / 8);
-      pass.setPipeline(this.msPipe); pass.setBindGroup(0, this.msBG); pass.dispatchWorkgroups(MSN / 8, MSN / 8);
+      pass.setPipeline(this.msPipe); pass.setBindGroup(0, this.msBG); pass.dispatchWorkgroups(MSN, MSN);
     }
     pass.setPipeline(this.lutPipe); pass.setBindGroup(0, this.lutBG);
     pass.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8));

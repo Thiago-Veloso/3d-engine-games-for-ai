@@ -21,7 +21,8 @@ export const passes = {
     const A = this.atmosphere = atmosphereParams(env), skyI = env.sky?.intensity ?? 1;
     const sunCol = env.sun === false ? [0, 0, 0] : sunColor(sunDir, A).map((x) => x * (env.sunIntensity ?? 1));
     const dirs = this.directionalLights(env, A);
-    this.sky.update(enc, sunDir, A, { energy: env.sun === false ? 0 : SKY_INTENSITY * skyI, albedo: env.groundAlbedo ?? 0.22,
+    const P = this.exposureFrame(env, this.frameDt || 0);
+    this.sky.update(enc, sunDir, A, { scale: P, energy: env.sun === false ? 0 : SKY_INTENSITY * skyI, albedo: env.groundAlbedo ?? 0.22,
       lights: dirs.filter((d) => d.atmosphere).map((d) => ({ dir: d.dir, energy: d.rgb.map((v) => (v * skyI) / SUN_SHARE) })) });
 
     const aspect = this.w / this.h, fov0 = camera.fov || 60 * DEG, zoom = Math.max(1, camera.zoom || 1), fov = zoom > 1 ? 2 * Math.atan(Math.tan(fov0 / 2) / zoom) : fov0, near = camera.near || 0.1;
@@ -154,7 +155,7 @@ export const passes = {
 
   mainPass(enc, f, world, stats) {
     const S = this.mainSamples(), env = f.env, dbg = this.debug || '', raw = this.debugRaw(), sc = this.screen;
-    const clear = raw ? [0.08, 0.08, 0.08, 1] : env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1];
+    const clear = raw ? [0.08, 0.08, 0.08, 1] : env.background ? [...linearColor(env.background).map((v) => Math.min(v * this.preExposure, 6e4)), 1] : [0, 0, 0, 1];
     const opaque = [], cut = [], trans = [];
     for (const it of this.visible.main) (it.material.transparent ? trans : it.material.alpha ? cut : opaque).push(it);
     const tItems = trans.length && !raw && !this.skip.has('transparent') ? this.sortTransparent(trans, f.camPos) : [];
@@ -420,7 +421,7 @@ export const passes = {
     f.set([this.w, this.h, 1 / this.w, 1 / this.h], 140);
     f.set(this.windVec(env), 144);
     const sky = env.sky || {};
-    f.set([env.clouds ?? 0.45, env.cloudSpeed ?? 4, sky.ambient ?? 1.5, sky.reflections ?? 1], 148);
+    f.set([env.clouds ?? 0.45, env.cloudSpeed ?? 4, (sky.ambient ?? 1.5) / this.sky.scale, sky.reflections ?? 1], 148);
     const ct = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (ct[i] = c.texel));
     f.set(ct, 152);
     f.set([this.lightCount || 0, this.volumeCount || 0, opts.probes === false ? 0 : this.probeCount || 0, CASCADE_REACH], 156);
@@ -448,6 +449,8 @@ export const passes = {
     if (fog.color) f.set([...(typeof fog.color === 'string' ? linearColor(fog.color) : fog.color), 1], 420);
     const sf = this.shadowFilter();
     f.set(this.skip.has('shadowFilter') ? [1, 0, 0, 0] : [sf.samples, sf.blockers, 2 * Math.tan(sf.softness * Math.PI / 360), sf.minRadius], 424);
+    const pe = this.preExposure || 1;
+    f.set([pe, 1 / pe, 1 / this.sky.scale, 0], 428);
     return f;
   },
 };

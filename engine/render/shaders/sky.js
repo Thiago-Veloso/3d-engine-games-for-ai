@@ -65,45 +65,58 @@ export const MULTISCATTER_WGSL = ATMOSPHERE + `
 @group(0) @binding(2) var lutSampler: sampler;
 @group(0) @binding(3) var outTex: texture_storage_2d<rgba16float, write>;
 ${TRANS_LOOKUP}
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= u32(MSN) || id.y >= u32(MSN)) { return; }
-  let uv = (vec2f(id.xy) + 0.5) / MSN;
+const MS_AZ = 8u; const MS_EL = 16u; const MS_STEPS = 24;
+var<workgroup> partL: array<vec3f, 64>;
+var<workgroup> partF: array<vec3f, 64>;
+@compute @workgroup_size(64) fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
+  let uv = (vec2f(wg.xy) + 0.5) / MSN;
   let muS = uv.x * 2.0 - 1.0;
   let PR = A.radius.x; let AR = A.radius.y;
   let r = PR + 100.0 + uv.y * (AR - PR - 200.0);
   let o = vec3f(0.0, r, 0.0); let L = vec3f(sqrt(max(1.0 - muS * muS, 0.0)), muS, 0.0);
   var lum = vec3f(0.0); var fms = vec3f(0.0);
-  let N = 8;
-  for (var j = 0; j < N; j++) { for (var i = 0; i < N; i++) {
-    let u = (f32(i) + 0.5) / f32(N); let v = (f32(j) + 0.5) / f32(N);
-    let cz = 1.0 - 2.0 * v; let sz = sqrt(max(1.0 - cz * cz, 0.0)); let ph = 2.0 * PI * u;
-    let dir = vec3f(sz * cos(ph), cz, sz * sin(ph));
-    let tg = raySphere(o, dir, PR); let ta = raySphere(o, dir, AR).y;
-    let hitGround = tg.x > 0.0;
-    let t = select(ta, tg.x, hitGround);
-    let n = 20; let ds = t / f32(n);
-    var T = vec3f(1.0); var L1 = vec3f(0.0); var F = vec3f(0.0);
-    for (var k = 0; k < n; k++) {
-      let p = o + dir * (ds * (f32(k) + 0.5));
-      let m = medium(length(p) - PR);
-      let scat = m.scatR + m.scatM;
-      let Ts = transmittance(p, L) * planetVisible(p, L);
-      let S = scat * Ts / (4.0 * PI);
-      let dT = exp(-m.ext * ds);
-      let w = (vec3f(1.0) - dT) / max(m.ext, vec3f(1e-12));
-      L1 += T * S * w; F += T * scat * w;
-      T *= dT;
+  for (var k = li; k < MS_AZ * MS_EL; k += 64u) {
+    let ia = k % MS_AZ; let ie = k / MS_AZ;
+    let a = (f32(ia) + 0.5) / f32(MS_AZ);
+    let e = (f32(ie) + 0.5) / f32(MS_EL) * 2.0 - 1.0;
+    let cz = sign(e) * e * e; let sz = sqrt(max(1.0 - cz * cz, 0.0));
+    let wDir = (2.0 * abs(e) * (2.0 / f32(MS_EL))) * (2.0 * PI * a / f32(MS_AZ));
+    for (var side = -1.0; side <= 1.0; side += 2.0) {
+      let ph = side * PI * a * a;
+      let dir = vec3f(sz * cos(ph), cz, sz * sin(ph));
+      let tg = raySphere(o, dir, PR); let ta = raySphere(o, dir, AR).y;
+      let hitGround = tg.x > 0.0;
+      let t = select(ta, tg.x, hitGround);
+      let ds = t / f32(MS_STEPS);
+      var T = vec3f(1.0); var L1 = vec3f(0.0); var F = vec3f(0.0);
+      for (var j = 0; j < MS_STEPS; j++) {
+        let p = o + dir * (ds * (f32(j) + 0.5));
+        let m = medium(length(p) - PR);
+        let scat = m.scatR + m.scatM;
+        let Ts = transmittance(p, L) * planetVisible(p, L);
+        let dT = exp(-m.ext * ds);
+        let w = (vec3f(1.0) - dT) / max(m.ext, vec3f(1e-12));
+        L1 += T * scat * Ts * w / (4.0 * PI); F += T * scat * w;
+        T *= dT;
+      }
+      if (hitGround) {
+        let pg = o + dir * t; let ng = normalize(pg);
+        L1 += T * transmittance(pg, L) * max(dot(ng, L), 0.0) * A.misc.z / PI;
+      }
+      lum += L1 * wDir; fms += F * wDir;
     }
-    if (hitGround) {
-      let pg = o + dir * t; let ng = normalize(pg);
-      L1 += T * transmittance(pg, L) * max(dot(ng, L), 0.0) * A.misc.z / PI;
-    }
-    lum += L1; fms += F;
-  } }
-  let inv = 1.0 / f32(N * N);
-  lum *= inv; fms *= inv;
-  let psi = lum / max(vec3f(1.0) - fms, vec3f(1e-3));
-  textureStore(outTex, id.xy, vec4f(psi, 1.0));
+  }
+  partL[li] = lum; partF[li] = fms;
+  workgroupBarrier();
+  for (var s = 32u; s > 0u; s >>= 1u) {
+    if (li < s) { partL[li] += partL[li + s]; partF[li] += partF[li + s]; }
+    workgroupBarrier();
+  }
+  if (li == 0u) {
+    let l2 = partL[0] / (4.0 * PI); let f2 = partF[0] / (4.0 * PI);
+    let psi = l2 / max(vec3f(1.0) - f2, vec3f(1e-3));
+    textureStore(outTex, wg.xy, vec4f(log2(max(psi, vec3f(1e-30))), 1.0));
+  }
 }
 `;
 
@@ -116,7 +129,7 @@ ${TRANS_LOOKUP}
 fn multiScatter(p: vec3f, L: vec3f) -> vec3f {
   let r = length(p); let muS = dot(p / r, L);
   let uv = vec2f(muS * 0.5 + 0.5, clamp((r - A.radius.x - 100.0) / (A.radius.y - A.radius.x - 200.0), 0.0, 1.0));
-  return textureSampleLevel(msTex, lutSampler, uv * (MSN - 1.0) / MSN + 0.5 / MSN, 0.0).rgb;
+  return exp2(textureSampleLevel(msTex, lutSampler, uv * (MSN - 1.0) / MSN + 0.5 / MSN, 0.0).rgb);
 }
 fn atmosphere(dir0: vec3f) -> vec3f {
   var dir = dir0;
@@ -266,7 +279,7 @@ ${hook.code || ''}
 ${hook.after || ''}
   }
   if (dot(frame.clip.xyz, frame.clip.xyz) > 0.0 && V.y < 0.0) { col *= 0.6; }
-  return vec4f(col, 1.0);
+  return vec4f(exposed(col), 1.0);
 }
 `;
 }

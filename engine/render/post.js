@@ -9,7 +9,7 @@ export const post = {
     const bloomOn = !this.skip.has('bloom') && !raw && !this.debug?.startsWith('wire');
     if (bloomOn) this.drawBloom(enc, env, input);
     this.gpu.write(this.toneBuf, new Float32Array([
-      env.exposure ?? 1.2, bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0, env.saturation ?? 1,
+      (this.displayExposure ?? 1) / (this.preExposure ?? 1), bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0, env.saturation ?? 1,
       env.contrast ?? 1, env.warmth ?? 0, this.time % 100, raw ? 1 : 0]));
     if (!this.toneBG || this.toneInput !== input) this.toneInput = input, this.toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
       { binding: 0, resource: input }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });

@@ -291,7 +291,7 @@ const BLEND_WGSL = (o) => `
       let Rr = refract(-Vt, s.N, 1.0 / max(gl.z, 1.0001));
       let pc = frame.viewProj * vec4f(in.wpos + Rr * gl.w, 1.0);
       let ruv = clamp(pc.xy / pc.w * vec2f(0.5, -0.5) + 0.5, vec2f(0.001), vec2f(0.999));
-      col += textureSampleLevel(sceneColor, skySampler, ruv, s.rough * frame.misc.y).rgb * through;
+      col += unexposed(textureSampleLevel(sceneColor, skySampler, ruv, s.rough * frame.misc.y).rgb) * through;
       a = 1.0;
     } else {
       a = clamp(1.0 - gl.y * (1.0 - fres) * (1.0 - gl.x * (1.0 - gl.y)), 0.0, 1.0);
