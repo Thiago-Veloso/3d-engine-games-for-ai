@@ -36,8 +36,11 @@ export function layerPlan(spec, { ownDetail = true } = {}) {
   const where0 = `material "${spec.name || 'unnamed'}"`;
   if ((spec.layers || []).length > MAX_LAYERS) warn(`${where0} has ${spec.layers.length} layers: only the first ${MAX_LAYERS} are drawn`);
   const textures = spec.texture ? [spec.texture] : [], maskMaps = [], userMaps = Math.min(4, (spec.maps || []).length);
+  const canon = (ref) => { const { as, ...rest } = ref; return JSON.stringify([rest, as || (ref.srgb ? 'color' : (ref.image || ref.orm) ? 'data' : ({ normal: 'normal', orm: 'data' })[ref.map] || 'data')]); };
   const slot = (ref, where) => {
-    const k = JSON.stringify(ref), same = maskMaps.findIndex((r) => JSON.stringify(r) === k);
+    const k = canon(ref), user = (spec.maps || []).slice(0, userMaps).findIndex((r) => canon(r) === k);
+    if (user >= 0) return user;
+    const same = maskMaps.findIndex((r) => canon(r) === k);
     if (same >= 0) return userMaps + same;
     if (userMaps + maskMaps.length >= 4) { warn(`${where}: no texture slot left (4 slots: material.maps, mask maps and baked maps)`); return -1; }
     maskMaps.push(ref); return userMaps + maskMaps.length - 1;
