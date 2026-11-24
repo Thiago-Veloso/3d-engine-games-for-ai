@@ -98,3 +98,5 @@ Recommended build order (replaces section 3's order if Thiago agrees): 1) Safari
 
 
 Safari automation status (2026-11-23): "Allow Remote Automation" is on, but `safaridriver --enable` rejected Thiago's password twice (Touch ID prompt appears), so `--browser safari` sessions time out. Fallback that needs no automation: run `node cli/motor.mjs serve --port 8124` and have Thiago open `http://localhost:8124/?game=sandbox&bench=diag` (or `bench=1`) in Safari; results land in `out/bench/`.
+
+Safari result after phase 1 (2026-11-23, `?game=sandbox&bench=diag` opened by Thiago): every configuration ran at 17 ms per frame (60 fps, capped by vsync), including the base with MSAA, shadows, reflections and bloom. Before phase 1 the lake scene ran at about 4 fps in Safari. The constant per-frame overhead looks gone (most likely the per-frame GPU timers and the `discard` in every mesh shader). Still to confirm on a heavy scene (build an engine stress scene, then run `?bench=1` in Safari).
