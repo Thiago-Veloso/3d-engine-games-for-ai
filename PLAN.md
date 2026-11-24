@@ -84,6 +84,13 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] Inspection zoom does not adjust texture mip selection.
 - [ ] Contact shadows leave a small dark fringe at a foot.
 
+### 4.1f Shadow quality (the person: better shadows are important)
+- [~] Soft, clean sun shadows: quality filtering (rotated disk, TAA-friendly), contact-hardening penumbra (PCSS) from a light size the game sets, texel density near the camera, no shimmer; quality levels with measured cost.
+- [ ] Virtual shadow maps (the approach of modern AAA engines): one very high virtual resolution split into pages, only the pages the screen needs rendered and cached, so shadows stay sharp from a pebble at the feet to a mountain far away without cascade seams; evaluate feasibility and cost in WebGPU.
+- [ ] Local light shadows at the same quality (spot and point: filtering, penumbra, contact).
+- [ ] Shadows from translucent and colored surfaces (glass, leaves letting light through), and soft shadows from area lights.
+- [ ] Ray-traced shadows as the top tier (4.8), with this raster path as the fallback.
+
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).
 - [ ] Bug: the sky goes black about 8 degrees below the horizon even with +16 stops (multiple scattering or LUT range below the horizon).
