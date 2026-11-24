@@ -187,3 +187,76 @@ fn srgb(c: vec3f) -> vec3f { return pow(clamp(c, vec3f(0.0), vec3f(1.0)), vec3f(
   return vec4f(g.xyz, 1.0);
 }
 `;
+
+export const TAAU_WGSL = FULLSCREEN + `
+struct P { invVP: mat4x4f, prevVP: mat4x4f, camPos: vec4f, res: vec4f, p: vec4f, rres: vec4f, jit: vec4f };
+@group(0) @binding(0) var cur: texture_2d<f32>;
+@group(0) @binding(1) var hist: texture_2d<f32>;
+@group(0) @binding(2) var vel: texture_2d<f32>;
+@group(0) @binding(3) var depthTex: texture_2d<f32>;
+@group(0) @binding(4) var samp: sampler;
+@group(0) @binding(5) var<uniform> U: P;
+fn toY(c: vec3f) -> vec3f { return vec3f(dot(c, vec3f(0.25, 0.5, 0.25)), dot(c, vec3f(0.5, 0.0, -0.5)), dot(c, vec3f(-0.25, 0.5, -0.25))); }
+fn fromY(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+fn tm(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+fn itm(c: vec3f) -> vec3f { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4); }
+fn histCR(uv: vec2f) -> vec3f {
+  let ts = U.res.zw; let pos = uv * U.res.xy; let c = floor(pos - 0.5) + 0.5; let f = pos - c;
+  let w0 = f * (-0.5 + f * (1.0 - 0.5 * f)); let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  let w2 = f * (0.5 + f * (2.0 - 1.5 * f)); let w3 = f * f * (-0.5 + 0.5 * f);
+  let w12 = w1 + w2; let o12 = w2 / w12;
+  let t0 = (c - 1.0) * ts; let t3 = (c + 2.0) * ts; let t12 = (c + o12) * ts;
+  var r = textureSampleLevel(hist, samp, vec2f(t12.x, t0.y), 0.0).rgb * (w12.x * w0.y);
+  r += textureSampleLevel(hist, samp, vec2f(t0.x, t12.y), 0.0).rgb * (w0.x * w12.y);
+  r += textureSampleLevel(hist, samp, t12, 0.0).rgb * (w12.x * w12.y);
+  r += textureSampleLevel(hist, samp, vec2f(t3.x, t12.y), 0.0).rgb * (w3.x * w12.y);
+  r += textureSampleLevel(hist, samp, vec2f(t12.x, t3.y), 0.0).rgb * (w12.x * w3.y);
+  let wsum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+  return max(r / wsum, vec3f(0.0));
+}
+@fragment fn fs(in: VOut) -> @location(0) vec4f {
+  let rp = in.uv * U.rres.xy + U.jit.xy - 0.5;
+  let b = vec2i(floor(rp)); let f = rp - floor(rp);
+  let dims = vec2i(U.rres.xy) - 1;
+  var m1 = vec3f(0.0); var m2 = vec3f(0.0); var mn = vec3f(1e9); var mx = vec3f(-1e9);
+  var best = 1e9; var bestP = clamp(b, vec2i(0), dims);
+  var acc = vec3f(0.0); var wsum = 0.0; var bil = vec3f(0.0);
+  for (var k = 0; k < 4; k++) {
+    let o = vec2i(k & 1, k >> 1);
+    let q = clamp(b + o, vec2i(0), dims);
+    let c = toY(tm(textureLoad(cur, q, 0).rgb));
+    m1 += c; m2 += c * c; mn = min(mn, c); mx = max(mx, c);
+    let dout = (vec2f(o) - f) / U.jit.z;
+    let w = exp(-3.0 * dot(dout, dout));
+    acc += c * w; wsum += w;
+    let bw = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+    bil += c * bw;
+    let d = textureLoad(depthTex, q, 0).r;
+    if (d < best) { best = d; bestP = q; }
+  }
+  m1 *= 0.25; m2 *= 0.25;
+  let recon = select(bil, acc / max(wsum, 1e-6), wsum > 0.05);
+  var v = textureLoad(vel, bestP, 0).xy;
+  if (best > 60000.0) {
+    let ndc = vec2f(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0);
+    let wp = U.invVP * vec4f(ndc, 1.0, 1.0);
+    let dir = wp.xyz / wp.w - U.camPos.xyz;
+    let pc = U.prevVP * vec4f(dir, 0.0);
+    let puv = pc.xy / pc.w * vec2f(0.5, -0.5) + 0.5;
+    v = select(vec2f(0.0), in.uv - puv, pc.w > 0.0);
+  }
+  let puv = in.uv - v;
+  if (U.p.y > 0.5 || any(puv < vec2f(0.0)) || any(puv > vec2f(1.0))) { return vec4f(max(itm(fromY(bil)), vec3f(0.0)), 1.0); }
+  let h = toY(tm(histCR(puv)));
+  let sigma = sqrt(max(m2 - m1 * m1, vec3f(0.0)));
+  let lo = min(mn, m1 - sigma * 1.5); let hi = max(mx, m1 + sigma * 1.5);
+  let ctr = (lo + hi) * 0.5; let ext = max((hi - lo) * 0.5, vec3f(1e-5));
+  let off = h - ctr; let a = abs(off / ext); let ma = max(a.x, max(a.y, a.z));
+  let hc = select(h, ctr + off / ma, ma > 1.0);
+  let speed = length(v * U.rres.xy);
+  let fb = mix(U.p.x, U.p.z, clamp(speed / 6.0, 0.0, 1.0));
+  let alpha = clamp((1.0 - fb) * min(wsum, 1.0) * U.jit.w, 0.0, 1.0);
+  let o = mix(hc, recon + (recon - m1) * U.p.w, alpha);
+  return vec4f(max(itm(fromY(o)), vec3f(0.0)), 1.0);
+}
+`;

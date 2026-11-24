@@ -139,7 +139,7 @@ export class Renderer {
     if (this.afterSubmit?.length) { const l = this.afterSubmit; this.afterSubmit = []; for (const fn of l) fn(); }
     this.updateImpostors();
     this.updateProbes(world);
-    this.adaptResolution(env);
+    this.adaptResolution(env, dt);
     Object.assign(this.stats, stats, { gpuTiming: !!this.tsQuery && (this.timing || this.profiling || !!this.dynamicTarget(env)), dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1,
       width: this.w, height: this.h, pixels: this.w * this.h, output: [this.ow, this.oh], display: this.display, scale: +this.resScale.toFixed(3), upscale: this.upscaleMode });
   }
@@ -173,6 +173,7 @@ export class Renderer {
       const total = Number(t1n - t0n) / 1e6;
       if (total > 0 && total < 1000) {
         this.stats.gpuMs = this.stats.gpuMs * 0.9 + total * 0.1;
+        const gs = this.gpuSamples || (this.gpuSamples = []); gs.push(total); if (gs.length > 240) gs.shift();
         for (const [n, ms] of Object.entries(per)) this.stats.passes[n] = (this.stats.passes[n] ?? ms) * 0.9 + ms * 0.1;
       }
       this.tsRead.unmap(); this.tsBusy = false;
@@ -191,18 +192,33 @@ export class Renderer {
     if (R?.mode === 'frameMs') return R.frameMs;
     return env.dynamicResolution === true && (!R || R.mode === 'quality') ? 1000 / (env.targetFps || 60) : 0;
   }
-  adaptResolution(env) {
+  adaptResolution(env, dt) {
     const budget = this.dynamicTarget(env), R = this.features.resolution;
-    if (!budget || !this.tsQuery) { this.dynScale = 0; return; }
+    if (!budget) { this.dynScale = 0; return; }
     const min = R?.mode === 'frameMs' ? R.min : env.minResolution || 0.6, max = R?.mode === 'frameMs' ? R.max : 1;
     if (!this.dynScale) this.dynScale = max;
+    const dts = this.dynDts || (this.dynDts = []);
+    if (dt > 0) dts.push(dt * 1000);
     this.dynFrames = (this.dynFrames || 0) + 1;
     if (this.dynFrames < 45) return;
     this.dynFrames = 0;
-    const gpu = this.stats.gpuMs, cur = this.dynScale;
+    const cur = this.dynScale;
     let next = cur;
-    if (gpu > budget * 0.92) next = cur * Math.sqrt(budget * 0.85 / gpu);
-    else if (gpu < budget * 0.7) next = cur * Math.min(1.1, Math.sqrt(budget * 0.8 / Math.max(gpu, 0.1)));
+    if (this.tsQuery) {
+      const gpu = this.stats.gpuMs;
+      if (gpu > budget * 0.92) next = cur * Math.sqrt(budget * 0.85 / gpu);
+      else if (gpu < budget * 0.7) next = cur * Math.min(1.1, Math.sqrt(budget * 0.8 / Math.max(gpu, 0.1)));
+    } else if (dts.length > 20) {
+      const sorted = dts.slice().sort((x, y) => x - y), frame = sorted[sorted.length >> 1];
+      this.stats.frameEstMs = frame;
+      const wait = this.dynWait || 3;
+      this.dynCalm = (this.dynCalm || 0) + 1;
+      if (frame > budget * 1.1) { next = cur * Math.max(0.8, Math.sqrt(budget / frame)); if (this.dynRose) this.dynWait = Math.min(16, wait * 2); this.dynRose = false; this.dynCalm = 0; }
+      else if (frame < budget * 0.7) { next = cur * 1.1; this.dynRose = true; this.dynCalm = 0; }
+      else if (frame <= budget * 1.03 && this.dynCalm >= wait) { next = cur + 0.05; this.dynRose = true; this.dynCalm = 0; }
+      else this.dynRose = false;
+    }
+    dts.length = 0;
     next = Math.min(max, Math.max(min, Math.round(next * 20) / 20));
     this.dynScale = next;
   }

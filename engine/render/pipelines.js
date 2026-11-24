@@ -152,7 +152,7 @@ export const pipelines = {
 
   prewarm(materials) {
     const S = this.mainSamples(), F = this.features, Q = this.q;
-    const prepass = (F.antialias === 'taa') || (F.ao && Q.ao) || (F.ssr && Q.ssr), shared = prepass && S === 1, vel = F.antialias === 'taa';
+    const prepass = this.taaWanted() || (F.ao && Q.ao) || (F.ssr && Q.ssr), shared = prepass && S === 1, vel = this.taaWanted();
     for (const m of materials) for (const layout of m.layouts?.size ? m.layouts : ['']) {
       if (m.transparent) {
         for (const mode of m.doubleSided ? ['blendBack', 'blend'] : ['blend']) { this.meshPipeline(m.kind, m.doubleSided, mode, S, false, m, layout); if (Q.reflection > 0) this.meshPipeline(m.kind, m.doubleSided, mode, 1, true, m, layout); }

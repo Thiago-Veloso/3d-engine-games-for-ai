@@ -16,7 +16,7 @@ export const visibility = {
     const out = [];
     const lists = groups || (this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups]);
     const lodBias = pass === 'main' || pass === 'capture' ? 1 : 2, q = this.q, skip = this.skip;
-    const pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);
+    const pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2);
     const occlusion = pass === 'main' && this.occluder && !skip.has('occlusion') ? new Map() : null;
     const gpuCulled = pass === 'main' && this.mlBatches?.length && this.meshletsActive();
     for (const groups of lists) for (const g of groups) {

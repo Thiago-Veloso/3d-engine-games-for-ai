@@ -77,7 +77,7 @@ export const meshlets = {
       this.mlCull = ['cull', 'finalize', 'expand'].map((entryPoint) => d.createComputePipeline({ label: 'meshlets ' + entryPoint, layout, compute: { module: mod, entryPoint } }));
     }
     if (this.mlInstanceBuffer !== this.instanceBuffer) { for (const b of batches) b.cullBG = null; this.mlInstanceBuffer = this.instanceBuffer; }
-    const pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2), skip = this.skip;
+    const pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2), skip = this.skip;
     const pass = enc.beginComputePass({ label: 'meshlet culling', timestampWrites: this.tsw('meshlets') });
     for (const b of batches) {
       const p = new Float32Array(PARAM_BYTES / 4), u = new Uint32Array(p.buffer);

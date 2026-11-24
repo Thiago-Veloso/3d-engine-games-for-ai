@@ -173,7 +173,7 @@ export const grass = {
       const P = new Float32Array(GRASS_FLOATS);
       const N = Math.ceil(2 * R / tile) + 1;
       const tx = Math.floor((cam[0] - R) / tile), tz = Math.floor((cam[2] - R) / tile);
-      const pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);
+      const pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2);
       const w = this.windVec(f.env);
       const tintX = cx - tintSize / 2 - O[0], tintZ = cz - tintSize / 2 - O[2];
       P.set([...f.camPos, this.time], 0);
