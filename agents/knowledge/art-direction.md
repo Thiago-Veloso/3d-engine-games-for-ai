@@ -32,3 +32,9 @@ Look at your work the way a demanding art director at a great studio would: up c
 - Wear tells stories: worn edges, dirt at the base of walls, moss on the north side, a path worn in the grass.
 - Edges catch light: bevel them. Sharp CG edges read as fake.
 - Ground contact: objects must sit in the ground (slightly sunk, grass around them, darker at the base), never float.
+
+## Surfaces and realism
+- Surfaces carry most of a model's quality: a simple shape with a true surface passes, a fine shape with a fake one never does. Give texture work the most care and time, and judge it first (`texturing.md`).
+- Study before making: every surface and plant the game wants believed starts from real references (photos, scans, how the material forms and ages, the size of its features in cm). A surface invented from memory reads as procedural.
+- Realism means no primitive shapes: nothing may read as a box, sphere, cylinder or noisy icosphere. Rocks fracture, logs are irregular, crowns are branch structures with sky between.
+- The tells of a fake surface: uniform scattered dots, wrong scale, one frequency, embossed normals, flat roughness, visible tiling, smeared transitions. Name them when you review.
