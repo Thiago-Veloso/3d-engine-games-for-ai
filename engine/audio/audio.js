@@ -119,6 +119,15 @@ export class AudioSystem {
     }
     return b;
   }
+  placeEars(v, now, immediate) {
+    const sp = v.sp, oc = v.oc, set = (prm, x, tc) => (immediate ? prm.setValueAtTime(x, now) : prm.setTargetAtTime(x, now, tc));
+    const nyq = this.ctx.sampleRate * 0.45;
+    set(v.airF.frequency, Math.min(nyq, sp.air), 0.03); set(v.occF.frequency, Math.min(nyq, oc.cutoff), 0.05);
+    v.ears.forEach((e, c) => {
+      set(e.delay.delayTime, Math.min(e.max, sp.delay + sp.itd[c]), 0.01);
+      set(e.shadow.gain, sp.shadowDb[c], 0.02); set(e.pinna.frequency, sp.pinnaHz, 0.02); set(e.pinna.gain, sp.pinnaDb, 0.02); set(e.back.gain, sp.backDb, 0.02); set(e.prox.gain, sp.proximityDb, 0.02);
+    });
+  }
   occlude(v, lp, pos) {
     const o = v.occlusion;
     if (!o || !this.engine.physics) { v.occ = 0; return; }
@@ -395,15 +404,8 @@ export class AudioSystem {
       const oc = occlusionFilter(v.occ, v.occlusion || {});
       v.distance = sp.distance; v.pan = sp.itd[1] > sp.itd[0] ? -1 : sp.itd[0] > sp.itd[1] ? 1 : 0; v.sp = sp;
       g *= sp.gain * oc.gain;
-      if (v.ears && Number.isFinite(sp.distance)) {
-        const set = (prm, x, tc) => (immediate ? prm.setValueAtTime(x, now) : prm.setTargetAtTime(x, now, tc));
-        const nyq = this.ctx.sampleRate * 0.45;
-        set(v.airF.frequency, Math.min(nyq, sp.air), 0.03); set(v.occF.frequency, Math.min(nyq, oc.cutoff), 0.05);
-        v.ears.forEach((e, c) => {
-          set(e.delay.delayTime, Math.min(e.max, sp.delay + sp.itd[c]), 0.01);
-          set(e.shadow.gain, sp.shadowDb[c], 0.02); set(e.pinna.frequency, sp.pinnaHz, 0.02); set(e.pinna.gain, sp.pinnaDb, 0.02); set(e.back.gain, sp.backDb, 0.02); set(e.prox.gain, sp.proximityDb, 0.02);
-        });
-      }
+      v.oc = oc;
+      if (v.ears && Number.isFinite(sp.distance)) this.placeEars(v, now, immediate);
     } else if (v.positional) {
       const cam = this.engine.camera, sp = spatial(cam.position, cam.yaw, this.sourcePos(v));
       v.distance = sp.distance; v.pan = sp.pan;
@@ -443,6 +445,7 @@ export class AudioSystem {
         return e;
       });
       v.panner = merge; head = merge;
+      if (v.sp && v.oc) this.placeEars(v, ctx.currentTime, true);
     } else if (v.positional) { v.panner = new StereoPannerNode(ctx, { pan: v.pan || 0 }); head.connect(v.panner); head = v.panner; }
     if (v.effects?.length) { v.chain = buildChain(ctx, v.effects, this); head.connect(v.chain.input); head = v.chain.output; }
     head.connect(dest);
