@@ -3,6 +3,7 @@
 import { WATER, LAKE, CABIN, START, makeHeight, pathDistance } from './terrain.js';
 import { tex } from '../textures/tex.js';
 import { DIM } from '../assets/cabin.js';
+import { CAUSTICS } from '../shaders/underwater.js';
 
 /** Cabin-local point -> world (the cabin's yaw turns local +Z toward the lake). */
 export function toWorld([x, y, z], c = CABIN) {
@@ -30,7 +31,7 @@ export async function addWorld(scene, kit) {
     layers: [tex(kit, 'grass', { color: '#4f6c2a', dryAmount: 0.4 }), tex(kit, 'forestFloor'), tex(kit, 'rock'), tex(kit, 'sand')],
     layerScales: [3, 2.5, 6, 2.5], roughness: 1, variation: [0.8, 1.12], variationScale: 40, antiTiling: 0.35,
     // the wet band along the waterline: darker and glossier, fading up the shore
-    shader: { surface: 'let wet = (1.0 - smoothstep(0.04, 0.45, wpos.y)) * smoothstep(-0.8, -0.15, wpos.y); s.albedo = s.albedo * mix(1.0, 0.55, wet); s.rough = mix(s.rough, 0.22, wet);' },
+    shader: { surface: 'let wet = (1.0 - smoothstep(0.04, 0.45, wpos.y)) * smoothstep(-0.8, -0.15, wpos.y); s.albedo = s.albedo * mix(1.0, 0.55, wet); s.rough = mix(s.rough, 0.22, wet);' + CAUSTICS(WATER) },   // and the sun's caustics on the lake bed
   });
   scene.water({ level: WATER, size: 1200, center: [0, -40], deep: '#0a2630', shallow: '#3a7468', clarity: 1.4, waveStrength: 0.28, foam: 0.25 });
 
