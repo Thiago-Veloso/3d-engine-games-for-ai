@@ -116,6 +116,15 @@ export const batching = {
     }
     return at;
   },
+  ensureSlotBuffer(n) {
+    if (this.slotBuffer && this.slotCapacity >= n) return this.slotBuffer;
+    this.slotBuffer?.destroy();
+    this.slotCapacity = Math.max(64, n);
+    const ids = new Uint32Array(this.slotCapacity);
+    for (let i = 0; i < ids.length; i++) ids[i] = i;
+    this.slotBuffer = this.gpu.buffer(ids, GPUBufferUsage.VERTEX, 'instance slots');
+    return this.slotBuffer;
+  },
   markSlots(a, b) { if (b > a) this.dirtyRanges.push([a, b]); },
   relist() {
     const list = [], models = [];
@@ -138,6 +147,7 @@ export const batching = {
         entry.scale = Math.max(entry.scale, sc);
         for (let k = 0; k < 3; k++) { entry.min[k] = Math.min(entry.min[k], q[k] - r); entry.max[k] = Math.max(entry.max[k], q[k] + r); }
         entry.center = entry.min.map((v, k) => (v + entry.max[k]) / 2); entry.radius = v3.dist(entry.min, entry.max) / 2;
+        this.staticBoundsVersion = (this.staticBoundsVersion || 0) + 1;
         const lim = (entry.cs || CELL) * 4;
         if (entry.max[0] - entry.min[0] > lim || entry.max[2] - entry.min[2] > lim) {
           if (entry.block === null) this.rebuildPending = true; else this.world?.renderDirty.add(entry.block);
@@ -175,6 +185,7 @@ export const batching = {
       for (const g of b.groups) for (const v of [g.center, g.min, g.max]) { v[0] -= d[0]; v[1] -= d[1]; v[2] -= d[2]; }
     }
     this.staticDirty = true;
+    this.staticBoundsVersion = (this.staticBoundsVersion || 0) + 1;
     for (const m of this.prevMats?.values() || []) { m[12] -= d[0]; m[13] -= d[1]; m[14] -= d[2]; }
     const s = this.screen;
     if (s?.viewProjNJ) { s.viewProjNJ = m4.mul(s.viewProjNJ, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, d[0], d[1], d[2], 1])); s.camPos = s.camPos.map((v, k) => v - d[k]); }
@@ -217,6 +228,7 @@ export const batching = {
         this.instanceCapacity = Math.max(64, Math.ceil(need * 1.5));
         this.instanceBuffer?.destroy();
         this.instanceBuffer = this.device.createBuffer({ size: this.instanceCapacity * 64, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'instances' });
+        this.ensureSlotBuffer(this.instanceCapacity);
         this.frameBindGroups = null;
       }
       if (this.staticCount) this.gpu.write(this.instanceBuffer, this.staticData.subarray(0, this.staticCount * 16));

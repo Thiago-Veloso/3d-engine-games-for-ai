@@ -1,4 +1,4 @@
-import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS, EMISSIVE_BINDING, LAYER_BINDING } from './layouts.js';
+import { vertexLayout, slotInput, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS, EMISSIVE_BINDING, LAYER_BINDING } from './layouts.js';
 import { layerPlan, packLayers, isTerrainLayers, hasSurfaceFeatures, LAYER_FLOATS, DETAIL_BINDING } from './shaders/layers.js';
 import { ImageLoader } from '../assets/images.js';
 import { TextureGen } from '../assets/texgen.js';
@@ -83,7 +83,7 @@ export const resources = {
     this.particleLayout = d.createBindGroupLayout({ label: 'emitter', entries: [{ binding: 0, visibility: VF, buffer: { type: 'uniform' } }] });
     this.particlePL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.particleLayout] });
     this.modules = {
-      shadow: this.compile(SHADOW_WGSL, 'shadow'), sky: this.compile(skyDrawWGSL(), 'sky'), water: this.compile(WATER_WGSL, 'water'),
+      shadow: this.compile(slotInput(SHADOW_WGSL), 'shadow'), sky: this.compile(skyDrawWGSL(), 'sky'), water: this.compile(WATER_WGSL, 'water'),
       down: this.compile(BLOOM_DOWN_WGSL, 'bloom down'), up: this.compile(BLOOM_UP_WGSL, 'bloom up'), tone: this.compile(TONEMAP_WGSL, 'tone map'), upscale: this.compile(UPSCALE_WGSL, 'upscale'),
       particles: this.compile(PARTICLES_WGSL, 'particles'),
     };

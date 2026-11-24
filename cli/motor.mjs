@@ -236,7 +236,8 @@ const commands = {
       const act = await page.evaluate('window.engine.rendering()');
       const feats = [act.active.taa && 'taa', act.active.ao && 'ao', act.active.ssr && 'ssr', act.active.contactShadows && 'contactShadows', act.lights.shadowed && 'lightShadows', 'transparent', act.probes?.count && 'probes', act.grass?.length && 'grass', act.decals?.active && 'decals'].filter(Boolean);
       const ml = await page.evaluate('window.engine.info().meshlets?.active || false');
-      for (const f of ['shadows', 'shadowFilter', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'particles', 'bloom', ...feats, 'lod', 'occlusion', 'tiny', ...(act.lights.clustered ? ['clusters'] : []), ...(ml ? ['meshlets'] : [])]) {
+      const gc = await page.evaluate('window.engine.info().gpuCulling?.active || false');
+      for (const f of ['shadows', 'shadowFilter', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'particles', 'bloom', ...feats, 'lod', 'occlusion', 'tiny', ...(act.lights.clustered ? ['clusters'] : []), ...(ml ? ['meshlets'] : []), ...(gc ? ['gpuCulling'] : [])]) {
         const a = await measure(null), b = await measure(f), c = await measure(null);
         cost[f] = Math.round(((a + c) / 2 - b) * 100) / 100;
       }
@@ -258,8 +259,8 @@ const commands = {
       if (r.cpuMs > budget.cpuMs) over.push(`CPU ${r.cpuMs} ms > ${budget.cpuMs}`);
       if (r.draws > budget.draws) over.push(`draws ${r.draws} > ${budget.draws}`);
       if (r.triangles > budget.triangles) over.push(`triangles ${(r.triangles / 1e6).toFixed(2)} M > 5 M`);
-      const costly = Object.entries(cost).filter(([k]) => !['lod', 'occlusion', 'tiny', 'clusters', 'meshlets'].includes(k)).sort((a, b) => b[1] - a[1])[0];
-      const savings = { lod: -cost.lod, occlusion: -cost.occlusion, tiny: -cost.tiny, ...(cost.clusters !== undefined ? { clusters: -cost.clusters } : {}), ...(cost.meshlets !== undefined ? { meshlets: -cost.meshlets } : {}) }; delete cost.lod; delete cost.occlusion; delete cost.tiny; delete cost.clusters; delete cost.meshlets;
+      const costly = Object.entries(cost).filter(([k]) => !['lod', 'occlusion', 'tiny', 'clusters', 'meshlets', 'gpuCulling'].includes(k)).sort((a, b) => b[1] - a[1])[0];
+      const savings = { lod: -cost.lod, occlusion: -cost.occlusion, tiny: -cost.tiny, ...(cost.clusters !== undefined ? { clusters: -cost.clusters } : {}), ...(cost.meshlets !== undefined ? { meshlets: -cost.meshlets } : {}), ...(cost.gpuCulling !== undefined ? { gpuCulling: -cost.gpuCulling } : {}) }; delete cost.lod; delete cost.occlusion; delete cost.tiny; delete cost.clusters; delete cost.meshlets; delete cost.gpuCulling;
       const { passes, ...rest } = r;
       const out = { ...rest, loadMs, cost, savedByEngine: savings, budget: over.length ? { ok: false, over } : { ok: true },
         hint: costly && costly[1] > 0 ? `biggest cost: ${costly[0]} (${costly[1]} ms of ${r.gpuMs}); see top for what fills it` : undefined, rawPassTimes: passes };

@@ -29,6 +29,14 @@ export function vertexLayout(attrs = []) {
   }
   return vertexLayouts.get(key);
 }
+const SLOT_BUFFER = { arrayStride: 4, stepMode: 'instance', attributes: [{ shaderLocation: 15, offset: 0, format: 'uint32' }] };
+const drawLayouts = new Map();
+export function drawLayout(attrs = []) {
+  const key = attrs.join(',');
+  if (!drawLayouts.has(key)) drawLayouts.set(key, [...vertexLayout(attrs), SLOT_BUFFER]);
+  return drawLayouts.get(key);
+}
+export const slotInput = (code) => code.replace('@builtin(instance_index) ii: u32', '@location(15) ii: u32');
 export function vertexInputs(attrs = []) {
   return [...VERTEX_BASE.map((a) => `@location(${a.location}) ${a.name}: ${a.wgsl}`),
     ...attrs.map((n) => `@location(${VERTEX_EXTRA[n].location}) ${n}: ${VERTEX_EXTRA[n].wgsl}`)].join(', ');

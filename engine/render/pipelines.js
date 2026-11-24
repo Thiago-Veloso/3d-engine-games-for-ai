@@ -5,7 +5,7 @@ import { impostorWGSL } from './shaders/impostor.js';
 import { effectWGSL } from './shaders/effects.js';
 import { particlesWGSL } from './shaders/particles.js';
 import { HDR, DEPTH, VERTEX_LAYOUT, GBUF, LINDEPTH, VELOCITY } from './resources.js';
-import { vertexLayout } from './layouts.js';
+import { drawLayout, slotInput } from './layouts.js';
 import { castsShadow } from './visibility.js';
 import { reportError } from '../core/validate.js';
 
@@ -67,7 +67,7 @@ export const pipelines = {
       const opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel, meshlet, ext, decals };
       const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h, { skin }) : kind === 'impostor' ? impostorWGSL(h, opts) : meshWGSL(h, opts);
       const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (pre ? (vel ? ' prepass+motion' : ' prepass') : '') + (clip ? ' clip' : '') + (alpha ? ' alpha ' + alpha : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '') + (meshlet ? ' meshlets' : '');
-      this.pipelines.set(key, this.compile(code, label));
+      this.pipelines.set(key, this.compile(meshlet ? code : slotInput(code), label));
     }
     return this.pipelines.get(key);
   },
@@ -81,7 +81,7 @@ export const pipelines = {
       const mul = { srcFactor: 'dst', dstFactor: 'one-minus-src-alpha', operation: 'add' };
       return ({
         label: key, layout: this.mainPL,
-        vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
+        vertex: { module: mod, entryPoint: 'vs', buffers: drawLayout(splitLayout(layout).attrs) },
         fragment: { module: mod, entryPoint: alpha === 'depth' ? 'fsDepth' : 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : tint ? { color: mul, alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' } } : blend ? { color: pm, alpha: pm } : undefined, writeMask: alpha === 'depth' ? 0 : GPUColorWrite.ALL }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
         primitive: wire ? { topology: 'line-list' } : { topology: 'triangle-list', cullMode: alpha === 'blendBack' ? 'front' : blend ? 'back' : doubleSided || over ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
         depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire && alpha !== 'equal' && !blend, depthCompare: over ? 'always' : wire ? 'greater-equal' : alpha === 'equal' ? 'equal' : 'greater' },
@@ -95,7 +95,7 @@ export const pipelines = {
       const mod = this.shaderModule(kind, mat, { alpha: alphaTest, layout, pre: true, vel });
       return ({
         label: key, layout: this.mainPL,
-        vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
+        vertex: { module: mod, entryPoint: 'vs', buffers: drawLayout(splitLayout(layout).attrs) },
         fragment: { module: mod, entryPoint: 'fsPre', targets: vel ? [{ format: GBUF }, { format: LINDEPTH }, { format: VELOCITY }] : [{ format: GBUF }, { format: LINDEPTH }] },
         primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back', frontFace: 'ccw' },
         depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
@@ -108,7 +108,7 @@ export const pipelines = {
       const mod = this.shaderModule('shadow', mat, { layout });
       return ({
         label: key, layout: this.shadowPL,
-        vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
+        vertex: { module: mod, entryPoint: 'vs', buffers: drawLayout(splitLayout(layout).attrs) },
         fragment: alpha ? { module: mod, entryPoint: 'fsAlpha', targets: [] } : undefined,
         primitive: { topology: 'triangle-list', cullMode: 'none' },
         depthStencil: sun ? { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } : { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0, depthBiasClamp: 0.01 },
