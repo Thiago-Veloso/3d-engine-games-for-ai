@@ -4,7 +4,7 @@ For everyone who makes or judges a surface: the asset artist above all, the tech
 
 ## Study the real thing first
 
-You cannot make what you have not looked at. Before writing a recipe for anything the game wants to be believed (and for a stylized game, before deciding what to keep and what to simplify), find out what the material really is: search for photographs and scans, botany, geology or carpentry notes, breakdowns by artists who made it well. Write down, in a comment at the top of the recipe, what it is made of, the size of each feature in centimeters, how the sizes are distributed, how it ages, and where things collect. Ten minutes of study saves three rounds of redo, and a surface made from a vague memory looks like every other procedural texture. When the brief names a reference, match it side by side; when it does not, find one.
+You cannot make what you have not looked at. Before writing a recipe for anything the game wants to be believed (and for a stylized game, before deciding what to keep and what to simplify), find out what the material really is: search for photographs and scans, botany, geology or carpentry notes, breakdowns by artists who made it well. Write down, in the game's `memory/notes.md` under the recipe's name, what it is made of, the size of each feature in centimeters, how the sizes are distributed, how it ages, and where things collect. Ten minutes of study saves three rounds of redo, and a surface made from a vague memory looks like every other procedural texture. When the brief names a reference, match it side by side; when it does not, find one.
 
 ## What makes a surface read as fake
 

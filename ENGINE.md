@@ -6,6 +6,8 @@ Read this first if you are the session that owns the engine (not a game Director
 
 **No automated tests:** this repository has no automated tests, for the engine or for games: work is verified by critical review by eye (screenshots from many angles and hours, playing it, profiles), never by test suites.
 
+**No comments in code:** knowledge goes in docs and names.
+
 **Current mode:** game development is stopped and the test games are deleted. We are finishing the engine. Thiago asked to keep refining the understanding in conversation before implementing: confirm each step with him before building.
 
 ## 1. What the product is

@@ -38,12 +38,13 @@ Each owner decides inside its domain. When domains disagree, the Director decide
 
 Your role file says what you may always write; the brief's Scope adds the rest; nothing else. The bible's sections belong to the owners marked in it; propose changes to others' sections in your report. Two places are shared:
 
-- **Building blocks** in the bible: when you make a reusable module, append its own line there (path, what it does, its params). Start every module with a one-line header comment that says the same, so the next agent finds it without asking.
+- **Building blocks** in the bible: when you make a reusable module, append its own line there (path, what it does, its params), so the next agent finds it without asking.
 - **`game.js`** only composes: each author adds the lines that import and call its own module; logic lives in modules.
 
 Tuning values live once, in the game's code; the bible states the intent and points to that file. Directors append their own decisions to `memory/decisions.md`.
 ## Boundaries
 
+- No comments in code; knowledge goes in docs and names.
 - You never start other agents.
 - Same params, same result: randomness only from seeds (`kit.noise.rng(seed)`), never `Math.random()`.
 - Game content lives in the game folder; the engine gives general capability only.
