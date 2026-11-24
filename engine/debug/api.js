@@ -33,14 +33,16 @@ export function installDebugApi(e) {
         lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null };
     },
     /**
-     * Memory in MB: GPU meshes (count and bytes, levels of detail included), the instance buffer, static copies (slots
-     * used, holes), and the JS heap where the browser reports it (Chrome).
+     * Memory in MB: GPU meshes (count and bytes, levels of detail included), materials alive, material textures (count and
+     * MB with mips: recipe sets, images; sharedSets: recipe sets shared between materials), cached pipelines and shader
+     * modules, the instance buffer, static copies (slots used, holes), and the JS heap where the browser reports it (Chrome).
      */
     memory() {
       const r = e.renderer, mb = (b) => +(b / 1048576).toFixed(2), heap = performance.memory?.usedJSHeapSize;
       if (!r) return null;
       const holes = (r.freeRanges || []).reduce((n, f) => n + f[1], 0);
-      return { meshes: r.memory?.meshes || 0, meshMB: mb(r.memory?.meshBytes || 0), instanceMB: mb((r.instanceCapacity || 0) * 64), staticSlots: r.staticCount || 0, staticHoles: holes,
+      return { meshes: r.memory?.meshes || 0, meshMB: mb(r.memory?.meshBytes || 0), materials: r.memory?.materials || 0, textures: r.memory?.textures || 0,
+        textureMB: mb(r.memory?.textureBytes || 0), sharedSets: r.texgen?.sharedSets().sets || 0, pipelines: r.pipelines?.size || 0, instanceMB: mb((r.instanceCapacity || 0) * 64), staticSlots: r.staticCount || 0, staticHoles: holes,
         regions: Math.max(0, (r.blocks?.size || 0) - (r.blocks?.has(null) ? 1 : 0)), heapMB: heap ? mb(heap) : null };
     },
     /** World streaming: per streamer { cellSize, radius, levels, settled, cells by state, loads, unloads, build and load ms }. */

@@ -151,12 +151,15 @@ export const resources = {
   },
 
   /** Material spec -> GPU material. Textures are generated asynchronously; the material renders untextured meanwhile. */
+  // Everything a material takes (its texture set, image and recipe slots, maps) is held in `holds` and given back by
+  // destroyMaterial; the asset library calls it (through the release queue) when the last asset using the spec is released.
   createMaterial(spec = {}) {
     const g = this.gpu;
     checkKeys(spec, MATERIAL_SCHEMA, `material "${spec.name || 'unnamed'}"`);
     if ((spec.params?.length || 0) > 16) warn(`material "${spec.name || 'unnamed'}" has ${spec.params.length} params: only the first 16 reach the shader`);
     if ((spec.maps?.length || 0) > MATERIAL_MAPS) warn(`material "${spec.name || 'unnamed'}" has ${spec.maps.length} maps: only the first ${MATERIAL_MAPS} are bound`);
-    const mat = { id: this.matId++, spec, buffer: g.uniform(MATERIAL_BYTES, 'material ' + (spec.name || '')), hasTexture: false, layouts: new Set(), images: {} };
+    const mat = { id: this.matId++, spec, buffer: g.uniform(MATERIAL_BYTES, 'material ' + (spec.name || '')), hasTexture: false, layouts: new Set(), images: {}, holds: [] };
+    if (this.memory) this.memory.materials++;
     if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
     mat.kind = isTerrainLayers(spec.layers) ? 'terrain' : 'std';
     if (spec.layers?.length && mat.kind === 'std') {
@@ -166,6 +169,7 @@ export const resources = {
       mat.layerBuffer = g.uniform(LAYER_FLOATS * 4, 'layers ' + (spec.name || ''));
       mat.baseTexture = !!spec.texture;
     }
+    if (mat.shaderKey) this.shaderRefs.set(mat.shaderKey, (this.shaderRefs.get(mat.shaderKey) || 0) + 1);
     // transparent: opacity below 1 or transmission (glass, liquids): sorted, blended, no shadow unless castShadow: true
     mat.transparent = (spec.opacity ?? 1) < 1 || (spec.transmission || 0) > 0;
     mat.alpha = (spec.alphaTest || 0) > 0 && !mat.transparent;
@@ -178,31 +182,62 @@ export const resources = {
     const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
     const sets = mat.layered ? (mat.layered.textures.length ? mat.layered.textures : null) : spec.layers || (spec.texture ? [spec.texture] : null);
     if (sets) {
-      const apply = (t) => {
-        const old = mat.textures;
+      const own = (t) => () => [t.albedo, t.normal, t.orm].forEach((x) => x.destroy()), shared = (t) => () => this.texgen.unref(t);
+      // `release` gives the set back: a set made for this material is destroyed, a shared one loses one use
+      const apply = (t, release) => {
+        if (mat.destroyed) return release(); // released while its textures were being made
+        const old = mat.textureHold;
         mat.textures = [t.albedo, t.normal, t.orm];
-        mat.textureSet = t;
+        mat.textureSet = t; mat.textureHold = release;
         this.bindMaterial(mat, ...mat.textures);
         mat.hasTexture = true; this.writeMaterial(mat);
-        if (old && !old.shared) setTimeout(() => old.forEach((x) => x.destroy()), 1000);
+        if (old) setTimeout(old, 1000);
       };
       const fail = (e) => console.error('texture failed for material', spec.name, e);
       const label = spec.name || '';
       // GPU recipes: the full set at once, shared by materials with equal sets. With a JS recipe in the set: a small
       // preview first so the scene is visible in seconds, then the full resolution (the worker pool is slower)
       mat.ready = Promise.all([imagesReady, this.texgen.allGpu(sets).then((gpu) => {
-        if (gpu) return this.texgen.set(sets, size, { share: true, label }).then((t) => { mat.fullReady = true; apply(t); });
+        if (gpu) return this.texgen.set(sets, size, { share: true, label }).then((t) => { mat.fullReady = true; apply(t, shared(t)); });
         const preview = Math.min(256, size);
-        if (preview < size) this.texgen.set(sets, preview, { label, preview: true }).then((t) => { if (!mat.fullReady) apply(t); else t.albedo && [t.albedo, t.normal, t.orm].forEach((x) => x.destroy()); }).catch(fail);
-        return this.texgen.set(sets, size, { label, preview: preview >= size }).then((t) => { mat.fullReady = true; apply(t); });
+        if (preview < size) this.texgen.set(sets, preview, { label, preview: true }).then((t) => { if (!mat.fullReady) apply(t, own(t)); else own(t)(); }).catch(fail);
+        return this.texgen.set(sets, size, { label, preview: preview >= size }).then((t) => { mat.fullReady = true; apply(t, own(t)); });
       }).catch(fail)]);
     } else mat.ready = imagesReady;
     return mat;
   },
+  /**
+   * Frees a material: its uniforms, the textures only it used (shared sets and images lose one use; the last use frees
+   * them) and, with the last material of a custom shader, that shader's modules and pipelines. Never call it while a
+   * batch still draws it: AssetLibrary.release queues it (batching.js flushReleases).
+   */
+  destroyMaterial(mat) {
+    if (!mat || mat.destroyed) return;
+    mat.destroyed = true;
+    mat.buffer.destroy(); mat.layerBuffer?.destroy();
+    mat.textureHold?.(); mat.textureHold = null;
+    for (const release of mat.holds) release();
+    mat.holds = []; mat.textures = mat.textureSet = mat.base = mat.maps = null; mat.images = {}; mat.bindGroup = null;
+    if (this.memory) this.memory.materials--;
+    const k = mat.shaderKey;
+    if (k) {
+      const n = (this.shaderRefs.get(k) || 1) - 1;
+      if (n > 0) this.shaderRefs.set(k, n);
+      else { this.shaderRefs.delete(k); for (const key of [...this.pipelines.keys()]) if (key.endsWith('|' + k)) this.pipelines.delete(key); } // every pipeline key ends with its material's shader key
+    }
+  },
+  /** Counts a texture in memory().textureMB until it is destroyed (any path that destroys it). */
+  trackTexture(tex, bytes) {
+    const m = this.memory, destroy = tex.destroy.bind(tex);
+    m.textures++; m.textureBytes += bytes;
+    tex.destroy = () => { if (!tex.freed) { tex.freed = true; m.textures--; m.textureBytes -= bytes; } destroy(); };
+    return tex;
+  },
   /** Writes the material uniform from its spec (layouts.js MATERIAL_FIELDS). Call after changing spec fields at runtime. */
-  writeMaterial(mat) { this.gpu.write(mat.buffer, packMaterial(mat.spec, mat)); if (mat.layerBuffer) this.gpu.write(mat.layerBuffer, packLayers(mat.spec)); },
+  writeMaterial(mat) { if (mat.destroyed) return; this.gpu.write(mat.buffer, packMaterial(mat.spec, mat)); if (mat.layerBuffer) this.gpu.write(mat.layerBuffer, packLayers(mat.spec)); },
   /** Binds the material's textures: the procedural set (or defaults), with image slots (albedoMap...) taking precedence. */
   bindMaterial(mat, albedo, normal, orm) {
+    if (mat.destroyed) return;
     // images carry the view format their slot needs (a KTX2 stored linear and used as color is viewed as sRGB)
     const view = (t, dimension = '2d-array') => t.createView({ dimension, ...(t.viewFormat ? { format: t.viewFormat } : {}) });
     mat.base = [albedo, normal, orm];
@@ -214,6 +249,8 @@ export const resources = {
       { binding: EMISSIVE_BINDING, resource: view(im.emissive || this.defaults.albedo) },
       { binding: LAYER_BINDING, resource: { buffer: mat.layerBuffer || (this.noLayers = this.noLayers || this.gpu.uniform(LAYER_FLOATS * 4, 'no layers')) } }] });
   },
+  /** Keeps what a slot took (release() gives it back) while the material lives; gives it back now when it is already freed. */
+  hold(mat, release) { if (mat.destroyed) { release(); return false; } mat.holds.push(release); return true; },
   /** Largest side of image textures for this material: its textureSize, else the quality's imageSize. */
   imageCap(spec) { return Math.min(spec.textureSize || this.q.imageSize, this.device.limits.maxTextureDimension2D); },
   /**
@@ -225,7 +262,8 @@ export const resources = {
     const SLOTS = { albedo: 'albedo', normal: 'normal', orm: 'data', emissive: 'color' };
     const jobs = Object.entries(SLOTS).filter(([slot]) => mat.spec[slot + 'Map']).map(([slot, mode]) => {
       const ref = mat.spec[slot + 'Map'];
-      return this.slotTexture(ref, mode, mat.spec).then((tex) => {
+      return this.slotTexture(ref, mode, mat.spec).then(({ tex, release }) => {
+        if (!this.hold(mat, release)) return;
         mat.images[slot] = tex;
         if (slot !== 'emissive') mat.hasTexture = true;
         this.writeMaterial(mat);
@@ -234,14 +272,17 @@ export const resources = {
     });
     return Promise.all(jobs);
   },
-  /** GPU texture for one slot from an image ref, a composed orm ref, or a recipe ref (one output of its set). */
+  /**
+   * GPU texture for one slot from an image ref, a composed orm ref, or a recipe ref (one output of its set). Resolves to
+   * { tex, release }: release() gives this use back (an image or shared set is freed with its last use).
+   */
   slotTexture(ref, mode, spec) {
-    if (ref.image || ref.orm || typeof ref === 'string') return this.images.texture(ref, mode, this.imageCap(spec));
+    if (ref.image || ref.orm || typeof ref === 'string') return this.images.texture(ref, mode, this.imageCap(spec)).then((tex) => ({ tex, release: () => this.images.release(tex) }));
     const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
     const key = ref.map || ({ albedo: 'albedo', color: 'albedo', normal: 'normal', data: 'orm' })[mode];
     const linearAlbedo = key === 'albedo' && !(mode === 'albedo' || mode === 'color' || ref.srgb);
     const { map, srgb, ...recipe } = ref;
-    return this.texgen.set([recipe], size, { share: true, linearAlbedo, label: (spec.name || '') + ' ' + key }).then((t) => t[key]);
+    return this.texgen.set([recipe], size, { share: true, linearAlbedo, label: (spec.name || '') + ' ' + key }).then((t) => ({ tex: t[key], release: () => this.texgen.unref(t) }));
   },
   /**
    * Extra texture slots for custom shaders: spec.maps = [texture ref, ...] (up to 4), each a recipe reference (kit.tex)
@@ -256,8 +297,8 @@ export const resources = {
     list.slice(0, MATERIAL_MAPS).forEach((ref, i) => {
       // recipe refs: `map` picks the output (default albedo) and `srgb` the encoding; image refs: `srgb` (default linear data)
       const mode = ref.srgb ? 'color' : (ref.image || ref.orm) ? 'data' : ({ normal: 'normal', orm: 'data' })[ref.map] || 'data';
-      const job = (ref.image || ref.orm) ? this.images.texture(ref, mode, this.imageCap(mat.spec)) : this.slotTexture({ ...ref, map: ref.map || 'albedo' }, mode, mat.spec);
-      job.then((t) => { mat.maps[i] = t; this.bindMaterial(mat, ...mat.base); })
+      this.slotTexture((ref.image || ref.orm) ? ref : { ...ref, map: ref.map || 'albedo' }, mode, mat.spec)
+        .then(({ tex, release }) => { if (!this.hold(mat, release)) return; mat.maps[i] = tex; this.bindMaterial(mat, ...mat.base); })
         .catch((e) => console.error('texture failed for material map', mat.spec.name, i, e));
     });
   },

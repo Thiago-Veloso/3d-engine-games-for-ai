@@ -209,27 +209,31 @@ export const batching = {
     this.stats.rebaseMs = performance.now() - t0;
   },
   /**
-   * GPU meshes of released assets: destroyed once the batches that drew them were rebuilt (their region is not dirty) and
-   * nothing else draws them (a copy placed outside its cell, a dynamic copy): those wait, with one warning, until it goes.
+   * GPU meshes and materials of released assets: destroyed once the batches that drew them were rebuilt (their region is
+   * not dirty) and nothing else draws them (a copy placed outside its cell, a dynamic copy): those wait, with one warning,
+   * until it goes.
    */
   flushReleases(world) {
     if (!this.releaseQueue.length) return;
     const keep = [], ready = [], frame = this.frameNo || 0;
     for (const r of this.releaseQueue) ((r.region !== undefined && world.renderDirty.has(r.region)) || r.frame >= frame ? keep : ready).push(r);
     if (ready.length) {
-      const used = this.meshesInUse(world);
+      const used = this.inUse(world);
       for (const r of ready) {
-        if (!used.has(r.mesh)) { this.destroyMesh(r.mesh); continue; }
-        if (!r.warned) warn(`a mesh released with its streamed cell (${r.mesh.label || r.mesh.id}) is still placed elsewhere (scene.add from a cell, or a dynamic copy): it stays until nothing draws it. Place cell content with ctx.add / ctx.instances.`);
+        const x = r.mesh || r.material;
+        if (!used.has(x)) { if (r.mesh) this.destroyMesh(x); else this.destroyMaterial(x); continue; }
+        if (!r.warned) warn(r.mesh ? `a mesh released with its streamed cell (${x.label || x.id}) is still placed elsewhere (scene.add from a cell, or a dynamic copy): it stays until nothing draws it. Place cell content with ctx.add / ctx.instances.`
+          : `material "${x.spec.name || x.id}" was released with its last asset but something still draws it: it stays until nothing does`);
         keep.push({ ...r, warned: true, frame: frame + 120 }); // look again in about two seconds
       }
     }
     this.releaseQueue = keep;
   },
-  /** Every mesh some batch, dynamic copy or not yet rebuilt region still draws. */
-  meshesInUse(world) {
-    const used = new Set(), addParts = (asset) => { for (const p of asset?.parts || []) used.add(p.mesh); };
-    for (const b of this.blocks.values()) for (const g of b.groups) used.add(g.mesh);
+  /** Every mesh and material some batch, dynamic copy or not yet rebuilt region still draws. */
+  inUse(world) {
+    const used = new Set(), addParts = (asset) => { for (const p of asset?.parts || []) { used.add(p.mesh); used.add(p.material); } };
+    for (const b of this.blocks.values()) for (const g of b.groups) { used.add(g.mesh); used.add(g.material); }
+    if (this.mlVersion === this.layoutVersion) for (const b of this.mlBatches || []) used.add(b.material); // stale meshlet batches are rebuilt before they draw
     for (const [, , m] of world.query('transform', 'model')) if (m.static === false) addParts(m.asset);
     for (const key of world.renderDirty) for (const id of world.regions.get(key) || []) { addParts(world.get(id, 'model')?.asset); addParts(world.get(id, 'instances')?.asset); }
     return used;

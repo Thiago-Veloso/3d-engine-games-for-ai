@@ -46,7 +46,7 @@ const CHANNEL = { r: [1, 0, 0, 0], g: [0, 1, 0, 0], b: [0, 0, 1, 0], a: [0, 0, 0
 export class ImageLoader {
   constructor(renderer) {
     this.r = renderer; this.device = renderer.device;
-    this.cache = new Map();   // key -> Promise<GPUTexture>
+    this.cache = new Map();   // key -> { job: Promise<GPUTexture>, refs } (each texture() call is one use until release())
     this.sources = new Map(); // in-memory sources (GLB images): key -> Blob | Promise<Blob>
     this.list = [];           // loaded textures, for the debug API
     this.pending = 0;
@@ -62,18 +62,30 @@ export class ImageLoader {
   texture(ref, mode = 'color', cap = 4096) {
     if (typeof ref === 'string') ref = { image: ref };
     const key = JSON.stringify([ref, mode, cap]);
-    if (!this.cache.has(key)) {
+    let e = this.cache.get(key);
+    if (!e) {
       this.pending++;
       const t0 = performance.now();
       const job = (ref.orm ? this.compose(ref.orm, cap) : this.load(ref, mode, cap)).then((tex) => {
-        tex.motor.ms = Math.round(performance.now() - t0); tex.motor.mode = mode;
+        tex.motor.ms = Math.round(performance.now() - t0); tex.motor.mode = mode; tex.motor.key = key;
+        this.r.trackTexture(tex, tex.motor.bytes || 0);
         this.list.push(tex.motor);
         return tex;
       });
       job.finally(() => this.pending--).catch(() => {});
-      this.cache.set(key, job);
+      job.catch(() => { if (this.cache.get(key)?.job === job) this.cache.delete(key); }); // a missing file is fetched again next time
+      this.cache.set(key, e = { job, refs: 0 });
     }
-    return this.cache.get(key);
+    e.refs++;
+    return e.job;
+  }
+  /** Gives back one use of a texture from texture(); the last use destroys it (asking again loads it again). */
+  release(tex) {
+    const key = tex?.motor?.key, e = this.cache.get(key);
+    if (!e || --e.refs > 0) return;
+    this.cache.delete(key);
+    const i = this.list.indexOf(tex.motor); if (i >= 0) this.list.splice(i, 1);
+    tex.destroy();
   }
   get busy() { return this.pending > 0; }
 
@@ -161,6 +173,8 @@ export class ImageLoader {
     this.draw(tex, 0, 'orm', format, [{ binding: 1, resource: this.sampler() }, { binding: 2, resource: view(srcs[0]) },
       { binding: 3, resource: view(srcs[1]) }, { binding: 4, resource: view(srcs[2]) }, { binding: 5, resource: { buffer: buf } }]);
     this.mips(tex, format, 'data', levels);
+    for (const t of srcs) if (t) this.release(t); // baked into this texture (the submitted passes keep them alive until done)
+    buf.destroy();
     tex.motor = { url: 'orm(' + ['ao', 'roughness', 'metallic'].filter((k, i) => srcs[i]).map((k) => k + ':' + (o[k].image || o[k])).join(', ') + ')',
       source: 'compose', width: w, height: h, format, levels, bytes: Math.round(w * h * 4 * 4 / 3) };
     return tex;

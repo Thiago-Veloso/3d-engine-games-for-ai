@@ -119,7 +119,7 @@ export class TextureGen {
     this.r = renderer; this.device = renderer.device; this.pool = pool;
     this.modules = new Map();   // module URL -> Promise<module namespace>
     this.pipes = new Map();     // recipe key + pass -> Promise<GPURenderPipeline>
-    this.shared = new Map();    // set key -> Promise<{ albedo, normal, orm }> (sets made only of GPU recipes)
+    this.shared = new Map();    // set key -> { job: Promise<{ albedo, normal, orm }>, refs } (sets made only of GPU recipes, counted per use)
     this.list = [];             // generated layers, for the debug API: { recipe, module, kind, size, ms, seed }
     this.gpuMs = 0; this.gpuJobs = 0;
   }
@@ -139,23 +139,36 @@ export class TextureGen {
 
   /**
    * GPU textures for a set of recipe refs (one layer each) at `size`. opts.share: reuse the textures of an equal set
-   * (never destroy them); opts.linearAlbedo: the albedo is read as data (a mask map), not as color.
+   * (counted: give each use back with unref(set); the last one frees them); opts.linearAlbedo: the albedo is read as data
+   * (a mask map), not as color. Without share the caller owns the textures and destroys them.
    */
   set(sets, size, opts = {}) {
     if (!opts.share) return this.build(sets, size, opts);
     const key = JSON.stringify([sets.map((s) => [s.recipe, s.module || '', s.params || {}, s.seed ?? 1]), size, !!opts.linearAlbedo]);
-    if (!this.shared.has(key)) {
-      const job = this.build(sets, size, opts).then((t) => { t.shared = true; return t; });
-      job.catch(() => { if (this.shared.get(key) === job) this.shared.delete(key); }); // a failed set (a WGSL typo) is rebuilt once fixed
-      this.shared.set(key, job);
+    let e = this.shared.get(key);
+    if (!e) {
+      const job = this.build(sets, size, opts).then((t) => { t.shared = true; t.key = key; return t; });
+      job.catch(() => { if (this.shared.get(key)?.job === job) this.shared.delete(key); }); // a failed set (a WGSL typo) is rebuilt once fixed
+      this.shared.set(key, e = { job, refs: 0 });
     }
-    return this.shared.get(key);
+    e.refs++;
+    return e.job;
   }
+  /** Gives back one use of a shared set (from set(..., { share: true })); the last use destroys its textures. */
+  unref(t) {
+    const e = this.shared.get(t?.key);
+    if (!e || --e.refs > 0) return;
+    this.shared.delete(t.key);
+    for (const x of [t.albedo, t.normal, t.orm]) x.destroy();
+  }
+  /** Shared sets alive and their uses (debug API). */
+  sharedSets() { return [...this.shared.values()].reduce((o, e) => ({ sets: o.sets + 1, uses: o.uses + e.refs }), { sets: 0, uses: 0 }); }
 
   async build(sets, size, { label = '', linearAlbedo = false, preview = false } = {}) {
     const d = this.device, n = sets.length, levels = mipCount(size);
-    const mk = (format, key, viewFormats) => d.createTexture({ size: [size, size, n], format, mipLevelCount: levels, label: label + ' ' + key, viewFormats,
-      usage: U().TEXTURE_BINDING | U().RENDER_ATTACHMENT | U().COPY_DST | U().COPY_SRC });
+    const bytes = Math.round(size * size * 4 * n * 4 / 3); // with its mips
+    const mk = (format, key, viewFormats) => this.r.trackTexture(d.createTexture({ size: [size, size, n], format, mipLevelCount: levels, label: label + ' ' + key, viewFormats,
+      usage: U().TEXTURE_BINDING | U().RENDER_ATTACHMENT | U().COPY_DST | U().COPY_SRC }), bytes);
     const t = { albedo: mk('rgba8unorm-srgb', 'albedo', ['rgba8unorm']), normal: mk('rgba8unorm', 'normal'), orm: mk('rgba8unorm', 'orm'), size, layers: n };
     if (linearAlbedo) t.albedo.viewFormat = 'rgba8unorm';
     try {
@@ -164,7 +177,7 @@ export class TextureGen {
         if (kinds[i].kind === 'gpu') return this.render(kinds[i], spec, size, t, i, label);
         const baked = await this.pool.get(spec, size, { preview });
         for (const [key, tx] of [['albedo', t.albedo], ['normal', t.normal], ['orm', t.orm]]) this.r.gpu.uploadMips(tx, baked[key], size, i);
-        this.list.push({ recipe: spec.recipe, module: spec.module || 'engine', kind: 'cpu', size, seed: spec.seed ?? 1 });
+        this.note({ recipe: spec.recipe, module: spec.module || 'engine', kind: 'cpu', size, seed: spec.seed ?? 1 });
       }));
     } catch (err) { t.albedo.destroy(); t.normal.destroy(); t.orm.destroy(); throw err; }
     return t;
@@ -207,7 +220,7 @@ export class TextureGen {
       for (const b of [infoBuf, paramBuf, bakeBuf]) b.destroy();
       const ms = performance.now() - t0;
       this.gpuMs += ms; this.gpuJobs++;
-      this.list.push({ recipe: spec.recipe, module: spec.module, kind: 'gpu', size, seed, ms: +ms.toFixed(1), passes: passes.length });
+      this.note({ recipe: spec.recipe, module: spec.module, kind: 'gpu', size, seed, ms: +ms.toFixed(1), passes: passes.length });
       this.releaseLater();
     } catch (e) {
       reportError(`texture recipe "${spec.recipe}" (${spec.module}): ${e.message || e}`);
@@ -237,6 +250,9 @@ export class TextureGen {
     }
     return this._mips[mode];
   }
+
+  /** Records a generated layer for the debug API (the most recent 2000: a streamed world makes them all along). */
+  note(x) { this.list.push(x); if (this.list.length > 2400) this.list.splice(0, this.list.length - 2000); }
 
   // ---------------- resources ----------------
   buffer(data) {

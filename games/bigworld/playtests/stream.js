@@ -2,12 +2,14 @@
 // bigworld --script games/bigworld/playtests/stream.js. Flies 7 km east at 120 m/s and back, measuring every frame's cost
 // (stepped frames, each waiting for the GPU: CPU plus GPU work of that frame), streaming work, region batching and memory; then checks
 // walking, a falling body, picking, sound and pictures kilometers from the center, with and without the floating origin.
+// Near cells make their own rock material and texture set: back near the start, materials and texture memory must be
+// where they were before the flight (freed with the cells), not grown with the distance flown.
 const PATH = 'const B = engine.bigworld, h = B.height;';
 export default [
   { do: 'run', js: `${PATH} await window.engine.idle(4);
     ctx.mem = () => window.engine.memory();
     ctx.pct = (a, p) => { const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * p))]; };
-    ctx.start = { load: Math.round(performance.now()), mem: ctx.mem(), stream: B.stream.summary() };
+    ctx.start = { load: Math.round(performance.now()), mem: ctx.mem(), stream: B.stream.summary(), matId: engine.renderer.matId };
     log('start: page time ms', ctx.start.load, 'memory', JSON.stringify(ctx.start.mem), 'stream', JSON.stringify(ctx.start.stream));` },
   { do: 'assert', label: 'the cells around the start are loaded at three levels and batched as regions (no static rebuild of the world per cell)',
     js: `(() => { const s = engine.bigworld.stream.summary(), m = window.engine.memory(); log(JSON.stringify({ m, rebuilds: window.engine.info().staticRebuilds })); return s.settled && s.cells.loaded > 300 && m.regions === s.cells.loaded && window.engine.info().staticRebuilds <= 2; })()` },
@@ -34,6 +36,23 @@ export default [
   { do: 'assert', label: 'the floating origin followed the camera (several rebases, each a few ms)', js: `ctx.fly.result.rebases >= 4 && ctx.fly.result.rebaseMs < 8` },
   { do: 'assert', label: 'memory stays flat: GPU meshes, static slots and the JS heap at the end are within 25% of the first minute (unloaded cells are freed)',
     js: `(() => { const m = ctx.fly.mem, a = m[Math.floor(m.length * 0.2)], b = m[m.length - 1], ok = (k) => b[k] <= a[k] * 1.25 + 1; log('memory first minute vs end', JSON.stringify(a), JSON.stringify(b)); return ok('meshMB') && ok('staticSlots'); })()` },
+  { do: 'until', label: 'back near the start, the cells settle', js: `engine.bigworld.stream.settled && world.renderDirty.size === 0`, timeout: 30 },
+  { do: 'wait', seconds: 1 },
+  { do: 'assert', label: 'per-cell materials and their textures are freed with their cells: back near the start, materials and texture MB are within a few cells of before the flight, and pipelines did not grow',
+    js: `(() => { const s = ctx.start.mem, b = window.engine.memory(), m = ctx.fly.mem, peak = Math.max(...m.map((x) => x.textureMB)), made = engine.renderer.matId - ctx.start.matId;
+      log('materials and textures: before', JSON.stringify({ materials: s.materials, textures: s.textures, textureMB: s.textureMB, sharedSets: s.sharedSets, pipelines: s.pipelines }), 'after', JSON.stringify({ materials: b.materials, textures: b.textures, textureMB: b.textureMB, sharedSets: b.sharedSets, pipelines: b.pipelines }), 'peak texture MB in flight', peak, 'materials made during the flight', made);
+      return made > 40 && b.materials <= s.materials + 8 && b.textureMB <= s.textureMB + 3 && b.pipelines <= s.pipelines + 16; })()` },
+  // a game swapping states: one entity through six assets, each with its own custom shader and texture, the old one released
+  { do: 'run', js: `const P = engine.camera.position.slice(), Q = [P[0], P[1] - 2, P[2] - 6]; window.engine.setCamera({ position: P, target: Q }); ctx.swap = { before: window.engine.memory() };
+    const make = (i) => scene.build((p, k) => ({ mesh: k.box(1, 1, 1), material: { name: 'swap ' + p.i, color: '#a0a0a0', textureSize: 64, texture: k.tex('solid', { color: '#ffffff', noise: 0.2 }, { seed: 900 + p.i }),
+      shader: { surface: 's.rough = ' + (0.3 + p.i * 0.05).toFixed(2) + ';' } } }), { i });
+    let a = await make(0); const id = scene.add(a, { position: Q, static: false, collider: false });
+    for (let i = 1; i <= 5; i++) { step(1 / 60); await window.engine.idle(2); ctx.swap.mid = window.engine.memory(); const n = await make(i); await scene.setAsset(id, n); scene.releaseAsset(a); a = n; }
+    step(1 / 60); await window.engine.idle(2); world.destroy(id); scene.releaseAsset(a); await window.engine.idle(4);
+    ctx.swap.after = window.engine.memory(); const pick = (m) => JSON.stringify({ materials: m.materials, textures: m.textures, textureMB: m.textureMB, pipelines: m.pipelines, meshes: m.meshes });
+    log('swapped assets: before', pick(ctx.swap.before), 'while one is drawn', pick(ctx.swap.mid), 'after releasing', pick(ctx.swap.after));` },
+  { do: 'assert', label: 'released swapped assets free their meshes, materials, textures and custom shader pipelines (back to the counts before)',
+    js: `(() => { const { before: s, mid: m, after: b } = ctx.swap; return m.pipelines >= s.pipelines + 2 && b.materials === s.materials && b.textures === s.textures && b.meshes === s.meshes && b.pipelines <= s.pipelines + 2; })()` },
   // kilometers away: walking, a body, picking, sound
   { do: 'run', js: `scene.controller('none'); ` + `${PATH} ctx.far = [6200, 0, 3100]; ctx.far[1] = h(ctx.far[0], ctx.far[2]); engine.camera.position = [ctx.far[0], ctx.far[1] + 30, ctx.far[2]]; step(1 / 60);` },
   { do: 'until', label: 'the cells around the far point load', js: `engine.bigworld.stream.settled && world.renderDirty.size === 0`, timeout: 30 },

@@ -76,7 +76,7 @@ Walking (scripted, headless):
 |---|---|
 | `placePlayer(x, z, { yaw, pitch, maxY })` | Walk mode, standing on the highest floor at x,z (below `maxY`). |
 | `simulate({ seconds, keys, yaw, pitch, dt, every })` | Runs input, the world systems and the built-in player for `seconds` with `keys` held (e.g. `['KeyW', 'ShiftLeft']`), synchronously and without rendering, so the result is deterministic. `every`: trace interval in seconds. Returns the player state (+ `trace`). |
-| `memory()` | MB of GPU meshes (count), instance buffer, static slots and holes, regions, JS heap (Chrome); also in `info().memory` |
+| `memory()` | MB of GPU meshes (count), materials alive, material textures (`textures`, `textureMB` with mips: recipe sets and images; `sharedSets`), cached `pipelines` (and shader modules), instance buffer, static slots and holes, regions, JS heap (Chrome); also in `info().memory` |
 | `streaming()` | Each streamer: cells by state, loads, unloads, build and load ms, settled; also `info().streaming` (and `info().origin`) |
 | `input()` | The input layer: `lastDevice`, the context `stack`, every context's actions (`type`, `value`, `vector`, `down`, `device`, `bindings`), pads, touches, held keys (input.md). |
 | `player()` | `{ mode, position, feet, grounded, on, vel, yaw, pitch }`; `on` is the collider name, `'box'`, `'terrain'` or null in the air. |

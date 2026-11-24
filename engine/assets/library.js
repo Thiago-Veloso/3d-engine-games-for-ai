@@ -199,6 +199,7 @@ export class AssetLibrary {
     })();
     p.finally(() => { this.loading--; }).catch(() => {});
     p.catch(() => { if (cache.get(key) === p) cache.delete(key); }); // a failed build (a file still being written, a typo) is retried on the next request
+    p.then((a) => { a.cached = { map: cache, key, job: p }; }, () => {}); // release() takes it out of the cache
     cache.set(key, p);
     return p;
   }
@@ -281,23 +282,39 @@ export class AssetLibrary {
     this.lodJobs.add(job); job.finally(() => this.lodJobs.delete(job));
   }
   /**
-   * Frees an asset's GPU meshes (and their levels of detail) once nothing draws them: after the batches of `region` (or the
-   * base world) were rebuilt without them. Only for assets made for one place (a streamed cell's meshes), never shared ones.
+   * Frees an asset once nothing draws it: its GPU meshes (and their levels of detail), and each material it used when no
+   * other live asset uses an equal spec (with the material, its texture set, images and maps lose one use each; the last
+   * use frees them, and the last material of a custom shader drops its pipelines). Destroyed after the batches of `region`
+   * (or the base world) were rebuilt without them. Streamed cells release their own meshes; a game releases an asset it
+   * no longer places (scene.releaseAsset: a state swapped out by setAsset, a variant made for one moment). A cached asset
+   * leaves the cache: asking for it again builds it again.
    */
   release(asset, region) {
     if (!asset || asset.released) return;
     asset.released = true;
+    const c = asset.cached;
+    if (c && c.map.get(c.key) === c.job) c.map.delete(c.key);
     const r = this.renderer;
     for (const p of asset.parts) {
       p.mesh.released = true; r.releaseQueue.push({ mesh: p.mesh, region, frame: r.frameNo || 0 });
       if (p.mesh.lodKey) this.lodShared?.delete(p.mesh.lodKey); // its levels (full vertex arrays) are not kept for a mesh that is gone
+      this.dropMaterial(p.material, region);
     }
   }
-  /** Shares GPU materials between assets that use the same spec. */
+  /** Shares GPU materials between assets that use the same spec, counting the parts that use each. */
   material(spec) {
     const key = JSON.stringify(spec);
-    if (!this.materials.has(key)) this.materials.set(key, this.renderer.createMaterial(spec));
-    return this.materials.get(key);
+    let m = this.materials.get(key);
+    if (!m) { m = this.renderer.createMaterial(spec); m.key = key; m.refs = 0; this.materials.set(key, m); }
+    m.refs++;
+    return m;
+  }
+  /** One part using `m` is gone; the last one queues the material to be destroyed once nothing draws it. */
+  dropMaterial(m, region) {
+    if (!m || --m.refs > 0) return;
+    if (this.materials.get(m.key) === m) this.materials.delete(m.key); // an equal spec asked again makes a new one
+    const r = this.renderer;
+    r.releaseQueue.push({ material: m, region, frame: r.frameNo || 0 });
   }
   ready() { return Promise.all([...[...this.materials.values()].map((m) => m.ready), ...this.lodJobs]); }
 }

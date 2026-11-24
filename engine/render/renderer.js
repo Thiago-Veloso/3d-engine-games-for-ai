@@ -60,7 +60,8 @@ export class Renderer {
     // floating origin: when the camera gets farther than `threshold` m from the render origin (any axis), the origin moves to
     // the camera rounded to `snap` m; false keeps it where it is (setOrigin moves it by hand)
     this.originAuto = { threshold: 1024, snap: 256 };
-    this.memory = { meshes: 0, meshBytes: 0 };
+    this.memory = { meshes: 0, meshBytes: 0, materials: 0, textures: 0, textureBytes: 0 };
+    this.shaderRefs = new Map(); // custom shader key -> live materials using it (their pipelines leave the cache with the last one)
     this.volumeBuffer = gpu.device.createBuffer({ size: MAX_VOLUMES * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'ambient volumes' });
     this.lightCount = 0; this.volumeCount = 0;
     this.initLighting(); // lights buffer, clusters, light shadow atlas (lighting.js)
@@ -103,7 +104,7 @@ export class Renderer {
   setQuality(name) {
     if (!QUALITY[name]) throw new Error('unknown quality ' + name);
     this.q = { ...QUALITY[name] }; this.qualityName = name;
-    if (this.prewarmList) this.prewarm(this.prewarmList);
+    if (this.prewarmList) this.prewarm(this.prewarmList = this.prewarmList.filter((m) => !m.destroyed));
     this.size = [0, 0]; this.shadowTex?.destroy(); this.shadowTex = null; this.staticVersion = -1;
     this.bakeProbes?.(); // probe resolution follows the quality
   }

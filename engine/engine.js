@@ -200,6 +200,12 @@ export class SceneAPI {
   asset(name, params) { return this.engine.assets.load(name, params); }
   /** Builds an asset from an inline function (params, kit) => parts. */
   build(fn, params) { return this.engine.assets.load(fn, params); }
+  /**
+   * Frees an asset the game no longer places (a state swapped out with setAsset, a variant made for one moment): its
+   * meshes, and its materials with their textures when no other asset uses an equal spec, once nothing draws them. It
+   * leaves the asset cache (asking for it again builds it again). Streamed cells free what they made themselves.
+   */
+  releaseAsset(asset) { this.engine.assets.release(asset); }
 
   /**
    * Places one asset. opts: position, rotation [x,y,z] degrees, scale, static (default true), name, collider (default true),
