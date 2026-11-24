@@ -240,6 +240,7 @@ window.viewer = {
       image = sheet.toDataURL('image/png');
     }
     const out = { ...info };
+    if (assetRef) { await E.idle(1); out.textures = E.assetTextures(assetRef); }
     if (reports.length) {
       out.inspect = reports.map(({ label, rep }) => { const { detail, stretchPerTriangle, ...rest } = rep; return { part: label, ...rest }; });
       if (reports.length > 1) out.whole = { topology: whole.rep.topology, faces: whole.rep.faces, issues: whole.rep.issues.filter((x) => !/uv/.test(x)) };
@@ -267,6 +268,7 @@ async function textureStudio(scene, kit) {
 const e = await Engine.start({ canvas: document.getElementById('view'), game: null, quality: p.get('q') || 'high', params: p });
 e.assets.game = game;
 e.assets.keepData = p.get('inspect') === '1';
+if (p.get('compress')) e.renderer.setFeatures({ textures: { compress: p.get('compress') === '1' } });
 window.viewer.loaded = studio(e.scene, (await import('./engine/assets/library.js')).kit).catch((err) => { window.viewerError = String(err.stack || err); e.fail(err); });
 </script>
 </body>

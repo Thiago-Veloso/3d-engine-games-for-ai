@@ -111,6 +111,7 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   maxDistance: 0,                // fade out and cull beyond this distance (grass, small props)
   castShadow: true, reflect: true,
   textureSize: 1024,             // cap; quality settings may lower it
+  compress: undefined,           // true / false: block-compress this material's recipe sets (default: the scene's setting)
   lod: true,                     // automatic levels of detail (false keeps full detail everywhere; { ... } options, below)
   meshlets: false,               // true: clusters culled on the GPU (dense opaque meshes in numbers; rendering.md, Meshlets)
   layers: [],                    // coats over this surface, placed by masks (Layered materials, below)
@@ -239,6 +240,14 @@ per texel and layer (16 MB per layer at 1024, 64 MB at 2048, 256 MB at 4096).
   view: PSNR 46 dB against RGBA8, textures 744 to 216 MB). Off by default (quality first); turn it on when a scene needs
   many large sets (a terrain of nine 2048 layers is 580 MB uncompressed, 145 MB compressed). Image files are not
   recompressed (use KTX2, import.md).
+- Per asset or material: `compress: true` (or `false`) on a material decides for that material whatever the scene says,
+  and an asset's builder may return `compress: true` beside `parts` to decide for every material of the asset that does
+  not say otherwise. So a hero prop can stay uncompressed in a compressed scene, or a large set of props can be compressed
+  in a scene that keeps the rest exact. Mask maps, baked maps and `maps` stay uncompressed (they are data).
+- Memory per asset: `motor inspect` prints `textures`, an estimate per material from the specs (sets times size,
+  compression, maps; at `--texture-size`, 1024 by default); `motor view` prints `textures`, what the asset really holds on
+  the GPU per material and per texture (format, size, MB; a texture shared by two materials counted once); in the page,
+  `engine.assets()` gives each asset's `textureMB` and `engine.assetTextures(nameOrEntityOrAsset)` the full list.
 - `budgetMB`: the most material textures may hold (default by quality: low 384, medium 1024, high 1536, ultra 3072). A
   set that would pass it is made at half the size (down to 256) with a warning naming the material: a safety net, not a
   plan; `memory().textureMB` shows where you stand.

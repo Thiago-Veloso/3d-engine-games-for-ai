@@ -178,7 +178,7 @@ export const resources = {
     this.loadMaps(mat);
     const imagesReady = this.loadImages(mat);
     const sets = mat.layered ? (mat.layered.textures.length ? mat.layered.textures : null) : spec.layers || (spec.texture ? [spec.texture] : null);
-    const compress = !!this.features?.textures?.compress;
+    const compress = spec.compress ?? !!this.features?.textures?.compress;
     const size = this.fitTextureBudget(Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2), sets?.length || 0, compress, spec.name);
     if (sets) {
       const own = (t) => () => [t.albedo, t.normal, t.orm].forEach((x) => x.destroy()), shared = (t) => () => this.texgen.unref(t);

@@ -58,7 +58,7 @@ Status: [ ] todo, [~] doing, [x] done.
 
 ### 4.1c Texturing fixes found by test 3.2 (the chair's surfaces)
 - [x] Viewer lighting: set sun, sky, weather, time and local lights for an asset from the CLI (replace `lab/chair/lights.mjs`). (`view --env --lights`, named `--lighting @file` with `--lit`, per-view `lighting`/`env`/`lights`, `--rendering`; each picture starts from the viewer's environment; contact sheets settle TAA; `lab/chair/lighting.json`, `surface-views.json`, `macro-views.json`)
-- [ ] Texture compression per asset or material (not only a scene-wide switch before load), and a per-asset texture memory figure in `inspect`, `view` and the debug API.
+- [x] Texture compression per asset or material (not only a scene-wide switch before load), and a per-asset texture memory figure in `inspect`, `view` and the debug API. (material `compress`, asset `compress`; `inspect` estimates `textures`, `view` reports what is on the GPU, `--compress`; `engine.assets()` `textureMB`, `engine.assetTextures()`. The chair game version: 32.7 MB, its occlusion map loaded twice (item 5); hero compressed 78 MB, 2048 because of the detail map (item 4))
 - [ ] Layers that can lighten, not only multiply: blend modes (multiply, screen, overlay, replace, add) for albedo, roughness and normal.
 - [ ] Detail maps with their own resolution, independent of the base texture.
 - [ ] One texture bound once when it serves several roles (occlusion and a mask).

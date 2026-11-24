@@ -1,6 +1,7 @@
 import { DEG } from '../core/math.js';
 import { issues, checkKeys, ENV_SCHEMA } from '../core/validate.js';
 import { readTexture, textureStats, diffOutputs, textureSheet } from './textures.js';
+import { textureMemory } from '../render/texmemory.js';
 
 export function installDebugApi(e) {
   const api = {
@@ -139,7 +140,12 @@ export function installDebugApi(e) {
       e.renderer.fixedSize = prevSize; e.running = wasRunning;
       return sheet.toDataURL('image/png');
     },
-    assets() { return e.assets.info; },
+    assets() { return e.assets.info.map((i) => ({ ...i, textureMB: i.asset && !i.asset.released ? textureMemory(i.asset.parts.map((p) => p.material)).MB : null })); },
+    assetTextures(asset) {
+      const a = typeof asset === 'object' ? asset : typeof asset === 'number' ? (e.world.get(asset, 'model') || e.world.get(asset, 'instances'))?.asset : [...e.assets.info].reverse().find((i) => i.name === asset || String(i.name).includes(asset))?.asset;
+      if (!a) return null;
+      return textureMemory([...new Set(a.parts.map((p) => p.material))]);
+    },
     images() { return (e.renderer?.images?.list || []).map((m) => ({ ...m })); },
     textures() {
       const g = e.renderer.texgen, p = e.textures;

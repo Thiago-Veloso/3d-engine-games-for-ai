@@ -107,6 +107,7 @@ const commands = {
     const q = new URLSearchParams({ game, asset: file ? '/' + path.relative(ROOT, file).split(path.sep).join('/') : asset, params: args.params || '{}', q: args.q || 'high' });
     if (browser() === 'safari') q.set('capture', '1');
     if (args.inspect || args.uv) q.set('inspect', '1');
+    if (args.compress) q.set('compress', args.compress === 'false' ? '0' : '1');
     const [cw, ch] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [0, 0];
     const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv, views: viewsArg(args.views), lens: num(args.lens), fov: num(args.fov),
       figure: figureArg(args.figure), debug: typeof args.debug === 'string' ? args.debug : '', cols: Number(args.cols || 0), width: cw, height: ch,
@@ -161,7 +162,10 @@ const commands = {
       whole = { topology: w.topology, faces: w.faces, issues: w.issues.filter((x) => !/uv/.test(x)) };
     }
     const issues = report.reduce((n, r) => n + r.issues.length, 0);
-    console.log(pretty({ game, asset, params: JSON.parse(args.params || '{}'), buildMs, parts: report.length, triangles: report.reduce((s, r) => s + r.triangles, 0), issues, ...(whole ? { whole } : {}), report }));
+    const { estimateTextures } = await import('../engine/render/texmemory.js');
+    const specs = [...new Map(parts.map((pt) => pt.material || {}).map((m) => [JSON.stringify(res.compress !== undefined && m.compress === undefined ? { ...m, compress: !!res.compress } : m), m])).keys()].map((k) => JSON.parse(k));
+    const textures = estimateTextures(specs, { textureSize: Number(args['texture-size'] || 1024) });
+    console.log(pretty({ game, asset, params: JSON.parse(args.params || '{}'), buildMs, parts: report.length, triangles: report.reduce((s, r) => s + r.triangles, 0), issues, textures, ...(whole ? { whole } : {}), report }));
   },
   diff: async () => {
     const [aPath, bPath] = args._;

@@ -196,6 +196,7 @@ export class AssetLibrary {
       const mesh = this.renderer.createMesh(data, name);
       const levels = { triangles: data.triangles }; levelInfo.push(levels);
       if (!res.noLod) this.buildLods(mesh, data, name, spec, levels, skinned);
+      if (res.compress !== undefined && spec.compress === undefined) spec = { ...spec, compress: !!res.compress };
       const material = this.material(spec);
       material.layouts.add(mesh.layout + (skinned ? '+skin' : ''));
       const partName = p.name || (data.groups?.names.length === 1 ? data.groups.names[0] : undefined);
@@ -206,7 +207,7 @@ export class AssetLibrary {
     }
     const b = parts.map((p) => (p.data ? p.data.bounds : p.mesh.bounds()));
     asset.bounds = b.length ? { min: [0, 1, 2].map((k) => Math.min(...b.map((x) => x.min[k]))), max: [0, 1, 2].map((k) => Math.max(...b.map((x) => x.max[k]))) } : { min: [0, 0, 0], max: [0, 0, 0] };
-    if (!res.transient) this.info.push({ name, params, triangles: asset.triangles, parts: asset.parts.length, buildMs: Math.round(ms), levels: levelInfo });
+    if (!res.transient) { const entry = { name, params, triangles: asset.triangles, parts: asset.parts.length, buildMs: Math.round(ms), levels: levelInfo }; Object.defineProperty(entry, 'asset', { value: asset }); this.info.push(entry); }
     return asset;
   }
   buildLods(mesh, data, name, spec, info, skinned) {
