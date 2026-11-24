@@ -60,9 +60,14 @@ export const ENV_SCHEMA = {
   ...keys('time', 'day', 'north', 'maxElevation', 'haze', 'clouds', 'cloudSpeed', 'groundAlbedo', 'sunIntensity', 'exposure', 'bloom', 'bloomThreshold',
     'saturation', 'contrast', 'warmth', 'vignette', 'drawDistance', 'background', 'dynamicResolution', 'targetFps', 'minResolution'),
   sun: keys('elevation', 'azimuth'),
-  fog: keys('density', 'heightFalloff', 'height', 'max'),
+  sunDisk: keys('size', 'edge', 'intensity'),
+  atmosphere: keys('planetRadius', 'height', 'rayleigh', 'rayleighHeight', 'mie', 'mieHeight', 'mieAnisotropy', 'mieExtinction', 'absorption', 'absorptionHeight', 'absorptionWidth'),
+  directional: true, // [{ direction | elevation + azimuth, color, intensity, atmosphere, shadow, disk, enabled }] (docs/scene.md)
+  autoExposure: keys('enabled', 'min', 'max', 'compensation', 'speedUp', 'speedDown', 'metering', 'centerWeight', 'low', 'high'),
+  fog: keys('density', 'heightFalloff', 'height', 'max', 'color'),
+  cloud: keys('height', 'scale', 'opacity', 'skyLight', 'color', 'silver'),
   wind: keys('direction', 'strength', 'gust'),
-  sky: keys('ambient', 'reflections'),
+  sky: keys('ambient', 'reflections', 'intensity'),
 };
 export const RENDER_SCHEMA = { antialias: true, taa: keys('feedback', 'sharpness'), ao: keys('intensity', 'radius'), ssr: keys('intensity', 'maxDistance', 'thickness'), textures: keys('compress', 'budgetMB') };
 export const PROBE_SCHEMA = keys('position', 'center', 'size', 'min', 'max', 'blend', 'intensity');

@@ -6,7 +6,7 @@ import { ImageLoader } from '../assets/images.js';
 import { TextureGen } from '../assets/texgen.js';
 import { checkKeys, reportError, warn, MATERIAL_SCHEMA } from '../core/validate.js';
 import { SHADOW_WGSL } from './shaders/mesh.js';
-import { SKY_DRAW_WGSL } from './shaders/sky.js';
+import { skyDrawWGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
@@ -77,11 +77,16 @@ export const resources = {
     this.mainPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.matLayout] });
     this.shadowPL = d.createPipelineLayout({ bindGroupLayouts: [this.shadowLayout, this.matLayout] });
     this.waterPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.waterLayout] });
-    this.skyPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout] });
+    this.skyLayout = d.createBindGroupLayout({ label: 'sky', entries: [
+      { binding: 0, visibility: F, buffer: { type: 'uniform' } }, // the game's sky params (renderer.setSky)
+      { binding: 1, visibility: F, texture: { sampleType: 'float' } }] }); // the atmosphere's transmittance table
+    this.skyPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.skyLayout] });
+    this.skyUser = this.gpu.uniform(304, 'sky user');
+    this.skyBG = d.createBindGroup({ layout: this.skyLayout, entries: [{ binding: 0, resource: { buffer: this.skyUser } }, { binding: 1, resource: this.sky.transmittance.createView() }] });
     this.particleLayout = d.createBindGroupLayout({ label: 'emitter', entries: [{ binding: 0, visibility: VF, buffer: { type: 'uniform' } }] });
     this.particlePL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.particleLayout] });
     this.modules = {
-      shadow: this.compile(SHADOW_WGSL, 'shadow'), sky: this.compile(SKY_DRAW_WGSL, 'sky'), water: this.compile(WATER_WGSL, 'water'),
+      shadow: this.compile(SHADOW_WGSL, 'shadow'), sky: this.compile(skyDrawWGSL(), 'sky'), water: this.compile(WATER_WGSL, 'water'),
       down: this.compile(BLOOM_DOWN_WGSL, 'bloom down'), up: this.compile(BLOOM_UP_WGSL, 'bloom up'), tone: this.compile(TONEMAP_WGSL, 'tone map'),
       particles: this.compile(PARTICLES_WGSL, 'particles'),
     };
@@ -335,7 +340,7 @@ export const resources = {
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr * scale)), h = Math.max(1, Math.round(canvas.clientHeight * dpr * scale));
     if (this.fixedSize) [this.w, this.h] = this.fixedSize; else [this.w, this.h] = [w, h];
     if (canvas.width !== this.w || canvas.height !== this.h) { canvas.width = this.w; canvas.height = this.h; }
-    const layers = Math.max(1, this.q.cascades), S = this.mainSamples();
+    const layers = Math.max(1, this.q.cascades) * (1 + Math.min(2, this.dirShadowWanted || 0)), S = this.mainSamples(); // the sun's cascades, then two shadowed directional lights at most
     if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex && this.shadowLayers.length === layers && this.samples === S) return;
     this.size = [this.w, this.h]; this.samples = S;
     const d = this.device, U = GPUTextureUsage;

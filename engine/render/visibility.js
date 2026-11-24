@@ -11,10 +11,7 @@ export const visibility = {
   /** Fills renderer.visible = { main, reflection, shadows: [list per cascade] } for the frame `f` (passes.js setupFrame). */
   collectVisible(f) {
     const vis = { main: null, reflection: null, shadows: [] };
-    for (let c = 0; c < f.shadowCount; c++) {
-      if (!f.renderCascade[c]) continue;
-      vis.shadows[c] = this.cull({ name: 'shadow' + c, pass: 'shadows', planes: frustumPlanes(f.cascades.list[c].viewProj), camPos: f.camPos, filter: castsShadow });
-    }
+    for (const job of f.shadowJobs) vis.shadows[job.layer] = this.cull({ name: 'shadow' + job.layer, pass: 'shadows', planes: frustumPlanes(job.viewProj), camPos: f.camPos, filter: castsShadow });
     if (f.reflOn) vis.reflection = this.cull({ name: 'reflection', pass: 'reflection', planes: f.rPlanes, camPos: f.rPos, filter: (m) => m.spec.reflect !== false, distanceScale: 0.5 });
     vis.main = this.cull({ name: 'main', pass: 'main', planes: f.planes, camPos: f.camPos });
     this.visible = vis;

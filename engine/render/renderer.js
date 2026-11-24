@@ -61,7 +61,7 @@ export class Renderer {
     this.frameMain = gpu.uniform(FRAME_FLOATS * 4, 'frame main');
     this.frameRefl = gpu.uniform(FRAME_FLOATS * 4, 'frame reflection');
     this.frameProbe = gpu.uniform(FRAME_FLOATS * 4, 'frame probe');
-    this.shadowViews = [0, 1, 2, 3].map((i) => gpu.uniform(112, 'shadow view ' + i));
+    this.shadowViews = Array.from({ length: 12 }, (_, i) => gpu.uniform(112, 'shadow view ' + i)); // 4 cascades x (sun + 2 directional lights)
     this.instanceBuffer = null; this.instanceCapacity = 0;
     this.initBatching(); // static blocks (base world and regions), render origin
     // floating origin: when the camera gets farther than `threshold` m from the render origin (any axis), the origin moves to

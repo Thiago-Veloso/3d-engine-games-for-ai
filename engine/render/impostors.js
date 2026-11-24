@@ -125,7 +125,7 @@ export const impostors = {
       const view = new Float32Array([right[0], up[0], dir[0], 0, right[1], up[1], dir[1], 0, right[2], up[2], dir[2], 0, -dot(right, eye), -dot(up, eye), -dot(dir, eye), 1]);
       const proj = new Float32Array([1 / R, 0, 0, 0, 0, 1 / R, 0, 0, 0, 0, 1 / (2 * R), 0, 0, 0, 1.5, 1]);
       const vp = m4.mul(proj, view);
-      this.gpu.write(ubuf, this.frameData(env, vp, view, eye, [0, 1, 0], [0, 0, 0], { list: [] }, null, { probes: false }));
+      this.gpu.write(ubuf, this.frameData(env, vp, view, eye, [0, 1, 0], [0, 0, 0], { list: [] }, null, { probes: false, dirs: false }));
       const enc = d.createCommandEncoder({ label: 'impostor bake' });
       const first = i === 0 && j === 0;
       for (const [target, debug] of [[colA, 'albedo'], [colN, 'normals']]) {

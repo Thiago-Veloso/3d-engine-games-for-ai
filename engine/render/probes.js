@@ -131,7 +131,7 @@ export const probes = {
       const planes = frustumPlanes(cullVP);
       const list = this.cull({ pass: 'reflection', planes, camPos: pos, filter: (m) => !m.transparent && m.spec.reflect !== false });
       this.drawList(pass, list, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, mesh.layout), stats, 'probes');
-      if (!f.env.background) { pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.probe); pass.draw(3); }
+      if (!f.env.background) { pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.probe); pass.setBindGroup(1, this.skyBG); pass.draw(3); }
       pass.end();
       this.device.queue.submit([enc.finish()]);
     }

@@ -3,7 +3,7 @@
 // Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { m4, v3, frustumPlanes, linearColor, DEG } from '../core/math.js';
 import { FRAME_FLOATS } from './shaders/common.js';
-import { sunDirection, sunColor } from './sky.js';
+import { sunDirection, sunColor, directionalColor, atmosphereParams, dirFromAngles, SKY_INTENSITY, SUN_SHARE, MAX_DIRECTIONAL } from './sky.js';
 import { toHalf } from '../gpu/gpu.js';
 
 /** What pipelines read of a mesh drawn skinned: its layout key with '+skin' (cached on the mesh). */
@@ -23,9 +23,11 @@ export const passes = {
   /** Per-frame state shared by every pass: sun, camera matrices and planes, water, cascades, reflection view. */
   setupFrame(enc, world, camera, env) {
     const sunDir = sunDirection(env);
-    const haze = env.haze ?? 1;
-    this.sky.update(enc, sunDir, haze);
-    const sunCol = env.sun === false ? [0, 0, 0] : sunColor(sunDir, haze).map((x) => x * (env.sunIntensity ?? 1));
+    const A = this.atmosphere = atmosphereParams(env), skyI = env.sky?.intensity ?? 1;
+    const sunCol = env.sun === false ? [0, 0, 0] : sunColor(sunDir, A).map((x) => x * (env.sunIntensity ?? 1));
+    const dirs = this.directionalLights(env, A);
+    this.sky.update(enc, sunDir, A, { energy: env.sun === false ? 0 : SKY_INTENSITY * skyI, albedo: env.groundAlbedo ?? 0.22,
+      lights: dirs.filter((d) => d.atmosphere).map((d) => ({ dir: d.dir, energy: d.rgb.map((v) => (v * skyI) / SUN_SHARE) })) });
 
     // camera
     const aspect = this.w / this.h, fov = camera.fov || 60 * DEG, near = camera.near || 0.1;
@@ -45,20 +47,40 @@ export const passes = {
 
     this.uploadLights(world, camera.position, planes);
 
-    // shadows: far cascades are re-rendered every few frames; between renders they keep the matrix they were rendered with
-    const cascades = this.computeCascades(camera, fwd, fov, aspect, near, sunDir);
-    const sunKey = sunDir.map((v) => v.toFixed(3)).join() + this.qualityName + this.w;
-    const force = this.cascadeKey !== sunKey || !this.cascadeCache; this.cascadeKey = sunKey;
-    this.cascadeCache = force ? [] : this.cascadeCache;
-    const renderCascade = cascades.list.map((c, i) => {
-      const every = this.q.shadowInterval?.[i] || 1;
-      const due = force || !this.cascadeCache[i] || (this.frameNo + i) % every === 0;
-      if (due) this.cascadeCache[i] = c; else cascades.list[i] = this.cascadeCache[i];
-      return due;
-    });
+    // shadows: the sun's cascades, then those of shadowed directional lights (slots after the sun's layers). Each cascade
+    // is re-rendered on its own interval and keeps the matrix (and light direction) it was rendered with, so a light that
+    // moves slowly (a day cycle) costs nothing more than a still one; a cascade whose light turned more than half a degree
+    // since its render, or a new quality or size, renders at once.
+    const nC = this.q.cascades, slots = Math.max(0, Math.floor(this.shadowLayers.length / nC) - 1);
+    const shadowOn = !this.skip.has('shadows');
+    const cacheKey = this.qualityName + this.w;
+    if (!this.cascadeCache || this.cascadeCache.key !== cacheKey) this.cascadeCache = { key: cacheKey, lights: [] };
+    const jobs = [];
+    const plan = (li, dir, lit) => {
+      const cascades = this.computeCascades(camera, fwd, fov, aspect, near, dir);
+      const cache = this.cascadeCache.lights[li] || (this.cascadeCache.lights[li] = []);
+      cascades.list.forEach((c, i) => {
+        const every = this.q.shadowInterval?.[i] || 1, old = cache[i];
+        const turned = old && old.dir[0] * dir[0] + old.dir[1] * dir[1] + old.dir[2] * dir[2] < 0.99996; // 0.5 degrees
+        const due = lit && shadowOn && (!old || turned || (this.frameNo + i) % every === 0);
+        if (due) { cache[i] = { ...c, dir: dir.slice() }; jobs.push({ layer: li * nC + i, cascade: i, viewProj: c.viewProj }); }
+        else if (old) cascades.list[i] = old;
+      });
+      return cascades;
+    };
+    const cascades = plan(0, sunDir, Math.max(...sunCol) > 1e-6);
+    let slot = 0;
+    for (const d of dirs) {
+      d.slot = -1;
+      if (!d.shadow || slot >= slots || Math.max(...d.rgb) <= 1e-6) continue;
+      d.slot = slot++; d.cascades = plan(1 + d.slot, d.dir, true);
+    }
+    this.dirShadowWanted = dirs.filter((d) => d.shadow && Math.max(...d.rgb) > 1e-6).length; // layers for next frame (ensureTargets)
+    this.dirFrame = this.packDirectional(env, dirs);
+    this.lastEnv = env; this.writeSkyParams();
     this.gpu.write(this.frameMain, this.frameData(env, viewProj, view, camera.position, sunDir, sunCol, cascades, null, { main: true, proj }));
-    const shadowCount = this.skip.has('shadows') ? 0 : Math.min(this.q.cascades, this.shadowLayers.length);
-    const f = { env, camera, camPos: camera.position, sunDir, sunCol, fov, aspect, near, view, proj, viewProj, planes, water, cascades, renderCascade, shadowCount };
+    const shadowCount = shadowOn ? Math.min(nC, this.shadowLayers.length) : 0;
+    const f = { env, camera, camPos: camera.position, sunDir, sunCol, dirs, fov, aspect, near, view, proj, viewProj, planes, water, cascades, shadowJobs: shadowOn ? jobs : [], shadowCount };
     this.lastFrame = f;
 
     // water: drawn and reflected only while some of it is in view (wet tiles in the frustum, not behind hills)
@@ -85,17 +107,48 @@ export const passes = {
   },
 
   shadowPasses(enc, f, stats) {
-    for (let c = 0; c < f.shadowCount; c++) {
-      if (!f.renderCascade[c]) continue;
-      const cs = f.cascades.list[c];
-      this.gpu.write(this.shadowViews[c], new Float32Array([...cs.viewProj, ...f.camPos, this.time, ...this.windVec(f.env), ...this.origin, 0]));
-      const pass = enc.beginRenderPass({ label: 'shadow ' + c, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[c], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+    for (const job of f.shadowJobs) {
+      this.gpu.write(this.shadowViews[job.layer], new Float32Array([...job.viewProj, ...f.camPos, this.time, ...this.windVec(f.env), ...this.origin, 0]));
+      const pass = enc.beginRenderPass({ label: 'shadow ' + job.layer, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[job.layer], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
         timestampWrites: this.tsw('shadows') });
-      pass.setBindGroup(0, this.shadowBindGroups[c]);
-      this.drawList(pass, this.visible.shadows[c], (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout), stats, 'shadows');
-      this.drawGrassShadow(pass, c);
+      pass.setBindGroup(0, this.shadowBindGroups[job.layer]);
+      this.drawList(pass, this.visible.shadows[job.layer], (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout), stats, 'shadows');
+      this.drawGrassShadow(pass, job.cascade);
       pass.end();
     }
+  },
+
+  /** Directional lights besides the sun from env.directional: [{ dir, rgb (light on the ground), atmosphere, shadow, disk }]. */
+  directionalLights(env, A) {
+    const list = Array.isArray(env.directional) ? env.directional : [];
+    if (list.length > MAX_DIRECTIONAL && !this.warnedDirectional) { this.warnedDirectional = true; console.warn(`[motor] env.directional: only the first ${MAX_DIRECTIONAL} lights are used`); }
+    const out = [];
+    for (const l of list.slice(0, MAX_DIRECTIONAL)) {
+      if (!l || l.enabled === false) continue;
+      const dir = l.direction ? v3.norm(l.direction) : dirFromAngles(l.elevation ?? 45, l.azimuth ?? 180);
+      const c = typeof l.color === 'string' ? linearColor(l.color) : (l.color || [1, 1, 1]), k = l.intensity ?? 1;
+      const atmosphere = l.atmosphere !== false;
+      const rgb = c.map((v) => v * k); // above the air (or as given, without atmosphere)
+      out.push({ dir, rgb, ground: directionalColor(dir, rgb, atmosphere, A), atmosphere, shadow: l.shadow === true, disk: l.disk });
+    }
+    return out;
+  },
+  /** Frame floats 240..419: directional lights, sun disk, their shadow cascades (shaders/common.js Frame). */
+  packDirectional(env, dirs) {
+    const f = new Float32Array(180);
+    const disk = (d, dflt) => {
+      if (d === false || (!d && !dflt)) return [1, 1, 0];
+      const o = { size: 1.15, edge: 0.37, intensity: 1, ...(typeof d === 'object' ? d : {}) }, r = (o.size / 2) * DEG;
+      return [Math.cos(r), Math.cos(r * (1 - Math.min(0.999, Math.max(0, o.edge)))), o.intensity];
+    };
+    const sd = disk(env.sunDisk, true);
+    f.set([dirs.length, sd[0], sd[1], env.sun === false ? 0 : sd[2]], 0);
+    dirs.forEach((d, i) => {
+      const dk = disk(d.disk, false);
+      f.set([...d.dir, 0, ...d.ground, 0, dk[0], dk[1], dk[2], 0, d.slot >= 0 ? d.slot + 1 : 0, 0, 0, 0], 4 + i * 16);
+      if (d.slot >= 0) d.cascades.list.forEach((c, k) => f.set(c.viewProj, 52 + (d.slot * 4 + k) * 16));
+    });
+    return f;
   },
 
   reflectionPass(enc, f, stats) {
@@ -107,7 +160,7 @@ export const passes = {
     pass.setScissorRect(...f.rScissor);
     const list = this.visible.reflection, solid = list.filter((it) => !it.material.transparent);
     this.drawList(pass, solid, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, mesh.layout), stats, 'reflection');
-    pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.refl); pass.draw(3);
+    pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.refl); pass.setBindGroup(1, this.skyBG); pass.draw(3);
     if (solid.length < list.length && !this.skip.has('transparent')) {
       const tr = this.sortTransparent(list.filter((it) => it.material.transparent), f.rPos);
       this.drawTransparent(pass, tr, 1, true, stats, 'reflection');
@@ -158,7 +211,7 @@ export const passes = {
     if (dbg === 'wire') this.drawWire(main, this.visible.main, S);
     if (!raw) {
       if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
-      if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
+      if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.setBindGroup(1, this.skyBG); main.draw(3); }
       if (tItems.length) {
         let copies = 0;
         const done = [];
@@ -430,6 +483,9 @@ export const passes = {
       f.set([...gt.tintArea, o.tint.strength], 228); f.set([R * o.tint.start, R, 1, o.tint.rootShade], 232);
     }
     f.set([this.decalCount || 0, this.decalsPerCluster?.() || 24, opts.main && this.decalsOn?.() ? 1 : 0, 0], 236);
+    if (opts.dirs !== false && this.dirFrame) f.set(this.dirFrame, 240);
+    else f.set([0, 0.99995, 0.99998, 0], 240);
+    if (fog.color) f.set([...(typeof fog.color === 'string' ? linearColor(fog.color) : fog.color), 1], 420); // the game's fog color (a cave, smoke, under water)
     return f;
   },
 };

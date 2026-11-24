@@ -64,12 +64,21 @@ fn waveN(uv: vec2f) -> vec3f { let c = textureSample(waveTex, wSampler, uv).xyz 
   // sun glint
   let H = normalize(V + L);
   let a = 0.02;
-  let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, max(dot(N, L), 0.0), a) * fres * frame.sunColor.rgb * max(dot(N, L), 0.0) * shadow;
+  var spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, max(dot(N, L), 0.0), a) * fres * frame.sunColor.rgb * max(dot(N, L), 0.0) * shadow;
 
   // shore foam
   let foamNoise = fbmN((in.wpos.xz + frame.origin.xz) * 1.5 + vec2f(t * 0.2, 0.0), 3);
   let foam = W.params.w * smoothstep(0.25, 0.0, depth) * smoothstep(0.35, 0.75, foamNoise + 0.25 * sin(depth * 30.0 - t * 2.0));
-  var col = mix(lit, refl, fres) * alpha + spec;
+  // other directional lights (a moon's path of light on the water)
+  var litD = vec3f(0.0);
+  for (var di = 0u; di < u32(frame.dirInfo.x); di++) {
+    let dl = frame.dirs[di]; let Ld = dl.dir.xyz;
+    var shD = 1.0; if (dl.shadow.x > 0.5) { shD = sampleCascades(in.wpos, vec3f(0.0, 1.0, 0.0), i32(dl.shadow.x - 0.5)); }
+    let Hd = normalize(V + Ld);
+    spec += D_GGX(max(dot(N, Hd), 0.0), a) * V_Smith(NoV, max(dot(N, Ld), 0.0), a) * fres * dl.color.rgb * max(dot(N, Ld), 0.0) * shD;
+    litD += body * dl.color.rgb * max(Ld.y, 0.0) * shD / PI * 0.6;
+  }
+  var col = mix(lit + litD, refl, fres) * alpha + spec;
   col += vec3f(0.8) * foam * (skyIrradiance(vec3f(0.0, 1.0, 0.0)) / PI + frame.sunColor.rgb * shadow / PI * 0.5);
   let outA = clamp(max(alpha, fres) + foam, 0.0, 1.0);
   // fog applied on top (premultiplied output)

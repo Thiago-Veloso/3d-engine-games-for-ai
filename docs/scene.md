@@ -64,6 +64,30 @@ scene.environment({
 
 Animate it: `await scene.transition({ fog: { density: 0.02 }, saturation: 0.4, clouds: 0.9 }, 5)` blends any numeric field or color over seconds. `scene.envKeyframes([{ hour: 6, env: {...} }, { hour: 18, env: {...} }])` blends settings over `env.time` (the hour; add `day` to keys and set `env.day` for changes over several days). A game's own clock moves the day by setting `env.time` (and `env.day`).
 
+### Sky tools (the game decides the look)
+
+The engine gives a physically based atmosphere and tools; every value below is the game's, and the defaults are only Earth's clear air so a game that sets nothing still sees a sky.
+
+```js
+scene.environment({
+  atmosphere: { planetRadius: 6360e3, height: 100e3,              // m: the planet and the thickness of its air
+    rayleigh: [5.8e-6, 13.5e-6, 33.1e-6], rayleighHeight: 8000,      // small-particle scattering per m (rgb: the sky's color) and scale height
+    mie: 21e-6, mieHeight: 1200, mieAnisotropy: 0.76, mieExtinction: 1.1, // haze (number or rgb; `haze` multiplies it), forward scattering, extinction / scattering
+    absorption: [0.65e-6, 1.881e-6, 0.085e-6], absorptionHeight: 25000, absorptionWidth: 15000 }, // an absorbing layer (Earth: ozone, the blue of twilight)
+  sky: { intensity: 1, ambient: 1.5, reflections: 1 },             // intensity scales the whole atmosphere
+  sunDisk: { size: 1.15, edge: 0.37, intensity: 1 },               // degrees across, soft fraction of the radius, brightness; false: no disk
+  directional: [{ elevation: 30, azimuth: 120, color: '#c8d4ff', intensity: 0.02, // more directional lights (up to 3): moons, a second sun
+    atmosphere: true, shadow: true, disk: { size: 0.5, edge: 0.1, intensity: 1 } }], // scatter in the air, cascaded shadows (2 lights at most), their own disk
+  cloud: { height: 1800, scale: 0.00035, opacity: 0.95, skyLight: 0.9, color: '#ffffff', silver: 0.25 },
+  fog: { color: '#20303a' },                                       // the fog's own color instead of the sky's
+});
+scene.engine.renderer.setSky({ functions: '...', code: 'col += ...;', clouds: '...', after: '...', params: [/* up to 64 floats */] });
+```
+
+The atmosphere is computed from these (transmittance and multiple-scattering tables, Hillaire 2020; ray marched per direction into the sky texture), so the sun's color, the sky's colors below the horizon (blue hour, the Earth's shadow, the Belt of Venus) and the ambient light follow from the air the game sets: another planet's air gives another dusk. The sun follows `time` all the way below the horizon (no clamp); at fixed exposure twilight goes dark as fast as it does outside. A `directional` light's `intensity` is its light above the air (the sun is about 6.6); with `atmosphere: true` it scatters in the sky (a moonlit sky) and reddens near the horizon. Shadow cascades keep the direction they were rendered with and refresh on their usual interval, so a light that moves slowly (a running day cycle) costs no more than a still one; only a turn of more than half a degree re-renders a cascade at once, and the sky is re-rendered only when a light turned about 0.03 degrees.
+
+**Sky hook** (`renderer.setSky`, null removes it): WGSL run in the sky draw (main view, water reflection, probes): `code` changes `col` in view direction `V` before the clouds (stars, moons, aurora), `clouds` replaces the engine's cloud layer, `after` runs last (grade or replace the whole sky), `functions` at module scope. In scope: `V`, `px` (angular size of a pixel), `t` (seconds), `sky.user[0..15]` (the params as vec4s; change `hook.params` any frame), `skyTransmittance(V)` (light from beyond the air reaching the camera), `skyDisk(V, D, cosOuter, cosInner)`, `clouds(V, col)`, `skyRadiance(V, lod)`, `frame.sunDir`, `frame.sunColor`, `frame.dirs[i]` (`dir`, `color`). Stars and moons are the game's content, drawn here.
+
 Golden hour is about `time` 16 to 17.5 with `haze` 1.2 to 1.5 and `warmth` 0.4 to 0.6. Very low sun (time above 17.5) puts hills in shadow; check the foreground.
 
 Optional sky and sun (space, caves, indoor or abstract games):
@@ -118,7 +142,7 @@ scene.light({ type: 'spot', position, direction: [0, -1, 0], angle: 50, softness
 scene.ambientVolume({ center: [x, y, z], size: [w, h, d], ambient: 0.12 });   // inside a house or cave: less sky light
 ```
 
-`intensity` is the light at 1 m (the sun is about 6). Hundreds of lights can be active (clustered: each pixel adds only the lights that reach it; the nearest win over the quality's limit). `shadow: true` gives a light shadows from the shared atlas (spot: one tile, point: six; the most important lights in view get them, within the quality's budget; `shadowBias` adjusts acne or peter-panning); unshadowed lights pass through walls, so keep their `range` tight. Details, budgets and costs: rendering.md. Assets can bring their own lights (see assets.md). Turn a light off with `scene.world.get(id, 'light').enabled = false`. Every interior needs an ambient volume, or it is lit like the outdoors. At night (sun below the horizon) the outdoors is dark until the night sky lands (roadmap).
+`intensity` is the light at 1 m (the sun is about 6). Hundreds of lights can be active (clustered: each pixel adds only the lights that reach it; the nearest win over the quality's limit). `shadow: true` gives a light shadows from the shared atlas (spot: one tile, point: six; the most important lights in view get them, within the quality's budget; `shadowBias` adjusts acne or peter-panning); unshadowed lights pass through walls, so keep their `range` tight. Details, budgets and costs: rendering.md. Assets can bring their own lights (see assets.md). Turn a light off with `scene.world.get(id, 'light').enabled = false`. Every interior needs an ambient volume, or it is lit like the outdoors. At night the outdoors is as dark as the game's sky and directional lights make it (Sky tools above).
 
 ## Terrain
 

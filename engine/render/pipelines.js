@@ -1,5 +1,7 @@
+import { linearColor } from '../core/math.js';
 // Renderer pipelines: shader module variants and render pipelines, cached by key in `renderer.pipelines`, plus prewarm.
 // Methods installed on Renderer (renderer.js); `this` is the renderer.
+import { skyDrawWGSL } from './shaders/sky.js';
 import { meshWGSL, terrainWGSL, shadowWGSL } from './shaders/mesh.js';
 import { impostorWGSL } from './shaders/impostor.js';
 import { effectWGSL } from './shaders/effects.js';
@@ -90,14 +92,37 @@ export const pipelines = {
     this.pipelines.set(key, p); return p;
   },
   skyPipeline(samples) {
-    const key = `sky|${samples}|${this.q.cloudOctaves}`;
+    const hook = this.skyHook, hv = hook ? hook.version : 0;
+    const key = `sky|${samples}|${this.q.cloudOctaves}|${hv}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const mod = hook ? (hook.module || (hook.module = this.compile(skyDrawWGSL(hook), 'sky ' + (hook.name || 'hook')))) : this.modules.sky;
     const p = this.device.createRenderPipeline({
       label: key, layout: this.skyPL,
-      vertex: { module: this.modules.sky, entryPoint: 'vs' }, fragment: { module: this.modules.sky, entryPoint: 'fs', targets: [{ format: HDR }], constants: { CLOUD_OCT: this.q.cloudOctaves || 6 } },
+      vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR }], constants: { CLOUD_OCT: this.q.cloudOctaves || 6 } },
       depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'equal' }, multisample: { count: samples },
     });
     this.pipelines.set(key, p); return p;
+  },
+  /**
+   * The game's sky content (docs/scene.md, Sky hook): { name, functions (WGSL at module scope), code (WGSL statements that
+   * change `col` in direction `V`, run before the clouds), params (up to 64 floats, read as sky.user[i]; change them any
+   * frame) }. null removes it. Compiles once per code; returns the hook.
+   */
+  setSky(hook) {
+    if (hook && this.skyHook && ['code', 'functions', 'clouds', 'after'].every((k) => hook[k] === this.skyHook[k])) { hook.version = this.skyHook.version; hook.module = this.skyHook.module; }
+    else if (hook) hook.version = (this.skyVersion = (this.skyVersion || 0) + 1);
+    this.skyHook = hook || null;
+    if (hook) { this.skyPipeline(this.mainSamples ? this.mainSamples() : 4); if (this.q.reflection > 0) this.skyPipeline(1); }
+    return hook;
+  },
+  /** Uploads the sky hook's params (each frame). */
+  writeSkyParams() {
+    const h = this.skyHook, v = this.skyParamData || (this.skyParamData = new Float32Array(76));
+    v.fill(0); if (h?.params) v.set(Array.from(h.params).slice(0, 64));
+    const A = this.atmosphere; if (A) v.set([A.planet, A.top, 0, 0], 64);
+    const env = this.lastEnv || {}, c = env.cloud || {}, tint = typeof c.color === 'string' ? linearColor(c.color) : (c.color || [1, 1, 1]);
+    v.set([c.height ?? 1800, c.scale ?? 0.00035, c.opacity ?? 0.95, c.skyLight ?? 0.9, ...tint, c.silver ?? 0.25], 68);
+    this.gpu.write(this.skyUser, v);
   },
   waterPipeline(samples) {
     const key = `water|${samples}`;

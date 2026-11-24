@@ -1,5 +1,5 @@
 // Shared WGSL: frame uniforms, sky lookup, atmosphere, fog, shadows, PBR.
-export const FRAME_FLOATS = 240; // keep in sync with struct Frame (960 bytes)
+export const FRAME_FLOATS = 424; // keep in sync with struct Frame (1696 bytes)
 export const MAX_VOLUMES = 16;
 
 export const FRAME = /* wgsl */ `
@@ -35,7 +35,12 @@ struct Frame {
   grassTint: vec4f,  // grass tint map (shaders/decals.js): xy render-space xz of its corner, z size (m), w strength
   grassTint2: vec4f, // x distance where the tint starts, y where it is full, z on, w shade under the blades
   decal: vec4f,      // x decals uploaded, y decals per cluster, z on in this view
+  dirInfo: vec4f,    // x directional lights besides the sun (dirs), y/z sun disk cos outer/inner radius, w sun disk brightness (0: none)
+  dirs: array<DirLight, 3>, // directional lights besides the sun (env.directional): a moon, a second sun
+  dirCascade: array<mat4x4f, 8>, // shadow cascades of up to two shadowed directional lights (4 each)
+  fogColor: vec4f,   // rgb: the fog's own color (env.fog.color), w: how much it replaces the sky's color (0: the sky's)
 };
+struct DirLight { dir: vec4f, color: vec4f, disk: vec4f, shadow: vec4f }; // dir.xyz toward the light; color rgb (light on the ground); disk: cos outer, cos inner, brightness; shadow.x: first cascade slot + 1 (0: none)
 struct Light { posRange: vec4f, colorInt: vec4f, dirCos: vec4f, params: vec4f }; // params: x cos inner, y shadow entry + 1 (0: none), z spot
 struct LShadow { m: mat4x4f, rect: vec4f, info: vec4f }; // atlas matrix, tile uv rect (inset), x world texel per meter, y depth bias
 struct Probe { boxMin: vec4f, boxMax: vec4f, pos: vec4f, extra: vec4f }; // boxMin.w intensity, boxMax.w fade distance outside the box (m), pos.w layer
@@ -98,13 +103,16 @@ fn applyFog(col: vec3f, wpos: vec3f) -> vec3f {
   else { amount = frame.fog.x * exp(-h0 * b) * dist; }
   let f = min(1.0 - exp(-amount), frame.fog.w);
   let mu = max(dot(V, frame.sunDir.xyz), 0.0);
-  let fogCol = skyRadiance(normalize(vec3f(V.x, max(V.y, 0.02), V.z)), 4.0) + frame.sunColor.rgb * 0.04 * pow(mu, 10.0);
+  let fogCol = mix(skyRadiance(normalize(vec3f(V.x, max(V.y, 0.02), V.z)), 4.0) + frame.sunColor.rgb * 0.04 * pow(mu, 10.0), frame.fogColor.rgb, frame.fogColor.w);
   return mix(col, fogCol, f);
 }
 
 fn viewDepth(wpos: vec3f) -> f32 { return -(frame.view * vec4f(wpos, 1.0)).z; }
 
-fn sampleShadow(wpos: vec3f, n: vec3f) -> f32 {
+fn sampleShadow(wpos: vec3f, n: vec3f) -> f32 { return sampleCascades(wpos, n, -1); }
+
+/** Cascaded shadow of the sun (light -1) or of a shadowed directional light (its cascade slot 0 or 1): 3x3 PCF, faded at the end. */
+fn sampleCascades(wpos: vec3f, n: vec3f, slot: i32) -> f32 {
   let count = i32(frame.shadow.w);
   if (count == 0) { return 1.0; }
   let depth = viewDepth(wpos);
@@ -112,12 +120,15 @@ fn sampleShadow(wpos: vec3f, n: vec3f) -> f32 {
   for (var i = 0; i < 4; i++) { if (i < count && depth > frame.splits[i]) { c = i + 1; } }
   if (c >= count) { return 1.0; }
   let texel = frame.shadow.x;
-  let p = frame.cascade[c] * vec4f(wpos + n * frame.cascadeTexel[c] * frame.shadow.z, 1.0);
+  var m = frame.cascade[c];
+  var layer = c;
+  if (slot >= 0) { m = frame.dirCascade[slot * 4 + c]; layer = (slot + 1) * count + c; }
+  let p = m * vec4f(wpos + n * frame.cascadeTexel[c] * frame.shadow.z, 1.0);
   let uv = vec2f(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
   let z = p.z - frame.shadow.y;
   var sum = 0.0;
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    sum += textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2f(f32(x), f32(y)) * texel * 1.2, c, z);
+    sum += textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2f(f32(x), f32(y)) * texel * 1.2, layer, z);
   } }
   var s = sum / 9.0;
   // fade out at the end of the last cascade
@@ -329,6 +340,25 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   if (s.sheen.x + s.sheen.y + s.sheen.z > 0.0) {
     col += s.sheen * sheenLobe(max(dot(N, H), 0.0), NoL, NoV, s.sheenRough) * frame.sunColor.rgb * NoL * shadow;
   }
+  // other directional lights (env.directional: a moon, a second sun), lit like the sun, each with its own shadow cascades
+  for (var di = 0u; di < u32(frame.dirInfo.x); di++) {
+    let dl = frame.dirs[di];
+    let Ld = dl.dir.xyz;
+    if (dot(dl.color.rgb, vec3f(1.0)) <= 0.0) { continue; }
+    var shD = 1.0;
+    if (dl.shadow.x > 0.5) { shD = mix(sampleCascades(wpos, geoN, i32(dl.shadow.x - 0.5)), 1.0, s.translucency * 0.2); }
+    shD *= 1.0 - s.selfShadow;
+    let Hd = normalize(V + Ld);
+    let NoLdl = max(dot(N, Ld), 0.0);
+    let Fd = F_Schlick(F0, max(dot(V, Hd), 0.0));
+    let specD = D_GGX(max(dot(N, Hd), 0.0), a) * V_Smith(NoV, NoLdl, a) * Fd;
+    let NoLdd = select(NoLdl, max(dot(s.N, Ld) * side, 0.0) * smoothstep(-0.2, 0.2, dot(Fv, Ld)) * (1.0 - s.translucency * 0.5), thin);
+    col += (diffuseCol / PI * (1.0 - Fd) * NoLdd + specD * NoLdl) * dl.color.rgb * shD;
+    if (thin) {
+      let throughD = mix(max(-dot(s.N, Ld) * side, 0.0), max(-dot(Fv, Ld), 0.0), 0.7);
+      col += tCol * throughD * (0.65 + 0.7 * pow(max(dot(-V, Ld), 0.0), 6.0)) * dl.color.rgb * shD / PI;
+    }
+  }
   // sky light
   let amb = ambientFactor(wpos);
   var skyAO = s.ao * amb;
@@ -339,7 +369,9 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   col += diffuseCol * skyIrradiance(Na) / PI * skyAO * select(1.0, 1.0 - s.translucency * 0.5, thin);
   if (thin) { col += tCol * skyIrradiance(-N) / PI * skyAO * 0.65; }
   // light bounced off the ground: uniform ground radiance seen by the lower hemisphere
-  let groundRad = frame.sunDir.w * (frame.sunColor.rgb * max(L.y, 0.0) * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
+  var dirDown = frame.sunColor.rgb * max(L.y, 0.0);
+  for (var di = 0u; di < u32(frame.dirInfo.x); di++) { dirDown += frame.dirs[di].color.rgb * max(frame.dirs[di].dir.y, 0.0); }
+  let groundRad = frame.sunDir.w * (dirDown * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
   col += diffuseCol * groundRad * (0.5 - 0.5 * Na.y) * skyAO;
   let R = reflect(-V, N);
   let lod = s.rough * 6.0;
