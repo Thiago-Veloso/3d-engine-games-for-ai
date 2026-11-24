@@ -1,4 +1,3 @@
-// Engine check for custom material shaders: a waving flag (vertex), a pulsing glow (surface) and toon bands (color).
 export async function addShaderTest(scene) {
   const flag = await scene.build((p, k) => ({
     mesh: k.plane(2, 1.2, { segX: 24, segZ: 12 }).rotate(90, 0, 0).translate(0, 2.4, 0),

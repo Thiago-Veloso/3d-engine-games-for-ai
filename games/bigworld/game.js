@@ -1,9 +1,3 @@
-// Bigworld: the engine's large-world test scene (not a game), engine-owned like the sandbox and stress. A 16 km land
-// streamed in 256 m cells around the camera at three levels of detail (terrain tiles built in workers, trees and rocks
-// with colliders near), with the floating origin following the camera, so walking, flying, picking, physics, audio and
-// particles can be checked kilometers from the center. Each near cell's rocks have their own stone (a material and a
-// texture set made for that cell), so per-cell materials come and go with the cells. playtests/stream.js flies and walks
-// it and measures hitches and memory.
 import { makeHeight, HALF } from './land.js';
 
 const solid = (kit, color, rough = 0.85, noise = 0.12) => kit.tex('solid', { color, rough, noise });
@@ -20,7 +14,6 @@ export async function setup(scene, kit) {
   });
   const rock = await scene.build((p, k) => ({ mesh: k.icosphere(1.2, 2).scale(1.4, 0.8, 1.1), material: { name: 'stone', color: '#7d7a74', roughness: 0.8 }, collider: { type: 'box', size: [2.6, 1.2, 2.2] } }));
   const rockData = kit.icosphere(1.2, 2).scale(1.4, 0.8, 1.1).toData();
-  // a cell's own stone: tint and grain from the cell's seed (a material and a small texture set per near cell, freed with it)
   const cellRock = (ctx, seed) => {
     const t = ((seed >>> 0) % 997) / 997, c = (a, b) => Math.round(a + (b - a) * t).toString(16).padStart(2, '0');
     const material = { name: 'stone ' + ctx.cell.key, color: '#' + c(0x74, 0x8c) + c(0x72, 0x7e) + c(0x6e, 0x6a), roughness: 0.8, lod: false, textureSize: 128,
@@ -37,8 +30,8 @@ export async function setup(scene, kit) {
       if (data.rocks.length) ctx.instances(cellRock(ctx, data.seed), data.rocks, { cell: 64, name: 'rocks' });
     },
   });
-  scene.engine.bigworld = { stream, height, tree, rock }; // for the playtests
+  scene.engine.bigworld = { stream, height, tree, rock };
   scene.camera({ position: [0, height(0, 0) + 1.7, 0] });
-  await stream.whenReady(); // the ground under the start exists before the walker stands on it
+  await stream.whenReady();
   scene.player({ position: [0, 0], yaw: 0 });
 }

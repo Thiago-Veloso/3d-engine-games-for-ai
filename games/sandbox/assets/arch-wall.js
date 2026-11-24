@@ -1,6 +1,3 @@
-// Sandbox modeling check: a wall piece made with booleans on triangle meshes (kit.csg): a door and an arched window cut
-// through a box, the top edges chamfered, the reveals the cutters left as their own part (stone), every part given uvs by
-// kit.unwrap ('tile': meters, courses upright). Params: width, height, thickness, door, window.
 const TEX = '/games/sandbox/textures/surfaces.js';
 
 export async function build({ width = 4, height = 2.8, thickness = 0.3, door = [-0.9, 1.0, 2.1], window = [1.15, 0.8, 1.5] } = {}, kit) {

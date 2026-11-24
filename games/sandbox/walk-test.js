@@ -1,5 +1,3 @@
-// Engine check for walkable colliders and the animation tool. Placed behind the start view: a raised deck (top 0.9 m)
-// with 4 steps, a wall on the deck, and a marker on a post that bobs (scene.animate, loop + yoyo).
 export async function addWalkTest(scene, kit, tex) {
   const at = [14, 0, 14];
   const rig = await scene.build((p, k) => {

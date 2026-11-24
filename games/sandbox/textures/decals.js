@@ -1,12 +1,7 @@
-// Sandbox decal recipes (GPU, docs/assets.md): one image per texture, alpha is the decal's shape (zero at the borders, so
-// the projected box never shows), height gives the normal (dents and rims), roughness what the decal does to the gloss.
-// Used by vegetation-test.js through scene.decal({ texture: kit.tex(name, params, { module: DECALS }) }).
-
-/** A rain puddle on soil: an irregular pool (alpha by a warped distance), water glossy and flat, a dark wet rim. */
 export const puddle = {
   params: { water: '#1a1610', rim: '#2c2218' },
   normalStrength: 1,
-  wgsl: /* wgsl */ `
+  wgsl: `
     let q = warp(warp(uv, vec2f(2.0), 0.12, 2), vec2f(5.0), 0.04, 7);
     let n = fbm(uv, vec2f(4.0), 5, 0.55, 1);
     let d = length(q - 0.5) * 2.0 + n * 0.3;
@@ -19,15 +14,13 @@ export const puddle = {
     out.ao = 1.0;`,
 };
 
-/** Fallen leaves: a few broadleaf leaves of autumn tones, each with a midrib, scattered and overlapping. */
 export const leafLitter = {
   params: { count: 40, size: 0.06, green: '#6d6a2a', yellow: '#a8812c', brown: '#6a3d1c' },
   normalStrength: 2,
-  wgsl: /* wgsl */ `
+  wgsl: `
     var st = rngStart();
     var bh = 0.0; var col = vec3f(0.0); var found = false;
     for (var i = 0; i < i32(p.count); i++) {
-      // gathered toward the middle (litter collects in hollows), sizes spread
       let rr = sqrt(rand(&st)) * 0.4; let ra = rand(&st) * TAU;
       let fx = 0.5 + cos(ra) * rr; let fy = 0.5 + sin(ra) * rr;
       let ang = rand(&st) * TAU; let len = p.size * (0.6 + 0.9 * rand(&st)); let tone = rand(&st);
@@ -50,11 +43,10 @@ export const leafLitter = {
     out.rough = 0.75;`,
 };
 
-/** A boot print pressed into soft ground: heel and sole with a lug tread, darker and smoother where pressed. */
 export const footprint = {
   params: { color: '#3a2c1f' },
   normalStrength: 3,
-  wgsl: /* wgsl */ `
+  wgsl: `
     let s = vec2f((uv.x - 0.5) * 2.6, uv.y);
     let sole = length(vec2f(s.x / 0.62, (s.y - 0.36) / 0.3));
     let heel = length(vec2f(s.x / 0.5, (s.y - 0.8) / 0.15));
@@ -67,11 +59,10 @@ export const footprint = {
     out.rough = mix(0.95, 0.75, mask);`,
 };
 
-/** A water stain on a wall: a soft irregular blotch, darker and more saturated toward its tide line. */
 export const stain = {
   params: { color: '#4b3a22' },
   normalStrength: 0.5,
-  wgsl: /* wgsl */ `
+  wgsl: `
     let q = warp(uv, vec2f(2.0), 0.12, 5);
     let d = length((q - vec2f(0.5, 0.42)) * vec2f(1.6, 1.0)) * 2.0 + (fbm(uv, vec2f(5.0), 5, 0.55, 6) * 0.5 + 0.5) * 0.4;
     let body = sstep(0.95, 0.4, d);

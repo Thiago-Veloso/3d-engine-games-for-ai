@@ -1,6 +1,3 @@
-// Sandbox modeling check: a mushroom from signed distances with smooth blends and per-region colors: a bent stem, a cap
-// shell (an ellipsoid hollowed from below), gills by polar repetition, white spots blended into the cap's color. Colors are
-// vertex colors (no texture), cap and stem are separate regions (two materials). Params: seed, height, cap (radius), hue.
 export async function build({ seed = 1, height = 0.34, cap = 0.16, color = '#b8322a' } = {}, kit) {
   const { sdf } = kit, r = kit.noise.rng(seed);
   const stem = sdf.roundCone([0, 0, 0], [0, height, 0], 0.035, 0.022).bend(r.range(-0.6, 0.6)).color('#e9e1cf');

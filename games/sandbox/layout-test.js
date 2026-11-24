@@ -1,6 +1,3 @@
-// Engine check for vertex and material layouts: tangent-space normal mapping (a crate with computed tangents beside one
-// without), a second uv set driving a decal from an extra texture slot (material.maps, userTex0) with a param past the
-// first 8 (mat.user[2]), and a mesh carrying joints and weights (skinning data) that must render like any other.
 export async function addLayoutTest(scene, kit, tex) {
   const at = [-13, 0, -2];
   const crate = (tangents) => scene.build((p, k) => {
@@ -13,7 +10,7 @@ export async function addLayoutTest(scene, kit, tex) {
 
   const panel = await scene.build((p, k) => {
     const mesh = k.plane(2, 1.4, { segX: 2, segZ: 2 }).rotate(90, 0, 0).translate(0, 1.2, 0);
-    for (let i = 0; i < mesh.vertexCount; i++) { // uv2: a 0..1 frame across the panel, zoomed on its middle
+    for (let i = 0; i < mesh.vertexCount; i++) {
       const x = mesh.p[i * 3], y = mesh.p[i * 3 + 1];
       mesh.setAttribute(i, 'uv2', [(x / 2 + 0.5 - 0.5) * 1.6 + 0.5, (1 - (y - 0.5) / 1.4 - 0.5) * 1.6 + 0.5]);
     }

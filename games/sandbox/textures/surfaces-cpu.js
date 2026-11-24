@@ -1,10 +1,6 @@
-// Sandbox texture recipes in JS (the worker pool, TexCanvas): the same surfaces as surfaces.js, kept to check that GPU
-// recipes give the same textures as their JS originals (playtests/materials.json) and to show the JS fallback.
-// Used with kit.tex(name, params, { module: "/games/sandbox/textures/surfaces-cpu.js" }).
 const S = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const fract = (x) => x - Math.floor(x);
 
-/** Grass-covered ground seen from above. */
 export function grass(t, { color = '#4f6b2a', dry = '#8a8a46', dark = '#2c3d17', dryAmount = 0.35 } = {}) {
   const c = t.color(color), d = t.color(dry), k = t.color(dark);
   t.each((u, v) => {
@@ -18,7 +14,6 @@ export function grass(t, { color = '#4f6b2a', dry = '#8a8a46', dark = '#2c3d17',
   t.normalStrength = 1.5;
 }
 
-/** Weathered rock with cracks, strata and lichen. */
 export function rock(t, { color = '#77736b', dark = '#4a4741', lichen = '#8b8a52', lichenAmount = 0.25, cracks = 0.5 } = {}) {
   const c = t.color(color), d = t.color(dark), li = t.color(lichen);
   t.each((u, v) => {
@@ -38,7 +33,6 @@ export function rock(t, { color = '#77736b', dark = '#4a4741', lichen = '#8b8a52
   t.normalStrength = 3;
 }
 
-/** Tree bark: vertical ridges and plates, a little moss. */
 export function bark(t, { color = '#5a4636', light = '#8a7663', ridges = 7 } = {}) {
   const c = t.color(color), l = t.color(light);
   t.each((u, v) => {
@@ -55,7 +49,6 @@ export function bark(t, { color = '#5a4636', light = '#8a7663', ridges = 7 } = {
   t.normalStrength = 4;
 }
 
-/** Wooden planks along v: grain, knots, gaps and weathering. */
 export function planks(t, { color = '#8a6440', variation = 0.25, plankCount = 4, weathered = 0.3, gap = 0.012 } = {}) {
   const c = t.color(color), gray = t.color('#8e8a80');
   t.each((u, v) => {
@@ -74,7 +67,6 @@ export function planks(t, { color = '#8a6440', variation = 0.25, plankCount = 4,
   t.normalStrength = 2.5;
 }
 
-/** Plaster or painted surface with grime. */
 export function plaster(t, { color = '#d8cdb8', grime = '#7d7563', grimeAmount = 0.3 } = {}) {
   const c = t.color(color), g = t.color(grime);
   t.each((u, v) => {
@@ -84,7 +76,6 @@ export function plaster(t, { color = '#d8cdb8', grime = '#7d7563', grimeAmount =
   });
 }
 
-/** Metal, optionally rusty. */
 export function metal(t, { color = '#a3a7ab', rust = '#7a4a2a', rustAmount = 0.2, brushed = true } = {}) {
   const c = t.color(color), r = t.color(rust);
   t.each((u, v) => {
@@ -95,7 +86,6 @@ export function metal(t, { color = '#a3a7ab', rust = '#7a4a2a', rustAmount = 0.2
   t.normalStrength = 1.5;
 }
 
-/** Cluster of broad leaves on a transparent card (use alphaTest on the material). */
 export function leaves(t, { color = '#4a6b2a', light = '#8aa040', count = 22, leafLength = 0.28, leafWidth = 0.38, autumn = 0 } = {}) {
   const c = t.color(color), l = t.color(light), au = t.color('#b5652a');
   const r = t.rng, L = [];
@@ -123,7 +113,6 @@ export function leaves(t, { color = '#4a6b2a', light = '#8aa040', count = 22, le
   t.normalStrength = 1.5;
 }
 
-/** End grain of a sawn log: growth rings around the tile's corners (a cut face up to half a tile wide shows one center). */
 export function endGrain(t, { color = '#c9a675', dark = '#8a6440', rings = 14, cracks = 0.6 } = {}) {
   const c = t.color(color), d = t.color(dark);
   t.each((u, v) => {

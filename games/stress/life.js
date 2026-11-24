@@ -1,5 +1,3 @@
-// Stress scene motion: particle emitters (area, columns, periodic bursts) and dynamic models moved every frame by a
-// system, so the per-frame dynamic upload, particle passes and light list are all exercised.
 export async function addLife(scene, kit, heightAt) {
   const w = scene.world;
   w.create({ particles: { kind: 'area', count: 4000, size: 0.03, speed: 0.4, extent: 30, color: '#e8e4d0', opacity: 0.6, wind: 0.8, wobble: 0.8 } });
@@ -17,7 +15,6 @@ export async function addLife(scene, kit, heightAt) {
     world.create({ particles: { ...sparks, position: [x, heightAt(x, z) + 0.5, z] } });
   });
 
-  // 200 dynamic orbs circling over the plain (static: false: uploaded every frame)
   const orb = await scene.build((p, k) => ({ mesh: k.sphere(0.35, { widthSegments: 20, heightSegments: 14 }), material: { name: 'orb', color: '#d0d4d8', roughness: 0.2, metallic: 1 } }));
   const orbs = [];
   for (let i = 0; i < 200; i++) orbs.push(scene.add(orb, { position: [0, 0, 0], static: false, collider: false, name: 'orb' }));

@@ -1,6 +1,3 @@
-// Sandbox modeling check: a sawn tree stump modeled with signed distances (kit.sdf): a tapered trunk smoothly blended
-// with roots, bark relief from noise displacement, a flat saw cut as its own region (end grain), meshed by dual contouring
-// and given uvs by kit.unwrap so the bark and end grain recipes land without stretching. Params: seed, radius, height, roots.
 const TEX = '/games/sandbox/textures/surfaces.js';
 
 export async function build({ seed = 1, radius = 0.36, height = 0.8, roots = 5, voxel = 0.014 } = {}, kit) {
@@ -13,9 +10,9 @@ export async function build({ seed = 1, radius = 0.36, height = 0.8, roots = 5, 
   }
   const tilt = [r.range(-0.12, 0.12), 1, r.range(-0.12, 0.12)];
   const shape = trunk.union(...limbs, 0.2)
-    .displace({ amount: 0.014, frequency: 6, octaves: 3, seed })                       // bark relief
-    .intersect(sdf.plane(tilt, height).region('cut'))                                 // the saw cut: its own region
-    .intersect(sdf.plane([0, -1, 0], 0.08));                                          // below the ground: removed
+    .displace({ amount: 0.014, frequency: 6, octaves: 3, seed })
+    .intersect(sdf.plane(tilt, height).region('cut'))
+    .intersect(sdf.plane([0, -1, 0], 0.08));
   const parts = await kit.sdf.regions(shape, { voxel });
   const bark = await kit.unwrap(parts.default, { layout: 'tile' });
   const cut = await kit.unwrap(parts.cut, { layout: 'tile' });

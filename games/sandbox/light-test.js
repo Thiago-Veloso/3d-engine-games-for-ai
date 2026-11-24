@@ -1,5 +1,3 @@
-// Engine check for local lights, ambient volumes and the animation tool: a dark open-front room lit by a warm lamp and
-// a blue spot whose intensity is animated with keyframes.
 export async function addLightTest(scene, kit, tex) {
   const room = await scene.build((p, k) => {
     const wall = (w, h, d, x, y, z) => k.box(w, h, d, { radius: 0.02 }).translate(x, y, z);

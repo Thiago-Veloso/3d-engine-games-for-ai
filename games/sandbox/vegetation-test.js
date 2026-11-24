@@ -1,16 +1,8 @@
-// Engine check for realistic vegetation and ground detail, far east of the start: a meadow of GPU grass (three kinds in
-// clumps, a trodden path cut by a density hook, dry patches by a blade hook, a rolling ball and the player bending it),
-// projected decals on the ground mesh and on a wall and a rock (puddles, footprints, leaf litter, a stain), a backlit
-// broadleaf tree with the foliage shading (translucency tinted by the leaf, waxy specular), and a row of trees drawn as
-// octahedral impostors far away. Everything specific (blade colors, recipes, the tree) is written here, like a game would.
-// ?vegetation=0 leaves it out; ?grass=0 keeps the meadow without blades; ?impostors=0 draws the far trees as meshes.
 export const MEADOW = [120, 0, -20];
 const C = MEADOW;
-/** Ground height of the meadow (local x, z), also used by the density hook's path. */
 const groundH = (x, z) => 1.3 * Math.exp(-((x - 8) ** 2 + (z + 6) ** 2) / 160) + 0.35 * Math.sin(x * 0.21 + 1.3) * Math.sin(z * 0.17 + 0.4);
 const pathZ = (x) => 7 * Math.sin(x / 11);
 export const MEADOW_VIEW = { position: [C[0] + 22, groundH(22, pathZ(22)) + 1.65, C[2] + pathZ(22)], target: [C[0] + 4, groundH(4, pathZ(4)) + 0.9, C[2] + pathZ(4) + 1] };
-// looking into the low sun (sandbox time 16.5: sun toward -x, +z) across the meadow, the tree backlit
 export const BACKLIT_VIEW = { position: [C[0] + 14, groundH(14, -14) + 1.7, C[2] - 14], target: [C[0] - 2, groundH(-2, -6) + 2.2, C[2] - 6] };
 export const DECALS_VIEW = { position: [C[0] + 9, groundH(9, pathZ(9)) + 2.6, C[2] + pathZ(9) + 3.5], target: [C[0] + 4, groundH(4, pathZ(4)), C[2] + pathZ(4)] };
 export const IMPOSTOR_VIEW = { position: [C[0] - 30, 2.5, C[2] - 30], target: [C[0] - 30, 4, C[2] - 160] };
@@ -19,7 +11,6 @@ const DECALS = '/games/sandbox/textures/decals.js';
 export async function addVegetationTest(scene, kit, tex) {
   const url = new URLSearchParams(location.search);
   if (url.get('vegetation') === '0') return;
-  // the meadow's ground: a mesh marked ground (grass grows on it, decals and the grass tint reach it), thatch texture
   const ground = await scene.build((p, k) => {
     const m = k.plane(70, 70, { segX: 70, segZ: 70 });
     m.displace((q) => [0, groundH(q[0], q[2]), 0]).computeNormals();
@@ -28,7 +19,6 @@ export async function addVegetationTest(scene, kit, tex) {
   });
   scene.add(ground, { position: C, name: 'meadow ground' });
 
-  // grass: three kinds by clumps; no blades on the path (density hook), dry patches (blade hook); far: the ground tint
   const ball = await scene.build((p, k) => ({ mesh: k.sphere(0.45, { widthSegments: 32, heightSegments: 20 }), material: { name: 'meadow ball', color: '#b8382a', roughness: 0.45 } }));
   const ballId = scene.add(ball, { position: [C[0], 1, C[2]], static: false, collider: false, name: 'meadow ball' });
   scene.system((w, dt, t) => {
@@ -45,15 +35,13 @@ export async function addVegetationTest(scene, kit, tex) {
         { weight: 0.15, height: [0.45, 0.85], width: [0.0025, 0.004], bend: 0.3, lean: 0.15, base: '#3d3d1c', tip: '#b8a866', translucency: 0.6, roughness: 0.6, specular: 0.35 },
       ],
       wgsl: {
-        functions: /* wgsl */ `
+        functions: `
 fn meadowPath(p: vec2f) -> f32 { let q = p - vec2f(${C[0]}.0, ${C[2]}.0); return abs(q.y - 7.0 * sin(q.x / 11.0)); }`,
-        // a trodden path: bare in the middle, thinning in tufts at its edges; the meadow ends at its border
-        density: /* wgsl */ `
+        density: `
   let q = p - vec2f(${C[0]}.0, ${C[2]}.0);
   let tufts = gnoise(p * 2.3) * 0.6;
   d = smoothstep(0.45, 1.4, meadowPath(p) + tufts - 0.3) * (1.0 - smoothstep(30.0, 34.0, max(abs(q.x), abs(q.y))));`,
-        // dry patches every 5 to 20 m: shorter, straw-colored tips
-        blade: /* wgsl */ `
+        blade: `
   let dry = smoothstep(0.55, 0.8, gnoise(p * 0.09) * 0.7 + gnoise(p * 0.31) * 0.3);
   b.tip = mix(b.tip, vec3f(0.42, 0.36, 0.17), dry * 0.7);
   b.base = mix(b.base, vec3f(0.12, 0.1, 0.05), dry * 0.4);
@@ -65,13 +53,11 @@ fn meadowPath(p: vec2f) -> f32 { let q = p - vec2f(${C[0]}.0, ${C[2]}.0); return
     });
   }
 
-  // a wall and a rock for decals on meshes
   const wall = await scene.build((p, k) => ({ mesh: k.box(5, 2.6, 0.4, { radius: 0.03, base: true }), material: { name: 'meadow wall', texture: tex('plaster'), scale: 2 } }));
   scene.add(wall, { position: [C[0] + 2, groundH(2, 12) - 0.1, C[2] + 12], rotation: [0, 8, 0], name: 'meadow wall' });
   const rock = await scene.build((p, k) => ({ mesh: k.sphere(1, { widthSegments: 28, heightSegments: 18 }).weld().noiseDisplace({ amount: 0.18, frequency: 1.3, seed: 3 }).computeNormals(), material: { name: 'meadow rock', texture: tex('rock'), triplanar: true, scale: 1.5 } }));
   scene.add(rock, { position: [C[0] + 7, groundH(7, pathZ(7) - 2.2) - 0.3, C[2] + pathZ(7) - 2.2], scale: [1.4, 0.8, 1.1], name: 'meadow rock' });
 
-  // decals: puddles and footprints on the path, leaf litter under the tree and across ground and rock, a stain on the wall
   const dtex = (name, params) => kit.tex(name, params || {}, { module: DECALS });
   const onPath = (x, dz = 0) => [C[0] + x, groundH(x, pathZ(x) + dz), C[2] + pathZ(x) + dz];
   const yawAt = (x) => -Math.atan(7 / 11 * Math.cos(x / 11)) * 180 / Math.PI;
@@ -86,7 +72,6 @@ fn meadowPath(p: vec2f) -> f32 { let q = p - vec2f(${C[0]}.0, ${C[2]}.0); return
   scene.decal({ position: [C[0] - 3, groundH(-3, -9), C[2] - 9], rotation: [0, -30, 0], size: [2.2, 1.5, 2.2], texture: { ...dtex('leafLitter', { count: 60, size: 0.045 }), seed: 5 }, order: 0 });
   scene.decal({ position: [C[0] + 2.3, groundH(2, 12) + 0.8, C[2] + 11.75], rotation: [-90, 8, 0], size: [2.2, 0.6, 1.8], texture: dtex('stain'), normal: 0.3 });
 
-  // a broadleaf tree: crowns of leaf cards with volume normals; translucent, tinted transmission, waxy specular
   const tree = await scene.build((p, k) => {
     const r = k.noise.rng(p.seed), h = p.height, bark = new k.Mesh(), leaves = new k.Mesh();
     bark.merge(k.sweep([[0, 0, 0], [0.15, h * 0.45, 0.05], [0.05, h * 0.9, -0.1]], { profile: 0.3, segments: 12, radius: (s) => 1 - s * 0.8 }));
@@ -116,7 +101,6 @@ fn meadowPath(p: vec2f) -> f32 { let q = p - vec2f(${C[0]}.0, ${C[2]}.0); return
   }, { seed: 7, height: 8 });
   scene.add(tree, { position: [C[0] - 2, groundH(-2, -6) - 0.1, C[2] - 6], name: 'meadow tree' });
 
-  // impostors: a row of the same tree from 15 to 220 m on a strip of ground; beyond 45 m each copy is its impostor
   const strip = await scene.build((p, k) => ({ mesh: k.plane(60, 240, { segX: 6, segZ: 24 }), material: { name: 'impostor strip', texture: tex('grass'), scale: 3 } }));
   scene.add(strip, { position: [C[0] - 30, 0, C[2] - 150], collider: false, name: 'impostor strip' });
   const r = kit.noise.rng(11), row = [];

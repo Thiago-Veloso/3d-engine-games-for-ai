@@ -1,6 +1,3 @@
-// Engine check for the input layer (docs/input.md), written like a game would: the sandbox's own actions in a context
-// ('sandbox': pulse, zoom, menu, stick), a blocking 'menu' context pushed by the menu action, a game-fed virtual stick,
-// and a state record (component `inputTest`) that playtests/input.json reads. Pulse fires a burst at the marker post.
 export function addInputTest(scene) {
   const input = scene.input, state = { pulses: 0, menus: 0, fov: scene.engine.camera.fov, lastPrompt: null };
   input.actions({

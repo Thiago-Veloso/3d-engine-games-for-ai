@@ -1,11 +1,3 @@
-// Engine check for geometry (south of the start, behind it: x -45..45, z 43..333), using only the engine's general tools:
-// a ladder of levels of detail made by QEM simplification (a dense noisy rock of 82 k triangles, a rounded crate with UV
-// seams and a swept trefoil knot, each shown at full detail and at every level, with lod: false so they stay as built),
-// a line of rocks from 6 to 200 m that switch levels by projected error (see it with ?debug=lod from the camera below),
-// skinned walkers at growing distances (their levels keep joints and weights), and ?field=N rocks scattered for scale
-// (?lodMethod=cluster switches the line and the field to vertex clustering, for comparison); six rocks with meshlets
-// (GPU cluster culling) east of the line at x 24..30, and ?mlfield=N for the same field drawn with meshlets.
-// Camera for the line: position [-28, 2.2, 52], looking at [-28, 1, 120]; the ladder: [-2, 6, 50] looking at [-2, 0.8, 64].
 export const GEOMETRY_VIEW = { position: [-28, 2.2, 52], target: [-28, 1, 120] };
 
 export async function addGeometryTest(scene, kit, tex) {
@@ -24,7 +16,6 @@ export async function addGeometryTest(scene, kit, tex) {
     },
   };
   const mats = { rock: rockMat, crate: crateMat, knot: knotMat };
-  // the ladder: full detail at x = -20, then each level 4.5 m apart (lod: false keeps each one as built)
   const z0 = { rock: 58, crate: 64, knot: 70 };
   for (const name of Object.keys(meshes)) {
     const full = await scene.build((p, k) => ({ mesh: meshes[name](k), material: { ...mats[name], lod: false } }), { name, level: 0 });
@@ -39,21 +30,16 @@ export async function addGeometryTest(scene, kit, tex) {
       scene.add(one, { position: [-20 + (i + 1) * 4.5, 0, z0[name]], name: `ladder ${name} ${i + 1}` });
     });
   }
-  // a line of rocks with automatic levels: 6 to 200 m from the camera at z = 52
-  // ?lodMethod=cluster: the older vertex clustering for comparison
   const method = new URLSearchParams(location.search).get('lodMethod');
   const rock = await scene.build((p, k) => ({ mesh: meshes.rock(k), material: method ? { ...rockMat, lod: { method } } : rockMat }), { name: 'rock', method });
   for (const [i, d] of [6, 12, 22, 36, 56, 85, 125, 200].entries()) scene.add(rock, { position: [-28 + (i % 2 ? 3 : -3) * Math.min(1, 20 / d + 0.3), 0, 52 + d], rotation: [0, d * 11, 0], name: `lod rock ${d}` });
-  // skinned walkers at growing distances (levels of detail keep joints and weights)
   const walker = await scene.asset('media/walker.glb');
   for (const d of [8, 20, 45, 90]) {
     const e = scene.add(walker, { position: [-37, 0, 52 + d], rotation: [0, 180, 0], name: `lod walker ${d}` });
     scene.skeleton(e).play('idle');
   }
-  // meshlets (GPU cluster culling): six rocks of the same mesh with `meshlets: true`, east of the line
   const mlRock = await scene.build((p, k) => ({ mesh: meshes.rock(k), material: { ...rockMat, name: 'geometry rock meshlets', meshlets: true } }), { name: 'rock', meshlets: true });
   for (let i = 0; i < 6; i++) scene.add(mlRock, { position: [24 + (i % 2) * 6, 0, 60 + i * 9], rotation: [0, i * 47, 0], scale: 0.8 + (i % 3) * 0.25, name: `meshlet rock ${i}` });
-  // ?field=N: N rocks scattered over the floor (scale test for levels of detail); ?mlfield=N the same with meshlets
   const q = new URLSearchParams(location.search);
   for (const [param, asset] of [['field', rock], ['mlfield', mlRock]]) {
     const n = Number(q.get(param) || 0);

@@ -1,9 +1,6 @@
-// Stress scene asset builders (inline builders with params and seeds): tree, rock, grass tuft, crate, barrel, lamp post.
-// Plain kit geometry; enough variety to fill many materials and LOD levels, not a look to reuse.
-export const TEX = '/games/sandbox/textures/surfaces.js'; // the sandbox's recipes (both scenes are engine-owned)
+export const TEX = '/games/sandbox/textures/surfaces.js';
 export const tex = (kit, name, params, seed = 1) => kit.tex(name, params, { module: TEX, seed });
 
-/** Tree: swept trunk and branches, crossed leaf cards. params: seed, height, bark, leaf (colors), autumn. */
 export function tree(p, k) {
   const r = k.noise.rng(p.seed), h = p.height, bark = new k.Mesh(), leaves = new k.Mesh();
   bark.merge(k.sweep([[0, 0, 0], [r.range(-0.2, 0.2), h * 0.5, r.range(-0.2, 0.2)], [r.range(-0.2, 0.2), h, r.range(-0.2, 0.2)]], { profile: 0.06 * h, segments: 10, radius: (s) => 1 - s * 0.8 }));
@@ -32,7 +29,6 @@ export function tree(p, k) {
   collider: { type: 'cylinder', radius: 0.05 * h, height: h } };
 }
 
-/** Rock: displaced icosphere, triplanar. params: seed, size, color. */
 export function rock(p, k) {
   const mesh = k.icosphere(1, 3).weld().noiseDisplace({ amount: 0.28, frequency: 1.6, octaves: 4, seed: p.seed }).scale(p.size, p.size * 0.6, p.size * 0.85).flattenBelow(-0.1).computeNormals();
   mesh.colorize((q) => { const s = Math.min(1, Math.max(0.55, (q[1] + 0.2 * p.size) / (0.6 * p.size))); return [s, s, s, 0]; });
@@ -40,7 +36,6 @@ export function rock(p, k) {
     collider: { type: 'cylinder', radius: p.size * 0.7, height: p.size * 0.6 } };
 }
 
-/** Grass tuft: crossed alpha cards, short draw distance. params: seed, color. */
 export function grassTuft(p, k) {
   const r = k.noise.rng(p.seed), m = new k.Mesh();
   for (let n = 0; n < 4; n++) {
@@ -51,20 +46,17 @@ export function grassTuft(p, k) {
   return { mesh: m, material: { name: 'grass tuft', texture: tex(k, 'leaves', { color: p.color, light: '#9ab04a', count: 30, leafLength: 0.5, leafWidth: 0.12 }, 7), alphaTest: 0.5, doubleSided: true, wind: 1, translucency: 0.4, maxDistance: 70, castShadow: false, lod: false } };
 }
 
-/** Crate: rounded box, planks texture. params: size, color. */
 export function crate(p, k) {
   return { mesh: k.box(p.size, p.size, p.size, { radius: 0.04, base: true }), material: { name: 'crate ' + p.variant, texture: tex(k, 'planks', { color: p.color, plankCount: 3 }), scale: p.size },
     collider: { type: 'box', size: [p.size, p.size, p.size] } };
 }
 
-/** Barrel: lathe body, metal or painted. params: color, rust. */
 export function barrel(p, k) {
   const body = k.lathe([[0, 0], [0.32, 0], [0.36, 0.25], [0.37, 0.45], [0.36, 0.65], [0.32, 0.9], [0, 0.9]], { segments: 20 });
   return { mesh: body, material: { name: 'barrel ' + p.variant, texture: tex(k, 'metal', { color: p.color, rustAmount: p.rust }), scale: 1 },
     collider: { type: 'cylinder', radius: 0.37, height: 0.9 } };
 }
 
-/** Lamp post with an emissive bulb and its own light. params: height, color. */
 export function lampPost(p, k) {
   const pole = k.cylinder(0.06, p.height, { segments: 10 }), arm = k.box(0.6, 0.06, 0.06).translate(0.25, p.height - 0.05, 0);
   const bulb = k.sphere(0.12, { widthSegments: 12, heightSegments: 8 }).translate(0.5, p.height - 0.2, 0);

@@ -1,10 +1,8 @@
-// Engine check for foliage: a small tree built here from kit primitives (swept trunk and branches, crossed leaf cards)
-// with an alpha-tested, translucent, wind-driven leaf material.
 export async function addFoliageTest(scene, kit, tex) {
   const tree = await scene.build((p, k) => {
     const r = k.noise.rng(p.seed), h = p.height, bark = new k.Mesh(), leaves = new k.Mesh();
     bark.merge(k.sweep([[0, 0, 0], [0.1, h * 0.5, 0.05], [0.05, h, -0.05]], { profile: 0.22, segments: 10, radius: (s) => 1 - s * 0.8 }));
-    const card = (c, size) => { // three crossed cards around a point, normals pointing out of the crown
+    const card = (c, size) => {
       for (let n = 0; n < 3; n++) {
         const yaw = r() * Math.PI * 2, ax = [Math.cos(yaw) * size / 2, 0, Math.sin(yaw) * size / 2], base = leaves.vertexCount;
         [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], i) => {

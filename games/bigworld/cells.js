@@ -1,8 +1,5 @@
-// Bigworld's cells, built in the engine's workers (scene.stream build { module, export }): the terrain tile at the cell's
-// level of detail and where trees and rocks go. Pure data: kit meshes come back as mesh data, lists as plain arrays.
 import { makeHeight, makeColor } from './land.js';
 
-// level 0: 2 m quads, trees and rocks with colliders; level 1: 8 m quads, sparser trees; level 2: 32 m quads, bare ground
 const RES = [128, 32, 8];
 
 export function buildCell(cell, params, kit) {

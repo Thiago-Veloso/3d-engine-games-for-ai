@@ -1,13 +1,10 @@
-// Engine check for audio: sound recipes written here with the engine's DSP (sandbox/sounds.js). An ambient wind loop
-// everywhere (rendered in the worker), a positional water loop at a blue marker, and a knock one-shot on K at the post.
-// Silent until the first click or key press.
 import { wind, water as waterLoop, knock } from './sounds.js';
 
 export async function addAudioTest(scene, kit, tex) {
   const water = [-10, 0.3, 9], postAt = [8, 0, 9], sounds = new URL('./sounds.js', import.meta.url).href;
-  scene.audio.define('wind', { ...wind, module: sounds, export: 'wind' });     // module + export: rendered in a worker
+  scene.audio.define('wind', { ...wind, module: sounds, export: 'wind' });
   scene.audio.define('water', { ...waterLoop, module: sounds, export: 'water' });
-  scene.audio.define('knock', knock);                                         // plain recipe: rendered on the main thread
+  scene.audio.define('knock', knock);
 
   const marker = await scene.build((p, k) => ({ mesh: k.sphere(0.3, { widthSegments: 16, heightSegments: 10 }), material: { name: 'water-marker', color: '#3d7fb0', roughness: 0.2 } }));
   scene.add(marker, { position: water, collider: false, name: 'water-sound' });
