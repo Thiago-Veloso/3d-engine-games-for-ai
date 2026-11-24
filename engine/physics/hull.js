@@ -86,7 +86,8 @@ function quickHull(input) {
   let i3 = -1; best = eps;
   for (let i = 0; i < pts.length; i++) { const d = Math.abs(dot(n0, sub(pts[i], pts[i0]))); if (d > best) { best = d; i3 = i; } }
   if (i3 < 0) return null;
-  const faces = [];
+  const faces = [], edges = new Map();
+  const link = (f, on) => { for (let k = 0; k < 3; k++) { const e = f.v[k] + ',' + f.v[(k + 1) % 3]; if (on) edges.set(e, f); else if (edges.get(e) === f) edges.delete(e); } };
   const mk = (a, b, c) => {
     const n = norm(cross(sub(pts[b], pts[a]), sub(pts[c], pts[a])));
     const f = { v: [a, b, c], n, d: dot(n, pts[a]), out: [], alive: true };
@@ -98,6 +99,7 @@ function quickHull(input) {
     if (dot(f.n, centroid) - f.d > 0) { f.v = [a, c, b]; f.n = f.n.map((x) => -x); f.d = -f.d; }
     return f;
   });
+  for (const f of tet) link(f, true);
   const used = new Set([i0, i1, i2, i3]);
   for (let i = 0; i < pts.length; i++) {
     if (used.has(i)) continue;
@@ -106,21 +108,28 @@ function quickHull(input) {
     if (bf) bf.out.push(i);
   }
   for (let iter = 0, cursor = 0; iter < 100000; iter++) {
-    if (faces.length > 64 && faces.length > 2 * faces.filter((x) => x.alive).length) { const live = faces.filter((x) => x.alive); faces.length = 0; faces.push(...live); cursor = 0; }
+    if (faces.length > 64 && faces.length > 2 * faces.filter((x) => x.alive).length) { const live = faces.filter((x) => x.alive); faces.length = 0; for (const x of live) faces.push(x); cursor = 0; }
+    if (faces.length > 8 * pts.length + 64) return null;
     while (cursor < faces.length && !(faces[cursor].alive && faces[cursor].out.length)) cursor++;
     if (cursor >= faces.length) { cursor = 0; while (cursor < faces.length && !(faces[cursor].alive && faces[cursor].out.length)) cursor++; if (cursor >= faces.length) break; }
     const f = faces[cursor];
     let pi = f.out[0], pd = -Infinity;
     for (const i of f.out) { const d = dot(f.n, pts[i]) - f.d; if (d > pd) { pd = d; pi = i; } }
     const p = pts[pi];
-    const visible = faces.filter((x) => x.alive && dot(x.n, p) - x.d > eps);
-    const edgeSet = new Set();
-    for (const v of visible) for (let k = 0; k < 3; k++) edgeSet.add(v.v[k] + ',' + v.v[(k + 1) % 3]);
+    const visible = [f], inSet = new Set([f]);
+    for (let q = 0; q < visible.length; q++) {
+      const v = visible[q];
+      for (let k = 0; k < 3; k++) {
+        const nb = edges.get(v.v[(k + 1) % 3] + ',' + v.v[k]);
+        if (nb && nb.alive && !inSet.has(nb) && dot(nb.n, p) - nb.d > eps) { inSet.add(nb); visible.push(nb); }
+      }
+    }
     const horizon = [];
-    for (const v of visible) for (let k = 0; k < 3; k++) { const a = v.v[k], b = v.v[(k + 1) % 3]; if (!edgeSet.has(b + ',' + a)) horizon.push([a, b]); }
+    for (const v of visible) for (let k = 0; k < 3; k++) { const a = v.v[k], b = v.v[(k + 1) % 3], nb = edges.get(b + ',' + a); if (!nb || !inSet.has(nb)) horizon.push([a, b]); }
     const orphans = [];
-    for (const v of visible) { v.alive = false; for (const i of v.out) if (i !== pi) orphans.push(i); v.out = []; }
+    for (const v of visible) { v.alive = false; link(v, false); for (const i of v.out) if (i !== pi) orphans.push(i); v.out = []; }
     const created = horizon.map(([a, b]) => mk(a, b, pi));
+    for (const c of created) link(c, true);
     for (const i of orphans) {
       let bf = null, bd = eps;
       for (const c of created) { const d = dot(c.n, pts[i]) - c.d; if (d > bd) { bd = d; bf = c; } }

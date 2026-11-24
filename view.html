@@ -162,7 +162,7 @@ function uvPanel({ rep, data, label }, w, h) {
   return cv;
 }
 
-const DEG = Math.PI / 180, lensFov = (mm) => 2 * Math.atan(12 / mm) / DEG;
+const DEG = Math.PI / 180, VIEW_FOV = 50, lensFov = (mm) => 2 * Math.atan(12 / mm) / DEG;
 const PRESETS = {
   front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], side: [1, 0, 0], left: [-1, 0, 0], top: [0, 1, 0.0015], under: [0.25, -1, 0.35],
   '3q': [0.62, 0.42, 0.66], 'front-3/4': [0.62, 0.42, 0.66], '3q-back': [-0.62, 0.4, -0.66], 'back-3/4': [-0.62, 0.4, -0.66], '3q-low': [0.66, 0.08, 0.74],
@@ -180,7 +180,7 @@ function frameBox(f) {
 function resolveView(v, g, aspect) {
   if (typeof v === 'string') v = { preset: v };
   const fig = v.figure === false ? null : (v.figure ? { ...(g.figure || {}), ...(typeof v.figure === 'number' ? { height: v.figure } : v.figure) } : g.figure || null);
-  const fov = v.fov ?? (v.lens ? lensFov(v.lens) : g.fov ?? (g.lens ? lensFov(g.lens) : (v.preset ? lensFov(50) : 65)));
+  const fov = v.fov ?? (v.lens ? lensFov(v.lens) : g.fov ?? (g.lens ? lensFov(g.lens) : (v.preset ? lensFov(50) : VIEW_FOV)));
   const out = { ...v, fov, figure: fig, debug: v.debug ?? g.debug };
   if (v.preset === 'eye') {
     const eyeH = (fig?.height ?? 1.8) * 0.935, b = assetRef.bounds, dist = Math.max(0.9, (b.max[2] - b.min[2]) / 2 + 0.8);
@@ -303,6 +303,7 @@ async function textureStudio(scene, kit) {
   scene.player({ mode: 'fly' });
 }
 const e = await Engine.start({ canvas: document.getElementById('view'), game: null, quality: p.get('q') || 'high', params: p });
+e.camera.fov = (Number(p.get('fov')) || VIEW_FOV) * DEG;
 e.assets.game = game;
 e.assets.keepData = p.get('inspect') === '1';
 if (p.get('compress')) e.renderer.setFeatures({ textures: { compress: p.get('compress') === '1' } });

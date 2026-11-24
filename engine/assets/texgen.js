@@ -144,6 +144,7 @@ struct O { @location(0) albedo: vec4f, @location(1) normal: vec4f, @location(2) 
 
 const MIPS_WGSL = `
 @group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var nrm: texture_2d<f32>;
 fn lin(b: f32) -> f32 { let x = b / 255.0; return select(pow((x + 0.055) / 1.055, 2.4), x / 12.92, x <= 0.04045); }
 fn srgb(x: f32) -> f32 { return select(1.055 * pow(x, 1.0 / 2.4) - 0.055, x * 12.92, x <= 0.0031308); }
 fn quad(in: vec4f) -> mat4x4f {
@@ -159,6 +160,19 @@ ${VS}
   return o / 255.0;
 }
 @fragment fn data(in: V) -> @location(0) vec4f { let m = quad(in.pos); return floor((m[0] + m[1] + m[2] + m[3]) / 4.0 + 0.5) / 255.0; }
+@fragment fn orm(in: V) -> @location(0) vec4f {
+  let m = quad(in.pos); var o = floor((m[0] + m[1] + m[2] + m[3]) / 4.0 + 0.5);
+  let q = vec2i(floor(in.pos.xy)) * 2;
+  var mean = vec3f(0.0); var a2 = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let c = textureLoad(nrm, q + vec2i(i % 2, i / 2), 0).xyz * 2.0 - 1.0;
+    mean += c / max(length(c), 1e-6) * 0.25;
+    let r = m[i].y / 255.0; a2 += r * r * r * r * 0.25;
+  }
+  let len = min(length(mean), 1.0);
+  o.y = floor(sqrt(sqrt(min(1.0, a2 + 2.0 * (1.0 - len) / max(len, 1e-3)))) * 255.0 + 0.5);
+  return o / 255.0;
+}
 @fragment fn normal(in: V) -> @location(0) vec4f {
   let m = quad(in.pos); let a = floor((m[0] + m[1] + m[2] + m[3]) / 4.0 + 0.5);
   let n = a.xyz / 127.5 - 1.0; var l = length(n); if (l == 0.0) { l = 1.0; }
@@ -298,11 +312,13 @@ export class TextureGen {
 
   mips(enc, t, layer, size) {
     const levels = mipCount(size);
-    for (const [tx, mode] of [[t.albedo, 'albedo'], [t.normal, 'normal'], [t.orm, 'data']]) {
+    for (const [tx, mode] of [[t.albedo, 'albedo'], [t.normal, 'normal'], [t.orm, 'orm']]) {
       const pipe = this.mipPipe(mode), format = tx === t.albedo ? 'rgba8unorm' : undefined;
       for (let l = 1; l < levels; l++) {
-        const view = (m) => tx.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: m, mipLevelCount: 1, format });
-        const bg = this.device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: view(l - 1) }] });
+        const view = (m, x = tx, f = format) => x.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: m, mipLevelCount: 1, format: f });
+        const entries = [{ binding: 0, resource: view(l - 1) }];
+        if (mode === 'orm') entries.push({ binding: 1, resource: view(l - 1, t.normal, undefined) });
+        const bg = this.device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries });
         const pass = enc.beginRenderPass({ colorAttachments: [{ view: view(l), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
         pass.setPipeline(pipe); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
       }

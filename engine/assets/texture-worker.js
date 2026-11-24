@@ -27,7 +27,8 @@ self.onmessage = async ({ data }) => {
     }
     if (data.type === 'mips') {
       const { size, albedo, normal, orm } = data;
-      baked = { size, albedo: mipChain(albedo, size, 'srgb'), normal: mipChain(normal, size, 'normal'), orm: mipChain(orm, size, 'linear') };
+      const normals = mipChain(normal, size, 'normal');
+      baked = { size, albedo: mipChain(albedo, size, 'srgb'), normal: normals, orm: mipChain(orm, size, 'linear', normals) };
     } else {
       const { recipe, module, params, size, seed } = data;
       const lib = module ? await import(module) : builtin;

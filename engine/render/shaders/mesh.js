@@ -113,6 +113,11 @@ fn unpackN(c: vec4f, strength: f32) -> vec3f {
   if (mat.flags.z > 0.5) { n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0)); }
   return normalize(vec3f(n.x * strength, n.y * strength * mat.flags.y, max(n.z, 0.1)));
 }
+fn specularAA(N: vec3f, rough: f32) -> f32 {
+  let du = dpdx(N); let dv = dpdy(N);
+  let a = rough * rough;
+  return sqrt(sqrt(min(a * a + min(0.5 * (dot(du, du) + dot(dv, dv)), 0.18), 1.0)));
+}
 fn tbn(N: vec3f, tan: vec4f, tn: vec3f) -> vec3f {
   let B = cross(N, tan.xyz) * tan.w;
   return normalize(tan.xyz * tn.x + B * tn.y + N * tn.z);
@@ -228,6 +233,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.N = N;
   s.rough = clamp(orm.y * mat.pbr.x, 0.02, 1.0);
   s.metal = clamp(orm.z + mat.pbr.y, 0.0, 1.0);`}
+  s.rough = specularAA(s.N, s.rough);
   s.ao = orm.x;
   s.translucency = mat.extra.z;
   s.specular = mat.shading.x; s.sheen = mat.sheen.rgb; s.sheenRough = mat.shading.y; s.transmit = mat.transmit.rgb; s.sheet = sheet;
@@ -398,7 +404,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32, macroUv: 
   var s = surfaceDefaults();
   s.albedo = albedo * mat.color.rgb;
   s.N = N;
-  s.rough = clamp(orm.y * mat.pbr.x, 0.02, 1.0);
+  s.rough = specularAA(N, clamp(orm.y * mat.pbr.x, 0.02, 1.0));
   s.metal = 0.0;
   s.ao = orm.x;
   s.translucency = 0.0;

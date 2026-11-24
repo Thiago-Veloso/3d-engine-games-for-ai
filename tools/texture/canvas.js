@@ -69,18 +69,19 @@ export class TexCanvas {
       albedo.set([linToSrgb(clamp01(this.albedo[i * 3])) * 255, linToSrgb(clamp01(this.albedo[i * 3 + 1])) * 255, linToSrgb(clamp01(this.albedo[i * 3 + 2])) * 255, clamp01(this.alpha[i]) * 255], i * 4);
       orm.set([clamp01(this.ao[i]) * 255, clamp01(this.rough[i]) * 255, clamp01(this.metal[i]) * 255, clamp01(h[i]) * 255], i * 4);
     }
+    const normals = mips ? mipChain(normal, S, 'normal') : [normal];
     return {
       size: S,
       albedo: mips ? mipChain(albedo, S, 'srgb') : [albedo],
-      normal: mips ? mipChain(normal, S, 'normal') : [normal],
-      orm: mips ? mipChain(orm, S, 'linear') : [orm],
+      normal: normals,
+      orm: mips ? mipChain(orm, S, 'linear', normals) : [orm],
     };
   }
 }
 const fr = (f) => (Array.isArray(f) ? f : [f, f]);
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
-export function mipChain(data, size, mode) {
+export function mipChain(data, size, mode, normals = null) {
   const levels = [data];
   let src = data, s = size;
   const toLin = new Float32Array(256); for (let i = 0; i < 256; i++) toLin[i] = srgbToLin(i / 255);
@@ -97,6 +98,16 @@ export function mipChain(data, size, mode) {
       if (mode === 'normal') {
         let nx = out[o] / 127.5 - 1, ny = out[o + 1] / 127.5 - 1, nz = out[o + 2] / 127.5 - 1; const l = Math.hypot(nx, ny, nz) || 1;
         out[o] = (nx / l * 0.5 + 0.5) * 255; out[o + 1] = (ny / l * 0.5 + 0.5) * 255; out[o + 2] = (nz / l * 0.5 + 0.5) * 255;
+      }
+      if (normals && normals[levels.length - 1]) {
+        const N = normals[levels.length - 1], m = [0, 0, 0];
+        let a2 = 0;
+        for (const k of idx) {
+          let x = N[k] / 127.5 - 1, y = N[k + 1] / 127.5 - 1, z = N[k + 2] / 127.5 - 1; const l = Math.hypot(x, y, z) || 1;
+          m[0] += x / l / 4; m[1] += y / l / 4; m[2] += z / l / 4; a2 += (src[k + 1] / 255) ** 4 / 4;
+        }
+        const r = Math.min(1, Math.hypot(m[0], m[1], m[2]));
+        out[o + 1] = Math.min(1, Math.sqrt(Math.sqrt(Math.min(1, a2 + 2 * (1 - r) / Math.max(r, 1e-3))))) * 255 + 0.5;
       }
     }
     levels.push(out); src = out; s = d;
