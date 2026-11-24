@@ -6,14 +6,22 @@ export const visibility = {
   collectVisible(f) {
     const vis = { main: null, reflection: null, shadows: [] };
     (this.gcPending || (this.gcPending = [])).length = 0;
-    for (const job of f.shadowJobs) vis.shadows[job.layer] = this.cull({ name: 'shadow' + job.layer, pass: 'shadows', planes: frustumPlanes(job.viewProj), camPos: f.camPos, filter: castsShadow, gpuView: 1 + job.layer });
+    for (const job of f.shadowJobs) {
+      this.planShadowCache(job);
+      const planes = frustumPlanes(job.viewProj);
+      if (job.unchanged && !job.cached) {
+        const moving = this.cull({ pass: 'shadows', planes, camPos: f.camPos, filter: castsShadow, movingOnly: true });
+        if (!moving.length) { job.skip = true; vis.shadows[job.layer] = moving; continue; }
+      }
+      vis.shadows[job.layer] = this.cull({ name: 'shadow' + job.layer, pass: 'shadows', planes, camPos: f.camPos, filter: job.cached ? this.castsMovingShadow || (this.castsMovingShadow = (m) => castsShadow(m) && this.movesInShadow(m)) : castsShadow, gpuView: 1 + job.layer, movingOnly: job.cached });
+    }
     if (f.reflOn) vis.reflection = this.cull({ name: 'reflection', pass: 'reflection', planes: f.rPlanes, camPos: f.rPos, filter: (m) => m.spec.reflect !== false, distanceScale: 0.5 });
     vis.main = this.cull({ name: 'main', pass: 'main', planes: f.planes, camPos: f.camPos, gpuView: 0 });
     this.visible = vis;
     return vis;
   },
 
-  cull({ pass, planes, camPos, filter, distanceScale = 1, groups, gpuView }) {
+  cull({ pass, planes, camPos, filter, distanceScale = 1, groups, gpuView, movingOnly = false }) {
     const out = [];
     const lists = groups || (this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups]);
     const lodBias = pass === 'main' || pass === 'capture' ? 1 : 2, q = this.q, skip = this.skip;
@@ -23,7 +31,8 @@ export const visibility = {
     const gpu = gpuView !== undefined && !groups && this.gpuCullActive() ? this.gpuBatches() : null;
     for (const groups of lists) for (const g of groups) {
       const m = g.material;
-      if (filter && !filter(m)) continue;
+      if (movingOnly) { if (!castsShadow(m) || (groups !== this.dynamicGroups && !this.movesInShadow(m))) continue; }
+      else if (filter && !filter(m)) continue;
       if (gpuCulled && g.meshlet) continue;
       if (gpu && g.gpu) continue;
       if (skip.size && (((skip.has('alphaTest') || skip.has('foliage')) && m.alpha) || ((skip.has('maxDistance') || skip.has('grass')) && m.maxDistance) || (skip.has('terrain') && m.kind === 'terrain') || (skip.has('opaque') && !m.alpha && m.kind !== 'terrain'))) continue;

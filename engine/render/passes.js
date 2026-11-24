@@ -54,9 +54,10 @@ export const passes = {
         const every = this.q.shadowInterval?.[i] || 1, old = cache[i];
         const turned = old && old.dir[0] * dir[0] + old.dir[1] * dir[1] + old.dir[2] * dir[2] < 0.99996;
         const moved = old && (old.r !== c.r || Math.abs(old.cx - c.cx) > old.slack || Math.abs(old.cy - c.cy) > old.slack || Math.abs(old.cz - c.cz) > old.slack);
-        const due = lit && shadowOn && (!old || turned || moved || (this.frameNo + i) % every === 0);
-        if (due) { cache[i] = { ...c, dir: dir.slice() }; jobs.push({ layer: li * nC + i, cascade: i, viewProj: c.viewProj }); }
+        const fresh = !old || turned || moved, due = lit && shadowOn && (fresh || (this.frameNo + i) % every === 0);
+        if (due && fresh) cache[i] = { ...c, dir: dir.slice() };
         else if (old) cascades.list[i] = old;
+        if (due) jobs.push({ layer: li * nC + i, cascade: i, viewProj: cache[i].viewProj, fresh, entry: cache[i], sun: li === 0, every });
       });
       return cascades;
     };
@@ -95,15 +96,55 @@ export const passes = {
   },
 
   shadowPasses(enc, f, stats) {
+    const pipe = (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout, true), ss = this.q.shadowSize;
     for (const job of f.shadowJobs) {
       this.gpu.write(this.shadowViews[job.layer], new Float32Array([...job.viewProj, ...f.camPos, this.time, ...this.windVec(f.env), ...this.origin, 0]));
-      const pass = enc.beginRenderPass({ label: 'shadow ' + job.layer, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[job.layer], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
-        timestampWrites: this.tsw('shadows') });
-      pass.setBindGroup(0, this.shadowBindGroups[job.layer]);
-      this.drawList(pass, this.visible.shadows[job.layer], (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout, true), stats, 'shadows');
+      const begin = (load) => {
+        const pass = enc.beginRenderPass({ label: 'shadow ' + job.layer, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[job.layer], depthClearValue: 1, depthLoadOp: load ? 'load' : 'clear', depthStoreOp: 'store' },
+          timestampWrites: this.tsw('shadows') });
+        pass.setBindGroup(0, this.shadowBindGroups[job.layer]);
+        return pass;
+      };
+      const list = this.visible.shadows[job.layer], copy = (from, to) => enc.copyTextureToTexture({ texture: from, origin: [0, 0, job.layer] }, { texture: to, origin: [0, 0, job.layer] }, [ss, ss, 1]);
+      if (job.skip) continue;
+      const cache = job.cached || job.store ? this.shadowCacheTexture() : null;
+      let pass;
+      if (job.cached) { copy(cache, this.shadowTex); pass = begin(true); this.drawList(pass, list, pipe, stats, 'shadows'); }
+      else if (job.store) {
+        const still = [], moving = [];
+        for (const it of list) (this.castsMoving(it) ? moving : still).push(it);
+        pass = begin(false); this.drawList(pass, still, pipe, stats, 'shadows'); pass.end();
+        copy(this.shadowTex, cache); this.shadowCached[job.layer] = { key: this.shadowStaticKey(), entry: job.entry };
+        pass = begin(true); this.drawList(pass, moving, pipe, stats, 'shadows');
+      } else { pass = begin(false); this.drawList(pass, list, pipe, stats, 'shadows'); if (job.sun && this.shadowCached) this.shadowCached[job.layer] = null; }
       this.drawGrassShadow(pass, job.cascade);
       pass.end();
+      (this.shadowDrawn || (this.shadowDrawn = []))[job.layer] = { key: this.shadowStaticKey(), entry: job.entry, tex: this.shadowTex };
     }
+  },
+  shadowCacheOn() { return !!this.features.shadows?.cache && !this.skip.has('shadowCache'); },
+  grassShadowIn(cascade) { return !!this.grassActive?.() && (this.grassFields || []).some((f) => f.enabled && f.gpu && f.viewKey && f.opts.castShadow && cascade < f.opts.shadowCascades); },
+  shadowCacheTexture() {
+    const t = this.shadowTex;
+    if (this.shadowCacheTex?.width !== t.width || this.shadowCacheTex?.depthOrArrayLayers !== this.q.cascades || this.shadowCacheFor !== t) {
+      this.shadowCacheTex?.destroy();
+      this.shadowCacheTex = this.device.createTexture({ size: [t.width, t.height, this.q.cascades], format: t.format, usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST, label: 'static shadow cache' });
+      this.shadowCacheFor = t; this.shadowCached = [];
+    }
+    return this.shadowCacheTex;
+  },
+  shadowStaticKey() { return this.layoutVersion + '|' + (this.staticBoundsVersion || 0) + '|' + (this.materialVersion || 0) + '|' + this.origin.join() + '|' + [...this.skip].join() + '|' + this.qualityName; },
+  movesInShadow(m) { return (m.spec.wind || 0) > 0 || !!m.spec.shader?.vertex || !!m.maxDistance; },
+  castsMoving(it) { return (it.group.first !== undefined && it.group.first >= this.staticCount) || this.movesInShadow(it.material); },
+  planShadowCache(job) {
+    job.cached = job.store = job.skip = false;
+    const drawn = this.shadowDrawn?.[job.layer];
+    job.unchanged = !job.fresh && !this.skip.has('shadowCache') && !!drawn && drawn.entry === job.entry && drawn.tex === this.shadowTex && drawn.key === this.shadowStaticKey() && !this.grassShadowIn(job.cascade);
+    if (!job.sun || !this.shadowCacheOn()) return;
+    if (this.shadowCacheFor !== this.shadowTex) this.shadowCached = [];
+    const have = this.shadowCached?.[job.layer];
+    if (have && have.entry === job.entry && have.key === this.shadowStaticKey()) job.cached = true;
+    else job.store = !job.fresh || job.every > 1;
   },
 
   directionalLights(env, A) {
