@@ -159,6 +159,22 @@ function resolveView(v, g, aspect) {
   }
   return out;
 }
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+const deepMerge = (a, b) => { const o = { ...a }; for (const [k, v] of Object.entries(b || {})) o[k] = isObj(v) && isObj(a?.[k]) ? deepMerge(a[k], v) : structuredClone(v); return o; };
+const LIGHTING_KEYS = ['env', 'lights', 'label', 'rendering'];
+function lightingTable(l) {
+  if (!l) return null;
+  if (Array.isArray(l)) return Object.fromEntries(l.map((x, i) => [x.name || x.label || `lighting ${i + 1}`, x]));
+  if (Object.keys(l).every((k) => LIGHTING_KEYS.includes(k))) return { [l.label || 'lighting']: l };
+  return l;
+}
+function useLighting(E, base, parts) {
+  const e = E.engine, env = parts.reduce((acc, p) => deepMerge(acc, p?.env), base);
+  for (const k of Object.keys(e.env)) if (!(k in env)) delete e.env[k];
+  E.setEnv(env);
+  for (const p of parts) if (p?.rendering) E.setRendering(p.rendering);
+  return parts.flatMap((p) => p?.lights || []).map((l) => e.scene.light(l));
+}
 async function figureId(scene, f) {
   const { H, at, yaw } = figurePlacement(f);
   const a = await scene.asset('/tools/view/figure.js', { height: H, pose: f.pose || 'stand', ...(f.seat !== undefined ? { seat: f.seat } : {}) });
@@ -166,7 +182,8 @@ async function figureId(scene, f) {
 }
 
 window.viewer = {
-  async sheet({ turntable = 0, inspect: insp = false, uv = false, views: wanted = null, lens = null, fov = null, figure = null, debug = '', cols: wantCols = 0, width: cellW = 0, height: cellH = 0 } = {}) {
+  async sheet({ turntable = 0, inspect: insp = false, uv = false, views: wanted = null, lens = null, fov = null, figure = null, debug = '', cols: wantCols = 0, width: cellW = 0, height: cellH = 0,
+    env = null, lights = null, lighting = null, lit = null, rendering = null } = {}) {
     await window.viewer.loaded;
     if (window.viewerError) throw new Error(window.viewerError);
     await window.engine.idle(4);
@@ -177,17 +194,25 @@ window.viewer = {
     if (turntable > 0) { const dt = fit * 2.4; views = Array.from({ length: turntable }, (_, i) => { const a = (i / turntable) * Math.PI * 2; return { label: `${Math.round(a * 180 / Math.PI)} deg`, position: [c[0] + Math.sin(a) * dt, c[1] + dt * 0.35, c[2] + Math.cos(a) * dt], target: c }; }); }
     if (wanted) views = wanted;
     else if (turntable <= 0 && (figure || lens || fov)) views = ['3q', '3q-back', 'side', 'top'];
-    if (wanted || lens || fov || figure || debug) {
+    if (rendering) E.setRendering(rendering);
+    const table = lightingTable(lighting), names = table ? (lit ? (Array.isArray(lit) ? lit : String(lit).split(',')).map((x) => x.trim()).filter(Boolean) : Object.keys(table)) : [];
+    for (const n of names) if (!table[n]) throw new Error(`unknown lighting "${n}" (have ${Object.keys(table).join(', ')})`);
+    const shared = env || lights ? { env, lights } : null, baseEnv = structuredClone(e.env), lightingOf = (x) => (typeof x === 'string' ? (table?.[x] ? { name: x, ...table[x] } : (() => { throw new Error(`unknown lighting "${x}"`); })()) : x);
+    if (names.length) views = views.flatMap((v) => (isObj(v) && v.lighting ? [v] : names.map((n) => ({ ...(isObj(v) ? v : { preset: v }), lighting: n }))));
+    const lightingOn = !!(shared || names.length || views.some((v) => isObj(v) && (v.lighting || v.env || v.lights)));
+    if (wanted || lens || fov || figure || debug || lightingOn) {
       const prevFov = e.camera.fov, prevNear = e.camera.near;
       views = views.map((v0) => {
-        const v = resolveView(v0, g, W0 / H0);
-        let fid = null;
-        return { ...v, before: async () => {
+        const v = resolveView(v0, g, W0 / H0), L = v.lighting ? lightingOf(v.lighting) : null, own = v.env || v.lights ? { env: v.env, lights: v.lights } : null;
+        const tag = L ? L.label || L.name : '';
+        let fid = null, lids = [];
+        return { ...v, label: tag ? `${v.label ? v.label + ' / ' : ''}${tag}` : v.label, before: async () => {
           e.camera.fov = v.fov * DEG; e.camera.near = Math.max(0.005, Math.min(0.1, frameBox(v.figure).r * 0.02));
+          if (lightingOn) lids = useLighting(E, baseEnv, [shared, L, own]);
           if (v.figure) fid = await figureId(scene, v.figure);
           if (v.debug) E.debugView(v.debug);
-          await E.idle(3);
-        }, after: () => { if (fid !== null) e.world.destroy(fid); fid = null; if (v.debug) E.debugView(''); e.camera.fov = prevFov; e.camera.near = prevNear; } };
+          await E.idle(lightingOn ? 6 : 3);
+        }, after: () => { if (fid !== null) e.world.destroy(fid); fid = null; for (const id of lids) e.world.destroy(id); lids = []; if (v.debug) E.debugView(''); e.camera.fov = prevFov; e.camera.near = prevNear; } };
       });
     }
     const reports = (insp || uv) ? assetRef.parts.filter((pt) => pt.data).map((pt, i) => ({ data: pt.data, label: pt.name || pt.material.spec.name || `part ${i}`, rep: inspect(pt.data, { detail: true, scale: pt.material.spec.scale || 1 }) })) : [];
@@ -202,9 +227,10 @@ window.viewer = {
         ...(!reports.some((r) => r.rep.uv.present !== false) ? [] : [{ ...v0, label: 'uv stretch: blue 1x, green 1.6x, red 2.5x+', before: async () => { e.world.destroy(assetId); heatId = scene.add(await scene.build(() => ({ parts: heatParts(kit, reports) }), { heat: ++overlayBuilds })); await E.idle(1); }, after: () => { e.world.destroy(heatId); assetId = scene.add(assetRef); } }]),
       ];
     }
-    const cols = wantCols || (insp ? 3 : 2), W = W0, H = H0;
+    const cols = wantCols || (insp ? 3 : names.length > 1 && names.length <= 4 ? names.length : 2), W = W0, H = H0;
     const tris = info.triangles, title = texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m${fig0 ? `  figure ${fig0.height.toFixed(2)} m` : ''}`;
     let image = await E.contactSheet(views, { cols, width: W, height: H, title });
+    if (lightingOn) useLighting(E, baseEnv, []);
     if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) {
       const base = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = image; });
       const cells = views.length, extra = reports.length, rows = Math.ceil((cells + extra) / cols), pad = 28;

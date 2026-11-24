@@ -1,0 +1,7 @@
+{
+  "sun": { "label": "sunny exterior 15:30", "env": { "time": 15.5, "clouds": 0.12, "sunIntensity": 1 } },
+  "low": { "label": "low sun 17:00", "env": { "time": 17, "clouds": 0.1, "sunIntensity": 1 } },
+  "overcast": { "label": "overcast exterior", "env": { "time": 13, "clouds": 1, "sunIntensity": 0.04, "haze": 2, "exposure": 1.6 } },
+  "lamp": { "label": "interior, one warm lamp", "env": { "time": 23, "sunIntensity": 0, "clouds": 0.3, "exposure": 2.2, "warmth": -0.3, "sky": { "ambient": 0.04, "reflections": 0.1 } },
+    "lights": [{ "position": [0.75, 1.45, 0.85], "color": "#ffc48a", "intensity": 4, "range": 6, "shadow": true }] }
+}

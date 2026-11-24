@@ -42,6 +42,11 @@ const HELP = `motor <command> [options]
        [--lens 50 | --fov 27]              Lens in mm (full-frame equivalent) or vertical field of view in degrees
        [--figure 1.8 | '{json}']           A reference human figure of that height: { height, pose: stand|sit, seat, at, yaw }
        [--debug normals] [--cols 2] [--cell 640x400]
+       [--env '{json}'] [--lights '[json]']  Environment (time, sun, clouds, haze, exposure, sky...) and local lights for
+                                           every view; positions in the asset's space
+       [--lighting @lights.json] [--lit a,b]  Named lightings { name: { label, env, lights, rendering } }: each view is
+                                           drawn under each one (or those --lit names); a view may name its own "lighting"
+       [--rendering '{json}']              Rendering features for the sheet (antialias, ao, ssr, textures)
        <name> may also be a module path from the repository root: --asset lab/chair/chair (no --game needed)
   inspect --game <g> --asset <name>        Mesh report of each part, in Node (no browser, fast): triangles, bounds,
        [--params '{json}'] [--uv2]         closed or open edges, non-manifold, degenerate faces, normals, uv stretch,
@@ -104,7 +109,8 @@ const commands = {
     if (args.inspect || args.uv) q.set('inspect', '1');
     const [cw, ch] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [0, 0];
     const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv, views: viewsArg(args.views), lens: num(args.lens), fov: num(args.fov),
-      figure: figureArg(args.figure), debug: typeof args.debug === 'string' ? args.debug : '', cols: Number(args.cols || 0), width: cw, height: ch };
+      figure: figureArg(args.figure), debug: typeof args.debug === 'string' ? args.debug : '', cols: Number(args.cols || 0), width: cw, height: ch,
+      env: jsonArg(args.env), lights: jsonArg(args.lights), lighting: jsonArg(args.lighting), lit: typeof args.lit === 'string' ? args.lit : null, rendering: jsonArg(args.rendering) };
     await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {
       await readyPage(page);
       const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: 180000 });
@@ -263,6 +269,10 @@ function viewsArg(v) {
   if (v.startsWith('@')) return JSON.parse(fs.readFileSync(path.resolve(v.slice(1)), 'utf8'));
   if (v.trim().startsWith('[')) return JSON.parse(v);
   return v.split(',').map((x) => x.trim()).filter(Boolean);
+}
+function jsonArg(v) {
+  if (!v || v === true) return null;
+  return JSON.parse(v.startsWith('@') ? fs.readFileSync(path.resolve(v.slice(1)), 'utf8') : v);
 }
 function figureArg(v) {
   if (!v) return null;

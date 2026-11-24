@@ -1,0 +1,6 @@
+[
+  { "label": "seat macro", "position": [0.05, 0.56, 0.12], "target": [0.0, 0.435, 0.0], "lens": 85, "lighting": "sun" },
+  { "label": "peg macro", "position": [0.33, 0.43, 0.42], "target": [0.207, 0.4, 0.24], "lens": 100, "lighting": "sun" },
+  { "label": "leg top", "position": [0.0, 1.13, -0.12], "target": [-0.19, 0.975, -0.28], "lens": 85, "lighting": "overcast" },
+  { "label": "tenon", "position": [0.42, 0.22, 0.48], "target": [0.214, 0.155, 0.242], "lens": 100, "lighting": "sun" }
+]

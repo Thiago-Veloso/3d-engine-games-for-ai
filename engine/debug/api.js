@@ -96,7 +96,7 @@ export function installDebugApi(e) {
       for (let i = 0; i < views.length; i++) {
         if (views[i].before) await views[i].before();
         api.setCamera(views[i]);
-        e.render(); e.render(); e.render();
+        for (let k = 0, n = Math.max(3, e.renderer.settleFrames()); k < n; k++) e.render();
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (e.physicsDebug?.on) e.physicsDebug.draw(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (views[i].label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, Math.max(200, g.measureText(views[i].label).width + 16), 22); g.fillStyle = '#fff'; g.fillText(views[i].label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }

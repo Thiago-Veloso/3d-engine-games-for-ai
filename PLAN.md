@@ -57,7 +57,7 @@ Status: [ ] todo, [~] doing, [x] done.
 - [x] Trim sheets: tools to author a shared texture of strips (edges, planks, bevels) and map many assets' faces to it, the way large games save texture memory. (`trimSheet`/`trimWGSL` shared by recipe and asset, `trim()` in the WGSL toolkit, `kit.trim.map` with per-chart strip rules, fit or scale; `games/sandbox/assets/trim-bench.js`)
 
 ### 4.1c Texturing fixes found by test 3.2 (the chair's surfaces)
-- [ ] Viewer lighting: set sun, sky, weather, time and local lights for an asset from the CLI (replace `lab/chair/lights.mjs`).
+- [x] Viewer lighting: set sun, sky, weather, time and local lights for an asset from the CLI (replace `lab/chair/lights.mjs`). (`view --env --lights`, named `--lighting @file` with `--lit`, per-view `lighting`/`env`/`lights`, `--rendering`; each picture starts from the viewer's environment; contact sheets settle TAA; `lab/chair/lighting.json`, `surface-views.json`, `macro-views.json`)
 - [ ] Texture compression per asset or material (not only a scene-wide switch before load), and a per-asset texture memory figure in `inspect`, `view` and the debug API.
 - [ ] Layers that can lighten, not only multiply: blend modes (multiply, screen, overlay, replace, add) for albedo, roughness and normal.
 - [ ] Detail maps with their own resolution, independent of the base texture.
