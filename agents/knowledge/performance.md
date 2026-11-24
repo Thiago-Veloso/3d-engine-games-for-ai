@@ -35,7 +35,7 @@ Culling per cell, terrain occlusion, tiny-object culling, automatic LOD for mesh
 
 ## Every browser
 
-Chrome, Edge, Safari and Firefox must all run the game well. Safari pays more per draw call and per shader compile: keep draws low and never create materials or pipelines mid-game. Check with `?bench=1` in each browser (`docs/tools.md`).
+Chrome, Edge, Safari and Firefox must all run the game well. Safari pays more per draw call and per shader compile: keep draws low and never create materials or pipelines mid-game. Alpha-tested cutouts (leaves, grass, cards) were by far Safari's biggest cost (about 104 ms of a 128 ms frame on the stress scene, against about 4 ms in Chrome): the engine now draws them with a depth prepass and depth-equal shading, but their covered area and overdraw are still what to keep small (fewer, well-filled cards; maxDistance on small ones). Check with `?bench=1` in each browser (`docs/tools.md`).
 
 ## Who watches
 

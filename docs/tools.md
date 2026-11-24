@@ -21,7 +21,7 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 
 Every page command exits with code 1 when the engine reported errors (WebGPU validation, shader compilation: they are also in `window.engine.info().errors`) or the console had errors, and prints engine warnings (unknown option keys and similar; they do not fail the command). Treat a non-zero exit as a failed check.
 
-URL parameters of `index.html`: `game`, `q`, `debug=normals|uv|wire|overdraw|lod|cascades`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`, `mute=1`, `bench=1 | <seconds> | diag`, `timing=1` (GPU timestamps every frame: off by default because the readback is costly in Safari; the CLI turns it on, so do `profile` and the benchmark), `capture=1` (keeps console output in `window.__motorLogs`; the CLI uses it for Safari).
+URL parameters of `index.html`: `game`, `q`, `debug=normals|uv|wire|overdraw|lod|cascades`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`, `mute=1`, `bench=1 | <seconds> | diag`, `timing=1` (GPU timestamps every frame: off by default because the readback is costly in Safari; the CLI turns it on, so do `profile` and the benchmark), `alphaPrepass=0` (alpha-tested materials in one pass with alpha-to-coverage instead of the depth prepass; for A/B comparisons between browsers), `capture=1` (keeps console output in `window.__motorLogs`; the CLI uses it for Safari).
 
 In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles fly (Q/E down/up), `[` `]` change the time of day, 1-4 quality, H hides the stats, M mutes. Sound starts with the first click or key press.
 
