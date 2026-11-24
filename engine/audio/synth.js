@@ -1,22 +1,16 @@
 import { rng as makeRng } from '../../tools/noise.js';
+import { biquad, biquadCoefficients, svf, onePole, dcBlock, smoother, filterBank } from './filters.js';
+import { osc, wavetable, operator, velvet, dust, events, shapedNoise, spectralSlope } from './generators.js';
+import { envelope, adsr, decay, follower } from './envelopes.js';
+import { modes, lossFactor, rayleigh, contact, scrape, bounces, modal } from './modal.js';
+import { grains, grainWindow } from './granular.js';
+import { fft, convolve } from './fft.js';
+import { loudness } from './analyze.js';
+
+export { biquad };
 
 export const SR = 48000;
 const TAU = Math.PI * 2;
-
-export function biquad(type, freq, q = 0.707) {
-  let b0, b1, b2, a1, a2, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-  const set = (fr, Q = q) => {
-    const w = (TAU * Math.min(Math.max(fr, 10), SR * 0.45)) / SR, cw = Math.cos(w), al = Math.sin(w) / (2 * Q), a0 = 1 + al;
-    if (type === 'lowpass') { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = b0; }
-    else if (type === 'highpass') { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = b0; }
-    else { b0 = al; b1 = 0; b2 = -al; }
-    b0 /= a0; b1 /= a0; b2 /= a0; a1 = (-2 * cw) / a0; a2 = (1 - al) / a0;
-  };
-  set(freq, q);
-  const run = (x) => { const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; };
-  run.set = set;
-  return run;
-}
 
 export const white = (r) => () => r() * 2 - 1;
 export function pink(r) {
@@ -77,7 +71,13 @@ export function resonate(exc, modes) {
 }
 export function mixInto(out, src, at = 0, gain = 1) { for (let i = 0; i < src.length && at + i < out.length; i++) out[at + i] += src[i] * gain; }
 
-export const dsp = { SR, biquad, white, pink, brown, slow, loopify, bubble, tone, resonate, mixInto, normalize, sec };
+export const dsp = {
+  SR, sec, biquad, biquadCoefficients, svf, onePole, dcBlock, smoother, filterBank,
+  white, pink, brown, slow, velvet, dust, events, shapedNoise, spectralSlope,
+  osc, wavetable, operator, envelope, adsr, decay, follower,
+  modes, lossFactor, rayleigh, contact, scrape, bounces, modal, grains, grainWindow,
+  fft, convolve, loopify, bubble, tone, resonate, mixInto, normalize, peakOf, rmsOf,
+};
 
 export function renderRecipe(recipe, params = {}) {
   const t0 = performance.now(), p = { seed: 1, variant: 0, stereo: false, ...recipe.defaults, ...params };
@@ -88,8 +88,15 @@ export function renderRecipe(recipe, params = {}) {
       b.set(a.subarray(h)); b.set(a.subarray(0, h), a.length - h); channels.push(b); continue;
     }
     const out = recipe.render(p, makeRng(`${p.seed}:${p.variant}:${c}`), dsp);
+    if (Array.isArray(out) && out[0] && typeof out[0] !== 'number') { channels.push(...out.map((x) => (x instanceof Float32Array ? x : Float32Array.from(x)))); break; }
     channels.push(out instanceof Float32Array ? out : Float32Array.from(out));
   }
-  normalize(channels, recipe.level || { peak: 0.8 });
+  const level = recipe.level || { peak: 0.8 };
+  if (level.lufs !== undefined) {
+    const L = loudness(channels, SR), now = recipe.loop ? L.integrated : L.momentaryMax, k = Math.pow(10, (level.lufs - now) / 20);
+    for (const c of channels) for (let i = 0; i < c.length; i++) c[i] *= k;
+    const ceil = Math.pow(10, (level.ceiling ?? -1) / 20), tp = peakOf(channels);
+    if (tp > ceil) for (const c of channels) for (let i = 0; i < c.length; i++) c[i] *= ceil / tp;
+  } else normalize(channels, level);
   return { channels, loop: !!recipe.loop, sampleRate: SR, seconds: channels[0].length / SR, ms: +(performance.now() - t0).toFixed(1) };
 }

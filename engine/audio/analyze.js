@@ -156,6 +156,12 @@ export function onsets(c, sr, { rise = 9, floor = -60 } = {}) {
   return out;
 }
 
+function activeRms(env, top) {
+  let s = 0, k = 0;
+  for (const e of env) if (e > top - 40) { s += Math.pow(10, e / 10); k++; }
+  return Math.sqrt(s / Math.max(1, k));
+}
+
 export function analyze(channels, sr, { loop = false, step = 0.05 } = {}) {
   const n = channels[0].length, seconds = n / sr, mono = mix(channels);
   let peak = 0, sq = 0, dc = 0, clipped = 0;
@@ -168,7 +174,7 @@ export function analyze(channels, sr, { loop = false, step = 0.05 } = {}) {
   const r = {
     seconds: r3(seconds), sampleRate: sr, channels: channels.length,
     peak: r3(peak), peakDb: r1(20 * Math.log10(peak + 1e-12)), truePeakDb: r1(20 * Math.log10(tp + 1e-12)), rmsDb: r1(20 * Math.log10(rms + 1e-12)),
-    crestDb: r1(20 * Math.log10((peak + 1e-12) / (rms + 1e-12))), dcOffset: +(dc / (n * channels.length)).toExponential(1), clippedSamples: clipped,
+    crestDb: r1(20 * Math.log10((peak + 1e-12) / (activeRms(env10, top) + 1e-12))), dcOffset: +(dc / (n * channels.length)).toExponential(1), clippedSamples: clipped,
     lufs: loudness(channels, sr),
     attack: { startS: r3(Math.max(0, firstAbove) * 0.01), peakS: r3(at * 0.01) },
     decay: { to20dbS: below(20), to40dbS: below(40), to60dbS: below(60), tailDb: Math.round(env10[env10.length - 1] - top) },
