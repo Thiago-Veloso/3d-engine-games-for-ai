@@ -24,32 +24,15 @@ fn skinRows(base: u32, j: vec4f, w: vec4f) -> SkinRows {
 fn skinPoint(s: SkinRows, p: vec3f) -> vec3f { let q = vec4f(p, 1.0); return vec3f(dot(s.r0, q), dot(s.r1, q), dot(s.r2, q)); }
 fn skinDir(s: SkinRows, d: vec3f) -> vec3f { return vec3f(dot(s.r0.xyz, d), dot(s.r1.xyz, d), dot(s.r2.xyz, d)); }
 `;
-export const VERTEX = (o = {}) => /* wgsl */ `${o.skin ? SKIN_WGSL : ''}
-struct VIn {
-  ${vertexInputs(o.attrs)},
-  @builtin(instance_index) ii: u32,
-};
-struct VOut {
-  @builtin(position) ${o.alpha === 'prepass' ? '@invariant ' : ''}clip: vec4f,
-  @location(0) wpos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
-  @location(4) lpos: vec3f, @location(5) lnrm: vec3f,${has(o, 'tangent') ? ' @location(6) tan: vec4f,' : ''}${has(o, 'uv2') ? ' @location(7) uv2: vec2f,' : ''}
-};
-fn windOffset(wp: vec3f, origin: vec3f, weight: f32) -> vec3f {
-  if (weight <= 0.0 || mat.extra.y <= 0.0) { return vec3f(0.0); }
-  let t = frame.camPos.w;
-  let dir = vec3f(frame.wind.x, 0.0, frame.wind.y);
-  let phase = dot(origin.xz, vec2f(0.21, 0.17));
-  let sway = sin(t * 1.1 + phase) * 0.6 + sin(t * 2.3 + phase * 1.7) * 0.3 + frame.wind.w;
-  let flutter = sin(t * 7.0 + dot(wp, vec3f(2.1, 1.7, 2.9))) * 0.12;
-  let s = frame.wind.z * mat.extra.y * weight;
-  return (dir * (0.5 + sway * 0.5) + vec3f(flutter, flutter * 0.4, flutter * 0.7)) * s;
-}
-fn transformVertex(v: VIn) -> VOut {
-  ${o.skin ? `var m = instances[v.ii];
-  let sk = skinRows(u32(m[0].w + 0.5), v.joints, v.weights);
+/**
+ * World position of a vertex: skinning, distance shrink, wind and the custom vertex hook. prev: the same for last frame
+ * (last frame's instance matrix and joint palette, time), for motion vectors.
+ */
+const worldPos = (o, prev) => `${o.skin ? `var m = ${prev ? 'prevInstance(v.ii)' : 'instances[v.ii]'};
+  let sk = ${prev ? 'skinRowsPrev' : 'skinRows'}(u32(m[0].w + 0.5), v.joints, v.weights);
   m[0].w = 0.0;
-  let vpos = skinPoint(sk, v.pos); let vnrm = skinDir(sk, v.nrm);${has(o, 'tangent') ? ' let vtan = skinDir(sk, v.tangent.xyz);' : ''}` : `let m = instances[v.ii];
-  let vpos = v.pos; let vnrm = v.nrm;${has(o, 'tangent') ? ' let vtan = v.tangent.xyz;' : ''}`}
+  let vpos = skinPoint(sk, v.pos); let vnrm = skinDir(sk, v.nrm);${has(o, 'tangent') && !prev ? ' let vtan = skinDir(sk, v.tangent.xyz);' : ''}` : `let m = ${prev ? 'prevInstance(v.ii)' : 'instances[v.ii]'};
+  let vpos = v.pos; let vnrm = v.nrm;${has(o, 'tangent') && !prev ? ' let vtan = v.tangent.xyz;' : ''}`}
   let origin = m[3].xyz;
   var local = vpos;
   if (mat.extra.w > 0.0) { // shrink with distance so far instances fade out smoothly
@@ -57,11 +40,53 @@ fn transformVertex(v: VIn) -> VOut {
     local *= 1.0 - smoothstep(mat.extra.w * 0.65, mat.extra.w, d);
   }
   var wp = (m * vec4f(local, 1.0)).xyz;
-  wp += windOffset(wp, origin, v.col.a);
-  wp = userVertex(wp, vpos, vnrm, v.uv, origin, frame.camPos.w);
+  wp += windOffset(wp, origin, v.col.a, ${prev ? 'frame.prev.x' : 'frame.camPos.w'});
+  wp = userVertex(wp, vpos, vnrm, v.uv, origin, ${prev ? 'frame.prev.x' : 'frame.camPos.w'});`;
+/** Last frame's clip position (motion vectors): dynamic copies read last frame's matrices, skinned ones its palette. */
+const PREV_WGSL = (o) => /* wgsl */ `
+@group(0) @binding(18) var<storage, read> prevInstances: array<mat4x4f>;
+fn prevInstance(ii: u32) -> mat4x4f { let d = u32(frame.prev.y); if (ii >= d) { return prevInstances[ii - d]; } return instances[ii]; }
+${o.skin ? `@group(0) @binding(19) var<storage, read> prevPalette: array<vec4f>;
+fn skinRowsPrev(base: u32, j: vec4f, w: vec4f) -> SkinRows {
+  var s: SkinRows;
+  let i = (vec4u(j + 0.5) + vec4u(base)) * 3u;
+  s.r0 = prevPalette[i.x] * w.x + prevPalette[i.y] * w.y + prevPalette[i.z] * w.z + prevPalette[i.w] * w.w;
+  s.r1 = prevPalette[i.x + 1u] * w.x + prevPalette[i.y + 1u] * w.y + prevPalette[i.z + 1u] * w.z + prevPalette[i.w + 1u] * w.w;
+  s.r2 = prevPalette[i.x + 2u] * w.x + prevPalette[i.y + 2u] * w.y + prevPalette[i.z + 2u] * w.z + prevPalette[i.w + 2u] * w.w;
+  return s;
+}` : ''}
+fn prevClip(v: VIn) -> vec4f {
+  ${worldPos(o, true)}
+  return frame.prevViewProj * vec4f(wp, 1.0);
+}
+`;
+export const VERTEX = (o = {}) => /* wgsl */ `${o.skin ? SKIN_WGSL : ''}
+struct VIn {
+  ${vertexInputs(o.attrs)},
+  @builtin(instance_index) ii: u32,
+};
+struct VOut {
+  @builtin(position) ${o.alpha === 'prepass' || o.pre ? '@invariant ' : ''}clip: vec4f,
+  @location(0) wpos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
+  @location(4) lpos: vec3f, @location(5) lnrm: vec3f,${has(o, 'tangent') ? ' @location(6) tan: vec4f,' : ''}${has(o, 'uv2') ? ' @location(7) uv2: vec2f,' : ''}${o.vel ? ' @location(8) cur: vec4f, @location(9) prv: vec4f,' : ''}
+};
+fn windOffset(wp: vec3f, origin: vec3f, weight: f32, t: f32) -> vec3f {
+  if (weight <= 0.0 || mat.extra.y <= 0.0) { return vec3f(0.0); }
+  let dir = vec3f(frame.wind.x, 0.0, frame.wind.y);
+  let phase = dot(origin.xz, vec2f(0.21, 0.17));
+  let sway = sin(t * 1.1 + phase) * 0.6 + sin(t * 2.3 + phase * 1.7) * 0.3 + frame.wind.w;
+  let flutter = sin(t * 7.0 + dot(wp, vec3f(2.1, 1.7, 2.9))) * 0.12;
+  let s = frame.wind.z * mat.extra.y * weight;
+  return (dir * (0.5 + sway * 0.5) + vec3f(flutter, flutter * 0.4, flutter * 0.7)) * s;
+}
+${o.vel ? PREV_WGSL(o) : ''}
+fn transformVertex(v: VIn) -> VOut {
+  ${worldPos(o, false)}
   var o: VOut;
   o.wpos = wp;
-  o.clip = frame.viewProj * vec4f(wp, 1.0);
+  o.clip = frame.viewProj * vec4f(wp, 1.0);${o.vel ? `
+  o.cur = frame.viewProjNJ * vec4f(wp, 1.0);
+  o.prv = prevClip(v);` : ''}
   // normals: inverse-transpose of the model matrix, as its cofactor matrix (det * inverse-transpose; the sign of det keeps
   // mirrored instances facing out), so non-uniform scale lights correctly
   let c0 = cross(m[1].xyz, m[2].xyz);
@@ -129,8 +154,36 @@ const alphaTest = (on) => on === 'prepass' ? `
   alpha = clamp(alpha, 0.0, 1.0);` : `
   let alpha = 1.0;`;
 
+/**
+ * Prepass (o.pre): depth plus, per pixel, the world normal and linear depth (gbuffer, for AO, SSR and TAA) and, with o.vel,
+ * the motion vector in uv units. Alpha-tested materials test their cutout here (single sample, `discard` only in this
+ * variant); the main pass then shades with depth-equal.
+ */
+const preBody = (o, terrain) => /* wgsl */ `
+@vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
+struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @location(2) vel: vec4f' : ''} };
+@fragment fn fsPre(in: VOut, @builtin(front_facing) front: bool) -> PreOut {
+  ${o.alpha === true && !terrain ? `if (mat.emissive.w > 0.5) {
+    var a = 1.0;
+    if (mat.extra.x > 0.5) {
+      let n = normalize(in.lnrm); var w = pow(abs(n), vec3f(4.0)); w /= (w.x + w.y + w.z);
+      let p = in.lpos * mat.pbr.w;
+      a = textureSample(albedoTex, matSampler, p.zy, 0).a * w.x + textureSample(albedoTex, matSampler, p.xz, 0).a * w.y + textureSample(albedoTex, matSampler, p.xy, 0).a * w.z;
+    } else { a = textureSample(albedoTex, matSampler, in.uv * mat.pbr.w, 0).a; }
+    if (a < mat.color.a) { discard; }
+  }` : ''}
+  var n = normalize(in.nrm);
+  ${terrain ? '' : 'if (!front && mat.extra.z <= 0.0) { n = -n; }'}
+  var o: PreOut;
+  o.g = vec4f(n * 0.5 + 0.5, 1.0);
+  o.d = vec4f(viewDepth(in.wpos), 0.0, 0.0, 0.0);${o.vel ? `
+  o.vel = vec4f((in.cur.xy / in.cur.w - in.prv.xy / in.prv.w) * vec2f(0.5, -0.5), 0.0, 0.0);` : ''}
+  return o;
+}
+`;
+
 /** Standard material fragment shader. */
-const meshBody = (o) => /* wgsl */ `
+const meshBody = (o) => o.pre ? preBody(o, false) : /* wgsl */ `
 @vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug === 'wire' ? 'o.clip.z *= 1.0005; /* reversed Z: slightly nearer than the surface */' : ''} return o; }
 
 struct Tri { albedo: vec4f, normal: vec3f, orm: vec3f };
@@ -154,6 +207,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
 
 @fragment fn fs(in: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   ${debugFirst(o)}
+  fragXY = in.clip.xy;
   clipTest(in.wpos);
   var geoN = normalize(in.nrm);
   // foliage (translucent) keeps its authored volume normals on both sides; other two-sided surfaces flip
@@ -186,9 +240,9 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.translucency = mat.extra.z;
   s.emissive = mat.emissive.rgb;
   if (mat.flags.x > 0.5) { s.emissive *= textureSample(emissiveTex, matSampler, in.uv * mat.pbr.w, 0).rgb; } // emissiveMap
-  s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});
-  let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : ''};
-  return vec4f(col, alpha);
+  s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});${o.alpha === 'blend' ? BLEND_WGSL(o) : `
+  let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : o.debug === 'lights' ? ' * lightsTint(in.wpos)' : ''};
+  return vec4f(col, alpha);`}
 }
 ${o.alpha === 'prepass' ? DEPTH_PREPASS : ''}`;
 // Depth prepass of alpha-tested materials (variant 'prepass'): only the cutout's coverage, no shading and no `discard`.
@@ -218,6 +272,38 @@ struct DepthOut { @builtin(sample_mask) mask: u32 };
   return o;
 }
 `;
+/**
+ * Transparent surfaces (alpha 'blend', premultiplied over): `opacity` scales the diffuse part (highlights and reflections
+ * stay, like varnish on glass); `transmission` lets the background through, tinted by the surface color, attenuated by
+ * Fresnel (ior) and, when this frame's scene color exists (frame.misc.z), refracted through `thickness` meters and blurred
+ * by roughness. No AO or screen-space lookups on these pixels (they are not in the screen buffers).
+ */
+const BLEND_WGSL = (o) => /* wgsl */ `
+  screenFx = 0.0;
+  let gl = mat.glass;
+  let tint = s.albedo;
+  let Vt = normalize(frame.camPos.xyz - in.wpos);
+  let NoVt = max(dot(s.N, Vt), 1e-3);
+  let f0 = pow((gl.z - 1.0) / (gl.z + 1.0), 2.0);
+  let fres = dot(envBRDF(vec3f(f0), s.rough, NoVt), vec3f(1.0 / 3.0));
+  s.albedo = s.albedo * (1.0 - gl.y) * gl.x;
+  var col = userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)});
+  var a = gl.x * (1.0 - gl.y);
+  if (gl.y > 0.0) {
+    let through = tint * gl.y * (1.0 - fres);
+    if (frame.misc.z > 0.5) {
+      let Rr = refract(-Vt, s.N, 1.0 / max(gl.z, 1.0001));
+      let pc = frame.viewProj * vec4f(in.wpos + Rr * gl.w, 1.0);
+      let ruv = clamp(pc.xy / pc.w * vec2f(0.5, -0.5) + 0.5, vec2f(0.001), vec2f(0.999));
+      col += textureSampleLevel(sceneColor, skySampler, ruv, s.rough * frame.misc.y).rgb * through;
+      a = 1.0;
+    } else {
+      a = clamp(1.0 - gl.y * (1.0 - fres) * (1.0 - gl.x * (1.0 - gl.y)), 0.0, 1.0);
+    }
+  }
+  a = max(a, 0.0);
+  let fogged = applyFog(col / max(a, 1e-3), in.wpos) * a;
+  return vec4f(select(applyFog(col, in.wpos), fogged, a > 1e-3), a);`;
 const uv2 = (o) => has(o, 'uv2') ? 'in.uv2' : 'vec2f(0.0)';
 
 // Debug views (renderer.debug, ?debug=...): compiled into separate shader variants only while a view is on.
@@ -232,6 +318,16 @@ const debugSurface = (o, N, uv) => {
   if (o.debug?.startsWith('lod')) return `return vec4f(${LOD_COLORS[Math.min(3, +o.debug.slice(3) || 0)]} * (0.3 + 0.7 * max(dot(${N}, frame.sunDir.xyz), 0.0)), 1.0);`;
   return '';
 };
+// lights: lit color tinted by how many local lights the pixel's cluster holds (green few, yellow, red many; blue none)
+const LIGHTS_TINT = /* wgsl */ `
+fn lightsTint(wpos: vec3f) -> vec3f {
+  if (frame.features.z < 0.5) { return vec3f(1.0); }
+  let n = f32(clusterLights[clusterOf(wpos) * (u32(frame.cluster.w) + 1u)]);
+  if (n < 0.5) { return vec3f(0.45, 0.55, 1.0); }
+  let t = clamp(n / 16.0, 0.0, 1.0);
+  return mix(vec3f(0.4, 1.3, 0.4), mix(vec3f(1.4, 1.3, 0.3), vec3f(1.6, 0.25, 0.2), clamp(t * 2.0 - 1.0, 0.0, 1.0)), clamp(t * 2.0, 0.0, 1.0));
+}
+`;
 // cascades: lit color tinted by the shadow cascade that covers the pixel (red, green, blue, yellow; untinted beyond)
 const CASCADE_TINT = /* wgsl */ `
 fn cascadeTint(wpos: vec3f) -> vec3f {
@@ -244,7 +340,7 @@ fn cascadeTint(wpos: vec3f) -> vec3f {
 `;
 
 /** Terrain: vertex color rgb are the weights of layers 1..3 (layer 0 fills the rest). */
-const terrainBody = (o) => /* wgsl */ `
+const terrainBody = (o) => o.pre ? preBody(o, true) : /* wgsl */ `
 @vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug === 'wire' ? 'o.clip.z *= 1.0005; /* reversed Z: slightly nearer than the surface */' : ''} return o; }
 
 fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4f {
@@ -257,6 +353,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
 }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   ${debugFirst(o)}
+  fragXY = in.clip.xy;
   clipTest(in.wpos);
   let geoN = normalize(in.nrm);
   let w3 = clamp(in.col.rgb, vec3f(0.0), vec3f(1.0));
@@ -290,7 +387,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   s.translucency = 0.0;
   s.emissive = vec3f(0.0);
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});
-  return vec4f(applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : ''}, 1.0);
+  return vec4f(applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : o.debug === 'lights' ? ' * lightsTint(in.wpos)' : ''}, 1.0);
 }
 `;
 
@@ -352,7 +449,7 @@ fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32, uv2: vec2f
 // `fs` without the test plus the `fsDepth` coverage entry point),
 // { attrs } the mesh's optional vertex attributes (layouts.js VERTEX_EXTRA names).
 // { debug } a debug view variant ('normals', 'uv', 'lod0'..'lod3', 'overdraw', 'wire', 'cascades').
-export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : '') + meshBody(o);
-export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : '') + terrainBody(o);
+export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '') + meshBody(o);
+export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '') + terrainBody(o);
 export const shadowWGSL = (h = DEFAULT_HOOKS, o = {}) => MATERIAL + vertexHook(h) + shadowBody(o);
 export const SHADOW_WGSL = shadowWGSL();

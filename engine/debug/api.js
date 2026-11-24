@@ -17,9 +17,21 @@ export function installDebugApi(e) {
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer),
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
         errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
-        physics: e.physics ? physicsStats(e.physics) : null,
+        physics: e.physics ? physicsStats(e.physics) : null, rendering: api.rendering(),
       };
     },
+    /**
+     * Rendering features: the game's choices, what runs this frame at this quality, and the local lights (count, clustered,
+     * shadowed lights, atlas tiles and tiles rendered this frame), transparent copies drawn, reflection probes.
+     */
+    rendering() {
+      const r = e.renderer; if (!r) return null;
+      const s = r.screen || {};
+      return { features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
+        lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null };
+    },
+    /** Same as scene.rendering(opts) (antialias, taa, ao, ssr). */
+    setRendering(opts) { return e.renderer.setFeatures(opts); },
     /** Engine errors (WebGPU validation, shader compilation with the offending line) and warnings (unknown option keys...). */
     issues() { return { errors: issues.errors.slice(), warnings: issues.warnings.slice() }; },
     /** Waits until textures are generated and a few frames are rendered. */
@@ -68,7 +80,8 @@ export function installDebugApi(e) {
     pause(p = true) { e.running = !p; return e.running; },
     /** Renders the current state right now (game time does not move) and returns it as a PNG data URL. */
     screenshot({ type = 'image/png', quality } = {}) {
-      e.render();
+      // temporal features (TAA, AO, SSR) converge over a few frames: render them (game time does not move)
+      for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
       if (!e.physicsDebug?.on) return e.canvas.toDataURL(type, quality);
       const c = document.createElement('canvas'); c.width = e.canvas.width; c.height = e.canvas.height;
       const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.draw(g, 0, 0, c.width, c.height);

@@ -52,7 +52,7 @@ function distance(a, b) {
 export const MATERIAL_SCHEMA = {
   ...keys('name', 'texture', 'layers', 'layerScales', 'color', 'roughness', 'metallic', 'normalScale', 'scale', 'triplanar', 'alphaTest',
     'doubleSided', 'translucency', 'wind', 'emissive', 'emissiveStrength', 'maxDistance', 'castShadow', 'reflect', 'textureSize', 'lod', 'params', 'maps',
-    'variation', 'variationScale', 'antiTiling', 'albedoMap', 'normalMap', 'ormMap', 'emissiveMap'),
+    'variation', 'variationScale', 'antiTiling', 'albedoMap', 'normalMap', 'ormMap', 'emissiveMap', 'opacity', 'transmission', 'ior', 'thickness'),
   shader: keys('vertex', 'surface', 'color', 'functions'),
 };
 export const ENV_SCHEMA = {
@@ -63,7 +63,9 @@ export const ENV_SCHEMA = {
   wind: keys('direction', 'strength', 'gust'),
   sky: keys('ambient', 'reflections'),
 };
+export const RENDER_SCHEMA = { antialias: true, taa: keys('feedback', 'sharpness'), ao: keys('intensity', 'radius'), ssr: keys('intensity', 'maxDistance', 'thickness') };
+export const PROBE_SCHEMA = keys('position', 'center', 'size', 'min', 'max', 'blend', 'intensity');
 export const ADD_SCHEMA = keys('position', 'rotation', 'scale', 'static', 'name', 'collider', 'body');
 export const INSTANCES_SCHEMA = keys('collider', 'name');
 export const COPY_SCHEMA = keys('position', 'rotation', 'scale', 'removed');
-export const LIGHT_SCHEMA = keys('position', 'type', 'color', 'intensity', 'range', 'direction', 'angle', 'softness', 'flicker', 'offset', 'enabled', 'name');
+export const LIGHT_SCHEMA = keys('position', 'type', 'color', 'intensity', 'range', 'direction', 'angle', 'softness', 'flicker', 'offset', 'enabled', 'name', 'shadow', 'shadowBias');

@@ -2,12 +2,22 @@
 // main passes that encode the visible lists (visibility.js), plus water and particles in the main pass.
 // Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { m4, v3, frustumPlanes, linearColor, DEG } from '../core/math.js';
-import { FRAME_FLOATS, MAX_LIGHTS, MAX_VOLUMES } from './shaders/common.js';
+import { FRAME_FLOATS } from './shaders/common.js';
 import { sunDirection, sunColor } from './sky.js';
 import { toHalf } from '../gpu/gpu.js';
 
 /** What pipelines read of a mesh drawn skinned: its layout key with '+skin' (cached on the mesh). */
 const skinKey = (mesh) => mesh.skinKey || (mesh.skinKey = { layout: mesh.layout + '+skin', lodLevel: mesh.lodLevel });
+
+/** Screen rectangle [x0, y0, x1, y1] (NDC) of a sphere, or the whole screen when it reaches behind the camera. */
+function screenRect(vp, p, r) {
+  const w = vp[3] * p[0] + vp[7] * p[1] + vp[11] * p[2] + vp[15];
+  if (w <= r) return [-1, -1, 1, 1];
+  const x = (vp[0] * p[0] + vp[4] * p[1] + vp[8] * p[2] + vp[12]) / w, y = (vp[1] * p[0] + vp[5] * p[1] + vp[9] * p[2] + vp[13]) / w;
+  const e = (r / (w - r)) * Math.max(Math.abs(vp[0]), Math.abs(vp[5]));
+  return [x - e, y - e, x + e, y + e];
+}
+const overlaps = (a, b) => !a || !b || (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]);
 
 export const passes = {
   /** Per-frame state shared by every pass: sun, camera matrices and planes, water, cascades, reflection view. */
@@ -23,13 +33,17 @@ export const passes = {
     const fwd = camera.forward();
     const view = m4.lookAt(camera.position, v3.add(camera.position, fwd));
     const proj = m4.perspectiveRevInf(fov, aspect, near);
-    const viewProj = m4.mul(proj, view);
+    const viewProjNJ = m4.mul(proj, view);
+    // TAA: the projection is shifted by a sub-pixel jitter each frame (Halton 2,3); motion vectors and culling use the unjittered one
+    const sc = this.screenState(env, viewProjNJ, camera.position);
+    const viewProj = sc.taa ? m4.mul(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, sc.jitter[0], sc.jitter[1], 0, 1]), viewProjNJ) : viewProjNJ;
+    this.ensureScreenTargets();
     const cullVP = m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), view);
     const planes = frustumPlanes(cullVP);
     this.framePlanes = planes; // animation LOD reads last frame's view
     const water = [...world.query('water')][0]?.[1];
 
-    this.uploadLights(world, camera.position);
+    this.uploadLights(world, camera.position, planes);
 
     // shadows: far cascades are re-rendered every few frames; between renders they keep the matrix they were rendered with
     const cascades = this.computeCascades(camera, fwd, fov, aspect, near, sunDir);
@@ -42,9 +56,10 @@ export const passes = {
       if (due) this.cascadeCache[i] = c; else cascades.list[i] = this.cascadeCache[i];
       return due;
     });
-    this.gpu.write(this.frameMain, this.frameData(env, viewProj, view, camera.position, sunDir, sunCol, cascades, null));
+    this.gpu.write(this.frameMain, this.frameData(env, viewProj, view, camera.position, sunDir, sunCol, cascades, null, { main: true, proj }));
     const shadowCount = this.skip.has('shadows') ? 0 : Math.min(this.q.cascades, this.shadowLayers.length);
     const f = { env, camera, camPos: camera.position, sunDir, sunCol, fov, aspect, near, view, proj, viewProj, planes, water, cascades, renderCascade, shadowCount };
+    this.lastFrame = f;
 
     // water: drawn and reflected only while some of it is in view (wet tiles in the frustum, not behind hills)
     f.waterRect = water ? this.waterRect(water, viewProj, planes, camera.position) : null;
@@ -89,45 +104,119 @@ export const passes = {
       depthStencilAttachment: { view: this.reflDepthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('reflection') });
     pass.setBindGroup(0, this.frameBindGroups.refl);
     pass.setScissorRect(...f.rScissor);
-    this.drawList(pass, this.visible.reflection, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, mesh.layout), stats, 'reflection');
+    const list = this.visible.reflection, solid = list.filter((it) => !it.material.transparent);
+    this.drawList(pass, solid, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, mesh.layout), stats, 'reflection');
     pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.refl); pass.draw(3);
+    if (solid.length < list.length && !this.skip.has('transparent')) {
+      const tr = this.sortTransparent(list.filter((it) => it.material.transparent), f.rPos);
+      this.drawTransparent(pass, tr, 1, true, stats, 'reflection');
+    }
     pass.end();
   },
 
   /**
-   * Main pass: MSAA HDR, opaque and alpha groups, water, sky (where depth is still clear), particles. Debug views
-   * (renderer.debug): normals, uv, lod and overdraw replace the shading and leave out water, sky and particles;
-   * cascades tints the lit scene; wire draws edge lines over it.
+   * Main pass: HDR (MSAA, or one sample with TAA / no AA), opaque and alpha groups, water, sky (where depth is still clear),
+   * transparent surfaces sorted back to front, particles. After a prepass with shared depth (TAA, AO, SSR without MSAA)
+   * every surface shades once with depth-equal. Refractive transparents split the pass: the opaque image is copied with
+   * mips (scene color) first, and again before a glass that overlaps an earlier one (within the quality's budget).
+   * Debug views (renderer.debug): normals, uv, lod and overdraw replace the shading and leave out water, sky and particles;
+   * cascades and lights tint the lit scene; wire draws edge lines over it.
    */
   mainPass(enc, f, world, stats) {
-    const S = this.q.msaa, env = f.env, dbg = this.debug || '', raw = this.debugRaw();
+    const S = this.mainSamples(), env = f.env, dbg = this.debug || '', raw = this.debugRaw(), sc = this.screen;
     const clear = raw ? [0.08, 0.08, 0.08, 1] : env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1];
-    const main = enc.beginRenderPass({ label: 'main',
-      colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: 'clear', clearValue: clear }],
-      depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
+    const opaque = [], cut = [], trans = [];
+    for (const it of this.visible.main) (it.material.transparent ? trans : it.material.alpha ? cut : opaque).push(it);
+    const tItems = trans.length && !raw && !this.skip.has('transparent') ? this.sortTransparent(trans, f.camPos) : [];
+    const refract = this.q.refractionCopies > 0 && tItems.some((t) => t.refract);
+    this.transparentDrawn = tItems.length; this.refractionCopiesUsed = 0;
+    // frame.misc.z: this frame's scene color is there for refraction
+    this.gpu.write(this.frameMain, new Float32Array([refract ? 1 : 0]), 222 * 4);
+    const begin = (first, keep, label) => enc.beginRenderPass({ label,
+      colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: keep ? 'store' : 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: first ? 'clear' : 'load', clearValue: clear }],
+      depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: first && !sc.sharedDepth ? 'clear' : 'load', depthStoreOp: keep ? 'store' : 'discard' },
+      timestampWrites: this.tsw(first ? 'main' : 'transparent') });
+    let main = begin(true, refract, 'main');
     main.setBindGroup(0, this.frameBindGroups.main);
     const shade = dbg === 'lod' ? (mesh) => 'lod' + (mesh.lodLevel || 0) : dbg === 'wire' ? () => '' : () => dbg;
-    if (this.alphaPrepass && !dbg) {
+    if (sc.sharedDepth) {
+      // the prepass wrote the depth of everything opaque and cut out: shade each visible pixel once
+      this.drawList(main, opaque.concat(cut), (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, mesh.layout), stats, 'main');
+    } else if (this.alphaPrepass && !dbg) {
       // opaque first; then alpha-tested surfaces twice: their coverage into depth (cheap, the only shader with a cutout),
       // then shaded with depth-equal, once per visible pixel and with no discard (keeps Apple GPUs' hidden-surface removal)
-      const opaque = [], cut = [];
-      for (const it of this.visible.main) (it.material.alpha ? cut : opaque).push(it);
       this.drawList(main, opaque, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, false, S, false, m, mesh.layout), stats, 'main');
       if (cut.length) {
         this.drawList(main, cut, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'depth', S, false, m, mesh.layout), stats, 'main', true);
         this.drawList(main, cut, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, mesh.layout), stats, 'main');
       }
-    } else this.drawList(main, this.visible.main, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main');
+    } else this.drawList(main, raw || dbg ? this.visible.main : opaque.concat(cut), (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main');
     if (dbg === 'wire') this.drawWire(main, this.visible.main, S);
     if (!raw) {
       if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
       if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
+      if (tItems.length) {
+        let copies = 0;
+        const done = [];
+        const restart = () => { main.end(); this.copySceneColor(enc); copies++; this.refractionCopiesUsed = copies; main = begin(false, true, 'transparent'); main.setBindGroup(0, this.frameBindGroups.main); };
+        if (refract) restart();
+        for (const t of tItems) {
+          // a glass over an earlier one: refresh the scene color so the earlier one shows through (budgeted)
+          if (t.refract && copies < 1 + this.q.refractionCopies && done.some((r) => overlaps(r, t.rect))) { restart(); done.length = 0; }
+          this.drawTransparent(main, [t], S, false, stats, 'main');
+          if (t.refract) done.push(t.rect);
+        }
+      }
       if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
     }
     main.end();
+    if (sc.ssr && !refract) this.copySceneColor(enc); // SSR reads it next frame
+  },
+
+  /**
+   * Transparent items one copy each, far to near from `eye`: [{ material, mesh, first (instance slot), dist, refract, rect }].
+   * Static copies take their position from the batch matrices, dynamic ones from their group.
+   */
+  sortTransparent(list, eye) {
+    const out = [], vp = this.lastFrame?.viewProj;
+    for (const it of list) {
+      const m = it.material, c = it.mesh.bounds.center;
+      for (let k = 0; k < it.count; k++) {
+        const slot = it.first + k;
+        let p, r;
+        if (slot < this.staticCount) {
+          const M = this.staticData.subarray(slot * 16, slot * 16 + 16);
+          p = [M[0] * c[0] + M[4] * c[1] + M[8] * c[2] + M[12], M[1] * c[0] + M[5] * c[1] + M[9] * c[2] + M[13], M[2] * c[0] + M[6] * c[1] + M[10] * c[2] + M[14]];
+          r = it.mesh.bounds.radius * Math.hypot(M[0], M[1], M[2]);
+        } else { p = it.group.center; r = it.group.radius; }
+        if (r === 0) continue; // a removed copy
+        out.push({ material: m, mesh: it.mesh, group: it.group, skin: it.skin, first: slot, count: 1, dist: v3.dist(p, eye), refract: (m.spec.transmission || 0) > 0, rect: vp ? screenRect(vp, p, r) : null });
+      }
+    }
+    return out.sort((a, b) => b.dist - a.dist);
+  },
+  /** Draws sorted transparent items: double-sided ones back faces first, then front faces. */
+  drawTransparent(pass, items, samples, mirrored, stats, passName) {
+    for (const t of items) {
+      const m = t.material, mesh = t.mesh, layout = t.skin ? mesh.layout + '+skin' : mesh.layout;
+      for (const mode of m.doubleSided ? ['blendBack', 'blend'] : ['blend']) {
+        pass.setPipeline(this.meshPipeline(m.kind, m.doubleSided, mode, samples, mirrored, m, layout));
+        pass.setBindGroup(1, m.bindGroup); pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(mesh.ib, 'uint32');
+        pass.drawIndexed(mesh.indexCount, 1, 0, 0, t.first);
+        stats.draws++;
+      }
+      stats.triangles += mesh.triangles; stats.instances++;
+      if (stats.byMaterial) {
+        const key = passName + ':' + (m.spec.name || 'material#' + m.id);
+        const e = stats.byMaterial[key] || (stats.byMaterial[key] = { pass: passName, material: m.spec.name || 'material#' + m.id, draws: 0, triangles: 0, instances: 0, transparent: true });
+        e.draws++; e.triangles += mesh.triangles; e.instances++;
+      }
+    }
   },
   /** Debug views that replace the shading (shown untone-mapped, without water, sky, particles, bloom or effects). */
   debugRaw() { return ['normals', 'uv', 'lod', 'overdraw'].includes(this.debug); },
+  /** Debug views drawn from screen buffers instead of the tone-mapped image (screen.js screenDebug). */
+  debugScreen() { return ['ao', 'velocity', 'atlas', 'gbuffer', 'scenecolor'].includes(this.debug); },
 
   /** Wireframe overlay: each visible mesh's edges as lines (edge lists are read back from the index buffers once, on demand). */
   drawWire(pass, list, samples) {
@@ -259,38 +348,6 @@ export const passes = {
     }
   },
 
-  /** Local lights and ambient volumes from the world: `light` + `transform`, `ambientVolume`. Nearest lights win when over the limit. */
-  uploadLights(world, camPos) {
-    const list = [];
-    for (const [, t, l] of world.query('transform', 'light')) {
-      if (l.enabled === false) continue;
-      const p = t.position || [0, 0, 0], off = l.offset || [0, 0, 0];
-      const pos = [p[0] + off[0], p[1] + off[1], p[2] + off[2]];
-      list.push({ l, pos, d: v3.dist(pos, camPos) - (l.range || 8) });
-    }
-    list.sort((a, b) => a.d - b.d);
-    const n = Math.min(list.length, MAX_LIGHTS), data = new Float32Array(Math.max(1, n) * 16);
-    for (let i = 0; i < n; i++) {
-      const { l, pos } = list[i];
-      const c = linearColor(l.color || '#ffd9a0');
-      let intensity = l.intensity ?? 3;
-      if (l.flicker) intensity *= 1 - l.flicker * (0.5 + 0.5 * Math.sin(this.time * 13.1 + i * 7) * Math.sin(this.time * 7.3 + i));
-      const dir = v3.norm(l.direction || [0, -1, 0]);
-      const outer = Math.cos(((l.angle ?? 45) / 2) * DEG), inner = Math.cos(((l.angle ?? 45) / 2) * DEG * (1 - (l.softness ?? 0.3)));
-      data.set([...pos, l.range || 8, ...c, intensity, ...dir, outer, inner, 0, l.type === 'spot' ? 1 : 0, 0], i * 16);
-    }
-    if (n) this.gpu.write(this.lightBuffer, data);
-    this.lightCount = n;
-    const vols = [];
-    for (const [, v] of world.query('ambientVolume')) if (vols.length < MAX_VOLUMES) vols.push(v);
-    if (vols.length) {
-      const vd = new Float32Array(vols.length * 8);
-      vols.forEach((v, i) => vd.set([...v.center, v.ambient ?? 0.15, v.size[0] / 2, v.size[1] / 2, v.size[2] / 2, v.softness ?? 0.6], i * 8));
-      this.gpu.write(this.volumeBuffer, vd);
-    }
-    this.volumeCount = vols.length;
-  },
-
   windVec(env) {
     const w = env.wind || {}, a = (w.direction ?? 60) * DEG, s = w.strength ?? 0.25;
     const gust = Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11) * (w.gust ?? 0.4);
@@ -326,7 +383,8 @@ export const passes = {
     return { list, splits };
   },
 
-  frameData(env, viewProj, view, camPos, sunDir, sunCol, cascades, clip) {
+  // opts.main: the main view (clusters, screen-space features, motion vectors); other views (reflection, probes) loop lights
+  frameData(env, viewProj, view, camPos, sunDir, sunCol, cascades, clip, opts = {}) {
     const f = new Float32Array(FRAME_FLOATS);
     f.set(viewProj, 0); f.set(view, 16); f.set(m4.invert(viewProj), 32);
     cascades.list.forEach((c, i) => f.set(c.viewProj, 48 + i * 16));
@@ -345,7 +403,19 @@ export const passes = {
     f.set([env.clouds ?? 0.45, env.cloudSpeed ?? 4, sky.ambient ?? 1.5, sky.reflections ?? 1], 148);
     const ct = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (ct[i] = c.texel));
     f.set(ct, 152);
-    f.set([this.lightCount || 0, this.volumeCount || 0, 0, 0], 156);
+    f.set([this.lightCount || 0, this.volumeCount || 0, opts.probes === false ? 0 : this.probeCount || 0, 0], 156);
+    const sc = this.screen || {};
+    f.set(opts.main && sc.prevViewProj ? sc.prevViewProj : viewProj, 160);
+    f.set(opts.main && sc.viewProjNJ ? sc.viewProjNJ : viewProj, 176);
+    const P = opts.proj || viewProj;
+    f.set([P[0], P[5], sc.jitter?.[0] || 0, sc.jitter?.[1] || 0], 192);
+    f.set([opts.main && sc.ao ? 1 : 0, opts.main && sc.ssr ? 1 : 0, opts.main && this.clustersOn() ? 1 : 0, this.frameNo || 0], 196);
+    f.set([sc.prevTime ?? this.time, this.staticCount || 0, 0, 0], 200);
+    const cp = this.clusterParams();
+    f.set(cp.grid, 204); f.set(cp.z, 208);
+    f.set(sc.ssrParams || [0, 0, 0, 0], 212);
+    f.set(sc.aoParams || [0, 0, 0, 0], 216);
+    f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, 0], 220);
     return f;
   },
 };

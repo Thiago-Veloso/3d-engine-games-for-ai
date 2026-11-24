@@ -9,7 +9,8 @@ import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
 
-export const HDR = 'rgba16float', DEPTH = 'depth32float';
+// prepass targets: world normal (rgb = n * 0.5 + 0.5, a = 1 on geometry), linear view depth (65000 where nothing is), motion
+export const HDR = 'rgba16float', DEPTH = 'depth32float', GBUF = 'rgba8unorm', LINDEPTH = 'r32float', VELOCITY = 'rg16float';
 export const VERTEX_LAYOUT = vertexLayout([]); // the base vertex (water, meshes without optional attributes)
 
 export const resources = {
@@ -25,7 +26,17 @@ export const resources = {
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
       { binding: 7, visibility: F, buffer: { type: 'read-only-storage' } },
       { binding: 8, visibility: F, buffer: { type: 'read-only-storage' } },
-      { binding: 9, visibility: V, buffer: { type: 'read-only-storage' } }] }); // joint palette (skinning.js)
+      { binding: 9, visibility: V, buffer: { type: 'read-only-storage' } }, // joint palette (skinning.js)
+      { binding: 10, visibility: F, texture: { sampleType: 'depth' } }, // local light shadow atlas (lighting.js)
+      { binding: 11, visibility: F, buffer: { type: 'read-only-storage' } }, // its tiles
+      { binding: 12, visibility: F, buffer: { type: 'read-only-storage' } }, // cluster light lists
+      { binding: 13, visibility: F, texture: { sampleType: 'float' } }, // ambient occlusion (screen.js)
+      { binding: 14, visibility: F, texture: { sampleType: 'unfilterable-float' } }, // prepass linear depth (SSR)
+      { binding: 15, visibility: F, texture: { sampleType: 'float' } }, // scene color with mips (refraction, SSR)
+      { binding: 16, visibility: F, buffer: { type: 'read-only-storage' } }, // reflection probes (probes.js)
+      { binding: 17, visibility: F, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
+      { binding: 18, visibility: V, buffer: { type: 'read-only-storage' } }, // last frame's dynamic instances (motion vectors)
+      { binding: 19, visibility: V, buffer: { type: 'read-only-storage' } }] }); // last frame's joint palette
     this.matLayout = d.createBindGroupLayout({ label: 'material', entries: [
       { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
       { binding: 1, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
@@ -86,6 +97,20 @@ export const resources = {
     this.images = new ImageLoader(this); // image files (PNG, JPEG, WebP, KTX2) for material slots
   },
 
+  /** Placeholder resources for frame bindings whose feature is off (1x1 textures, a small storage buffer). */
+  dummies() {
+    if (this._dummies) return this._dummies;
+    const d = this.device, U = GPUTextureUsage;
+    const t = (format, data, bytes) => { const x = d.createTexture({ size: [1, 1], format, usage: U.TEXTURE_BINDING | U.COPY_DST }); d.queue.writeTexture({ texture: x }, data, { bytesPerRow: bytes }, [1, 1]); return x.createView(); };
+    const cube = d.createTexture({ size: [1, 1, 6], format: 'rgba8unorm', usage: U.TEXTURE_BINDING | U.COPY_DST });
+    this._dummies = {
+      atlas: this.atlasDummy.createView(), white: t('rgba8unorm', new Uint8Array([255, 255, 255, 255]), 4), black: t('rgba8unorm', new Uint8Array([0, 0, 0, 255]), 4),
+      gbuf: t('rgba8unorm', new Uint8Array([128, 128, 128, 0]), 4), depth: t('r32float', new Float32Array([65000]), 4), cube: cube.createView({ dimension: 'cube-array' }),
+      storage: d.createBuffer({ size: 256, usage: GPUBufferUsage.STORAGE, label: 'empty' }),
+    };
+    return this._dummies;
+  },
+
   /** Mesh data (tools/mesh toData(): vertices, indices, bounds, triangles, attributes) -> GPU mesh. */
   createMesh(data, label) {
     const g = this.gpu, attributes = data.attributes || [];
@@ -106,7 +131,9 @@ export const resources = {
     const mat = { id: this.matId++, spec, buffer: g.uniform(MATERIAL_BYTES, 'material ' + (spec.name || '')), hasTexture: false, layouts: new Set(), images: {} };
     if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
     mat.kind = spec.layers ? 'terrain' : 'std';
-    mat.alpha = (spec.alphaTest || 0) > 0;
+    // transparent: opacity below 1 or transmission (glass, liquids): sorted, blended, no shadow unless castShadow: true
+    mat.transparent = (spec.opacity ?? 1) < 1 || (spec.transmission || 0) > 0;
+    mat.alpha = (spec.alphaTest || 0) > 0 && !mat.transparent;
     mat.doubleSided = !!spec.doubleSided || mat.alpha;
     mat.maxDistance = spec.maxDistance || 0;
     this.writeMaterial(mat);
@@ -203,17 +230,18 @@ export const resources = {
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr * scale)), h = Math.max(1, Math.round(canvas.clientHeight * dpr * scale));
     if (this.fixedSize) [this.w, this.h] = this.fixedSize; else [this.w, this.h] = [w, h];
     if (canvas.width !== this.w || canvas.height !== this.h) { canvas.width = this.w; canvas.height = this.h; }
-    const layers = Math.max(1, this.q.cascades);
-    if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex && this.shadowLayers.length === layers) return;
-    this.size = [this.w, this.h];
+    const layers = Math.max(1, this.q.cascades), S = this.mainSamples();
+    if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex && this.shadowLayers.length === layers && this.samples === S) return;
+    this.size = [this.w, this.h]; this.samples = S;
     const d = this.device, U = GPUTextureUsage;
     const tex = (w2, h2, format, usage, samples = 1, label) => d.createTexture({ size: [w2, h2], format, usage, sampleCount: samples, label });
     for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth, this.shadowTex, ...(this.bloom || []).map((b) => b.tex)]) t?.destroy();
-    this.color = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, this.q.msaa, 'color msaa');
-    this.colorView = this.color.createView();
-    this.resolved = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'color');
+    // MSAA color only in 'msaa' mode; with one sample the main pass draws straight into `resolved`
+    this.color = S > 1 ? tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, S, 'color msaa') : null;
+    this.colorView = this.color?.createView();
+    this.resolved = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC, 1, 'color');
     this.resolvedView = this.resolved.createView(); this.toneBG = null;
-    this.depth = tex(this.w, this.h, DEPTH, U.RENDER_ATTACHMENT, this.q.msaa, 'depth');
+    this.depth = tex(this.w, this.h, DEPTH, U.RENDER_ATTACHMENT, S, 'depth');
     this.depthView = this.depth.createView();
     const rs = this.q.reflection;
     if (rs > 0) {
@@ -237,18 +265,25 @@ export const resources = {
       this.bloom.push({ tex: t, view: t.createView(), w: bw, h: bh, buf });
     }
     this.toneBuf = this.toneBuf || this.gpu.uniform(32, 'tone');
-    this.frameBindGroups = null;
+    this.frameBindGroups = null; this.screenKey = null; this.screen = {};
   },
   makeFrameBindGroups() {
-    const d = this.device;
-    const mk = (buf) => d.createBindGroup({ layout: this.frameLayout, entries: [
+    const d = this.device, dm = this.dummies();
+    // `own`: views a pass writes must not be bound in it (the prepass writes the gbuffer, a probe bake its cube)
+    const mk = (buf, own = {}) => d.createBindGroup({ layout: this.frameLayout, entries: [
       { binding: 0, resource: { buffer: buf } }, { binding: 1, resource: this.shadowTex.createView({ dimension: '2d-array' }) },
       { binding: 2, resource: this.samplerShadow }, { binding: 3, resource: this.sky.texture.createView() },
       { binding: 4, resource: this.sky.irradiance.createView() }, { binding: 5, resource: this.samplerSky },
       { binding: 6, resource: { buffer: this.instanceBuffer } },
       { binding: 7, resource: { buffer: this.lightBuffer } }, { binding: 8, resource: { buffer: this.volumeBuffer } },
-      { binding: 9, resource: { buffer: this.paletteBuffer } }] });
-    this.frameBindGroups = { main: mk(this.frameMain), refl: mk(this.frameRefl) };
+      { binding: 9, resource: { buffer: this.paletteBuffer } },
+      { binding: 10, resource: this.atlasView || dm.atlas }, { binding: 11, resource: { buffer: this.lshadowBuffer } },
+      { binding: 12, resource: { buffer: this.clusterBuffer || dm.storage } },
+      { binding: 13, resource: (!own.pre && this.aoView) || dm.white }, { binding: 14, resource: (!own.pre && this.linDepthView) || dm.depth },
+      { binding: 15, resource: this.sceneColorView || dm.black }, { binding: 16, resource: { buffer: this.probeBuffer || dm.storage } },
+      { binding: 17, resource: (!own.probe && this.probeCubeView) || dm.cube },
+      { binding: 18, resource: { buffer: this.prevInstanceBuffer || dm.storage } }, { binding: 19, resource: { buffer: this.prevPaletteBuffer || dm.storage } }] });
+    this.frameBindGroups = { main: mk(this.frameMain), pre: mk(this.frameMain, { pre: true }), refl: mk(this.frameRefl), probe: mk(this.frameProbe, { probe: true }) };
     this.shadowBindGroups = this.shadowViews.map((buf) => d.createBindGroup({ layout: this.shadowLayout, entries: [
       { binding: 0, resource: { buffer: buf } }, { binding: 6, resource: { buffer: this.instanceBuffer } }, { binding: 9, resource: { buffer: this.paletteBuffer } }] }));
   },

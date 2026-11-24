@@ -9,10 +9,13 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Area | Capability | Status | Needed by |
 |---|---|---|---|
 | Rendering | PBR, sun, sky, shadows, fog, water, bloom | ✅ | all |
-| Rendering | Local lights (point, spot), ambient volumes for interiors | ✅ (no local shadows yet) | interiors, night, torches, any indoor game |
+| Rendering | Local lights (point, spot): hundreds, clustered, with shadows from an atlas; ambient volumes for interiors | ✅ (rendering.md) | interiors, night, torches, any indoor game |
+| Rendering | Anti-aliasing: MSAA or TAA (motion vectors for moving and skinned things) | ✅ (rendering.md) | all |
+| Rendering | Glass, liquids, see-through surfaces (sorted, refraction, Fresnel) | ✅ (rendering.md) | interiors, props, water features |
+| Rendering | Reflections: baked probes (parallax), screen-space reflections | ✅ (rendering.md; dynamic GI ⬜) | interiors, wet or polished surfaces |
 | Rendering | Night sky (moon, stars) | ⬜ (nights fully dark; the game drives `env.time`) | survival, open world |
 | Rendering | GPU particles (area, column, burst; every look from explicit fields) | ✅ | almost all |
-| Rendering | Ambient occlusion / interior ambient | ⬜ | interiors, cities |
+| Rendering | Ambient occlusion (GTAO) / interior ambient | ✅ (rendering.md) | interiors, cities |
 | Rendering | LOD and impostors for far objects | 🟡 (automatic LOD ✅, impostors ⬜) | open world, forests |
 | World | Terrain, scatter, water (vegetation built by each game) | ✅ | outdoor games |
 | World | Removing / changing instances at runtime | ✅ | survival, sandbox, RPG |

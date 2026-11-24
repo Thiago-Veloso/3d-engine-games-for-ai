@@ -3,7 +3,7 @@
 // Frame: batching (batching.js) -> frame setup (passes.js) -> one visible list per view (visibility.js) -> shadow,
 // reflection and main passes (passes.js) -> bloom, tone map, game effects (post.js). Resources and pipelines live in
 // resources.js and pipelines.js. Each module adds its methods to Renderer.prototype, so `renderer.x` works for all.
-import { FRAME_FLOATS, MAX_LIGHTS, MAX_VOLUMES } from './shaders/common.js';
+import { FRAME_FLOATS, MAX_VOLUMES } from './shaders/common.js';
 import { Sky } from './sky.js';
 import { resources } from './resources.js';
 import { pipelines } from './pipelines.js';
@@ -12,16 +12,27 @@ import { visibility } from './visibility.js';
 import { passes } from './passes.js';
 import { post } from './post.js';
 import { skinning } from './skinning.js';
+import { lighting } from './lighting.js';
+import { screen } from './screen.js';
+import { probes } from './probes.js';
 import { warn } from '../core/validate.js';
 
-export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades'];
+export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor'];
 export { matrixOf } from './batching.js';
 
+// Rendering features per quality (docs/rendering.md): maxLights (nearest kept), lightsPerCluster, lightShadows (spot and
+// point shadow atlas: lights, atlas size, largest tile, tile renders per frame), ao (scale of the AO buffer, slices,
+// steps per side; 0 = off), ssr (ray steps; 0 = off), probeSize (reflection probe face size), refractionCopies (scene color
+// refreshes for overlapping glass).
 export const QUALITY = {
-  low: { cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, renderScale: 0.75, maxDpr: 1, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureSize: 512, imageSize: 1024, density: 0.35 },
-  medium: { cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, renderScale: 1, maxDpr: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureSize: 1024, imageSize: 2048, density: 0.6 },
-  high: { cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, renderScale: 1, maxDpr: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureSize: 1024, imageSize: 4096, density: 1 },
-  ultra: { cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, renderScale: 1, maxDpr: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureSize: 2048, imageSize: 8192, density: 1.5 },
+  low: { cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, renderScale: 0.75, maxDpr: 1, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureSize: 512, imageSize: 1024, density: 0.35,
+    maxLights: 128, lightsPerCluster: 32, lightShadows: { count: 2, atlas: 1024, maxTile: 256, updates: 6 }, ao: 0, ssr: 0, probeSize: 64, refractionCopies: 0 },
+  medium: { cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, renderScale: 1, maxDpr: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureSize: 1024, imageSize: 2048, density: 0.6,
+    maxLights: 256, lightsPerCluster: 64, lightShadows: { count: 8, atlas: 2048, maxTile: 512, updates: 12 }, ao: { scale: 0.5, slices: 2, steps: 6 }, ssr: 24, probeSize: 128, refractionCopies: 2 },
+  high: { cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, renderScale: 1, maxDpr: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureSize: 1024, imageSize: 4096, density: 1,
+    maxLights: 1024, lightsPerCluster: 64, lightShadows: { count: 16, atlas: 4096, maxTile: 1024, updates: 24 }, ao: { scale: 0.5, slices: 3, steps: 8 }, ssr: 40, probeSize: 256, refractionCopies: 4 },
+  ultra: { cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, renderScale: 1, maxDpr: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureSize: 2048, imageSize: 8192, density: 1.5,
+    maxLights: 1024, lightsPerCluster: 96, lightShadows: { count: 32, atlas: 4096, maxTile: 1024, updates: 48 }, ao: { scale: 1, slices: 4, steps: 8 }, ssr: 64, probeSize: 256, refractionCopies: 8 },
 };
 
 export class Renderer {
@@ -39,13 +50,17 @@ export class Renderer {
     this.initPalette(); // skinned meshes' joint matrices (skinning.js)
     this.frameMain = gpu.uniform(FRAME_FLOATS * 4, 'frame main');
     this.frameRefl = gpu.uniform(FRAME_FLOATS * 4, 'frame reflection');
+    this.frameProbe = gpu.uniform(FRAME_FLOATS * 4, 'frame probe');
     this.shadowViews = [0, 1, 2, 3].map((i) => gpu.uniform(112, 'shadow view ' + i));
     this.instanceBuffer = null; this.instanceCapacity = 0;
-    this.lightBuffer = gpu.device.createBuffer({ size: MAX_LIGHTS * 64, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'lights' });
     this.volumeBuffer = gpu.device.createBuffer({ size: MAX_VOLUMES * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'ambient volumes' });
     this.lightCount = 0; this.volumeCount = 0;
-    // profiling: turn parts off. Passes: 'shadows', 'reflection', 'water', 'sky', 'particles', 'bloom'. Material classes:
-    // 'alphaTest', 'maxDistance', 'terrain', 'opaque'. Engine savings: 'lod', 'occlusion', 'tiny'.
+    this.initLighting(); // lights buffer, clusters, light shadow atlas (lighting.js)
+    this.initScreen(); // TAA, AO, SSR, scene color (screen.js)
+    this.initProbes(); // baked reflection probes (probes.js)
+    // profiling: turn parts off. Passes: 'shadows', 'reflection', 'water', 'sky', 'particles', 'bloom', 'lightShadows', 'ao',
+    // 'ssr', 'taa', 'transparent', 'probes'. Material classes: 'alphaTest', 'maxDistance', 'terrain', 'opaque'. Engine
+    // savings: 'lod', 'occlusion', 'tiny', 'clusters' (without them every pixel loops the nearest 64 lights).
     this.skip = new Set();
     // GPU timestamp queries cost a readback every frame (heavy in Safari): only while measuring. On when `timing` is set
     // (?timing=1, the CLI, the benchmark), while `profiling`, or with env.dynamicResolution (it needs the GPU time).
@@ -82,6 +97,7 @@ export class Renderer {
     this.q = { ...QUALITY[name] }; this.qualityName = name;
     if (this.prewarmList) this.prewarm(this.prewarmList);
     this.size = [0, 0]; this.shadowTex = null; this.staticVersion = -1;
+    this.bakeProbes?.(); // probe resolution follows the quality
   }
 
   /** Renders one frame of the world from the camera. dt (s) advances the renderer's time (wind, particles, flicker). */
@@ -93,18 +109,25 @@ export class Renderer {
     if (world.renderVersion !== this.staticVersion || this.rebuildPending) { this.rebuildStatic(world); this.staticDirty = true; }
     this.uploadInstances(world);
     this.uploadPalette();
-    if (!this.frameBindGroups) this.makeFrameBindGroups();
     const enc = this.device.createCommandEncoder();
     const f = this.setupFrame(enc, world, camera, env);
     this.collectVisible(f);
     const stats = { draws: 0, triangles: 0, instances: 0 };
     this.tsActive = !!this.tsQuery && !this.tsBusy && (this.timing || this.profiling || env.dynamicResolution === true); this.tsNames = [];
     if (this.profiling) stats.byMaterial = {};
+    this.clusterPass(enc, f);
+    if (this.screen.ssr || (this.q.refractionCopies > 0 && this.visible.main.some((it) => it.material.transparent))) this.ensureSceneColor();
+    if (!this.frameBindGroups) this.makeFrameBindGroups(); // after anything this frame may have recreated (lights, atlas, clusters)
     this.shadowPasses(enc, f, stats);
+    this.lightShadowPass(enc, f, stats);
     this.reflectionPass(enc, f, stats);
+    this.prepass(enc, f, stats);
+    this.aoPasses(enc, f);
     this.mainPass(enc, f, world, stats);
-    this.postPasses(enc, env);
+    const image = this.taaPass(enc, f); // HDR image of this frame (TAA output, or the main pass's resolved color)
+    this.postPasses(enc, env, image);
     this.submit(enc);
+    this.updateProbes(world); // bakes a reflection probe that needs it (after the frame: it uses this frame's sun and shadows)
     this.adaptResolution(env);
     Object.assign(this.stats, stats, { gpuTiming: !!this.tsQuery && (this.timing || this.profiling || env.dynamicResolution === true), dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
   }
@@ -156,4 +179,4 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes);

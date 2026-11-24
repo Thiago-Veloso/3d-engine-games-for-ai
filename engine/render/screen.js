@@ -1,0 +1,219 @@
+// Renderer screen-space features (docs/rendering.md): the game's choices (renderer.features: antialias 'msaa' | 'taa' |
+// 'none', ao, ssr) applied at the quality's level. A prepass writes depth, a gbuffer (world normal + linear depth) and
+// motion vectors when TAA, AO or SSR need them; GTAO runs on it (scaled buffer, bilateral blur, temporal); TAA resolves the
+// jittered frame against its reprojected history; a copy of the scene color with mips serves refraction (this frame) and
+// SSR (next frame). Methods installed on Renderer (renderer.js); `this` is the renderer.
+import { m4, v3 } from '../core/math.js';
+import { TAA_WGSL, GTAO_WGSL, AO_BLUR_WGSL, MIP_WGSL, SCREEN_DEBUG_WGSL } from './shaders/screen.js';
+import { HDR, DEPTH, GBUF, LINDEPTH, VELOCITY } from './resources.js';
+import { warn } from '../core/validate.js';
+
+const HALTON = Array.from({ length: 8 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
+function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
+export const AA_MODES = ['msaa', 'taa', 'none'];
+/** Defaults of the game's rendering choices (scene.rendering). */
+export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false };
+const AO_DEFAULTS = { intensity: 1, radius: 1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 };
+
+export const screen = {
+  initScreen() {
+    this.features = structuredClone(FEATURE_DEFAULTS);
+    this.screen = {};
+    const d = this.device, F = GPUShaderStage.FRAGMENT;
+    const tex = (binding, sampleType = 'float') => ({ binding, visibility: F, texture: { sampleType } });
+    this.taaLayout = d.createBindGroupLayout({ label: 'taa', entries: [tex(0, 'unfilterable-float'), tex(1), tex(2, 'unfilterable-float'), tex(3, 'unfilterable-float'),
+      { binding: 4, visibility: F, sampler: { type: 'filtering' } }, { binding: 5, visibility: F, buffer: { type: 'uniform' } }] });
+    this.gtaoLayout = d.createBindGroupLayout({ label: 'gtao', entries: [tex(0, 'unfilterable-float'), { binding: 1, visibility: F, buffer: { type: 'uniform' } }, tex(2, 'unfilterable-float')] });
+    this.aoBlurLayout = d.createBindGroupLayout({ label: 'ao blur', entries: [tex(0, 'unfilterable-float'), tex(1), { binding: 2, visibility: F, sampler: { type: 'filtering' } }, { binding: 3, visibility: F, buffer: { type: 'uniform' } }] });
+    this.mipLayout = d.createBindGroupLayout({ label: 'mip', entries: [tex(0), { binding: 1, visibility: F, sampler: { type: 'filtering' } }] });
+    this.dbgLayout = d.createBindGroupLayout({ label: 'screen debug', entries: [tex(0, 'unfilterable-float'), tex(1, 'depth'), { binding: 2, visibility: F, sampler: { type: 'non-filtering' } }, { binding: 3, visibility: F, buffer: { type: 'uniform' } }] });
+    this.modules.taa = this.compile(TAA_WGSL, 'taa'); this.modules.gtao = this.compile(GTAO_WGSL, 'gtao');
+    this.modules.aoBlur = this.compile(AO_BLUR_WGSL, 'ao blur'); this.modules.mip = this.compile(MIP_WGSL, 'scene color mip');
+    this.modules.screenDebug = this.compile(SCREEN_DEBUG_WGSL, 'screen debug');
+    this.taaBuf = this.gpu.uniform(176, 'taa'); this.gtaoBuf = this.gpu.uniform(128, 'gtao'); this.aoBlurBuf = this.gpu.uniform(176, 'ao blur'); this.dbgBuf = this.gpu.uniform(16, 'screen debug');
+    this.samplerPoint = this.gpu.sampler({ magFilter: 'nearest', minFilter: 'nearest' });
+  },
+
+  /** The game's rendering choices (scene.rendering): merged, validated; pipelines for them compile now (prewarm). */
+  setFeatures(opts = {}) {
+    const f = this.features;
+    if (opts.antialias !== undefined) {
+      if (!AA_MODES.includes(opts.antialias)) warn(`rendering: unknown antialias "${opts.antialias}" (use ${AA_MODES.join(', ')})`);
+      else f.antialias = opts.antialias;
+    }
+    if (opts.taa) f.taa = { ...f.taa, ...opts.taa };
+    for (const k of ['ao', 'ssr']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...(k === 'ao' ? AO_DEFAULTS : SSR_DEFAULTS), ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
+    this.size = [0, 0]; // targets follow the antialias mode
+    if (this.prewarmList) this.prewarm(this.prewarmList);
+    return f;
+  },
+  /** Samples of the main pass: the quality's MSAA in 'msaa' mode, else 1 (TAA resolves edges over time instead). */
+  mainSamples() { return this.features.antialias === 'msaa' ? this.q.msaa : 1; },
+
+  /**
+   * Per-frame state of the screen features (this.screen): which run this frame (the game's choice, the quality's level,
+   * renderer.skip for profiling, debug views off), the camera jitter and last frame's matrices for motion vectors.
+   */
+  screenState(env, viewProjNJ, camPos) {
+    const F = this.features, Q = this.q, raw = this.debugRaw?.(), prev = this.screen || {};
+    const taa = F.antialias === 'taa' && !this.skip.has('taa') && !raw;
+    const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw);
+    const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw);
+    const s = { taa, ao, ssr, prepass: taa || ao || ssr, velocity: taa, singleSample: this.mainSamples() === 1 };
+    // the prepass shares the main depth when the main pass is single-sample (then the main pass shades with depth-equal)
+    s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
+    s.jitter = [0, 0];
+    if (taa) { const h = HALTON[(this.frameNo || 0) % 8]; s.jitter = [(2 * h[0]) / this.w, (2 * h[1]) / this.h]; }
+    s.viewProjNJ = viewProjNJ;
+    // history is reset on the first frame, after a cut (the camera jumped) and when the targets were recreated
+    const cut = !prev.camPos || v3.dist(prev.camPos, camPos) > 4 || prev.size !== this.w + 'x' + this.h || prev.taa !== taa;
+    s.reset = cut; s.camPos = [...camPos]; s.size = this.w + 'x' + this.h;
+    s.prevViewProj = cut || !prev.viewProjNJ ? viewProjNJ : prev.viewProjNJ;
+    s.prevTime = prev.time ?? this.time; s.time = this.time;
+    if (ssr) { const o = F.ssr; s.ssrParams = [o.intensity, o.maxDistance, o.thickness, Q.ssr]; }
+    if (ao) s.aoParams = [F.ao.intensity, F.ao.radius, 0, 0];
+    s.colorMips = this.sceneColorMips || 1;
+    this.screen = s;
+    return s;
+  },
+
+  /** Size-dependent targets of the screen features (created when a feature first needs them). */
+  ensureScreenTargets() {
+    const s = this.screen, d = this.device, U = GPUTextureUsage, w = this.w, h = this.h;
+    const key = w + 'x' + h + '|' + s.prepass + s.velocity + s.taa + s.ao + (s.ao ? this.q.ao.scale : 0) + s.sharedDepth + !!this.needSceneColor;
+    if (this.screenKey === key) return;
+    this.screenKey = key;
+    const mk = (W, H, format, label, usage = U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, mips = 1) => d.createTexture({ size: [W, H], format, usage, label, mipLevelCount: mips });
+    for (const t of [this.gbuf, this.linDepth, this.velTex, this.preDepth, this.taaOut, this.taaHist, this.aoRaw, this.aoOut, this.aoHist]) t?.destroy();
+    this.gbuf = this.linDepth = this.velTex = this.preDepth = this.taaOut = this.taaHist = this.aoRaw = this.aoOut = this.aoHist = null;
+    this.gbufView = this.linDepthView = this.aoView = null;
+    if (s.prepass) {
+      this.gbuf = mk(w, h, GBUF, 'gbuffer normals'); this.gbufView = this.gbuf.createView();
+      this.linDepth = mk(w, h, LINDEPTH, 'linear depth'); this.linDepthView = this.linDepth.createView();
+      if (!s.sharedDepth) { this.preDepth = mk(w, h, DEPTH, 'prepass depth', U.RENDER_ATTACHMENT); this.preDepthView = this.preDepth.createView(); }
+    }
+    if (s.velocity) { this.velTex = mk(w, h, VELOCITY, 'motion vectors', U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC); this.velView = this.velTex.createView(); }
+    if (s.taa) {
+      this.taaOut = mk(w, h, HDR, 'taa', U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC); this.taaOutView = this.taaOut.createView();
+      this.taaHist = mk(w, h, HDR, 'taa history', U.TEXTURE_BINDING | U.COPY_DST); this.taaHistView = this.taaHist.createView();
+    }
+    if (s.ao) {
+      const sc = this.q.ao.scale, aw = Math.max(1, Math.round(w * sc)), ah = Math.max(1, Math.round(h * sc));
+      this.aoSize = [aw, ah];
+      this.aoRaw = mk(aw, ah, 'rg16float', 'ao raw'); this.aoRawView = this.aoRaw.createView();
+      this.aoOut = mk(aw, ah, 'rg16float', 'ao', U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC); this.aoView = this.aoOut.createView();
+      this.aoHist = mk(aw, ah, 'rg16float', 'ao history', U.TEXTURE_BINDING | U.COPY_DST); this.aoHistView = this.aoHist.createView();
+    }
+    this.taaBG = this.gtaoBG = this.aoBlurBG = null;
+    this.frameBindGroups = null;
+  },
+  /** Scene color copy with mips (refraction of transparent surfaces, SSR), created on first need. */
+  ensureSceneColor() {
+    const w = this.w, h = this.h;
+    if (this.sceneColorTex && this.sceneColorTex.width === w && this.sceneColorTex.height === h) return;
+    this.sceneColorTex?.destroy();
+    const mips = Math.max(1, Math.min(6, Math.floor(Math.log2(Math.min(w, h))) - 3));
+    this.sceneColorTex = this.device.createTexture({ size: [w, h], format: HDR, mipLevelCount: mips, label: 'scene color',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    this.sceneColorMips = mips;
+    this.sceneColorView = this.sceneColorTex.createView();
+    this.sceneColorLevels = Array.from({ length: mips }, (_, i) => this.sceneColorTex.createView({ baseMipLevel: i, mipLevelCount: 1 }));
+    this.mipBGs = null;
+    this.frameBindGroups = null;
+  },
+  /** Copies the resolved color into the scene color texture and builds its mips (outside any render pass). */
+  copySceneColor(enc) {
+    this.ensureSceneColor();
+    if (!this.frameBindGroups) this.makeFrameBindGroups();
+    enc.copyTextureToTexture({ texture: this.resolved }, { texture: this.sceneColorTex, mipLevel: 0 }, [this.w, this.h]);
+    if (!this.mipBGs) this.mipBGs = this.sceneColorLevels.slice(0, -1).map((v) => this.device.createBindGroup({ layout: this.mipLayout, entries: [{ binding: 0, resource: v }, { binding: 1, resource: this.samplerClamp }] }));
+    for (let i = 1; i < this.sceneColorMips; i++) {
+      const pass = enc.beginRenderPass({ label: 'scene color mip', colorAttachments: [{ view: this.sceneColorLevels[i], loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], timestampWrites: this.tsw('sceneColor') });
+      pass.setPipeline(this.screenPipeline('mip', HDR, this.mipLayout)); pass.setBindGroup(0, this.mipBGs[i - 1]); pass.draw(3); pass.end();
+    }
+    this.sceneColorFrame = this.frameNo;
+  },
+  screenPipeline(name, format, layout) {
+    const key = 'screen|' + name + '|' + format;
+    if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const mod = this.modules[name];
+    const p = this.device.createRenderPipeline({ label: key, layout: this.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+      vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
+    this.pipelines.set(key, p); return p;
+  },
+
+  /** Prepass: opaque and alpha-tested surfaces (not transparent ones) into depth, the gbuffer and motion vectors. */
+  prepass(enc, f, stats) {
+    const s = this.screen;
+    if (!s.prepass) return;
+    const color = [{ view: this.gbufView, loadOp: 'clear', storeOp: 'store', clearValue: [0.5, 0.5, 0.5, 0] }, { view: this.linDepthView, loadOp: 'clear', storeOp: 'store', clearValue: [65000, 0, 0, 0] }];
+    if (s.velocity) color.push({ view: this.velView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] });
+    const pass = enc.beginRenderPass({ label: 'prepass', colorAttachments: color, timestampWrites: this.tsw('prepass'),
+      depthStencilAttachment: { view: s.sharedDepth ? this.depthView : this.preDepthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: s.sharedDepth ? 'store' : 'discard' } });
+    pass.setBindGroup(0, this.frameBindGroups.pre);
+    const list = this.visible.main.filter((it) => !it.material.transparent);
+    this.drawList(pass, list, (m, mesh) => this.prePipeline(m.kind, m.doubleSided, m.alpha, s.velocity, m, mesh.layout), stats, 'prepass', true);
+    pass.end();
+  },
+
+  /** GTAO on the gbuffer, then the bilateral blur with temporal accumulation into the AO texture the shading reads. */
+  aoPasses(enc, f) {
+    const s = this.screen;
+    if (!s.ao) return;
+    const Q = this.q.ao, [aw, ah] = this.aoSize, o = this.features.ao;
+    const u = new Float32Array(32);
+    u.set(f.view, 0); u.set([f.proj[0], f.proj[5], s.jitter[0], s.jitter[1]], 16); u.set([this.w, this.h, aw, ah], 20);
+    u.set([o.radius, Q.slices, Q.steps, (this.frameNo || 0) % 64], 24); u.set([0, 0, 0, 0], 28);
+    this.gpu.write(this.gtaoBuf, u);
+    if (!this.gtaoBG) this.gtaoBG = this.device.createBindGroup({ layout: this.gtaoLayout, entries: [{ binding: 0, resource: this.gbufView }, { binding: 1, resource: { buffer: this.gtaoBuf } }, { binding: 2, resource: this.linDepthView }] });
+    let pass = enc.beginRenderPass({ label: 'gtao', colorAttachments: [{ view: this.aoRawView, loadOp: 'clear', storeOp: 'store', clearValue: [1, 0, 0, 1] }], timestampWrites: this.tsw('ao') });
+    pass.setPipeline(this.screenPipeline('gtao', 'rg16float', this.gtaoLayout)); pass.setBindGroup(0, this.gtaoBG); pass.draw(3); pass.end();
+    const b = new Float32Array(44);
+    b.set(m4.invert(f.view), 0); b.set(s.prevViewProj, 16); b.set([f.proj[0], f.proj[5], s.jitter[0], s.jitter[1]], 32);
+    b.set([aw, ah, 1 / aw, 1 / ah], 36); b.set([0.85, s.reset ? 1 : 0, 0, 0], 40);
+    this.gpu.write(this.aoBlurBuf, b);
+    if (!this.aoBlurBG) this.aoBlurBG = this.device.createBindGroup({ layout: this.aoBlurLayout, entries: [{ binding: 0, resource: this.aoRawView }, { binding: 1, resource: this.aoHistView },
+      { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.aoBlurBuf } }] });
+    pass = enc.beginRenderPass({ label: 'ao denoise', colorAttachments: [{ view: this.aoView, loadOp: 'clear', storeOp: 'store', clearValue: [1, 0, 0, 1] }], timestampWrites: this.tsw('ao') });
+    pass.setPipeline(this.screenPipeline('aoBlur', 'rg16float', this.aoBlurLayout)); pass.setBindGroup(0, this.aoBlurBG); pass.draw(3); pass.end();
+    enc.copyTextureToTexture({ texture: this.aoOut }, { texture: this.aoHist }, [aw, ah]);
+  },
+
+  /** TAA resolve into taaOut (what bloom and tone mapping read), then kept as next frame's history. */
+  taaPass(enc, f) {
+    const s = this.screen;
+    if (!s.taa) return this.resolvedView;
+    const t = this.features.taa, u = new Float32Array(44);
+    u.set(m4.invert(s.viewProjNJ), 0); u.set(s.prevViewProj, 16); u.set([...f.camPos, 0], 32);
+    u.set([this.w, this.h, 1 / this.w, 1 / this.h], 36);
+    u.set([t.feedback ?? 0.9, s.reset ? 1 : 0, Math.min(t.feedback ?? 0.9, 0.82), t.sharpness ?? 0.15], 40);
+    this.gpu.write(this.taaBuf, u);
+    if (!this.taaBG || this.taaBGres !== this.resolvedView) {
+      this.taaBG = this.device.createBindGroup({ layout: this.taaLayout, entries: [{ binding: 0, resource: this.resolvedView }, { binding: 1, resource: this.taaHistView },
+        { binding: 2, resource: this.velView }, { binding: 3, resource: this.linDepthView }, { binding: 4, resource: this.samplerClamp }, { binding: 5, resource: { buffer: this.taaBuf } }] });
+      this.taaBGres = this.resolvedView;
+    }
+    const pass = enc.beginRenderPass({ label: 'taa', colorAttachments: [{ view: this.taaOutView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], timestampWrites: this.tsw('taa') });
+    pass.setPipeline(this.screenPipeline('taa', HDR, this.taaLayout)); pass.setBindGroup(0, this.taaBG); pass.draw(3); pass.end();
+    enc.copyTextureToTexture({ texture: this.taaOut }, { texture: this.taaHist }, [this.w, this.h]);
+    return this.taaOutView;
+  },
+  /** Frames to render for a converged picture (screenshots): temporal features accumulate over the jitter cycle. */
+  // (not with the velocity view: still frames have no motion to show)
+  settleFrames() { const s = this.screen || {}; return (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? 12 : 1; },
+
+  /** Debug views of screen buffers ('ao', 'velocity', 'atlas', 'gbuffer'), drawn instead of the tone-mapped image. */
+  screenDebug(enc, view) {
+    const dbg = this.debug, mode = { ao: 0, velocity: 1, atlas: 2, gbuffer: 3, scenecolor: 4 }[dbg];
+    if (mode === undefined) return false;
+    const dm = this.dummies();
+    const tex = mode === 0 ? this.aoView : mode === 1 ? this.velView : mode === 3 ? this.gbufView : mode === 4 ? this.sceneColorLevels?.[0] : null;
+    this.gpu.write(this.dbgBuf, new Float32Array([mode, 1, 0, 0]));
+    const bg = this.device.createBindGroup({ layout: this.dbgLayout, entries: [{ binding: 0, resource: tex || dm.gbuf }, { binding: 1, resource: this.atlasView || dm.atlas },
+      { binding: 2, resource: this.samplerPoint }, { binding: 3, resource: { buffer: this.dbgBuf } }] });
+    const pass = enc.beginRenderPass({ label: 'screen debug', colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+    pass.setPipeline(this.screenPipeline('screenDebug', this.gpu.format, this.dbgLayout)); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+    if (!tex && mode !== 2) warn(`debug view "${dbg}" shows nothing: turn on the feature that makes it (scene.rendering)`);
+    return true;
+  },
+};

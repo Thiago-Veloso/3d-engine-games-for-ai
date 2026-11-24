@@ -27,7 +27,7 @@ const HELP = `motor <command> [options]
        [--time 17.5] [--q low|medium|high|ultra] [--size 1280x720] [--env '{json}']
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
        [--paused]                          Deterministic picture: no game time passes (same scene, same pixels); for goldens
-       [--debug normals|uv|wire|overdraw|lod|cascades]  Debug view
+       [--debug normals|uv|wire|overdraw|lod|cascades|lights|atlas|ao|velocity|gbuffer|scenecolor]  Debug view
        [--frames 8 --step 0.125 --cols 4]  Filmstrip: frames over game time in one image (animation checks)
   --query 'k=v&k2=v2'                      Any page command: extra URL parameters for the game (read with location.search)
   diff <a.png> <b.png> [--out d.png]       Compare two images: score (mean difference, % of range), psnr, changed pixels,
@@ -37,7 +37,8 @@ const HELP = `motor <command> [options]
                                            imported model in the game folder: --asset media/hero.glb
        [--params '{json}'] [--out f.png]
   stats --game <g> [--cam ...] [--seconds 3] Performance numbers as JSON
-  profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom), top materials, load time, budget check
+  profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
+                                           and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
   play --game <g> --script f.json|f.js     Scripted playtest: hold/tap keys, look, click, wait, run JS, assert, until, shot
        [--out dir] [--q low] [--stop-on-error]
@@ -145,7 +146,10 @@ const commands = {
       const gpu = async () => timed ? page.evaluate('window.engine.engine.renderer.stats.gpuMs') : (await page.evaluate('window.engine.frameTimes(40)')).median;
       const measure = async (f) => { await page.evaluate(`window.engine.engine.renderer.skip = new Set(${JSON.stringify(f ? [f] : [])})`); await sleep(timed ? 1200 : 300); return gpu(); };
       const cost = {};
-      for (const f of ['shadows', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'particles', 'bloom', 'lod', 'occlusion', 'tiny']) {
+      // rendering features (docs/rendering.md) are measured only when this frame runs them; 'clusters' is a saving
+      const act = await page.evaluate('window.engine.rendering()');
+      const feats = [act.active.taa && 'taa', act.active.ao && 'ao', act.active.ssr && 'ssr', act.lights.shadowed && 'lightShadows', 'transparent', act.probes?.count && 'probes'].filter(Boolean);
+      for (const f of ['shadows', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'particles', 'bloom', ...feats, 'lod', 'occlusion', 'tiny', ...(act.lights.clustered ? ['clusters'] : [])]) {
         const a = await measure(null), b = await measure(f), c = await measure(null);
         cost[f] = Math.round(((a + c) / 2 - b) * 100) / 100;
       }
@@ -157,7 +161,7 @@ const commands = {
         const passes = Object.fromEntries(Object.entries(s.passes || {}).map(([k, v]) => [k, r2(v)])); // raw timestamps; overlap on tile GPUs
         const top = Object.values(s.byMaterial || {}).sort((a, b) => b.triangles - a.triangles).slice(0, 12);
         return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], fps: Math.round(e.fps), gpuMs: ${timed} ? r2(s.gpuMs) : null, cpuMs: r2(s.cpuMs),
-          passes, draws: s.draws, triangles: s.triangles, instances: s.instances, lights: e.renderer.lightCount, textures: e.textures.done, camera: window.engine.getCamera(), top };
+          passes, draws: s.draws, triangles: s.triangles, instances: s.instances, lights: e.renderer.lightCount, rendering: window.engine.rendering(), textures: e.textures.done, camera: window.engine.getCamera(), top };
       })()`);
       r.browser = browser(); r.timing = timed ? 'gpu' : 'frame'; r.frameMs = frame;
       if (!timed) r.note = 'no GPU timestamps in this browser: cost is in ms of frame time (vsync caps it near 16.7 ms)';
@@ -167,8 +171,8 @@ const commands = {
       if (r.cpuMs > budget.cpuMs) over.push(`CPU ${r.cpuMs} ms > ${budget.cpuMs}`);
       if (r.draws > budget.draws) over.push(`draws ${r.draws} > ${budget.draws}`);
       if (r.triangles > budget.triangles) over.push(`triangles ${(r.triangles / 1e6).toFixed(2)} M > 5 M`);
-      const costly = Object.entries(cost).filter(([k]) => !['lod', 'occlusion', 'tiny'].includes(k)).sort((a, b) => b[1] - a[1])[0];
-      const savings = { lod: -cost.lod, occlusion: -cost.occlusion, tiny: -cost.tiny }; delete cost.lod; delete cost.occlusion; delete cost.tiny;
+      const costly = Object.entries(cost).filter(([k]) => !['lod', 'occlusion', 'tiny', 'clusters'].includes(k)).sort((a, b) => b[1] - a[1])[0];
+      const savings = { lod: -cost.lod, occlusion: -cost.occlusion, tiny: -cost.tiny, ...(cost.clusters !== undefined ? { clusters: -cost.clusters } : {}) }; delete cost.lod; delete cost.occlusion; delete cost.tiny; delete cost.clusters;
       const { passes, ...rest } = r;
       const out = { ...rest, loadMs, cost, savedByEngine: savings, budget: over.length ? { ok: false, over } : { ok: true },
         hint: costly && costly[1] > 0 ? `biggest cost: ${costly[0]} (${costly[1]} ms of ${r.gpuMs}); see top for what fills it` : undefined, rawPassTimes: passes };

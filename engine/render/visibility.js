@@ -4,13 +4,16 @@
 // Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { v3, sphereInFrustum, frustumPlanes } from '../core/math.js';
 
+/** Whether a material casts shadows: castShadow unless false; transparent materials only with castShadow: true. */
+export const castsShadow = (m) => (m.transparent ? m.spec.castShadow === true : m.spec.castShadow !== false);
+
 export const visibility = {
   /** Fills renderer.visible = { main, reflection, shadows: [list per cascade] } for the frame `f` (passes.js setupFrame). */
   collectVisible(f) {
     const vis = { main: null, reflection: null, shadows: [] };
     for (let c = 0; c < f.shadowCount; c++) {
       if (!f.renderCascade[c]) continue;
-      vis.shadows[c] = this.cull({ name: 'shadow' + c, pass: 'shadows', planes: frustumPlanes(f.cascades.list[c].viewProj), camPos: f.camPos, filter: (m) => m.spec.castShadow !== false });
+      vis.shadows[c] = this.cull({ name: 'shadow' + c, pass: 'shadows', planes: frustumPlanes(f.cascades.list[c].viewProj), camPos: f.camPos, filter: castsShadow });
     }
     if (f.reflOn) vis.reflection = this.cull({ name: 'reflection', pass: 'reflection', planes: f.rPlanes, camPos: f.rPos, filter: (m) => m.spec.reflect !== false, distanceScale: 0.5 });
     vis.main = this.cull({ name: 'main', pass: 'main', planes: f.planes, camPos: f.camPos });
@@ -22,9 +25,9 @@ export const visibility = {
    * Visible list of one view: [{ group, material, mesh (the chosen level of detail), first, count }] in batch order.
    * view: { pass ('main' | 'reflection' | 'shadows'), planes, camPos, filter(material), distanceScale }.
    */
-  cull({ pass, planes, camPos, filter, distanceScale = 1 }) {
+  cull({ pass, planes, camPos, filter, distanceScale = 1, groups }) {
     const out = [];
-    const lists = this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups];
+    const lists = groups || (this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups]);
     // passes that only need coarse detail (shadows, reflections) switch to simpler meshes sooner
     const lodBias = pass === 'main' ? 1 : 2, q = this.q, skip = this.skip;
     const pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);

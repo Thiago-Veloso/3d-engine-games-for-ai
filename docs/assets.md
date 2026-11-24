@@ -19,7 +19,7 @@ export function build({ seed = 1, width = 4 } = {}, kit) {
 }
 ```
 
-An asset may also return `lights: [{ position, color, intensity, range, type, direction, angle, flicker }]` with positions relative to the asset; they are placed with it (a lantern, a fireplace). Make the bulb or flame part `emissive` so it glows.
+An asset may also return `lights: [{ position, color, intensity, range, type, direction, angle, flicker, shadow }]` with positions relative to the asset; they are placed with it (a lantern, a fireplace). Make the bulb or flame part `emissive` so it glows.
 
 Rules: origin at the base center, resting on y = 0, real size in meters, front facing +Z. One part per material. Params with defaults; randomness only from `seed`. Check it with `motor view` before reporting (tools.md).
 
@@ -90,6 +90,8 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   scale: 1,                      // meters per texture tile
   triplanar: false,              // project from 3 axes, no UVs needed (rocks, cliffs, organic shapes)
   alphaTest: 0,                  // 0.4..0.6 for leaves and cut-outs (uses texture alpha)
+  opacity: 1, transmission: 0,   // transparency: < 1 covers partly (film, hologram); transmission: glass, liquids (rendering.md)
+  ior: 1.5, thickness: 0.02,     // refraction index (water 1.33) and meters of material the light crosses
   doubleSided: false,
   translucency: 0,               // light through thin surfaces: leaves 0.5, grass 0.3
   wind: 0,                       // sway strength, scaled per vertex by mesh.wind()

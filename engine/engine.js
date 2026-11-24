@@ -19,7 +19,7 @@ import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
-import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA } from './core/validate.js';
+import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA } from './core/validate.js';
 
 export class Engine {
   static async start({ canvas, game, quality = 'medium', params = new URLSearchParams(location.search), hud = true } = {}) {
@@ -98,7 +98,12 @@ export class Engine {
     if (p.get('time')) this.env.time = Number(p.get('time'));
     if (p.get('timing') === '1') this.renderer.timing = true; // GPU timestamps every frame (off by default: costly in Safari)
     if (p.get('alphaPrepass') === '0') this.renderer.alphaPrepass = false; // alpha-tested in one pass (A/B comparisons)
-    if (p.get('debug')) this.renderer.setDebugView(p.get('debug')); // normals | uv | wire | overdraw | lod | cascades
+    // rendering features for A/B comparisons: aa=msaa|taa|none, ao=0|1, ssr=0|1 (override the game's scene.rendering)
+    const fx = {};
+    if (p.get('aa')) fx.antialias = p.get('aa');
+    for (const k of ['ao', 'ssr']) if (p.get(k)) fx[k] = p.get(k) !== '0';
+    if (Object.keys(fx).length) this.renderer.setFeatures(fx);
+    if (p.get('debug')) this.renderer.setDebugView(p.get('debug')); // normals | uv | wire | overdraw | lod | cascades | lights | atlas | ao | velocity | gbuffer
     if (p.get('fly') === '1') this.player.mode = 'fly';
     if (p.get('physics') === 'debug') this.physicsDebug.set(true);
     const cam = p.get('cam');
@@ -171,6 +176,18 @@ export class SceneAPI {
 
   /** Sky, sun, fog, wind, clouds, exposure and color grading. Merged into the current environment. */
   environment(env) { checkKeys(env, ENV_SCHEMA, 'environment'); Object.assign(this.engine.env, env); return this.engine.env; }
+  /**
+   * The game's rendering choices (docs/rendering.md): antialias 'msaa' (default) | 'taa' | 'none'; taa { feedback,
+   * sharpness }; ao false | true | { intensity, radius (m) }; ssr false | true | { intensity, maxDistance, thickness }.
+   * The quality preset decides how each runs (or whether: low has no AO or SSR). Call it in setup (pipelines compile then).
+   */
+  rendering(opts) { checkKeys(opts, RENDER_SCHEMA, 'rendering'); return this.engine.renderer.setFeatures(opts); }
+  /**
+   * A baked reflection probe (docs/rendering.md): { position (where the cube map is taken), size [w, h, d] around
+   * `center` (default the position) or min / max (the box surfaces inside it use, parallax-corrected: make it the room),
+   * blend (m of fade outside the box, default 0.5), intensity }. Baked when textures are ready; returns { bake() } to bake again.
+   */
+  reflectionProbe(opts) { checkKeys(opts, PROBE_SCHEMA, 'reflectionProbe'); return this.engine.renderer.addProbe(opts); }
   /** Loads a game asset: games/<game>/assets/<name>.js. */
   asset(name, params) { return this.engine.assets.load(name, params); }
   /** Builds an asset from an inline function (params, kit) => parts. */

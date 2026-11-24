@@ -132,16 +132,28 @@ export const batching = {
         const sb = sk && sk.base >= 0 ? { center: m4.point(mm, sk.bounds.center), radius: sk.bounds.radius * sc } : null;
         for (const part of m.asset.parts) {
           const skin = !!(sb && part.skinned);
-          items.push({ mm, part, skin, base: skin ? sk.base : 0, center: skin ? sb.center : m4.point(mm, part.mesh.bounds.center), radius: skin ? sb.radius : part.mesh.bounds.radius * sc });
+          items.push({ t, mm, part, skin, base: skin ? sk.base : 0, center: skin ? sb.center : m4.point(mm, part.mesh.bounds.center), radius: skin ? sb.radius : part.mesh.bounds.radius * sc });
         }
       }
       items.sort((a, b) => a.part.mesh.id - b.part.mesh.id || a.part.material.id - b.part.material.id);
+      // motion vectors (TAA): last frame's matrix of each dynamic copy, in the same slot order (prevInstanceBuffer)
+      const vel = this.screen?.velocity, prev = vel ? new Float32Array(dynCount * 16) : null, seen = vel ? new Map() : null;
       items.forEach((it, i) => {
         data.set(it.mm, i * 16);
         if (it.skin) data[i * 16 + 3] = it.base;
+        if (vel) { const pm = this.prevMats?.get(it.t) || it.mm; prev.set(pm, i * 16); if (it.skin) prev[i * 16 + 3] = it.base; seen.set(it.t, it.mm); }
         this.dynamicGroups.push({ mesh: it.part.mesh, material: it.part.material, first: this.staticCount + i, count: 1, center: it.center, radius: it.radius, skin: it.skin });
       });
       this.gpu.write(this.instanceBuffer, data, this.staticCount * 64);
+      if (vel) {
+        if (!this.prevInstanceBuffer || this.prevInstanceBuffer.size < prev.byteLength) {
+          this.prevInstanceBuffer?.destroy();
+          this.prevInstanceBuffer = this.device.createBuffer({ size: Math.max(256, Math.ceil(prev.byteLength * 1.5 / 64) * 64), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'previous instances' });
+          this.frameBindGroups = null;
+        }
+        this.gpu.write(this.prevInstanceBuffer, prev);
+        this.prevMats = seen;
+      }
     }
   },
 };

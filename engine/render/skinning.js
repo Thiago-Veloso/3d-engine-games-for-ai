@@ -5,6 +5,25 @@
 export const JOINT_FLOATS = 12; // affine rows per palette entry
 
 export const skinning = {
+  /**
+   * Last frame's palette for motion vectors (TAA): the ranges that changed this frame or the last one get the values the
+   * current buffer held, so a range that stops changing catches up one frame later. `uploaded` mirrors the GPU buffer.
+   */
+  uploadPrevPalette(d) {
+    const n = this.paletteData.length;
+    if (!this.prevPaletteBuffer || !this.paletteUploaded || this.paletteUploaded.length !== n) {
+      this.prevPaletteBuffer?.destroy();
+      this.prevPaletteBuffer = this.device.createBuffer({ size: n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'previous joint palette' });
+      this.paletteUploaded = this.paletteData.slice();
+      this.gpu.write(this.prevPaletteBuffer, this.paletteUploaded);
+      this.frameBindGroups = null; this.lastPaletteDirty = null;
+      return;
+    }
+    const l = this.lastPaletteDirty, a = Math.min(d ? d[0] : Infinity, l ? l[0] : Infinity), b = Math.max(d ? d[1] : -Infinity, l ? l[1] : -Infinity);
+    if (a < b) this.gpu.write(this.prevPaletteBuffer, this.paletteUploaded.subarray(a * JOINT_FLOATS, b * JOINT_FLOATS), a * JOINT_FLOATS * 4);
+    if (d) this.paletteUploaded.set(this.paletteData.subarray(d[0] * JOINT_FLOATS, d[1] * JOINT_FLOATS), d[0] * JOINT_FLOATS);
+    this.lastPaletteDirty = d ? [...d] : null;
+  },
   initPalette() {
     this.paletteCapacity = 256;
     this.paletteData = new Float32Array(this.paletteCapacity * JOINT_FLOATS);
@@ -47,7 +66,9 @@ export const skinning = {
     if (!d) this.paletteDirty = [base, base + n]; else { d[0] = Math.min(d[0], base); d[1] = Math.max(d[1], base + n); }
   },
   uploadPalette() {
-    const d = this.paletteDirty; if (!d) return;
+    const d = this.paletteDirty;
+    if (this.screen?.velocity) this.uploadPrevPalette(d);
+    if (!d) return;
     this.gpu.write(this.paletteBuffer, this.paletteData.subarray(d[0] * JOINT_FLOATS, d[1] * JOINT_FLOATS), d[0] * JOINT_FLOATS * 4);
     this.paletteDirty = null;
   },

@@ -109,11 +109,11 @@ Engine debug keys (F fly, H stats, M mute, [ ] time, 1-4 quality) are for develo
 
 ```js
 scene.light({ position: [x, y, z], color: '#ffc27a', intensity: 4, range: 7, flicker: 0.15 });        // point (lamp, fire)
-scene.light({ type: 'spot', position, direction: [0, -1, 0], angle: 50, softness: 0.3, intensity: 8, range: 6 });
+scene.light({ type: 'spot', position, direction: [0, -1, 0], angle: 50, softness: 0.3, intensity: 8, range: 6, shadow: true });
 scene.ambientVolume({ center: [x, y, z], size: [w, h, d], ambient: 0.12 });   // inside a house or cave: less sky light
 ```
 
-`intensity` is the light at 1 m (the sun is about 6). Up to 64 lights are active at once (nearest to the camera win); they do not cast shadows yet, so keep `range` tight to stop light leaking through walls. Assets can bring their own lights (see assets.md). Turn a light off with `scene.world.get(id, 'light').enabled = false`. Every interior needs an ambient volume, or it is lit like the outdoors. At night (sun below the horizon) the outdoors is dark until the night sky lands (roadmap).
+`intensity` is the light at 1 m (the sun is about 6). Hundreds of lights can be active (clustered: each pixel adds only the lights that reach it; the nearest win over the quality's limit). `shadow: true` gives a light shadows from the shared atlas (spot: one tile, point: six; the most important lights in view get them, within the quality's budget; `shadowBias` adjusts acne or peter-panning); unshadowed lights pass through walls, so keep their `range` tight. Details, budgets and costs: rendering.md. Assets can bring their own lights (see assets.md). Turn a light off with `scene.world.get(id, 'light').enabled = false`. Every interior needs an ambient volume, or it is lit like the outdoors. At night (sun below the horizon) the outdoors is dark until the night sky lands (roadmap).
 
 ## Terrain
 

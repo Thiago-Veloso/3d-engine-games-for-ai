@@ -3,8 +3,9 @@
 import { meshWGSL, terrainWGSL, shadowWGSL } from './shaders/mesh.js';
 import { effectWGSL } from './shaders/effects.js';
 import { particlesWGSL } from './shaders/particles.js';
-import { HDR, DEPTH, VERTEX_LAYOUT } from './resources.js';
+import { HDR, DEPTH, VERTEX_LAYOUT, GBUF, LINDEPTH, VELOCITY } from './resources.js';
 import { vertexLayout } from './layouts.js';
+import { castsShadow } from './visibility.js';
 
 /** A pipeline layout key: the mesh's optional attributes ('tangent,joints,weights'), plus '+skin' when drawn skinned. */
 export function splitLayout(layout = '') {
@@ -19,35 +20,55 @@ export const pipelines = {
   // `layout` (the mesh's optional vertex attributes, 'tangent,uv2') changes the vertex input; shadows ignore it except
   // '+skin' (drawn with the joint palette: positions, normals and tangents skinned in the vertex shader).
   // `debug` compiles a debug view variant (renderer.debug; shaders/mesh.js).
-  shaderModule(kind, mat, { clip = false, alpha = false, layout = '', debug = '' } = {}) {
+  // `pre` builds the prepass variant (gbuffer, and motion vectors with `vel`).
+  shaderModule(kind, mat, { clip = false, alpha = false, layout = '', debug = '', pre = false, vel = false } = {}) {
     const L = splitLayout(layout);
     if (kind === 'shadow' && !mat?.shaderKey && !L.skin) return this.modules.shadow;
     if (kind === 'shadow') layout = L.skin ? 'joints,weights+skin' : '';
-    const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (mat?.shaderKey || '');
+    const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (pre ? (vel ? 'preV' : 'pre') : '') + '|' + (mat?.shaderKey || '');
     if (!this.pipelines.has(key)) {
-      const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha, attrs, skin, debug };
+      const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel };
       const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h, { skin }) : meshWGSL(h, opts);
-      const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (clip ? ' clip' : '') + (alpha ? ' alpha' : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '');
+      const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (pre ? (vel ? ' prepass+motion' : ' prepass') : '') + (clip ? ' clip' : '') + (alpha ? ' alpha ' + alpha : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '');
       this.pipelines.set(key, this.compile(code, label));
     }
     return this.pipelines.get(key);
   },
   // alpha: false (opaque), true (alpha test in one pass, alpha-to-coverage with MSAA), 'depth' (the alpha prepass: coverage
-  // into depth only) or 'equal' (the alpha color pass: shades with depth-equal, no discard, no alpha-to-coverage).
+  // into depth only), 'equal' (shades with depth-equal after a prepass: no discard, no alpha-to-coverage), 'blend' and
+  // 'blendBack' (transparent, premultiplied over, no depth write; blendBack draws only back faces, before the front ones).
   meshPipeline(kind, doubleSided, alpha, samples, mirrored, mat, layout = '', debug = '') {
     const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}|${layout}|${debug}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const pre = alpha === 'depth' || alpha === 'equal';
-    const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha: pre ? 'prepass' : alpha, layout, debug });
+    const pre = alpha === 'depth' || alpha === 'equal', blend = alpha === 'blend' || alpha === 'blendBack';
+    const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha: pre ? 'prepass' : blend ? 'blend' : alpha, layout, debug });
+    const pm = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
     // debug views: overdraw adds every rasterized fragment (no depth test), wire draws edge lines over the shaded scene
     const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, over = debug === 'overdraw', wire = debug === 'wire';
     const p = this.device.createRenderPipeline({
       label: key, layout: this.mainPL,
       vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
-      fragment: { module: mod, entryPoint: alpha === 'depth' ? 'fsDepth' : 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : undefined, writeMask: alpha === 'depth' ? 0 : GPUColorWrite.ALL }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
-      primitive: wire ? { topology: 'line-list' } : { topology: 'triangle-list', cullMode: doubleSided || over ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire && alpha !== 'equal', depthCompare: over ? 'always' : wire ? 'greater-equal' : alpha === 'equal' ? 'equal' : 'greater' },
+      fragment: { module: mod, entryPoint: alpha === 'depth' ? 'fsDepth' : 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : blend ? { color: pm, alpha: pm } : undefined, writeMask: alpha === 'depth' ? 0 : GPUColorWrite.ALL }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
+      primitive: wire ? { topology: 'line-list' } : { topology: 'triangle-list', cullMode: alpha === 'blendBack' ? 'front' : blend ? 'back' : doubleSided || over ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
+      depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire && alpha !== 'equal' && !blend, depthCompare: over ? 'always' : wire ? 'greater-equal' : alpha === 'equal' ? 'equal' : 'greater' },
       multisample: { count: samples, alphaToCoverageEnabled: alpha === true && samples > 1 && !over && !wire },
+    });
+    this.pipelines.set(key, p); return p;
+  },
+  /**
+   * Prepass pipeline (single sample): depth, the gbuffer (world normal, linear depth) and, with `vel`, motion vectors.
+   * alphaTest: the cutout is tested here (with discard) so the main pass can shade with depth-equal.
+   */
+  prePipeline(kind, doubleSided, alphaTest, vel, mat, layout = '') {
+    const key = `pre|${kind}|${doubleSided}|${alphaTest}|${vel}|${layout}|${mat?.shaderKey || ''}`;
+    if (this.pipelines.has(key)) return this.pipelines.get(key);
+    const mod = this.shaderModule(kind, mat, { alpha: alphaTest, layout, pre: true, vel });
+    const p = this.device.createRenderPipeline({
+      label: key, layout: this.mainPL,
+      vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
+      fragment: { module: mod, entryPoint: 'fsPre', targets: vel ? [{ format: GBUF }, { format: LINDEPTH }, { format: VELOCITY }] : [{ format: GBUF }, { format: LINDEPTH }] },
+      primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back', frontFace: 'ccw' },
+      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
     });
     this.pipelines.set(key, p); return p;
   },
@@ -130,12 +151,19 @@ export const pipelines = {
    * Shader compilation is the usual cause of hitches, especially in Safari.
    */
   prewarm(materials) {
-    const S = this.q.msaa;
+    const S = this.mainSamples(), F = this.features, Q = this.q;
+    const prepass = (F.antialias === 'taa') || (F.ao && Q.ao) || (F.ssr && Q.ssr), shared = prepass && S === 1, vel = F.antialias === 'taa';
     for (const m of materials) for (const layout of m.layouts?.size ? m.layouts : ['']) {
-      if (m.alpha && this.alphaPrepass) { this.meshPipeline(m.kind, m.doubleSided, 'depth', S, false, m, layout); this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, layout); }
-      else this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, layout);
-      if (this.q.reflection > 0) this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, layout);
-      if (m.spec.castShadow !== false) this.shadowPipeline(m.alpha, m, layout);
+      if (m.transparent) {
+        for (const mode of m.doubleSided ? ['blendBack', 'blend'] : ['blend']) { this.meshPipeline(m.kind, m.doubleSided, mode, S, false, m, layout); if (Q.reflection > 0) this.meshPipeline(m.kind, m.doubleSided, mode, 1, true, m, layout); }
+      } else {
+        if (prepass) this.prePipeline(m.kind, m.doubleSided, m.alpha, vel, m, layout);
+        if (shared) this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, layout);
+        else if (m.alpha && this.alphaPrepass) { this.meshPipeline(m.kind, m.doubleSided, 'depth', S, false, m, layout); this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, layout); }
+        else this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, layout);
+        if (Q.reflection > 0) this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, layout);
+      }
+      if (castsShadow(m)) this.shadowPipeline(m.alpha, m, layout);
     }
     this.skyPipeline(S); if (this.q.reflection > 0) this.skyPipeline(1);
     this.waterPipeline(S); this.particlePipeline(S);

@@ -9,6 +9,7 @@ Read only the page you need:
 | [scene.md](scene.md) | arrange a game: `game.js`, environment, terrain, water, placing assets, player |
 | [assets.md](assets.md) | build an asset: meshes, materials, procedural textures |
 | [import.md](import.md) | bring files in: glTF/GLB models, image textures (PNG, JPEG, WebP), KTX2 compressed textures, sound files |
+| [rendering.md](rendering.md) | anti-aliasing (TAA or MSAA), ambient occlusion, many lights with shadows, glass and liquids, reflections (probes, SSR), normal map tangents: what each costs and its quality levels |
 | [physics.md](physics.md) | make things collide, fall, roll, swing or be pushed; move characters on floors and stairs; ask the world (rays, sweeps, overlaps, triggers) |
 | [animation.md](animation.md) | move things over time: tweens and keyframes on any property (`scene.animate`); skeletal animation of characters and creatures (clips, blending, layers, root motion, IK) |
 | [gameplay.md](gameplay.md) | write the game's own code: systems, input, UI, saving, and how to reuse code inside a game |

@@ -57,6 +57,7 @@ export const MATERIAL_FIELDS = [
     m.images?.emissive ? 1 : 0,
     s.normalMap && (s.normalMap.image || typeof s.normalMap === 'string') && s.normalMap.y !== 'down' ? -1 : 1, // engine convention: green along +v
     /^(bc5|eac-rg)/.test(m.images?.normal?.motor?.format || '') ? 1 : 0, 0] },
+  { name: 'glass', vec4s: 1, doc: 'transparency: x opacity, y transmission, z index of refraction, w thickness (m)', pack: (s) => [s.opacity ?? 1, s.transmission || 0, s.ior ?? 1.5, s.thickness ?? 0.02] },
   { name: 'user', vec4s: 4, doc: '16 floats for custom material shaders (material.params): mat.user[0..3]', pack: (s) => [...(s.params || []), ...new Array(16).fill(0)].slice(0, 16) },
 ];
 export const MATERIAL_BYTES = MATERIAL_FIELDS.reduce((n, f) => n + f.vec4s * 16, 0);
