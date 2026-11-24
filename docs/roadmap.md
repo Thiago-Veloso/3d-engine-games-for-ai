@@ -20,6 +20,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Rendering | Meshlets with GPU culling ("Nanite lite") | 🟡 (opt-in per material: frustum, normal-cone and per-copy LOD on the GPU, one indirect draw per batch ✅; occlusion culling, shadow passes, continuous cluster LOD ⬜) | dense meshes in numbers |
 | World | Terrain, scatter, water (vegetation built by each game) | ✅ | outdoor games |
 | World | Removing / changing instances at runtime | ✅ | survival, sandbox, RPG |
+| World | Streaming of cells (levels, hysteresis, worker builds, per-frame budgets), regions, terrain tiles, floating origin | ✅ (streaming.md; batched far impostors, region compaction ⬜) | open worlds, flight, driving, large maps |
 | World | Level loading and switching, multiple scenes | ⬜ | most games |
 | Player | Built-in first person walk and fly (also the dev navigation) | ✅ | FPS, exploration |
 | Player | Walking on objects (decks, stairs, floors, slopes; a capsule character controller) | ✅ | all walkable games |
@@ -35,7 +36,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Audio | Music system, reverb zones, occlusion by walls | ⬜ | all |
 | Assets | Import: glTF/GLB models, image textures, KTX2 compressed textures (BC, ASTC, ETC2) | ✅ (import.md; Basis/Draco/meshopt need decoders, not shipped) | any game with outside assets |
 | Assets | Modeling in code: signed distance shapes with smooth booleans meshed with sharp features, mesh booleans, automatic uvs, inspection, see-each-step views | ✅ (modeling.md; sculpting brushes, texture baking to the atlas ⬜) | every game: all its objects are modeled by agents |
-| Input | Action mapping, gamepad, touch | 🟡 (keyboard and mouse) | all |
+| Input | Action mapping in contexts, keyboard, mouse (pointer lock, raw), gamepad (dead zones, rumble), touch gestures, rebinding with save and load, device prompts, headless injection | ✅ (input.md) | all |
 | Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ✅ | gameplay, qa |
 | Assets | Textures and materials: GPU texture recipes (WGSL, milliseconds per set, JS recipes as fallback with the same bytes), layered materials (masks by vertex color, texture, facing, altitude, noise, WGSL; height blending; up to 8 layers), texture inspection (channel, mip, texel, tiling, layers views; `motor texture`) | ✅ (assets.md; image textures as layers, baked maps from high-poly, skin/cloth/hair shading models ⬜) | every game: every surface |
 | Tools | Persistent texture cache (JS recipes), progressive textures | ✅ |

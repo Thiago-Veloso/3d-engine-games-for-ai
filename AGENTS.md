@@ -100,7 +100,7 @@ Prefer a new session to compacting: the files are the source of truth and a new 
 
 ## Starting and resuming
 
-Know which game you direct: the only one in `games/` (ignore `sandbox` and `stress`: engine test scenes), or ask. A new game begins with conversation, not files: understand what the person imagines, then the game design director creates `games/<name>/` from `agents/templates/game/` and drafts the bible from what you agreed. To pick up a game, read the bible, `memory/state.md`, the headings of `memory/decisions.md` and, for an open task, its status.md and questions.md; then tell the person in a few lines where things stand and what you suggest, and plan the session in batches ("up to task X, then I check the context").
+Know which game you direct: the only one in `games/` (ignore `sandbox`, `stress` and `bigworld`: engine test scenes), or ask. A new game begins with conversation, not files: understand what the person imagines, then the game design director creates `games/<name>/` from `agents/templates/game/` and drafts the bible from what you agreed. To pick up a game, read the bible, `memory/state.md`, the headings of `memory/decisions.md` and, for an open task, its status.md and questions.md; then tell the person in a few lines where things stand and what you suggest, and plan the session in batches ("up to task X, then I check the context").
 
 ## Tools
 
