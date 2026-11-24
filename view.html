@@ -339,7 +339,7 @@ async function textureStudio(scene, kit) {
 const e = await Engine.start({ canvas: document.getElementById('view'), game: null, quality: p.get('q') || 'high', params: p });
 e.camera.fov = (Number(p.get('fov')) || VIEW_FOV) * DEG;
 e.assets.game = game;
-e.assets.keepData = p.get('inspect') === '1';
+e.assets.keepData = p.get('inspect') === '1' || p.get('keepData') === '1';
 if (p.get('compress')) e.renderer.setFeatures({ textures: { compress: p.get('compress') === '1' } });
 if (p.get('contact') !== '0') e.renderer.setFeatures({ contactShadows: true });
 if (p.get('hud') !== '0') liveHud(e);

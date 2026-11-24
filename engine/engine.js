@@ -71,6 +71,7 @@ export class Engine {
     this.heightAt = null;
     this.env = { time: 15, clouds: 0.45, fog: { density: 0.0025, heightFalloff: 0.05, height: 0 } };
     this.assets = new AssetLibrary(this.renderer, game);
+    this.assets.keepData = params.get('keepData') === '1';
     this.scene = new SceneAPI(this);
     this.frames = 0;
     if (game) await this.loadGame(game);

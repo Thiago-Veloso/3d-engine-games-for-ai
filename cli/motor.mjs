@@ -62,6 +62,12 @@ const HELP = `motor <command> [options]
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
+  audit --game <g> | --asset <path>       Offenders as JSON, each with name, entity, part, coordinates and numbers: floating or
+       [--height 1.8] [--checks a,b]       sunk objects, interpenetration (between objects; between parts of one asset),
+       [--sheet f.png] [--views 8]         colliders that miss the visible shape or none at all, sizes wrong for the body height
+       [--spacing 1] [--max 200]           (doors, seats, tables, steps by name; --rules @rules.json), low headroom over walkable
+       [--rules @r.json] [--out f.json]    floors, implausible albedo/roughness/metallic, different things sharing a material or
+                                           texture, broken geometry. --sheet renders the first offenders with a marker
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
@@ -235,6 +241,47 @@ const commands = {
         hint: costly && costly[1] > 0 ? `biggest cost: ${costly[0]} (${costly[1]} ms of ${r.gpuMs}); see top for what fills it` : undefined, rawPassTimes: passes };
       if (args.out) fs.writeFileSync(outPath(args.out, 'profile.json'), JSON.stringify(out, null, 2));
       console.log(JSON.stringify(out, null, 2));
+    });
+  },
+  audit: async () => {
+    const asset = typeof args.asset === 'string' ? args.asset : null, file = asset ? assetFile(asset) : null;
+    const game = asset ? (args.game && args.game !== true ? args.game : 'sandbox') : need('game');
+    const opts = { height: num(args.height) ?? undefined, checks: typeof args.checks === 'string' ? args.checks.split(',') : undefined, spacing: num(args.spacing) ?? undefined, max: num(args.max) ?? undefined, rules: jsonArg(args.rules) ?? undefined, tolerance: jsonArg(args.tolerance) ?? undefined };
+    let url;
+    if (asset) {
+      const q = new URLSearchParams({ game, asset: file ? '/' + path.relative(ROOT, file).split(path.sep).join('/') : asset, params: args.params || '{}', q: args.q || 'medium', keepData: '1', hud: '0' });
+      url = '/view.html?' + q;
+    } else url = gameUrl(game, { paused: true }) + '&keepData=1';
+    await withPage(url, sizeOf(), async (page) => {
+      await readyPage(page);
+      await page.evaluate('window.viewer?.loaded');
+      await page.evaluate('window.engine.idle(2)', { timeout: 600000 });
+      const r = await page.evaluate(`window.engine.audit(${JSON.stringify(opts)})`, { timeout: 900000 });
+      const res = { ...(asset ? { asset } : { game }), ...r };
+      if (args.sheet) {
+        const out = outPath(args.sheet === true ? null : args.sheet, `${asset ? path.basename(asset, '.js') : game}-audit.png`);
+        const n = Math.min(Number(args.views || 8), r.offenders.length), picks = [], seen = [];
+        for (const o of r.offenders) { if (picks.length >= n) break; if (seen.some((p) => Math.hypot(p[0] - o.at[0], p[1] - o.at[1], p[2] - o.at[2]) < 0.3)) continue; seen.push(o.at); picks.push(o); }
+        if (picks.length) {
+          const png = await page.evaluate(`(async () => {
+            const E = window.engine, picks = ${JSON.stringify(picks)}, dist = ${Number(args.dist || 2.5)};
+            let k = 0;
+            const views = picks.map((o, i) => { const b = o.bounds, c = b ? b.min.map((v, k) => (v + b.max[k]) / 2) : o.at, size = b ? Math.hypot(...b.max.map((v, k) => v - b.min[k])) : 1;
+              const a = ['floating', 'size', 'collider'].includes(o.check) && size < 12 ? c : o.at, d = Math.max(1.2, Math.min(dist * 4, ['floating', 'size', 'collider'].includes(o.check) ? size * 1.4 + (o.gap || 0) : dist)), yaw = 0.6 + i * 0.35;
+              return { position: [a[0] + Math.sin(yaw) * d * 0.85, a[1] + d * 0.45, a[2] + Math.cos(yaw) * d * 0.85], target: a, label: '#' + (i + 1) + ' ' + o.check + ': ' + String(o.message).slice(0, 96) }; });
+            return E.contactSheet(views, { cols: 2, width: 720, height: 440, title: ${JSON.stringify((asset || game) + ' audit')}, annotate: (g, x, y, w, h) => {
+              const o = picks[k++], s = E.project(o.at, { width: w, height: h }); if (!s) return;
+              g.strokeStyle = '#ff3355'; g.lineWidth = 3; g.beginPath(); g.arc(x + s[0], y + s[1], 18, 0, Math.PI * 2); g.stroke();
+              g.beginPath(); g.moveTo(x + s[0] - 26, y + s[1]); g.lineTo(x + s[0] - 10, y + s[1]); g.moveTo(x + s[0] + 10, y + s[1]); g.lineTo(x + s[0] + 26, y + s[1]); g.stroke();
+              g.font = '13px system-ui'; const t = (o.name || o.material || o.texture || '') + (o.part ? ' / ' + o.part : '') + (o.into ? ' -> ' + (o.into.name || o.into) : '');
+              g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(x + s[0] + 22, y + s[1] - 9, g.measureText(t).width + 10, 19); g.fillStyle = '#fff'; g.fillText(t, x + s[0] + 27, y + s[1] + 5); } });
+          })()`, { timeout: 600000 });
+          fs.writeFileSync(out, Buffer.from(png.split(',')[1], 'base64'));
+          res.sheet = path.relative(process.cwd(), out);
+        }
+      }
+      if (args.out) fs.writeFileSync(outPath(args.out, 'audit.json'), JSON.stringify(res, null, 2));
+      console.log(pretty(res));
     });
   },
   eval: async () => {

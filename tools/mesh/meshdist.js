@@ -8,9 +8,9 @@ export class MeshDistance {
       const k = `${Math.round(src[i * S] / q)},${Math.round(src[i * S + 1] / q)},${Math.round(src[i * S + 2] / q)}`;
       let v = map.get(k); if (v === undefined) { v = P.length / 3; map.set(k, v); P.push(src[i * S], src[i * S + 1], src[i * S + 2]); } remap[i] = v;
     }
-    const T = [];
-    for (let t = 0; t < idx.length; t += 3) { const a = remap[idx[t]], b = remap[idx[t + 1]], c = remap[idx[t + 2]]; if (a !== b && b !== c && a !== c) T.push(a, b, c); }
-    this.P = Float64Array.from(P); this.T = Int32Array.from(T);
+    const T = [], from = [];
+    for (let t = 0; t < idx.length; t += 3) { const a = remap[idx[t]], b = remap[idx[t + 1]], c = remap[idx[t + 2]]; if (a !== b && b !== c && a !== c) { T.push(a, b, c); from.push(t / 3); } }
+    this.P = Float64Array.from(P); this.T = Int32Array.from(T); this.source = Int32Array.from(from);
     const nt = T.length / 3, P2 = this.P;
     this.FN = new Float64Array(nt * 3); this.VN = new Float64Array(P2.length); this.EN = new Map();
     for (let t = 0; t < nt; t++) {
@@ -63,6 +63,7 @@ export class MeshDistance {
     if (best.feat === 0) { nx = this.FN[best.t * 3]; ny = this.FN[best.t * 3 + 1]; nz = this.FN[best.t * 3 + 2]; }
     else if (best.feat === 1) { const a = best.a, b = best.b, e = this.EN.get(a < b ? a * 4294967296 + b : b * 4294967296 + a) || [0, 1, 0]; nx = e[0]; ny = e[1]; nz = e[2]; }
     else { nx = this.VN[best.a * 3]; ny = this.VN[best.a * 3 + 1]; nz = this.VN[best.a * 3 + 2]; }
+    const ln = this.lastNormal || (this.lastNormal = new Float64Array(3)); ln[0] = nx; ln[1] = ny; ln[2] = nz;
     const d = Math.sqrt(best.d2), s = (x - best.px) * nx + (y - best.py) * ny + (z - best.pz) * nz;
     return s < 0 ? -d : d;
   }
@@ -99,6 +100,36 @@ export class MeshDistance {
   }
   bounds() {
     const N = this.nodes; return N.length ? { min: [N[0], N[1], N[2]], max: [N[3], N[4], N[5]] } : null;
+  }
+  ray(ox, oy, oz, dx, dy, dz, maxT = Infinity) {
+    const N = this.nodes, T = this.T, P = this.P, stack = this.rayStack || (this.rayStack = new Int32Array(512));
+    if (!N.length) return null;
+    const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
+    let best = maxT, hit = -1, sp = 0; stack[sp++] = 0;
+    while (sp) {
+      const o = stack[--sp] * 8;
+      let t0 = (N[o] - ox) * ix, t1 = (N[o + 3] - ox) * ix, lo = Math.min(t0, t1), hi = Math.max(t0, t1);
+      t0 = (N[o + 1] - oy) * iy; t1 = (N[o + 4] - oy) * iy; lo = Math.max(lo, Math.min(t0, t1)); hi = Math.min(hi, Math.max(t0, t1));
+      t0 = (N[o + 2] - oz) * iz; t1 = (N[o + 5] - oz) * iz; lo = Math.max(lo, Math.min(t0, t1)); hi = Math.min(hi, Math.max(t0, t1));
+      if (!(hi >= Math.max(lo, 0) && lo <= best)) continue;
+      if (N[o + 7] < 0) {
+        for (let i = N[o + 6], e = i - N[o + 7]; i < e; i++) {
+          const t = this.order[i], a = T[t * 3] * 3, b = T[t * 3 + 1] * 3, c = T[t * 3 + 2] * 3;
+          const e1x = P[b] - P[a], e1y = P[b + 1] - P[a + 1], e1z = P[b + 2] - P[a + 2], e2x = P[c] - P[a], e2y = P[c + 1] - P[a + 1], e2z = P[c + 2] - P[a + 2];
+          const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz;
+          if (Math.abs(det) < 1e-14) continue;
+          const inv = 1 / det, sx = ox - P[a], sy = oy - P[a + 1], sz = oz - P[a + 2], u = (sx * px + sy * py + sz * pz) * inv;
+          if (u < 0 || u > 1) continue;
+          const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = (dx * qx + dy * qy + dz * qz) * inv;
+          if (v < 0 || u + v > 1) continue;
+          const tt = (e2x * qx + e2y * qy + e2z * qz) * inv;
+          if (tt >= 0 && tt < best) { best = tt; hit = t; }
+        }
+        continue;
+      }
+      stack[sp++] = N[o + 6]; stack[sp++] = N[o + 7];
+    }
+    return hit < 0 ? null : { t: best, triangle: this.source[hit], normal: [this.FN[hit * 3], this.FN[hit * 3 + 1], this.FN[hit * 3 + 2]] };
   }
 }
 
