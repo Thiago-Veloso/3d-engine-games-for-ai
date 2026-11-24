@@ -13,7 +13,7 @@ export function installDebugApi(e) {
       const s = e.renderer?.stats || {};
       return {
         game: e.gameName, quality: e.renderer?.qualityName, fps: Math.round(e.fps || 0), frames: e.frames,
-        gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0,
+        gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer),
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, camera: api.getCamera(), env: e.env, error: e.error || null,
       };
     },
@@ -152,3 +152,8 @@ export function installDebugApi(e) {
   return api;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Items in this frame's visible lists (batched groups after culling): main, reflection, shadows (all cascades). */
+function visibleCounts(r) {
+  const v = r?.visible; if (!v) return null;
+  return { main: v.main?.length || 0, reflection: v.reflection?.length || 0, shadows: (v.shadows || []).reduce((n, l) => n + (l?.length || 0), 0) };
+}

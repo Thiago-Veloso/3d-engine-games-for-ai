@@ -4,17 +4,29 @@
 
 `engine/engine.js` owns the loop: `world.update(dt)` (systems, including the animation system at order -10), the active controller (the game's object) or `player.update` (built-in walker / fly), `envAnim.update` (environment transitions and keyframes), `audio.update` (voice gains and pans), `renderer.render(world, camera, env)`, HUD. Colliders are world records (`{ type, x, z, hx, hz | radius, yaw, bottom, top, walkable, enabled, name, surface, owner }`) in `engine.colliders`, a `Colliders` set (`scene/colliders.js`) with an 8 m XZ grid: `near(x, z, r)` and `alongRay(o, d, max)` return candidates, records bigger than 256 cells are always candidates, `update(rec)` re-indexes a moved one. Each record may have an `owner` entity: `world.onDestroy` hooks remove an entity's colliders and its asset's lights, and `setAsset` replaces them. `scene/player.js` resolves floors (terrain + walkable tops reachable within `stepHeight`) and pushes out of walls on XZ; `scene/controllers.js` has the input helpers (`Wheel`, `Pointer`) and screen picking; `animation/animation.js` is `scene.animate`. `engine/debug/api.js` is `window.engine`, the stable contract the CLI and agents use: extend it, never break it.
 
-`engine/render/renderer.js` per frame:
-1. Rebuild static batches when `world.renderVersion` changed (bumped only by adding or removing `world.renderComponents`, `model` and `instances`, or the transform of an entity that has one; setting `world.version` also forces it): every `model` (static) and `instances` entity is grouped by (mesh, material) and by 24 m world cells; all matrices go into one storage buffer. `renderer.updateStatic(t)` rewrites one copy in place (`staticSlots` maps a transform to its buffer slots; cell bounds grow, and a copy that drifts more than 4 cells regroups) and only the dirty slot range is uploaded. `watchStatic` checks up to 256 static model transforms per frame and promotes one that changed to dynamic, with a warning. Dynamic models (`static: false`) are appended every frame.
-2. Sky (`render/sky.js`): when the sun moves, compute passes render the atmosphere into a 256x128 equirect (with mips) and a 32x16 irradiance map.
-3. Shadow cascades (`computeCascades`): 2-4 stable, texel-snapped ortho cascades in a depth array.
-4. Planar reflection (when there is water and quality allows): the scene with `view * reflectY(level)`, clip plane, mirrored winding.
-5. Main pass: MSAA HDR (rgba16f), reversed-Z infinite projection (depth clear 0, compare `greater`), opaque groups in sorted order, water (premultiplied blend), sky last (`depth == 0`).
-6. Bloom (6-level down/up chain), then tone map (ACES, grading, vignette, dithering) to the canvas.
+The renderer is split by concern; each module adds its methods to `Renderer.prototype` (`renderer.js` lists them), so `renderer.x` works for all and a change usually touches one file:
+
+| File | Holds |
+|---|---|
+| `render/renderer.js` | the `Renderer` (constructor, `QUALITY`, `setQuality`), `render()` (the frame in order), timestamps (`submit`, `tsw`), dynamic resolution |
+| `render/resources.js` | bind group layouts, built-in shader modules, default textures and samplers, `createMesh`, `createMaterial`, `writeMaterial`, render targets (`ensureTargets`), frame bind groups |
+| `render/pipelines.js` | shader module variants and every pipeline, cached by key; `prewarm` |
+| `render/batching.js` | static batches, in-place copy updates, static-to-dynamic promotion, instance upload, `matrixOf` |
+| `render/visibility.js` | one visible list per view per frame (`collectVisible`, `cull`), terrain occlusion |
+| `render/passes.js` | frame setup (sky, camera, lights, cascades, frame uniforms), shadow, reflection and main passes (`drawList` encodes a visible list), water, particles |
+| `render/post.js` | bloom, tone map, the game's post effects |
+
+`render()` per frame:
+1. Batching. Rebuild static batches when `world.renderVersion` changed (bumped only by adding or removing `world.renderComponents`, `model` and `instances`, or the transform of an entity that has one; setting `world.version` also forces it): every `model` (static) and `instances` entity is grouped by (mesh, material) and by 24 m world cells; all matrices go into one storage buffer. `renderer.updateStatic(t)` rewrites one copy in place (`staticSlots` maps a transform to its buffer slots; cell bounds grow, and a copy that drifts more than 4 cells regroups) and only the dirty slot range is uploaded. `watchStatic` checks up to 256 static model transforms per frame and promotes one that changed to dynamic, with a warning. Dynamic models (`static: false`) are appended every frame.
+2. Frame setup (`setupFrame`): sky (`render/sky.js`: when the sun moves, compute passes render the atmosphere into a 256x128 equirect with mips and a 32x16 irradiance map), camera matrices and frustum, lights, shadow cascades (`computeCascades`: 2-4 stable, texel-snapped ortho cascades in a depth array; far ones refresh every few frames), the reflection view.
+3. Visibility (`collectVisible`): one list per view, built before any pass is encoded: `renderer.visible = { main, reflection, shadows: [per cascade due this frame] }`, each item `{ group, material, mesh (chosen LOD), first, count }`. `info().visible` reports their sizes.
+4. Shadow passes, then the planar reflection (when there is water and quality allows: the scene with `view * reflectY(level)`, clip plane, mirrored winding).
+5. Main pass: MSAA HDR (rgba16f), reversed-Z infinite projection (depth clear 0, compare `greater`), opaque groups in sorted order, water (premultiplied blend), sky last (`depth == 0`), particles.
+6. Post: bloom (6-level down/up chain), tone map (ACES, grading, vignette, dithering), then the game's effects, to the canvas.
 
 GPU timestamps (`stats.gpuMs`, `stats.passes`) are written only while measuring: `renderer.timing` (`?timing=1`, the CLI, the benchmark), `renderer.profiling`, or `env.dynamicResolution` (it adapts to the GPU time). Every frame of timestamps costs a query resolve and a `mapAsync` readback, which Safari pays dearly for. Targets (MSAA color, depth, reflection) keep one cached view each; the shadow array has one layer per cascade in use.
 
-Culling and detail: cell bounding spheres against frustum planes (main, reflection, each cascade); `maxDistance` per material; terrain occlusion per cell in the main view (`hiddenByTerrain`, heightmap ray march to the cell's top corners); tiny-object culling by projected size (`QUALITY.tinyPx`); automatic LOD chosen per cell from `mesh.lods` (built in `tools/mesh/lod.js` at asset load) with distance in mesh radii times `QUALITY.lodScale`, biased coarser for shadows and reflections. Shadow cascades refresh at `QUALITY.shadowInterval` frames. `renderer.skip` (a Set) turns features off for profiling.
+Culling and detail (`visibility.js`): cell bounding spheres against frustum planes (main, reflection, each cascade); `maxDistance` per material; terrain occlusion per cell in the main view (`hiddenByTerrain`, heightmap ray march to the cell's top corners); tiny-object culling by projected size (`QUALITY.tinyPx`); automatic LOD chosen per cell from `mesh.lods` (built in `tools/mesh/lod.js` at asset load) with distance in mesh radii times `QUALITY.lodScale`, biased coarser for shadows and reflections. Shadow cascades refresh at `QUALITY.shadowInterval` frames. `renderer.skip` (a Set) turns features off for profiling.
 
 ## Audio
 
