@@ -27,7 +27,9 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Physics | Vehicles | ⬜ | racing |
 | AI | NPC behaviors (state machines), pathfinding on terrain | ⬜ | RPG, action, strategy |
 | Audio | Positional mixer, loops and one-shots, DSP toolkit for the game's recipes, worker rendering | ✅ (scene.md, Sound) | all |
-| Audio | Music, sound files, reverb zones, occlusion by walls | ⬜ | all |
+| Audio | Sound files (decodeAudioData) | ✅ (import.md) | all |
+| Audio | Music system, reverb zones, occlusion by walls | ⬜ | all |
+| Assets | Import: glTF/GLB models, image textures, KTX2 compressed textures (BC, ASTC, ETC2) | ✅ (import.md; Basis/Draco/meshopt need decoders, not shipped) | any game with outside assets |
 | Input | Action mapping, gamepad, touch | 🟡 (keyboard and mouse) | all |
 | Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ✅ | gameplay, qa |
 | Tools | Persistent texture cache, progressive textures | ✅ |

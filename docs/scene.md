@@ -18,7 +18,7 @@ Options are checked: an unknown key in `environment`, `transition`, `envKeyframe
 | Call | What it does |
 |---|---|
 | `environment(env)` | Merges sky, sun, fog, wind and grading settings (see below). |
-| `await asset(name, params)` | Loads and builds `assets/<name>.js`. Cached by name + params. |
+| `await asset(name, params)` | Loads and builds `assets/<name>.js`, or imports a model when the name is a `.glb` / `.gltf` path (`'media/hero.glb'`, import.md). Cached by name + params. |
 | `await build(fn, params)` | Builds an inline asset from `fn(params, kit)`. |
 | `add(asset, { position, rotation, scale, static, name, collider })` | Places one copy. `scale` is a number or `[x, y, z]` (non-uniform scale lights and triplanar-textures correctly). `static: false` for things that move (their transform is uploaded every frame). Adds the asset's collider(s) unless `collider: false`. Returns the entity id. `scene.world.destroy(id)` removes it with its colliders and the lights its asset declared. |
 | `colliders(id, name?)` | The live world colliders of an entity placed with `add` (all, or the ones with that name). Set `.enabled = false` to switch one off (an open door). |
@@ -32,7 +32,7 @@ Options are checked: an unknown key in `environment`, `transition`, `envKeyframe
 | `animate(entity, props, opts)` | Tweens and keyframes on any component property. See animation.md. |
 | `controller(name \| object)` | Who drives the camera: `'first-person'`, `'fly'`, `'none'` or the game's own object. See Cameras below. |
 | `sound(name, { position \| entity, offset, volume, ... })` | A sound in the scene: ambient loop, or positional source. See Sound below. |
-| `scene.audio` | The audio system: `define(name, recipe)`, `play(name, opts)` one-shots, `volume`, `muted`, `preload`. |
+| `scene.audio` | The audio system: `define(name, recipe)`, `await load(name, path, opts)` (a sound file, import.md), `play(name, opts)` one-shots, `volume`, `muted`, `preload`. |
 | `scene.density` | Quality multiplier (0.35 low … 1.5 ultra). Use it only for small decorative scatter (grass, pebbles, flowers). Never for trees, rocks or anything the player can bump into: the world must be the same on every machine. |
 | `scene.world` | The ECS world (advanced). |
 
@@ -190,7 +190,7 @@ The built-in player (walk mode) stands on the terrain and on the top of `walkabl
 
 ## Sound
 
-Sounds are procedural recipes written by the game with the engine's DSP (no files yet): the engine renders each recipe once into a buffer, like texture recipes, and plays it through its mixer. There are no built-in game sounds. Sound starts on the player's first click or key press (browsers block it before); until then nothing is created, so headless renders and the CLI are silent and free of warnings. `M` mutes, `?mute=1` starts muted.
+Sounds are procedural recipes written by the game with the engine's DSP, or sound files (`await scene.audio.load('rain', 'media/rain.ogg', { loop: true })`, import.md): the engine renders each recipe once into a buffer, like texture recipes, and plays it through its mixer. There are no built-in game sounds. Sound starts on the player's first click or key press (browsers block it before); until then nothing is created, so headless renders and the CLI are silent and free of warnings. `M` mutes, `?mute=1` starts muted.
 
 ```js
 // games/<g>/sounds/impacts.js

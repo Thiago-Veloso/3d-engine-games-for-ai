@@ -99,8 +99,11 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   lod: true,                     // automatic simpler versions at distance (false keeps full detail everywhere)
   params: [],                    // up to 16 floats for custom shaders (mat.user[0..3])
   maps: [],                      // up to 4 extra textures for custom shaders (userTex0..3), see below
+  albedoMap, normalMap, ormMap, emissiveMap,  // image files: kit.image('media/x.png'), kit.orm({...}); see import.md
 }
 ```
+
+Image files (PNG, JPEG, WebP, KTX2) go in `albedoMap`, `normalMap`, `ormMap` (R ao, G roughness, B metallic) and `emissiveMap`, alone or over a procedural `texture` (the image replaces that output). Imported glTF/GLB models become assets with `scene.asset('media/x.glb')`. Both are in import.md.
 
 ## Custom material shaders
 
@@ -120,7 +123,7 @@ material: {
 
 Engine data is available as `frame.*` (camPos, sunDir, sunColor, time in `frame.camPos.w`, wind). The surface and color hooks also get `uv2` (the mesh's second uv set; zero when it has none).
 
-Extra textures: `maps: [ref, ...]` (up to 4) binds textures the hooks sample as `userTex0..3` with `matSampler`: `textureSample(userTex0, matSampler, uv2)`. Each ref is a texture recipe reference (`kit.tex(...)`) with optional `map: 'albedo' | 'normal' | 'orm'` (which output of the recipe, default albedo) and `srgb: true` to decode it as color (default linear data, right for masks). Unused slots read white. `games/sandbox/layout-test.js` uses a uv2 decal, a fourth param vector and tangents. Change `params` at runtime by editing the material spec and calling `engine.renderer.writeMaterial(material)`. Each distinct shader is compiled once; keep the number of different shaders small.
+Extra textures: `maps: [ref, ...]` (up to 4) binds textures the hooks sample as `userTex0..3` with `matSampler`: `textureSample(userTex0, matSampler, uv2)`. Each ref is an image (`kit.image('media/mask.png', { srgb })`, import.md) or a texture recipe reference (`kit.tex(...)`) with optional `map: 'albedo' | 'normal' | 'orm'` (which output of the recipe, default albedo) and `srgb: true` to decode it as color (default linear data, right for masks). Unused slots read white. `games/sandbox/layout-test.js` uses a uv2 decal, a fourth param vector and tangents. Change `params` at runtime by editing the material spec and calling `engine.renderer.writeMaterial(material)`. Each distinct shader is compiled once; keep the number of different shaders small.
 
 ## Procedural textures
 

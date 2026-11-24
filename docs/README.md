@@ -8,6 +8,7 @@ Read only the page you need:
 |---|---|
 | [scene.md](scene.md) | arrange a game: `game.js`, environment, terrain, water, placing assets, player |
 | [assets.md](assets.md) | build an asset: meshes, materials, procedural textures |
+| [import.md](import.md) | bring files in: glTF/GLB models, image textures (PNG, JPEG, WebP), KTX2 compressed textures, sound files |
 | [animation.md](animation.md) | move things over time: tweens and keyframes on any property (`scene.animate`) |
 | [gameplay.md](gameplay.md) | write the game's own code: systems, input, UI, saving, and how to reuse code inside a game |
 | [tools.md](tools.md) | run, look at or measure anything: CLI, screenshots, contact sheets, debug API |
@@ -53,6 +54,6 @@ Inside one game, write reusable code and rules once and vary the look: modules i
 
 ## What exists and what does not (yet)
 
-Exists: PBR materials (metal/roughness, normal maps, triplanar, alpha-tested foliage with translucency, wind), custom material shaders and post effects, physical sky with sun and clouds (optional), cascaded soft shadows with caching, local point and spot lights, ambient volumes, ground bounce light, height fog with aerial perspective, planar water reflections with depth-based color and shore foam, GPU particles, bloom, ACES tone mapping with grading, MSAA, instancing with cell culling, automatic LOD, terrain occlusion, tiny-object culling, distance fade, quality levels, animation of any property (tweens, keyframes), procedural audio (DSP toolkit, positional mixer), built-in first-person walk/fly with box and cylinder colliders, screen picking, procedural mesh and texture toolkits, ECS world with systems, CLI to render, measure, profile and playtest.
+Exists: PBR materials (metal/roughness, normal maps, triplanar, alpha-tested foliage with translucency, wind), custom material shaders and post effects, physical sky with sun and clouds (optional), cascaded soft shadows with caching, local point and spot lights, ambient volumes, ground bounce light, height fog with aerial perspective, planar water reflections with depth-based color and shore foam, GPU particles, bloom, ACES tone mapping with grading, MSAA, instancing with cell culling, automatic LOD, terrain occlusion, tiny-object culling, distance fade, quality levels, animation of any property (tweens, keyframes), procedural audio (DSP toolkit, positional mixer), import of glTF/GLB models (meshes, materials, node tree; skins and animations as data), image textures in every material slot, KTX2 compressed textures (BC, ASTC, ETC2) and sound files, built-in first-person walk/fly with box and cylinder colliders, screen picking, procedural mesh and texture toolkits, ECS world with systems, CLI to render, measure, profile and playtest.
 
-Not yet (ENGINE.md build plan): skeletal animation, physics simulation, sound files and music, networking, glTF import, SSAO/SSR, dynamic GI, GPU texture generation.
+Not yet (ENGINE.md build plan): skeletal animation (imported skins show their rest pose), physics simulation, music system, networking, sorted transparency, SSAO/SSR, dynamic GI, GPU texture generation.
