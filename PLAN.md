@@ -48,7 +48,7 @@ Status: [ ] todo, [~] doing, [x] done.
 - [x] `kit.triangulate` leaves holes when several points are collinear. (`tools/mesh/outline.js`: collinear runs and repeated points reinserted as fans, best-ear first, either winding; `kit.outline` 2D helpers)
 - [x] `deform`, `bend`, `taper`, `twist` leave stale normals: recompute or transform them. (normals by the cofactor of the finite-difference Jacobian, tangents by the Jacobian; `games/sandbox/assets/deformed-bars.js`)
 - [x] Automatic LOD gives no levels for a detailed multi-part model like the chair (12.5k): QEM must produce a proper chain. (error-cut levels, bounded attribute cost, seams relaxed with small pieces dropped for far levels: chair 10.8k, 6.9k, 750, 460, 290, 140; `lab/chair/lod-ladder.js`)
-- [ ] Atlas unwrap fills only 45% of the texture: better chart packing.
+- [x] Atlas unwrap fills only 45% of the texture: better chart packing. (raster first-fit by chart shape: chair 52% to 61%, stump 37% to 51%, box 52% to 74%; the rest is padding around thin bevel charts: chart segmentation that merges bevels with faces would gain more)
 - [ ] Bake: ambient occlusion noisy at 16 samples and slow at 64 (189 s); add denoising and speed (GPU bake), and fix the 3% of texels whose rays miss the high-poly (cage or ray distance).
 - [x] Viewer for lab assets: load assets from `lab/`, set camera views and lens from the CLI, show a reference human figure of a given height. (`motor view --asset lab/<t>/<m> --views ... --lens ... --figure ...`; `lab/chair/views.json`)
 - [x] Part names and hard-edge (smoothing group) normals in the kit. (`mesh.named`, `parts()`, `part()`, names kept by merge and reported per part by `inspect`; `computeNormals({ crease, groups })`; `games/sandbox/assets/smoothing.js`)

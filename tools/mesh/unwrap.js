@@ -199,7 +199,7 @@ function conformal(P, tris, init) {
 }
 
 function pack(charts, opts, area3) {
-  const R = opts.resolution || 1024, pad = (opts.padding ?? 4) / R;
+  const R = opts.resolution || 1024, padPx = opts.padding ?? 4, pad = padPx / R;
   for (const ch of charts) {
     const m = ch.uv.length / 2, hull = convexHull(ch.uv);
     let best = { area: Infinity, a: 0 };
@@ -216,29 +216,94 @@ function pack(charts, opts, area3) {
     for (let i = 0; i < m; i++) { ch.uv[i * 2] -= minx; ch.uv[i * 2 + 1] -= miny; }
     ch.w = maxx - minx; ch.h = maxy - miny;
   }
-  const sorted = charts.slice().sort((a, b) => b.h - a.h || b.w - a.w);
+  const cellPx = Math.max(1, padPx, R / 512), G = Math.max(16, Math.floor(R / cellPx)), dil = Math.max(1, Math.ceil(padPx / cellPx));
+  const order = charts.slice().sort((a, b) => b.area - a.area || b.h - a.h);
   const place = (scale, commit) => {
-    let x = pad, y = pad, shelf = 0;
-    for (const ch of sorted) {
-      const w = ch.w * scale, h = ch.h * scale;
-      if (x + w + pad > 1 && x > pad) { x = pad; y += shelf + pad; shelf = 0; }
-      if (commit) { ch.ox = x; ch.oy = y; }
-      x += w + pad; shelf = Math.max(shelf, h);
+    const occ = new Uint8Array(G * G), k = scale * G;
+    let fill = 0;
+    for (const ch of order) {
+      let best = null;
+      for (const rot of [0, 1]) {
+        const mask = chartMask(ch, k, rot, dil);
+        if (mask.w > G || mask.h > G) continue;
+        const pos = firstFit(occ, G, mask, best ? best.y + best.mask.h : G);
+        if (pos && (!best || pos.y + mask.h < best.y + best.mask.h || (pos.y + mask.h === best.y + best.mask.h && pos.x < best.x))) best = { ...pos, mask, rot };
+      }
+      if (!best) return false;
+      const { x, y, mask } = best;
+      for (let r = 0; r < mask.h; r++) for (const [a, b] of mask.rows[r]) occ.fill(1, (y + r) * G + x + a, (y + r) * G + x + b + 1);
+      if (commit) { ch.cell = { x, y, rot: best.rot, off: mask.off }; }
+      fill = Math.max(fill, y + mask.h);
     }
-    return y + shelf + pad <= 1;
+    return true;
   };
   let scale;
-  if (opts.texelsPerMeter) { scale = opts.texelsPerMeter / R; }
-  else {
-    let lo = 0, hi = 1 / Math.sqrt(area3 || 1);
-    while (place(hi, false)) hi *= 2;
-    for (let it = 0; it < 24; it++) { const mid = (lo + hi) / 2; if (place(mid, false)) lo = mid; else hi = mid; }
-    scale = lo;
+  const total = charts.reduce((s, ch) => s + ch.area, 0) || area3 || 1;
+  if (opts.texelsPerMeter) { scale = opts.texelsPerMeter / R; if (!place(scale, true)) scale = null; }
+  if (!scale) {
+    let lo = 0, hi = Math.sqrt(0.95 / total);
+    for (let i = 0; i < 40 && place(hi, false); i++) hi *= 1.25;
+    for (let i = 0; i < 40 && !place(hi * 0.5, false); i++) hi *= 0.5;
+    lo = hi * 0.5;
+    for (let it = 0; it < 9; it++) { const mid = (lo + hi) / 2; if (place(mid, false)) lo = mid; else hi = mid; }
+    scale = lo; place(scale, true);
   }
-  const fits = place(scale, true);
-  for (const ch of charts) for (let i = 0; i < ch.uv.length / 2; i++) { ch.uv[i * 2] = ch.ox + ch.uv[i * 2] * scale; ch.uv[i * 2 + 1] = ch.oy + ch.uv[i * 2 + 1] * scale; }
+  const cell = 1 / G;
+  for (const ch of charts) {
+    const { x, y, rot, off } = ch.cell;
+    for (let i = 0; i < ch.uv.length / 2; i++) {
+      let u = ch.uv[i * 2] * scale, v = ch.uv[i * 2 + 1] * scale;
+      const q = turn(ch, u / scale, v / scale, rot); u = q[0] * scale; v = q[1] * scale;
+      ch.uv[i * 2] = (x + off[0]) * cell + u; ch.uv[i * 2 + 1] = (y + off[1]) * cell + v;
+    }
+  }
   const used = charts.reduce((s, ch) => s + ch.area, 0) * scale * scale;
-  return { uvPerMeter: +scale.toFixed(5), texelsPerMeter: Math.round(scale * R), fill: +(used).toFixed(3), fits };
+  return { uvPerMeter: +scale.toFixed(5), texelsPerMeter: Math.round(scale * R), fill: +(used).toFixed(3), fits: true };
+}
+function turn(ch, u, v, rot) { return rot === 1 ? [ch.h - v, u] : rot === 2 ? [ch.w - u, ch.h - v] : rot === 3 ? [v, ch.w - u] : [u, v]; }
+function chartMask(ch, k, rot, dil) {
+  const W = rot & 1 ? ch.h : ch.w, H = rot & 1 ? ch.w : ch.h, w = Math.ceil(W * k) + 2 * dil + 1, h = Math.ceil(H * k) + 2 * dil + 1;
+  const grid = new Uint8Array(w * h), P = (i) => { const q = turn(ch, ch.uv[i * 2], ch.uv[i * 2 + 1], rot); return [q[0] * k + dil, q[1] * k + dil]; };
+  for (const [a, b, c] of ch.tris) {
+    const A = P(a), B = P(b), C = P(c);
+    const x0 = Math.max(0, Math.floor(Math.min(A[0], B[0], C[0]))), x1 = Math.min(w - 1, Math.floor(Math.max(A[0], B[0], C[0])));
+    const y0 = Math.max(0, Math.floor(Math.min(A[1], B[1], C[1]))), y1 = Math.min(h - 1, Math.floor(Math.max(A[1], B[1], C[1])));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!grid[y * w + x] && triBox(A, B, C, x, y)) grid[y * w + x] = 1;
+  }
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!grid[y * w + x]) continue;
+    for (let dy = -dil; dy <= dil; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; out.fill(1, yy * w + Math.max(0, x - dil), yy * w + Math.min(w - 1, x + dil) + 1); }
+  }
+  const rows = [];
+  for (let y = 0; y < h; y++) { const runs = []; let s = -1; for (let x = 0; x <= w; x++) { const on = x < w && out[y * w + x]; if (on && s < 0) s = x; else if (!on && s >= 0) { runs.push([s, x - 1]); s = -1; } } rows.push(runs); }
+  return { w, h, rows, off: [dil, dil] };
+}
+function triBox(A, B, C, x, y) {
+  const ax = [A, B, C];
+  if (ax.some((p) => p[0] >= x && p[0] <= x + 1 && p[1] >= y && p[1] <= y + 1)) return true;
+  const inside = (px, py) => { const d1 = (B[0] - A[0]) * (py - A[1]) - (B[1] - A[1]) * (px - A[0]), d2 = (C[0] - B[0]) * (py - B[1]) - (C[1] - B[1]) * (px - B[0]), d3 = (A[0] - C[0]) * (py - C[1]) - (A[1] - C[1]) * (px - C[0]); return (d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0); };
+  if (inside(x, y) || inside(x + 1, y) || inside(x, y + 1) || inside(x + 1, y + 1) || inside(x + 0.5, y + 0.5)) return true;
+  const seg = (p, q) => { for (let t = 0; t <= 8; t++) { const px = p[0] + (q[0] - p[0]) * t / 8, py = p[1] + (q[1] - p[1]) * t / 8; if (px >= x && px <= x + 1 && py >= y && py <= y + 1) return true; } return false; };
+  return seg(A, B) || seg(B, C) || seg(C, A);
+}
+function firstFit(occ, G, mask, yLimit) {
+  const { w, h, rows } = mask;
+  for (let y = 0; y + h <= G && y + h <= yLimit; y++) {
+    for (let x = 0; x + w <= G;) {
+      let next = -1;
+      for (let r = 0; r < h && next < 0; r++) {
+        const base = (y + r) * G;
+        for (const [a, b] of rows[r]) {
+          for (let i = x + a; i <= x + b; i++) if (occ[base + i]) { let e = i; while (e < G && occ[base + e]) e++; next = e - a; break; }
+          if (next >= 0) break;
+        }
+      }
+      if (next < 0) return { x, y };
+      x = Math.max(x + 1, next);
+    }
+  }
+  return null;
 }
 function convexHull(uv) {
   const pts = []; for (let i = 0; i < uv.length; i += 2) pts.push([uv[i], uv[i + 1]]);
