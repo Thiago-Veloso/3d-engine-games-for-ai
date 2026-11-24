@@ -67,7 +67,10 @@ fn perturb(N: vec3f, p: vec3f, uv: vec2f, tn: vec3f) -> vec3f {
   let dp2perp = cross(dp2, N); let dp1perp = cross(N, dp1);
   let T = dp2perp * du1.x + dp1perp * du2.x;
   let B = dp2perp * du1.y + dp1perp * du2.y;
-  let inv = inverseSqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
+  // the frame is (T, B) / det; only det's sign matters after normalizing, and it is negative for front faces here
+  // because window y points down in WebGPU (without it T and B point backwards: bumps would read as dents)
+  let det = dot(dp1, dp2perp);
+  let inv = select(-1.0, 1.0, det >= 0.0) * inverseSqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
   return normalize(T * inv * tn.x + B * inv * tn.y + N * tn.z);
 }
 // mat.flags.y flips green for image normal maps authored green-up (OpenGL, glTF); flags.z rebuilds z of two-channel maps (BC5)
