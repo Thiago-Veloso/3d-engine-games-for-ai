@@ -4,6 +4,7 @@
 // for skinning). A mesh has an extra attribute once any vertex sets it; the others get its default.
 import { m4, quat, DEG } from '../../engine/core/math.js';
 import { noise3, fbm3 } from '../noise.js';
+import { mikkTangents } from './tangents.js';
 
 /** Optional attributes in their fixed order after the base vertex (pos3 nrm3 uv2 col4): name -> float count. */
 export const EXTRA = { tangent: 4, uv2: 2, joints: 4, weights: 4 };
@@ -199,29 +200,20 @@ export class Mesh {
   }
 
   /**
-   * Tangents from positions, normals and uv (per-triangle, accumulated per vertex, orthogonalized; w = handedness), for
-   * normal maps that follow the mesh's uv layout exactly. Without them the engine derives a frame per pixel.
+   * MikkTSpace tangents (tools/mesh/tangents.js: the convention of Blender, Substance, xNormal and glTF, so baked normal maps
+   * shade as they were baked), for normal maps that follow the mesh's uv layout exactly. Vertices shared by triangles of
+   * opposite uv orientation (mirrored uv seams) are split. Without tangents the engine derives a frame per pixel.
    */
   computeTangents() {
-    const n = this.vertexCount, t1 = new Float64Array(n * 3), t2 = new Float64Array(n * 3);
-    for (let i = 0; i < this.idx.length; i += 3) {
-      const [a, b, c] = [this.idx[i], this.idx[i + 1], this.idx[i + 2]];
-      const e1 = [0, 1, 2].map((k) => this.p[b * 3 + k] - this.p[a * 3 + k]), e2 = [0, 1, 2].map((k) => this.p[c * 3 + k] - this.p[a * 3 + k]);
-      const du1 = this.uv[b * 2] - this.uv[a * 2], dv1 = this.uv[b * 2 + 1] - this.uv[a * 2 + 1], du2 = this.uv[c * 2] - this.uv[a * 2], dv2 = this.uv[c * 2 + 1] - this.uv[a * 2 + 1];
-      const d = du1 * dv2 - du2 * dv1; if (Math.abs(d) < 1e-12) continue;
-      const r = 1 / d, sd = [0, 1, 2].map((k) => (e1[k] * dv2 - e2[k] * dv1) * r), td = [0, 1, 2].map((k) => (e2[k] * du1 - e1[k] * du2) * r);
-      for (const v of [a, b, c]) for (let k = 0; k < 3; k++) { t1[v * 3 + k] += sd[k]; t2[v * 3 + k] += td[k]; }
+    const r = mikkTangents(this.p, this.n, this.uv, this.idx);
+    for (const v of r.dup) { // a vertex on a mirrored seam: one copy per orientation
+      this.p.push(this.p[v * 3], this.p[v * 3 + 1], this.p[v * 3 + 2]); this.n.push(this.n[v * 3], this.n[v * 3 + 1], this.n[v * 3 + 2]);
+      this.uv.push(this.uv[v * 2], this.uv[v * 2 + 1]); this.c.push(this.c[v * 4], this.c[v * 4 + 1], this.c[v * 4 + 2], this.c[v * 4 + 3]);
+      for (const k in this.x) for (let j = 0; j < EXTRA[k]; j++) this.x[k].push(this.x[k][v * EXTRA[k] + j]);
     }
+    this.idx = Array.from(r.indices);
     this.enableAttribute('tangent');
-    for (let i = 0; i < n; i++) {
-      const N = [this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2]], T = [t1[i * 3], t1[i * 3 + 1], t1[i * 3 + 2]];
-      const d = N[0] * T[0] + N[1] * T[1] + N[2] * T[2];
-      let t = [T[0] - N[0] * d, T[1] - N[1] * d, T[2] - N[2] * d], l = Math.hypot(...t);
-      if (l < 1e-9) { t = Math.abs(N[0]) < 0.9 ? [1 - N[0] * N[0], -N[0] * N[1], -N[0] * N[2]] : [-N[1] * N[0], 1 - N[1] * N[1], -N[1] * N[2]]; l = Math.hypot(...t) || 1; }
-      const cx = N[1] * t[2] - N[2] * t[1], cy = N[2] * t[0] - N[0] * t[2], cz = N[0] * t[1] - N[1] * t[0];
-      const w = cx * t2[i * 3] + cy * t2[i * 3 + 1] + cz * t2[i * 3 + 2] < 0 ? -1 : 1;
-      this.x.tangent.splice(i * 4, 4, t[0] / l, t[1] / l, t[2] / l, w);
-    }
+    this.x.tangent = Array.from(r.tangents);
     return this;
   }
 

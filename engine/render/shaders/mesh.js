@@ -102,11 +102,11 @@ fn unpackN(c: vec4f, strength: f32) -> vec3f {
   if (mat.flags.z > 0.5) { n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0)); }
   return normalize(vec3f(n.x * strength, n.y * strength * mat.flags.y, max(n.z, 0.1)));
 }
-// normal mapping with vertex tangents (meshes with the tangent attribute)
+// normal mapping with vertex tangents (meshes with the tangent attribute), MikkTSpace's per-pixel frame: the interpolated
+// normal and tangent as they come (not re-normalized or orthogonalized), bitangent = w * cross(N, T), like the bakers
 fn tbn(N: vec3f, tan: vec4f, tn: vec3f) -> vec3f {
-  let T = normalize(tan.xyz - N * dot(N, tan.xyz));
-  let B = cross(N, T) * tan.w;
-  return normalize(T * tn.x + B * tn.y + N * tn.z);
+  let B = cross(N, tan.xyz) * tan.w;
+  return normalize(tan.xyz * tn.x + B * tn.y + N * tn.z);
 }
 `;
 // The clip plane exists only in the reflection variant: any `discard` in a shader turns off hidden-surface removal on
@@ -172,7 +172,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
       albedo = textureSample(albedoTex, matSampler, uv, 0);
       orm = textureSample(ormTex, matSampler, uv, 0).xyz;
       let tn = unpackN(textureSample(normalTex, matSampler, uv, 0), mat.pbr.z);
-      N = ${has(o, 'tangent') ? 'tbn(geoN, in.tan, tn)' : 'perturb(geoN, in.wpos, uv, tn)'};
+      N = ${has(o, 'tangent') ? 'tbn(in.nrm * sign(dot(in.nrm, geoN)), in.tan, tn)' : 'perturb(geoN, in.wpos, uv, tn)'};
     }
   }
   ${alphaTest(o.alpha)}

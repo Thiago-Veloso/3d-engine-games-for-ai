@@ -34,7 +34,7 @@ What is read: every primitive (triangles, strips and fans; points and lines are 
 | `baseColorFactor` / `baseColorTexture` | `color` (linear factor converted to sRGB hex) / `albedoMap` |
 | `metallicRoughnessTexture` + `occlusionTexture` | `ormMap`: used as it is when one texture packs all three and the factors are 1, otherwise composed on the GPU with the factors baked in (`kit.orm`) |
 | `roughnessFactor`, `metallicFactor` | `roughness`, `metallic` (when there is no texture) |
-| `normalTexture` (+ `scale`) | `normalMap`, `normalScale`; tangents from the file, or computed from the uvs |
+| `normalTexture` (+ `scale`) | `normalMap`, `normalScale`; tangents from the file, or MikkTSpace tangents computed from the uvs (as glTF asks; mirrored seams split vertices) |
 | `emissiveFactor` / `emissiveTexture` / strength | `emissive` / `emissiveMap` / `emissiveStrength` |
 | `alphaMode` MASK + `alphaCutoff` | `alphaTest` (cutoff divided by the base color alpha) |
 | `alphaMode` BLEND | `alphaTest: 0.5` with a warning, until sorted transparency exists |

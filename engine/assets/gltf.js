@@ -6,6 +6,7 @@
 import { m4 } from '../core/math.js';
 import { warn } from '../core/validate.js';
 import { Skeleton, Clip } from '../animation/skeleton.js';
+import { mikkTangents, appendCopies } from '../../tools/mesh/tangents.js';
 
 const COMP = { 5120: [Int8Array, 1, 127], 5121: [Uint8Array, 1, 255], 5122: [Int16Array, 2, 32767], 5123: [Uint16Array, 2, 65535], 5125: [Uint32Array, 4, 0], 5126: [Float32Array, 4, 0] };
 const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
@@ -221,7 +222,14 @@ export class GltfModel {
     }
     if (uv && mat?.uvTransform) uv = transformUv(uv, mat.uvTransform);
     if (tan) { tan = tan.slice(); for (let i = 3; i < tan.length; i += 4) tan[i] = -tan[i]; } // glTF bitangent points to -v; the engine's to +v
-    else if (mat?.hasNormalMap && uv) tan = computeTangents(pos, nrm, uv, idx);
+    else if (mat?.hasNormalMap && uv) { // MikkTSpace from the file's uvs (glTF asks for it); mirrored seams split vertices
+      const r = mikkTangents(pos, nrm, uv, idx), d = r.dup;
+      if (d.length) {
+        pos = appendCopies(pos, 3, d); nrm = appendCopies(nrm, 3, d); uv = appendCopies(uv, 2, d); uv2 = appendCopies(uv2, 2, d);
+        col = appendCopies(col, colSize, d); joints = appendCopies(joints, 4, d); weights = appendCopies(weights, 4, d); n += d.length;
+      }
+      tan = r.tangents; idx = r.indices;
+    }
     const attributes = [tan && 'tangent', uv2 && 'uv2', joints && 'joints', joints && 'weights'].filter(Boolean);
     const stride = 12 + attributes.reduce((s, k) => s + EXTRA[k], 0), v = new Float32Array(n * stride);
     for (let i = 0; i < n; i++) {
@@ -408,30 +416,6 @@ function uvMatrix({ offset = [0, 0], rotation = 0, scale = [1, 1] }) {
   return [c * scale[0], s * scale[1], offset[0], -s * scale[0], c * scale[1], offset[1]];
 }
 function transformUv(uv, m) { const out = new Float32Array(uv.length); for (let i = 0; i < uv.length; i += 2) { out[i] = m[0] * uv[i] + m[1] * uv[i + 1] + m[2]; out[i + 1] = m[3] * uv[i] + m[4] * uv[i + 1] + m[5]; } return out; }
-/** Per-vertex tangents from uv (engine convention: bitangent along +v), w = handedness. */
-function computeTangents(pos, nrm, uv, idx) {
-  const n = pos.length / 3, t1 = new Float64Array(n * 3), t2 = new Float64Array(n * 3), out = new Float32Array(n * 4);
-  for (let i = 0; i < idx.length; i += 3) {
-    const a = idx[i], b = idx[i + 1], c = idx[i + 2];
-    const e1 = [0, 1, 2].map((k) => pos[b * 3 + k] - pos[a * 3 + k]), e2 = [0, 1, 2].map((k) => pos[c * 3 + k] - pos[a * 3 + k]);
-    const du1 = uv[b * 2] - uv[a * 2], dv1 = uv[b * 2 + 1] - uv[a * 2 + 1], du2 = uv[c * 2] - uv[a * 2], dv2 = uv[c * 2 + 1] - uv[a * 2 + 1];
-    const d = du1 * dv2 - du2 * dv1; if (Math.abs(d) < 1e-12) continue;
-    const r = 1 / d;
-    for (let k = 0; k < 3; k++) {
-      const sd = (e1[k] * dv2 - e2[k] * dv1) * r, td = (e2[k] * du1 - e1[k] * du2) * r;
-      t1[a * 3 + k] += sd; t1[b * 3 + k] += sd; t1[c * 3 + k] += sd; t2[a * 3 + k] += td; t2[b * 3 + k] += td; t2[c * 3 + k] += td;
-    }
-  }
-  for (let i = 0; i < n; i++) {
-    const N = [nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]], T = [t1[i * 3], t1[i * 3 + 1], t1[i * 3 + 2]], dd = N[0] * T[0] + N[1] * T[1] + N[2] * T[2];
-    let t = [T[0] - N[0] * dd, T[1] - N[1] * dd, T[2] - N[2] * dd];
-    if (Math.hypot(...t) < 1e-9) t = Math.abs(N[0]) < 0.9 ? [1 - N[0] * N[0], -N[0] * N[1], -N[0] * N[2]] : [-N[1] * N[0], 1 - N[1] * N[1], -N[1] * N[2]];
-    t = norm3(t);
-    const cx = N[1] * t[2] - N[2] * t[1], cy = N[2] * t[0] - N[0] * t[2], cz = N[0] * t[1] - N[1] * t[0];
-    out.set([t[0], t[1], t[2], cx * t2[i * 3] + cy * t2[i * 3 + 1] + cz * t2[i * 3 + 2] < 0 ? -1 : 1], i * 4);
-  }
-  return out;
-}
 /** Bounds of interleaved vertices: { min, max, center, radius } (like Mesh.bounds()). */
 export function boundsOf(v, stride) {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
