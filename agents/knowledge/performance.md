@@ -4,7 +4,7 @@ For every agent. Performance is part of done, never a later phase, and it never 
 
 ## Measure, do not guess
 
-`node cli/motor.mjs profile --game <g> --q medium` gives the frame cost, the cost of each feature, the materials with most triangles, the load time and the budget check (`docs/tools.md`). Measure before and after your change and report what moved. A change that adds more than 1 ms of GPU says why it is worth it.
+Compare qualities where people stand: `shot --sweep --qualities low,high` shows the same eye-height viewpoints at each quality side by side. Keep a live session open while you work (`node cli/motor.mjs session start`): every command reuses one warm page and reloads only what changed, and a person playing with `telemetry=1` sends their frame times and hitches with causes (`session telemetry`). `node cli/motor.mjs profile --game <g> --q medium` gives the frame cost, the cost of each feature, the materials with most triangles, the load time and the budget check (`docs/tools.md`). Measure before and after your change and report what moved. A change that adds more than 1 ms of GPU says why it is worth it.
 
 ## Budgets (defaults; the bible may set tighter ones)
 

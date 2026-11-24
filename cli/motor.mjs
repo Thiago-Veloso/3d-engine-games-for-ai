@@ -7,6 +7,7 @@ import { launch } from './lib/chrome.mjs';
 import { launchSafari } from './lib/safari.mjs';
 import { contextHook } from './lib/context-hook.mjs';
 import { newTask } from './lib/tasks.mjs';
+import { findSession, startSession, stopSession, serveSession, remotePage, telemetry as sessionTelemetry } from './lib/session.mjs';
 import { decodePng, encodePng, compareImages } from './lib/png.mjs';
 import { audioCommand } from './lib/audio.mjs';
 
@@ -26,6 +27,10 @@ const HELP = `motor <command> [options]
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
        [--paused]                          Deterministic picture: no game time passes (same scene, same pixels)
        [--debug normals|uv|wire|overdraw|lod|cascades|lights|atlas|ao|velocity|gbuffer|scenecolor]  Debug view
+       [--sweep] [--cams auto:6 | '[json]' | @cams.json] [--hours 7,12,18] [--qualities low,high] [--cell 480x270]
+                                           Sweep: one labeled sheet, a row per camera (auto: eye-height viewpoints spread over the
+                                           walkable area), a column per hour and quality
+       [--labels | --labels parts]         Names written over the objects in view (and their parts), found by picking pixels
        [--frames 8 --step 0.125 --cols 4]  Filmstrip: frames over game time in one image (animation checks)
   --query 'k=v&k2=v2'                      Any page command: extra URL parameters for the game (read with location.search)
   --window 1440x900 --dpr 2                Any page command: browser window in CSS pixels and its devicePixelRatio, without
@@ -73,6 +78,17 @@ const HELP = `motor <command> [options]
                                            played n times, to hear its seam. A module whose export is a function
                                            (dsp, tools) => { channels, sampleRate } renders a whole mix or scene
   audio --file <x.wav> [--compare y.wav]   The same numbers and sheet for a WAV (a reference recording), or two side by side
+  audit --game <g> | --asset <path>       Offenders as JSON, each with name, entity, part, coordinates and numbers: floating or
+       [--height 1.8] [--checks a,b]       sunk objects, interpenetration (between objects; between parts of one asset),
+       [--sheet f.png] [--views 8]         colliders that miss the visible shape or none at all, sizes wrong for the body height
+       [--spacing 1] [--max 200]           (doors, seats, tables, steps by name; --rules @rules.json), low headroom over walkable
+       [--rules @r.json] [--out f.json]    floors, implausible albedo/roughness/metallic, different things sharing a material or
+                                           texture, broken geometry. --sheet renders the first offenders with a marker
+  session start [--game g] [--port 8130]   Keep one server and one headless Chrome page open (out/session/): shot, view, texture,
+       [--idle 30]                         stats, profile, eval and audit then use that page and reload it only when files changed,
+  session stop | status                    the URL differs or an earlier command changed its state (--fresh: a new Chrome anyway).
+  session telemetry [--since 120]          Frame times and hitches with causes sent by any browser playing /?game=<g>&telemetry=1
+                                           from the session's server (a person playing). Stops itself after --idle minutes unused.
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
@@ -99,20 +115,23 @@ const commands = {
     r.browser = browser();
     console.log(JSON.stringify(r, null, 2));
     if (!r.ok) process.exitCode = 1;
-  }),
+  }, { session: false }),
   shot: async () => {
     const game = need('game');
+    if (args.sweep) return sweepShot(game);
     const out = outPath(args.out, `${game}-shot.png`);
     await withPage(gameUrl(game, { paused: !!args.paused }), sizeOf(), async (page) => {
       const info = await readyPage(page);
       if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
       if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
       await page.evaluate('window.engine.idle(6)');
-      const png = args.frames ? await page.evaluate(`window.engine.filmstrip(${JSON.stringify({ frames: Number(args.frames), step: Number(args.step || 0.2), cols: Number(args.cols || Math.min(4, Number(args.frames))), title: game + ' every ' + (args.step || 0.2) + ' s' })})`, { timeout: 600000 })
+      let labels = null;
+      const png = args.labels && !args.frames ? await page.evaluate(`window.engine.labeledScreenshot(${JSON.stringify({ parts: args.labels === 'parts', max: Number(args['max-labels'] || 40) })})`, { timeout: 600000 }).then((r) => { labels = r.labels; return r.image; })
+        : args.frames ? await page.evaluate(`window.engine.filmstrip(${JSON.stringify({ frames: Number(args.frames), step: Number(args.step || 0.2), cols: Number(args.cols || Math.min(4, Number(args.frames))), title: game + ' every ' + (args.step || 0.2) + ' s' })})`, { timeout: 600000 })
         : await page.evaluate('window.engine.screenshot()');
       fs.writeFileSync(out, Buffer.from(png.split(',')[1], 'base64'));
-      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...summary(await page.evaluate('window.engine.info()')), loadInfo: info.loadMs + ' ms' }, null, 2));
-    });
+      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...summary(await page.evaluate('window.engine.info()')), loadInfo: info.loadMs + ' ms', ...(labels ? { labels } : {}) }, null, 2));
+    }, { mutates: !!(args.before || args.env || args.frames) });
   },
   view: async () => {
     const assets = need('asset').split(',').map((x) => x.trim()).filter(Boolean), files = assets.map(assetFile), file = files[0], asset = assets[0];
@@ -131,7 +150,7 @@ const commands = {
       const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: 180000 });
       fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
       console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...r.info }, null, 2));
-    });
+    }, { mutates: true });
   },
   texture: async () => {
     const game = need('game'), recipe = need('recipe');
@@ -156,7 +175,7 @@ const commands = {
         res.compare = await page.evaluate(`window.engine.textureDiff(${JSON.stringify(ref)}, ${JSON.stringify(other)}, { size: ${Number(args.size || 1024)} })`, { timeout: 180000 });
       }
       console.log(JSON.stringify(res, null, 2));
-    });
+    }, { mutates: true });
   },
   inspect: async () => {
     const asset = need('asset'), file = assetFile(asset), game = file ? args.game || null : need('game');
@@ -246,17 +265,76 @@ const commands = {
         hint: costly && costly[1] > 0 ? `biggest cost: ${costly[0]} (${costly[1]} ms of ${r.gpuMs}); see top for what fills it` : undefined, rawPassTimes: passes };
       if (args.out) fs.writeFileSync(outPath(args.out, 'profile.json'), JSON.stringify(out, null, 2));
       console.log(JSON.stringify(out, null, 2));
+    }, { mutates: true });
+  },
+  audit: async () => {
+    const asset = typeof args.asset === 'string' ? args.asset : null, file = asset ? assetFile(asset) : null;
+    const game = asset ? (args.game && args.game !== true ? args.game : 'sandbox') : need('game');
+    const opts = { height: num(args.height) ?? undefined, checks: typeof args.checks === 'string' ? args.checks.split(',') : undefined, spacing: num(args.spacing) ?? undefined, max: num(args.max) ?? undefined, rules: jsonArg(args.rules) ?? undefined, tolerance: jsonArg(args.tolerance) ?? undefined };
+    let url;
+    if (asset) {
+      const q = new URLSearchParams({ game, asset: file ? '/' + path.relative(ROOT, file).split(path.sep).join('/') : asset, params: args.params || '{}', q: args.q || 'medium', keepData: '1', hud: '0' });
+      url = '/view.html?' + q;
+    } else url = gameUrl(game, { paused: true }) + '&keepData=1';
+    await withPage(url, sizeOf(), async (page) => {
+      await readyPage(page);
+      await page.evaluate('window.viewer?.loaded');
+      await page.evaluate('window.engine.idle(2)', { timeout: 600000 });
+      const r = await page.evaluate(`window.engine.audit(${JSON.stringify(opts)})`, { timeout: 900000 });
+      const res = { ...(asset ? { asset } : { game }), ...r };
+      if (args.sheet) {
+        const out = outPath(args.sheet === true ? null : args.sheet, `${asset ? path.basename(asset, '.js') : game}-audit.png`);
+        const n = Math.min(Number(args.views || 8), r.offenders.length), picks = [], seen = [];
+        for (const o of r.offenders) { if (picks.length >= n) break; if (seen.some((p) => Math.hypot(p[0] - o.at[0], p[1] - o.at[1], p[2] - o.at[2]) < 0.3)) continue; seen.push(o.at); picks.push(o); }
+        if (picks.length) {
+          const png = await page.evaluate(`(async () => {
+            const E = window.engine, picks = ${JSON.stringify(picks)}, dist = ${Number(args.dist || 2.5)};
+            let k = 0;
+            const views = picks.map((o, i) => { const b = o.bounds, c = b ? b.min.map((v, k) => (v + b.max[k]) / 2) : o.at, size = b ? Math.hypot(...b.max.map((v, k) => v - b.min[k])) : 1;
+              const a = ['floating', 'size', 'collider'].includes(o.check) && size < 12 ? c : o.at, d = Math.max(1.2, Math.min(dist * 4, ['floating', 'size', 'collider'].includes(o.check) ? size * 1.4 + (o.gap || 0) : dist)), yaw = 0.6 + i * 0.35;
+              return { position: [a[0] + Math.sin(yaw) * d * 0.85, a[1] + d * 0.45, a[2] + Math.cos(yaw) * d * 0.85], target: a, label: '#' + (i + 1) + ' ' + o.check + ': ' + String(o.message).slice(0, 96) }; });
+            return E.contactSheet(views, { cols: 2, width: 720, height: 440, title: ${JSON.stringify((asset || game) + ' audit')}, annotate: (g, x, y, w, h) => {
+              const o = picks[k++], s = E.project(o.at, { width: w, height: h }); if (!s) return;
+              g.strokeStyle = '#ff3355'; g.lineWidth = 3; g.beginPath(); g.arc(x + s[0], y + s[1], 18, 0, Math.PI * 2); g.stroke();
+              g.beginPath(); g.moveTo(x + s[0] - 26, y + s[1]); g.lineTo(x + s[0] - 10, y + s[1]); g.moveTo(x + s[0] + 10, y + s[1]); g.lineTo(x + s[0] + 26, y + s[1]); g.stroke();
+              g.font = '13px system-ui'; const t = (o.name || o.material || o.texture || '') + (o.part ? ' / ' + o.part : '') + (o.into ? ' -> ' + (o.into.name || o.into) : '');
+              g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(x + s[0] + 22, y + s[1] - 9, g.measureText(t).width + 10, 19); g.fillStyle = '#fff'; g.fillText(t, x + s[0] + 27, y + s[1] + 5); } });
+          })()`, { timeout: 600000 });
+          fs.writeFileSync(out, Buffer.from(png.split(',')[1], 'base64'));
+          res.sheet = path.relative(process.cwd(), out);
+        }
+      }
+      if (args.out) fs.writeFileSync(outPath(args.out, 'audit.json'), JSON.stringify(res, null, 2));
+      console.log(pretty(res));
     });
   },
   eval: async () => {
-    const game = need('game'), code = args._[0];
+    const code = args._[0], live = !args.game && browser() === 'chrome' && !args.fresh ? await findSession(ROOT) : null;
+    const game = live ? null : need('game');
     if (!code) throw new Error('eval needs a JS expression');
-    await withPage(gameUrl(game), sizeOf(), async (page) => {
+    await withPage(game ? gameUrl(game) : null, live ? null : sizeOf(), async (page) => {
       await readyPage(page);
-      await page.evaluate('window.engine.idle(2)');
-      const r = await page.evaluate(`(async () => (${code}))()`);
+      if (game) await page.evaluate('window.engine.idle(2)');
+      const r = await page.evaluate(`(async () => (${code}))()`, { timeout: Number(args.timeout || 120) * 1000 });
       console.log(typeof r === 'string' ? r : JSON.stringify(r, null, 2));
-    });
+    }, { mutates: true });
+  },
+  session: async () => {
+    const sub = args._[0] || 'status';
+    if (sub === 'serve') return serveSession(ROOT, { port: Number(args.port || 8130), size: args.size || '1280x720', idle: Number(args.idle || 30), game: typeof args.game === 'string' ? args.game : null });
+    if (sub === 'start') {
+      const s = await startSession(ROOT, { port: Number(args.port || 8130), size: args.size || '1280x720', idle: Number(args.idle || 30), game: typeof args.game === 'string' ? args.game : null });
+      return console.log(JSON.stringify({ session: s.already ? 'already running' : 'started', url: s.url, pid: s.pid, port: s.port, page: s.page,
+        play: `http://localhost:${s.port}/?game=${typeof args.game === 'string' ? args.game : '<game>'}&telemetry=1`, idleMinutes: s.idleMinutes, stop: 'node cli/motor.mjs session stop' }, null, 2));
+    }
+    if (sub === 'stop') { const s = await stopSession(ROOT); return console.log(JSON.stringify({ session: s ? 'stopped' : 'none running' }, null, 2)); }
+    if (sub === 'status') { const s = await findSession(ROOT); return console.log(JSON.stringify(s ? { session: 'running', ...s } : { session: 'none running' }, null, 2)); }
+    if (sub === 'telemetry') {
+      const r = await sessionTelemetry(ROOT, { since: Number(args.since || 120) });
+      if (!r) throw new Error('no session running: node cli/motor.mjs session start');
+      return console.log(pretty(telemetrySummary(r, Number(args.since || 120))));
+    }
+    throw new Error('usage: motor session start|stop|status|telemetry');
   },
   task: async () => {
     if (args._[0] !== 'new') throw new Error('usage: motor task new --game <g> "<title>"');
@@ -266,6 +344,22 @@ const commands = {
   audio: async () => audioCommand(ROOT, args),
   'context-hook': async () => contextHook(),
 };
+
+async function sweepShot(game) {
+  const out = outPath(args.out, `${game}-sweep.png`), list = (v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : null);
+  const cams = typeof args.cams === 'string' && !args.cams.startsWith('auto') ? jsonArg(args.cams) : 'auto', count = typeof args.cams === 'string' && args.cams.startsWith('auto:') ? Number(args.cams.slice(5)) : Number(args.count || 6);
+  const [w, h] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [480, 270];
+  const opts = { cams, count, hours: list(args.hours)?.map(Number) || null, qualities: list(args.qualities), width: w, height: h, labels: !!args.labels };
+  await withPage(gameUrl(game, { paused: true }), sizeOf(), async (page) => {
+    await readyPage(page);
+    if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
+    if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
+    await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
+    const r = await page.evaluate(`window.engine.sweep(${JSON.stringify(opts)})`, { timeout: 1800000 });
+    fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
+    console.log(pretty({ image: path.relative(process.cwd(), out), cameras: r.cameras, hours: r.hours, qualities: r.qualities }));
+  }, { mutates: true });
+}
 
 function pretty(o) { return JSON.stringify(o, null, 2).replace(/\[\s+([-\d.e,\s]+?)\s+\]/g, (m, inner) => '[' + inner.split(/,\s*/).join(', ') + ']'); }
 function parseArgs(list) {
@@ -329,23 +423,55 @@ async function readyPage(page) {
   }
   throw new Error('page never became ready\n' + page.logs.slice(-15).join('\n'));
 }
-async function withPage(url, size, fn) {
+async function withPage(url, size, fn, { mutates = false, session = true } = {}) {
+  const live = session && browser() === 'chrome' && !args.fresh ? await findSession(ROOT) : null;
+  if (live) {
+    const page = remotePage(live, size);
+    page.mutates = mutates;
+    try {
+      const nav = await page.navigate(url);
+      console.error(`session ${live.url}: ${nav.reused ? 'reused the open page (' + nav.reason + ')' : 'loaded the page (' + nav.reason + ', ' + nav.loadMs + ' ms)'}`);
+      const before = await page.evaluate('window.engine && window.engine.issues ? window.engine.issues() : null').catch(() => null);
+      await fn(page);
+      await checkIssues(page, before);
+    } finally { await page.close(); }
+    return;
+  }
+  if (!url) throw new Error('no session running: give --game');
   const { server, url: base } = await startServer(ROOT);
   const page = browser() === 'safari' ? await launchSafari(size) : await launch(size);
   try {
     await page.navigate(base + url);
     await fn(page);
-    await page.flushLogs?.();
-    let engineIssues = null;
-    try { engineIssues = await page.evaluate('window.engine && window.engine.issues ? window.engine.issues() : null', { timeout: 10000 }); } catch {}
-    if (engineIssues?.warnings.length) console.error('engine warnings:\n' + engineIssues.warnings.slice(0, 20).join('\n'));
-    if (engineIssues?.errors.length) { console.error('engine errors:\n' + engineIssues.errors.slice(0, 20).join('\n')); process.exitCode = 1; }
-    const errors = page.logs.filter((l) => /^\[(error|exception|assert)\]/i.test(l));
-    if (errors.length) { console.error('console errors:\n' + errors.slice(0, 20).join('\n')); process.exitCode = 1; }
+    await checkIssues(page, null);
   } finally {
     await page.close();
     server.closeAllConnections?.(); server.close();
   }
+}
+async function checkIssues(page, before) {
+  await page.flushLogs?.();
+  let engineIssues = null;
+  try { engineIssues = await page.evaluate('window.engine && window.engine.issues ? window.engine.issues() : null', { timeout: 10000 }); } catch {}
+  if (engineIssues && before) { engineIssues.warnings = engineIssues.warnings.slice(before.warnings.length); engineIssues.errors = engineIssues.errors.slice(before.errors.length); }
+  if (engineIssues?.warnings.length) console.error('engine warnings:\n' + engineIssues.warnings.slice(0, 20).join('\n'));
+  if (engineIssues?.errors.length) { console.error('engine errors:\n' + engineIssues.errors.slice(0, 20).join('\n')); process.exitCode = 1; }
+  const errors = page.logs.filter((l) => /^\[(error|exception|assert)\]/i.test(l));
+  if (errors.length) { console.error('console errors:\n' + errors.slice(0, 20).join('\n')); process.exitCode = 1; }
+}
+function telemetrySummary(r, since) {
+  const out = { seconds: since, clients: r.clients.map((c) => ({ id: c.id, game: c.game, browser: /Firefox/.test(c.userAgent) ? 'firefox' : /Edg/.test(c.userAgent) ? 'edge' : /Chrome/.test(c.userAgent) ? 'chrome' : /Safari/.test(c.userAgent) ? 'safari' : c.userAgent, lastSeen: Math.round((Date.now() - c.last) / 1000) + ' s ago' })) };
+  for (const c of r.clients) {
+    const rs = r.reports.filter((x) => x.id === c.id);
+    if (!rs.length) continue;
+    const frames = rs.reduce((n, x) => n + x.frames, 0), w = (k) => +(rs.reduce((s, x) => s + (x.frameMs[k] || 0) * x.frames, 0) / Math.max(1, frames)).toFixed(2);
+    const hitches = rs.flatMap((x) => x.hitches), causes = {};
+    for (const h of hitches) for (const k of Object.keys(h.causes)) causes[k] = (causes[k] || 0) + 1;
+    const last = rs[rs.length - 1];
+    out[c.id] = { game: c.game, frames, frameMs: { median: w('median'), p95: w('p95'), p99: w('p99'), max: Math.max(...rs.map((x) => x.frameMs.max || 0)) }, hitches: hitches.length, hitchCauses: causes,
+      worst: hitches.sort((a, b) => b.ms - a.ms).slice(0, 12), gpuMs: last.gpuMs, cpuMs: last.cpuMs, draws: last.draws, triangles: last.triangles, quality: last.quality, resolution: last.resolution, camera: last.camera, hidden: last.hidden };
+  }
+  return out;
 }
 
 try {
@@ -356,4 +482,4 @@ try {
   console.error('error: ' + (e.message || e));
   process.exitCode = 1;
 }
-if (cmd !== 'serve') setTimeout(() => process.exit(process.exitCode || 0), 50);
+if (cmd !== 'serve' && !(cmd === 'session' && args._[0] === 'serve')) setTimeout(() => process.exit(process.exitCode || 0), 50);

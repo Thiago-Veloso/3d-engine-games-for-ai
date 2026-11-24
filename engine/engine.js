@@ -73,6 +73,7 @@ export class Engine {
     this.heightAt = null;
     this.env = { time: 15, clouds: 0.45, fog: { density: 0.0025, heightFalloff: 0.05, height: 0 } };
     this.assets = new AssetLibrary(this.renderer, game);
+    this.assets.keepData = params.get('keepData') === '1';
     this.scene = new SceneAPI(this);
     this.frames = 0;
     if (game) await this.loadGame(game);
@@ -83,6 +84,7 @@ export class Engine {
     this.running = params.get('paused') !== '1';
     this.ready = true;
     requestAnimationFrame((t) => this.loop(t));
+    if (params.get('telemetry') === '1') import('./debug/telemetry.js').then((m) => { this.telemetry = new m.Telemetry(this); });
     if (params.get('bench')) import('./debug/bench.js').then((m) => (params.get('bench') === 'diag' ? m.runDiagnosis(this) : m.runBench(this, { seconds: Number(params.get('bench')) > 1 ? Number(params.get('bench')) : 12 })));
   }
 

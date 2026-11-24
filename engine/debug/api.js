@@ -3,6 +3,7 @@ import { issues, checkKeys, ENV_SCHEMA } from '../core/validate.js';
 import { readTexture, textureStats, diffOutputs, textureSheet } from './textures.js';
 import { textureMemory } from '../render/texmemory.js';
 import { applyEnv } from '../scene/environment.js';
+import { m4 } from '../core/math.js';
 
 export function installDebugApi(e) {
   const api = {
@@ -47,7 +48,7 @@ export function installDebugApi(e) {
       const settle = async () => {
         const streaming = () => e.streams?.some((s) => s.enabled && !s.settled) || e.world?.renderDirty?.size > 0;
         if (e.renderer?.debug?.startsWith('wire') && e.ready && !e.failed) e.render();
-        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.renderer?.impostorQueue?.length || e.renderer?.impostorBaking || e.assets?.loading > 0 || e.renderer?.wirePending > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if (streaming() && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
+        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.renderer?.impostorQueue?.length || e.renderer?.impostorBaking || e.assets?.loading > 0 || e.renderer?.wirePending > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if ((streaming() || e.renderer?.impostorQueue?.length) && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
         if (!e.failed) await e.assets.ready();
       };
       for (let round = 0; round < 3; round++) {
@@ -122,6 +123,26 @@ export function installDebugApi(e) {
       e.renderer.fixedSize = prevSize;
       api.setCamera(prevCam);
       return sheet.toDataURL('image/png');
+    },
+    async pickPixel(x, y, opts = {}) { const { pickPixel } = await import('./pick.js'); return pickPixel(e, x, y, opts); },
+    async pickRay(origin, dir, opts = {}) { const { pickRay } = await import('./pick.js'); return pickRay(e, origin, dir, opts); },
+    async labels(opts = {}) { const { labels } = await import('./pick.js'); return labels(e, api.project, opts); },
+    async labeledScreenshot(opts = {}) {
+      const { labels, drawLabels } = await import('./pick.js');
+      const url = api.screenshot(), list = await labels(e, api.project, opts);
+      const img = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = url; });
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0); drawLabels(g, list, 0, 0, c.width);
+      return { image: c.toDataURL('image/png'), labels: list };
+    },
+    async viewpoints(opts = {}) { const { viewpoints } = await import('./sweep.js'); return viewpoints(e, opts); },
+    async sweep(opts = {}) { const { sweep } = await import('./sweep.js'); return sweep(e, api, opts); },
+    async audit(opts = {}) { const { audit } = await import('./audit.js'); return audit(e, api, opts); },
+    project(p, { width, height } = {}) {
+      const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height, d = [p[0] - c.position[0], p[1] - c.position[1], p[2] - c.position[2]];
+      const M = m4.mul(m4.perspective(c.viewFov ? c.viewFov() : c.fov, w / h, c.near || 0.1, 1e5), m4.lookAt([0, 0, 0], c.forward()));
+      const x = M[0] * d[0] + M[4] * d[1] + M[8] * d[2] + M[12], y = M[1] * d[0] + M[5] * d[1] + M[9] * d[2] + M[13], ww = M[3] * d[0] + M[7] * d[1] + M[11] * d[2] + M[15];
+      return ww <= 1e-6 ? null : [+((x / ww * 0.5 + 0.5) * w).toFixed(1), +((0.5 - y / ww * 0.5) * h).toFixed(1), +ww.toFixed(3)];
     },
     list() {
       const out = [];
