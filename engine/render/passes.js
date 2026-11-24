@@ -43,7 +43,8 @@ export const passes = {
     const f = { env, camera, camPos: camera.position, sunDir, sunCol, fov, aspect, near, view, proj, viewProj, planes, water, cascades, renderCascade, shadowCount };
 
     // water: drawn and reflected only while some of it is in view (wet tiles in the frustum, not behind hills)
-    f.waterOn = !!water && this.waterVisible(water, planes, camera.position);
+    f.waterRect = water ? this.waterRect(water, viewProj, planes, camera.position) : null;
+    f.waterOn = !!f.waterRect;
     // planar reflection view
     f.reflOn = !!(f.waterOn && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection'));
     if (f.reflOn) {
@@ -51,7 +52,14 @@ export const passes = {
       f.rView = m4.mul(view, R);
       f.rVP = m4.mul(proj, f.rView);
       f.rPos = [camera.position[0], 2 * water.level - camera.position[1], camera.position[2]];
-      f.rPlanes = frustumPlanes(m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), f.rView));
+      // the reflection is sampled only where water is on screen (same screen position in both views): cull and scissor
+      // it to that rectangle, widened for the waves' distortion of the lookup
+      const pad = 0.08, r = f.waterRect, rx0 = Math.max(-1, r[0] - pad), ry0 = Math.max(-1, r[1] - pad), rx1 = Math.min(1, r[2] + pad), ry1 = Math.min(1, r[3] + pad);
+      const sx = 2 / (rx1 - rx0), sy = 2 / (ry1 - ry0), cx = (rx0 + rx1) / 2, cy = (ry0 + ry1) / 2;
+      const crop = new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, -sx * cx, -sy * cy, 0, 1]);
+      f.rPlanes = frustumPlanes(m4.mul(crop, m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), f.rView)));
+      const RW = this.refl.width, RH = this.refl.height, px0 = Math.floor((rx0 * 0.5 + 0.5) * RW), py0 = Math.floor((0.5 - ry1 * 0.5) * RH);
+      f.rScissor = [px0, py0, Math.min(RW, Math.ceil((rx1 * 0.5 + 0.5) * RW)) - px0, Math.min(RH, Math.ceil((0.5 - ry0 * 0.5) * RH)) - py0];
     }
     return f;
   },
@@ -76,6 +84,7 @@ export const passes = {
     const pass = enc.beginRenderPass({ label: 'reflection', colorAttachments: [{ view: this.reflView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
       depthStencilAttachment: { view: this.reflDepthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('reflection') });
     pass.setBindGroup(0, this.frameBindGroups.refl);
+    pass.setScissorRect(...f.rScissor);
     this.drawList(pass, this.visible.reflection, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, mesh.layout), stats, 'reflection');
     pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.refl); pass.draw(3);
     pass.end();
