@@ -15,7 +15,7 @@ ${layout.struct}
 @group(0) @binding(1) var<uniform> p: Params;
 @group(0) @binding(2) var srcA: texture_2d<f32>;
 @group(0) @binding(3) var srcB: texture_2d<f32>;
-${solid ? '@group(0) @binding(4) var posMap: texture_2d<f32>;\n@group(0) @binding(5) var nrmMap: texture_2d<f32>;' : ''}
+${solid ? '@group(0) @binding(4) var posMap: texture_2d<f32>;\n@group(0) @binding(5) var nrmMap: texture_2d<f32>;\n@group(0) @binding(6) var colMap: texture_2d<f32>;' : ''}
 fn src(q: vec2i) -> Texel {
   let n = i32(tex.size); let w = vec2i(imod(q.x, n), imod(q.y, n));
   let a = textureLoad(srcA, w, 0); let b = textureLoad(srcB, w, 0);
@@ -36,7 +36,7 @@ struct O { @location(0) a: vec4f, @location(1) b: vec4f };
   let px = vec2i(i32(floor(in.pos.x)), imod(i32(floor(in.pos.y)) + tex.rowOffset, i32(tex.size)));
   let uv = (vec2f(px) + 0.5) / tex.size;
   var out = ${first ? 'texel()' : 'src(px)'};
-  ${solid ? 'let g0 = textureLoad(posMap, px, 0); let pos = g0.xyz; let inside = g0.w; let nrm = normalize(textureLoad(nrmMap, px, 0).xyz + vec3f(0.0, 1e-6, 0.0));' : ''}
+  ${solid ? 'let g0 = textureLoad(posMap, px, 0); let pos = g0.xyz; let inside = g0.w; let nrm = normalize(textureLoad(nrmMap, px, 0).xyz + vec3f(0.0, 1e-6, 0.0)); let col = textureLoad(colMap, px, 0);' : ''}
   {
 ${code}
   }
@@ -75,22 +75,23 @@ struct O { @location(0) albedo: vec4f, @location(1) normal: vec4f, @location(2) 
 }`;
 
 const GEOM_WGSL = `
-struct V { @builtin(position) pos: vec4f, @location(0) p: vec3f, @location(1) n: vec3f };
-@vertex fn vs(@location(0) uv: vec2f, @location(1) p: vec3f, @location(2) n: vec3f) -> V {
-  var o: V; o.pos = vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0); o.p = p; o.n = n; return o;
+struct V { @builtin(position) pos: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec4f };
+@vertex fn vs(@location(0) uv: vec2f, @location(1) p: vec3f, @location(2) n: vec3f, @location(3) c: vec4f) -> V {
+  var o: V; o.pos = vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0); o.p = p; o.n = n; o.c = c; return o;
 }
-struct O { @location(0) p: vec4f, @location(1) n: vec4f };
-@fragment fn fs(in: V) -> O { return O(vec4f(in.p, 1.0), vec4f(normalize(in.n), 1.0)); }`;
+struct O { @location(0) p: vec4f, @location(1) n: vec4f, @location(2) c: vec4f };
+@fragment fn fs(in: V) -> O { return O(vec4f(in.p, 1.0), vec4f(normalize(in.n), 1.0), in.c); }`;
 
 const DILATE_WGSL = `
 @group(0) @binding(0) var P: texture_2d<f32>;
 @group(0) @binding(1) var N: texture_2d<f32>;
+@group(0) @binding(2) var C: texture_2d<f32>;
 ${VS}
-struct O { @location(0) p: vec4f, @location(1) n: vec4f };
+struct O { @location(0) p: vec4f, @location(1) n: vec4f, @location(2) c: vec4f };
 @fragment fn fs(in: V) -> O {
   let q = vec2i(floor(in.pos.xy)); let n = i32(textureDimensions(P).x);
   let c = textureLoad(P, q, 0);
-  if (c.w > 0.5) { return O(c, textureLoad(N, q, 0)); }
+  if (c.w > 0.5) { return O(c, textureLoad(N, q, 0), textureLoad(C, q, 0)); }
   var best = vec2i(-1); var bd = 1e9;
   for (var r = 1; r <= 12 && best.x < 0; r++) {
     for (var y = -r; y <= r; y++) { for (var x = -r; x <= r; x++) {
@@ -101,8 +102,8 @@ struct O { @location(0) p: vec4f, @location(1) n: vec4f };
       if (d < bd && textureLoad(P, k, 0).w > 0.5) { bd = d; best = k; }
     } }
   }
-  if (best.x < 0) { return O(vec4f(0.0), vec4f(0.0, 1.0, 0.0, 0.0)); }
-  return O(vec4f(textureLoad(P, best, 0).xyz, 0.0), vec4f(textureLoad(N, best, 0).xyz, 0.0));
+  if (best.x < 0) { return O(vec4f(0.0), vec4f(0.0, 1.0, 0.0, 0.0), vec4f(1.0)); }
+  return O(vec4f(textureLoad(P, best, 0).xyz, 0.0), vec4f(textureLoad(N, best, 0).xyz, 0.0), textureLoad(C, best, 0));
 }`;
 
 const SOLID_BAKE_WGSL = `
@@ -266,7 +267,7 @@ export class TextureGen {
           const dst = passes.length > 1 && i % 2 === 1 ? 1 : 0, src = 1 - dst;
           const bg = d.createBindGroup({ layout: this.recipeLayout(solid), entries: [{ binding: 0, resource: { buffer: infoBuf } }, { binding: 1, resource: { buffer: paramBuf } },
             { binding: 2, resource: (i ? temps[src].a : this.dummy()).createView() }, { binding: 3, resource: (i ? temps[src].b : this.dummy()).createView() },
-            ...(G ? [{ binding: 4, resource: G.p.createView() }, { binding: 5, resource: G.n.createView() }] : [])] });
+            ...(G ? [{ binding: 4, resource: G.p.createView() }, { binding: 5, resource: G.n.createView() }, { binding: 6, resource: G.c.createView() }] : [])] });
           const pass = enc.beginRenderPass({ colorAttachments: [temps[dst].a, temps[dst].b].map((x) => ({ view: x.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
           pass.setPipeline(pipes[i]); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
           cur = dst;
@@ -331,34 +332,35 @@ export class TextureGen {
   recipeLayout(solid = false) {
     const F = GPUShaderStage.FRAGMENT, k = solid ? '_recipeLayoutSolid' : '_recipeLayout', tx = (binding) => ({ binding, visibility: F, texture: { sampleType: 'unfilterable-float' } });
     return (this[k] = this[k] || this.device.createBindGroupLayout({ label: 'texture recipe' + (solid ? ' solid' : ''), entries: [
-      { binding: 0, visibility: F, buffer: { type: 'uniform' } }, { binding: 1, visibility: F, buffer: { type: 'uniform' } }, tx(2), tx(3), ...(solid ? [tx(4), tx(5)] : [])] }));
+      { binding: 0, visibility: F, buffer: { type: 'uniform' } }, { binding: 1, visibility: F, buffer: { type: 'uniform' } }, tx(2), tx(3), ...(solid ? [tx(4), tx(5), tx(6)] : [])] }));
   }
   solidMaps(enc, geo, set, size, scratch) {
     const d = this.device, S = geo.stride, V = geo.vertices, attrs = geo.attributes || [];
     let off = 6;
     if (set === 'uv2') { if (!attrs.includes('uv2')) throw new Error('solid texture on uv2: the mesh has no uv2 (kit.unwrap(mesh, { target: "uv2" }))'); off = 12; for (const a of attrs) { if (a === 'uv2') break; off += { tangent: 4, joints: 4, weights: 4 }[a] || 0; } }
-    const n = V.length / S, buf = new Float32Array(n * 8);
-    for (let i = 0; i < n; i++) { const o = i * S; buf.set([V[o + off], V[o + off + 1], V[o], V[o + 1], V[o + 2], V[o + 3], V[o + 4], V[o + 5]], i * 8); }
+    const n = V.length / S, buf = new Float32Array(n * 12);
+    for (let i = 0; i < n; i++) { const o = i * S; buf.set([V[o + off], V[o + off + 1], V[o], V[o + 1], V[o + 2], V[o + 3], V[o + 4], V[o + 5], V[o + 8], V[o + 9], V[o + 10], V[o + 11]], i * 12); }
     const vb = d.createBuffer({ size: buf.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }), ib = d.createBuffer({ size: Math.ceil(geo.indices.byteLength / 4) * 4, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
     d.queue.writeBuffer(vb, 0, buf); d.queue.writeBuffer(ib, 0, geo.indices.buffer, geo.indices.byteOffset, geo.indices.byteLength);
     if (!this._geom) {
       const m = this.r.compile(GEOM_WGSL, 'solid texture geometry');
       this._geom = d.createRenderPipeline({ label: 'solid texture geometry', layout: 'auto', primitive: { topology: 'triangle-list', cullMode: 'none' },
-        vertex: { module: m, entryPoint: 'vs', buffers: [{ arrayStride: 32, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }, { shaderLocation: 1, offset: 8, format: 'float32x3' }, { shaderLocation: 2, offset: 20, format: 'float32x3' }] }] },
-        fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba32float' }, { format: 'rgba32float' }] } });
+        vertex: { module: m, entryPoint: 'vs', buffers: [{ arrayStride: 48, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }, { shaderLocation: 1, offset: 8, format: 'float32x3' }, { shaderLocation: 2, offset: 20, format: 'float32x3' }, { shaderLocation: 3, offset: 32, format: 'float32x4' }] }] },
+        fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba32float' }, { format: 'rgba16float' }, { format: 'rgba16float' }] } });
       const dm = this.r.compile(DILATE_WGSL, 'solid texture dilate');
-      this._dilate = d.createRenderPipeline({ label: 'solid texture dilate', layout: 'auto', vertex: { module: dm, entryPoint: 'vs' }, fragment: { module: dm, entryPoint: 'fs', targets: [{ format: 'rgba32float' }, { format: 'rgba32float' }] } });
+      this._dilate = d.createRenderPipeline({ label: 'solid texture dilate', layout: 'auto', vertex: { module: dm, entryPoint: 'vs' }, fragment: { module: dm, entryPoint: 'fs', targets: [{ format: 'rgba32float' }, { format: 'rgba16float' }, { format: 'rgba16float' }] } });
     }
-    const raw = scratch, mk = (label) => d.createTexture({ size: [size, size], format: 'rgba32float', usage: U().RENDER_ATTACHMENT | U().TEXTURE_BINDING, label });
-    const G = { p: mk('solid positions'), n: mk('solid normals') };
+    const mk = (label, format = 'rgba16float') => d.createTexture({ size: [size, size], format, usage: U().RENDER_ATTACHMENT | U().TEXTURE_BINDING, label });
+    const raw = { p: scratch.a, n: mk('solid normals raw'), c: mk('solid colors raw') };
+    const G = { p: mk('solid positions', 'rgba32float'), n: mk('solid normals'), c: mk('solid colors') };
     const view = (x) => x.createView({ dimension: '2d', baseMipLevel: 0, mipLevelCount: 1 });
-    let pass = enc.beginRenderPass({ colorAttachments: [raw.a, raw.b].map((x) => ({ view: view(x), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
+    let pass = enc.beginRenderPass({ colorAttachments: [raw.p, raw.n, raw.c].map((x) => ({ view: view(x), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
     pass.setViewport(0, 0, size, size, 0, 1); pass.setScissorRect(0, 0, size, size);
     pass.setPipeline(this._geom); pass.setVertexBuffer(0, vb); pass.setIndexBuffer(ib, 'uint32'); pass.drawIndexed(geo.indices.length); pass.end();
-    const bg = d.createBindGroup({ layout: this._dilate.getBindGroupLayout(0), entries: [{ binding: 0, resource: view(raw.a) }, { binding: 1, resource: view(raw.b) }] });
-    pass = enc.beginRenderPass({ colorAttachments: [G.p, G.n].map((x) => ({ view: view(x), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
+    const bg = d.createBindGroup({ layout: this._dilate.getBindGroupLayout(0), entries: [{ binding: 0, resource: view(raw.p) }, { binding: 1, resource: view(raw.n) }, { binding: 2, resource: view(raw.c) }] });
+    pass = enc.beginRenderPass({ colorAttachments: [G.p, G.n, G.c].map((x) => ({ view: view(x), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
     pass.setPipeline(this._dilate); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
-    G.destroy = () => { G.p.destroy(); G.n.destroy(); vb.destroy(); ib.destroy(); };
+    G.destroy = () => { for (const x of [G.p, G.n, G.c, raw.n, raw.c]) x.destroy(); vb.destroy(); ib.destroy(); };
     return G;
   }
   solidBakePipe() {

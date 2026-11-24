@@ -228,3 +228,62 @@ export const fibre = {
 };
 
 export const WALNUT = { late: '#7a5840', early: '#674834', pore: '#3e2a1d', fleck: '#82604a', rayLine: '#523828', ringMm: 3.8, poreSpread: 1, endDark: 0.55, rough: 0.42, poreRough: 0.6, fleckRough: 0.38, endRough: 0.6 };
+
+export const SOLID = {
+  axis: (k) => [[1, 0, 0], [0, 1, 0], [0, 0, 1]][k],
+  frame: (A) => {
+    const ref = Math.abs(A[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const B0 = cr(A, ref), l = Math.hypot(...B0), B = B0.map((x) => x / l);
+    return { B, C: cr(A, B) };
+  },
+  color: (pith, k, walnut) => [...pith.map((x) => (x + 1) / 2), k * 0.225 + (walnut ? 0.55 : 0)],
+};
+
+export const oakSolid = {
+  solid: true,
+  params: { ...species, early: '#86664a', pore: '#4a3624', tilt: 0.09, wLate: WALNUT.late, wEarly: WALNUT.early, wPore: WALNUT.pore, wRing: WALNUT.ringMm, wRough: WALNUT.rough, wEnd: WALNUT.endDark },
+  relief: 0.00035,
+  functions: `const SHEET_M = 1.0;\n` + LIB + `
+fn cutT(R: vec3f, B: vec3f, C: vec3f, r0: f32) -> f32 { return atan2(dot(R, C), dot(R, B)) * r0; }
+`,
+  wgsl: `
+    let walnut = col.a > 0.5;
+    let k = round((col.a - select(0.0, 0.55, walnut)) / 0.225);
+    let A0 = select(select(vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), k < 1.5), vec3f(1.0, 0.0, 0.0), k < 0.5);
+    let rf = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(A0.y) > 0.9);
+    let B0 = normalize(cross(A0, rf)); let C0 = cross(A0, B0);
+    let pith = col.rgb * 2.0 - 1.0;
+    let s = i32(fract(dot(pith, vec3f(13.1, 71.7, 37.3))) * 1000.0);
+    let A = normalize(A0 + (B0 * (hash(s, 3) - 0.5) + C0 * (hash(s, 5) - 0.5)) * p.tilt);
+    let B = normalize(cross(A, rf)); let C = cross(A, B);
+    let q0 = pos - pith; let L = dot(q0, A); let R = q0 - A * L; let r0 = max(length(R), 1e-5);
+    let wob = 0.0016 * fbm3(vec3f(L * 1.5, dot(R, B) * 12.0, dot(R, C) * 12.0), 1.0, 3, 0.5, s + 1) + 0.0004 * noise3(vec3f(L * 6.0, dot(R, B) * 60.0, dot(R, C) * 60.0), 1.0, s + 2);
+    let ring = select(p.ringMm, p.wRing, walnut) * 0.001;
+    let g = rings(r0 + wob, ring, s + 20);
+    let T = cutT(R, B, C, r0);
+    let pv = noise3(vec3f(L / 0.005, dot(R, B) / 0.0003, dot(R, C) / 0.0003), 1.0, s + 3) * 0.5 + 0.5;
+    let pore = sstep(0.55, 0.75, pv) * (0.6 + 0.4 * noise3(vec3f(L / 0.03, dot(R, B) / 0.002, dot(R, C) / 0.002), 1.0, s + 4));
+    let plate = max(flecks(L, T, 0.012, 0.0011, 1.0e6, vec2f(0.003, 0.02), vec2f(0.00012, 0.0004), 0.65, 0.15, s + 50),
+                    flecks(L, T, 0.005, 0.0006, 1.0e6, vec2f(0.0012, 0.005), vec2f(0.00006, 0.00018), 0.55, 0.2, s + 60) * 0.7);
+    let tdir = cross(A, R / r0);
+    let face = sstep(0.55, 0.95, abs(dot(nrm, tdir)));
+    let endFace = sstep(0.6, 0.9, abs(dot(nrm, A)));
+    let tone = 0.93 + 0.14 * fbm3(pos, 4.0, 2, 0.5, s + 6);
+    var w = woodTone(g, pore, plate * (1.0 - face) * (1.0 - endFace), plate * face * (1.0 - endFace), tone);
+    if (endFace > 0.0) {
+      let rayEnd = (1.0 - sstep(0.06, 0.14, abs(fract(T / 0.0015 + 0.6 * vn1(r0 * 300.0, s + 4)) - 0.5) - 0.36)) * sstep(0.35, 0.6, vn1(r0 * 900.0 + T * 50.0, s + 7));
+      var we = woodTone(g, pore * 1.2, 0.0, rayEnd * 0.6, tone);
+      we.col *= p.endDark; we.r = mix(we.r, p.endRough, 0.85); we.h -= 0.05;
+      w.col = mix(w.col, we.col, endFace); w.r = mix(w.r, we.r, endFace); w.h = mix(w.h, we.h, endFace);
+    }
+    if (walnut) {
+      let e = 1.0 - sstep(g.ew * 0.55, g.ew * 1.25, g.f);
+      var c = mix(p.wLate, p.wEarly, e * 0.5) * tone;
+      c = mix(c, p.wPore, pore * 0.45);
+      c *= mix(1.0, p.wEnd, endFace);
+      w.col = c; w.r = mix(p.wRough, 0.6, endFace) + pore * 0.1; w.h = 0.6 - pore * 0.12 - e * 0.04;
+    }
+    out.color = w.col; out.height = clamp(w.h, 0.0, 1.0); out.rough = clamp(w.r, 0.05, 1.0);
+  `,
+};

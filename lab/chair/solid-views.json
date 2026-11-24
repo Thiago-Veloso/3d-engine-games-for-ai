@@ -1,0 +1,8 @@
+[
+  { "label": "seat, carved rings", "position": [0.22, 0.78, 0.55], "target": [0, 0.44, 0.04], "lens": 50, "lighting": "low" },
+  { "label": "leg corner, 20 cm", "position": [0.42, 0.36, 0.42], "target": [0.215, 0.3, 0.2], "lens": 50, "lighting": "sun" },
+  { "label": "pegs, end grain, 12 cm", "position": [0.3, 0.42, 0.33], "target": [0.207, 0.4, 0.24], "lens": 50, "lighting": "sun" },
+  { "label": "crest rail end, 15 cm", "position": [-0.1, 1.0, -0.15], "target": [-0.19, 0.95, -0.27], "lens": 50, "lighting": "overcast" },
+  { "label": "seat edge, 10 cm", "position": [0.06, 0.48, 0.32], "target": [0.03, 0.43, 0.24], "lens": 50, "lighting": "low" },
+  { "label": "leg top, 15 cm", "position": [0.0, 1.13, -0.12], "target": [-0.19, 0.975, -0.28], "lens": 50, "lighting": "lamp" }
+]

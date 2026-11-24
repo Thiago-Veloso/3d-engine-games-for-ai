@@ -1,5 +1,5 @@
 import { build as chair } from './chair.js';
-import { SHEET, PATINA, WALNUT, WALNUT_TINT, SEAT } from './wood.js';
+import { SHEET, PATINA, WALNUT, WALNUT_TINT, SEAT, SOLID } from './wood.js';
 
 const TEX = '/lab/chair/wood.js';
 const Y = [0, 1, 0], Z = [0, 0, 1], X = [1, 0, 0];
@@ -70,7 +70,7 @@ function splitZ(tris, c) {
   return out;
 }
 
-function mapSeat(kit, seat, custom) {
+function mapSeat(kit, seat, custom, colorOf = null) {
   const S = SEAT.meters, top = (z) => 0.4503 + 0.0529 * z, out = new kit.Mesh(), made = new Map(), P = seat.p, N = seat.n, I = seat.idx;
   const uvOf = (pos, cls) => {
     const [x, y, z] = pos, d = Math.max(0, top(z) - y);
@@ -89,7 +89,7 @@ function mapSeat(kit, seat, custom) {
     const cls = Math.abs(n[0]) > 0.72 ? (n[0] < 0 ? 'left' : 'right') : 'face', zc = (pa[2] + pb[2] + pc[2]) / 3, board = zc < -0.055 ? 0 : zc < 0.105 ? 1 : 2;
     const ids = t.map((v) => {
       const key = [...v.p.map((x) => Math.round(x * 1e5)), ...v.n.map((x) => Math.round(x * 1e3))].join(',') + cls + board;
-      if (!made.has(key)) made.set(key, out.addVertex(v.p, v.n, uvOf(custom ? [...v.p.slice(0, 2), board === 0 ? Math.min(v.p[2], -0.0551) : board === 1 ? Math.min(Math.max(v.p[2], -0.0549), 0.1049) : Math.max(v.p[2], 0.1051)] : v.p, cls)));
+      if (!made.has(key)) made.set(key, out.addVertex(v.p, v.n, uvOf(custom ? [...v.p.slice(0, 2), board === 0 ? Math.min(v.p[2], -0.0551) : board === 1 ? Math.min(Math.max(v.p[2], -0.0549), 0.1049) : Math.max(v.p[2], 0.1051)] : v.p, cls), colorOf ? colorOf(board) : undefined));
       return made.get(key);
     });
     out.addTri(ids[0], ids[1], ids[2]);
@@ -161,7 +161,7 @@ function trimSeatUv(rng) {
   };
 }
 
-export async function build({ seed = 7, mode = "game", tangents = false, sheet = 1024, bakeSize = 256, aoSamples = 32 } = {}, kit) {
+async function buildTrim({ seed = 7, mode = "game", tangents = false, sheet = 1024, bakeSize = 256, aoSamples = 32 } = {}, kit) {
   const rng = kit.noise.rng(seed), res = await chair({ parts: true }, kit), pieces = res.parts.map((p) => p.mesh), hero = mode === 'hero';
   const frame = [], pegs = [];
   let seatPiece = null;
@@ -202,4 +202,76 @@ export async function build({ seed = 7, mode = "game", tangents = false, sheet =
     ],
     collider: res.collider,
   };
+}
+
+const sub3 = (a, b) => a.map((x, k) => x - b[k]), dot3 = dot, len3 = (a) => Math.hypot(...a);
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const axisIndex = (A) => (Math.abs(A[0]) > 0.5 ? 0 : Math.abs(A[1]) > 0.5 ? 1 : 2);
+
+function pithFor(center, A, radial, dist) {
+  const { B, C } = SOLID.frame(A);
+  let d = radial.slice(), phi = Math.atan2(dot3(d, C), dot3(d, B));
+  if (Math.abs(phi) > 1.6) { d = d.map((x) => -x); }
+  return center.map((x, k) => x - d[k] * dist);
+}
+
+function grainData(piece, rng, walnut = false) {
+  const b = piece.bounds(), c = [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2);
+  const rule = FRAME.find(([re]) => re.test(piece.name));
+  let A, radial, dist;
+  if (piece.name === 'peg') {
+    A = Math.abs(c[2]) > 0.15 && Math.abs(c[0]) < 0.215 ? Z : X;
+    const { B, C } = SOLID.frame(A), a = rng.range(-1.2, 1.2);
+    radial = B.map((x, k) => x * Math.cos(a) + C[k] * Math.sin(a)); dist = rng.range(0.04, 0.09);
+  } else {
+    A = rule ? rule[1] : Y;
+    const qn = rule ? rule[2] : null;
+    radial = qn ? cross3(A, qn) : (axisIndex(A) === 1 ? X : Y);
+    const tilt = rng.range(-0.25, 0.25), { B, C } = SOLID.frame(A), side = cross3(A, radial);
+    radial = radial.map((x, k) => x * Math.cos(tilt) + side[k] * Math.sin(tilt));
+    dist = qn ? rng.range(0.12, 0.22) : rng.range(0.07, 0.16);
+    void B; void C;
+  }
+  const n = len3(radial); radial = radial.map((x) => x / n);
+  return SOLID.color(pithFor(c, A, radial, dist), axisIndex(A), walnut);
+}
+
+const BOARDS = [{ z: -0.13, D: 0.11, dz: 0.004 }, { z: 0.025, D: 0.075, dz: -0.012 }, { z: 0.18, D: 0.095, dz: 0.009 }];
+const seatColor = (k) => SOLID.color([0.01 * (k - 1), 0.4503 - BOARDS[k].D, BOARDS[k].z + BOARDS[k].dz], 0, false);
+
+async function buildSolid({ seed = 7, mode = 'game', size, bakeSize, aoSamples = 32, compress } = {}, kit) {
+  const hero = mode === 'hero', rng = kit.noise.rng(seed), res = await chair({ parts: true }, kit), pieces = res.parts.map((p) => p.mesh);
+  const frame = [], pegs = [];
+  let seatPiece = null;
+  for (const p of pieces) {
+    if (p.name === 'seat') { seatPiece = p; continue; }
+    const m = p.name === 'peg' ? await mapPeg(kit, p, rng) : await mapFrame(kit, p, rng), c = grainData(p, rng, p.name === 'peg');
+    m.colorize(() => c);
+    (p.name === 'peg' ? pegs : frame).push(m);
+  }
+  const seat = mapSeat(kit, seatPiece, trimSeatUv(rng), seatColor);
+  const high = kit.Mesh.merge(...pieces.map((p) => p.clone()));
+  const TEXS = kit.tex('oakSolid', {}, { module: TEX, solid: 'uv2' });
+  const fibre = (scale) => ({ texture: kit.tex('fibre', { along: 6, across: 140 }, { module: TEX }), size: 512, antiTiling: { rotation: 0 }, scale, albedo: 0.3, normal: 0.6, roughness: 0.3, distance: [0.8, 3] });
+  const material = (name, textureSize, baked, opts) => ({ name, mapping: 'uv2', vertexColor: 'data', scale: 1, textureSize, texture: TEXS, detail: fibre(0.035),
+    bake: { occlusion: baked.occlusion, uv: 'uv2', ao: 1 }, layers: layers({ bevel: band('bevel'), grimeMap: baked.occlusion, ...opts }) });
+  if (!hero) {
+    const S = size || 2048, low = await kit.unwrap(kit.Mesh.merge(...frame, seat, ...pegs), { layout: 'atlas', target: 'uv2', resolution: S });
+    const baked = await kit.bake(low, high, { size: bakeSize || 256, aoSamples });
+    return { compress: compress ?? true, parts: [{ name: 'chair', mesh: low.named('chair'), material: material('oak chair, solid', S, baked, {}) }], collider: res.collider };
+  }
+  const S = size || 2048, B = bakeSize || 1024;
+  const frameLow = await kit.unwrap(kit.Mesh.merge(...frame, ...pegs), { layout: 'atlas', target: 'uv2', resolution: S });
+  const seatLow = await kit.unwrap(seat, { layout: 'atlas', target: 'uv2', resolution: S });
+  const [bf, bs] = await Promise.all([kit.bake(frameLow, high, { size: B, aoSamples }), kit.bake(seatLow, high, { size: B / 2, aoSamples })]);
+  return { ...(compress !== undefined ? { compress } : {}), parts: [
+    { name: 'frame', mesh: frameLow.named('frame'), material: material('oak frame, solid', S, bf, { seat: false }) },
+    { name: 'seat', mesh: seatLow.named('seat'), material: material('oak seat, solid', S, bs, { feet: false, bevel: null }) },
+  ], collider: res.collider };
+}
+
+export async function build(params = {}, kit) {
+  const mode = params.mode || 'game';
+  if (mode === 'trim' || mode === 'trim-hero') return buildTrim({ ...params, mode: mode === 'trim' ? 'game' : 'hero' }, kit);
+  return buildSolid({ ...params, mode }, kit);
 }

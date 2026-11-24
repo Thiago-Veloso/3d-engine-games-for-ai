@@ -21,7 +21,7 @@ const MAPPINGS = ['uv', 'uv2', 'triplanar', 'world'];
 const CH = { r: 'x', g: 'y', b: 'z', a: 'w' };
 
 export const isTerrainLayers = (layers) => Array.isArray(layers) && layers.length > 0 && layers.every((l) => l && (l.recipe || l.image));
-export const hasSurfaceFeatures = (spec) => !!(hexOf(spec.antiTiling) || spec.detail || spec.parallax || spec.bake || spec.mapping === 'world' || spec.mapping === 'uv2' || spec.magnify === 'cubic'
+export const hasSurfaceFeatures = (spec) => !!(hexOf(spec.antiTiling) || spec.detail || spec.parallax || spec.bake || spec.mapping === 'world' || spec.mapping === 'uv2' || spec.magnify === 'cubic' || spec.vertexColor === 'data'
   || (Array.isArray(spec.variation) && spec.variation[0] !== spec.variation[1]));
 
 const srgbToLin = (x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
@@ -80,7 +80,7 @@ export function layerPlan(spec, { ownDetail = true } = {}) {
       checkKeys(l.detail, DETAIL_SCHEMA, where + ' detail');
       if (tex < 0 || !l.detail.texture) warn(`${where}: a detail map needs a textured layer and detail.texture`); else detail = detailOf(l.detail);
     }
-    const detailHex = !!(l.detail && hexOf(l.detail.antiTiling)) && mapping !== 'triplanar';
+    const detailHex = l.detail && hexOf(l.detail.antiTiling) && mapping !== 'triplanar' ? hexPack(hexOf(l.detail.antiTiling)) : null;
     return { tex, mapping, over: nb === 'over', blend, detailHex, vertex: m.vertex && CH[m.vertex] ? CH[m.vertex] : '', map, channel: CH[m.channel || 'r'] || 'x',
       mapUv: m.mapUv || 'uv', facing: !!m.facing, altitude: !!m.altitude, noise: m.noise ? { octaves: Math.max(1, Math.min(8, m.noise.octaves || 4)), seed: (m.noise.seed || i * 17 + 3) >>> 0 } : null,
       object: m.space === 'object', invert: !!m.invert, wgsl: m.wgsl || '', height: (l.heightBlend || 0) > 0, hex, detail };
@@ -102,7 +102,7 @@ export function layerPlan(spec, { ownDetail = true } = {}) {
         o: spec.bake.occlusion ? slot({ ...spec.bake.occlusion, as: 'data' }, where0 + ' bake occlusion') : -1 };
     }
     surf = { mapping: baseMapping, hex: !!hexOpt && baseMapping !== 'triplanar' && !!spec.texture,
-      detail: spec.detail?.texture ? detailOf(spec.detail) : -1, detailHex: !!(spec.detail && hexOf(spec.detail.antiTiling)) && baseMapping !== 'triplanar',
+      detail: spec.detail?.texture ? detailOf(spec.detail) : -1, detailHex: spec.detail && hexOf(spec.detail.antiTiling) && baseMapping !== 'triplanar' ? hexPack(hexOf(spec.detail.antiTiling)) : null,
       pom: !!spec.parallax && baseMapping !== 'triplanar' && !!spec.texture, pomShadow: !!spec.parallax && (spec.parallax.shadow ?? 0.6) > 0,
       bake, variation: Array.isArray(spec.variation) && spec.variation[0] !== spec.variation[1] };
   }
@@ -110,10 +110,10 @@ export function layerPlan(spec, { ownDetail = true } = {}) {
   for (const l of layers) l.detail = fix(l.detail);
   if (surf) surf.detail = fix(surf.detail);
   textures.push(...details);
-  const vertexMask = layers.some((l) => l.vertex);
+  const vertexMask = layers.some((l) => l.vertex) || spec.vertexColor === 'data';
   const key = JSON.stringify(layers.map((l) => [l.tex, l.mapping, l.over, l.vertex, l.map, l.channel, l.mapUv, l.facing, l.altitude, l.noise, l.object, l.invert, l.wgsl, l.height, l.hex, l.detail, l.blend, l.detailHex]))
     + (spec.texture ? '|base' : '') + (surf ? '|surf' + JSON.stringify(surf) : '');
-  return { layers, textures, maskMaps, vertexMask, key: key + (ownDetails.length ? '|own' + ownDetails.length : ''), base: !!spec.texture, surf, ownDetails, ownSize };
+  return { layers, textures, maskMaps, vertexMask, key: key + (ownDetails.length ? '|own' + ownDetails.length : '') + (vertexMask ? '|vdata' : ''), base: !!spec.texture, surf, ownDetails, ownSize };
 }
 
 export function packLayers(spec) {
@@ -292,9 +292,9 @@ fn detailPlanar(r: LayerSample, i: i32, uv: vec2f, dx: vec2f, dy: vec2f, F: mat3
   let d = layerPlanar(i, uv, dx, dy, mat3x3f(F[0], F[1], r.n), 1.0);
   return detailMix(r, d, textureSampleLevel(albedoTex, matSampler, vec2f(0.5), i, 16.0), textureSampleLevel(ormTex, matSampler, vec2f(0.5), i, 16.0), r.n, D, fade);
 }
-fn detailPlanarH(r: LayerSample, i: i32, uv: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, D: vec4f, fade: f32) -> LayerSample {
+fn detailPlanarH(r: LayerSample, i: i32, uv: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, D: vec4f, fade: f32, H: vec4f) -> LayerSample {
   if (fade <= 0.0) { return r; }
-  let d = hexPlanar(i, uv, dx, dy, mat3x3f(F[0], F[1], r.n), 1.0, vec4f(1.0, 7.0, 0.6, 1.0), 1.0);
+  let d = hexPlanar(i, uv, dx, dy, mat3x3f(F[0], F[1], r.n), 1.0, H, 1.0);
   return detailMix(r, d, textureSampleLevel(albedoTex, matSampler, vec2f(0.5), i, 16.0), textureSampleLevel(ormTex, matSampler, vec2f(0.5), i, 16.0), r.n, D, fade);
 }
 fn detailTri(r: LayerSample, i: i32, p: vec3f, ln: vec3f, dpx: vec3f, dpy: vec3f, D: vec4f, fade: f32) -> LayerSample {
@@ -330,7 +330,10 @@ fn detailTriD(r: LayerSample, i: i32, p: vec3f, ln: vec3f, dpx: vec3f, dpy: vec3
 }
 `;
 }
-const detailCall = (kind, d, rest, hex) => { const k = kind + (hex && kind === 'Planar' ? 'H' : ''); return d >= OWN_DETAIL ? `detail${k}D(${rest[0]}, ${d - OWN_DETAIL}, ${rest.slice(1).join(', ')})` : `detail${k}(${rest[0]}, ${d}, ${rest.slice(1).join(', ')})`; };
+const detailCall = (kind, d, rest, hex) => {
+  const h = hex && kind === 'Planar', k = kind + (h ? 'H' : ''), args = [...rest.slice(1), ...(h ? [`vec4f(${hex.map((x) => Number(x).toFixed(4)).join(', ')})`] : [])];
+  return d >= OWN_DETAIL ? `detail${k}D(${rest[0]}, ${d - OWN_DETAIL}, ${args.join(', ')})` : `detail${k}(${rest[0]}, ${d}, ${args.join(', ')})`;
+};
 
 function surfWGSL(plan, o) {
   const S = plan.surf, hasT = (o.attrs || []).includes('tangent'), hasUv2 = (o.attrs || []).includes('uv2');
