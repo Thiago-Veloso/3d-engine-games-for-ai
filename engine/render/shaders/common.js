@@ -45,6 +45,8 @@ struct LShadow { m: mat4x4f, rect: vec4f, info: vec4f };
 struct Probe { boxMin: vec4f, boxMax: vec4f, pos: vec4f, extra: vec4f };
 struct Volume { center: vec4f, half: vec4f };
 @group(0) @binding(0) var<uniform> frame: Frame;
+fn viewMipBias() -> f32 { return frame.misc.w; }
+fn viewMipScale() -> f32 { return exp2(frame.misc.w); }
 @group(0) @binding(1) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(2) var shadowSampler: sampler_comparison;
 @group(0) @binding(3) var skyTex: texture_2d<f32>;

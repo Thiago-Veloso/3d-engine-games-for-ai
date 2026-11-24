@@ -432,7 +432,7 @@ export const passes = {
     f.set(cp.grid, 204); f.set(cp.z, 208);
     f.set(sc.ssrParams || [0, 0, 0, 0], 212);
     f.set(sc.aoParams || [0, 0, 0, 0], 216);
-    f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, 0], 220);
+    f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, opts.main ? Math.log2(this.zoom || 1) : 0], 220);
     f.set([...this.origin, 0], 224);
     const gt = this.grassTintField;
     if (gt && this.frameExt) {

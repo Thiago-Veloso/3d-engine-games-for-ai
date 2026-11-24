@@ -185,7 +185,8 @@ fn magnifyK(sz: vec2f, dx: vec2f, dy: vec2f) -> f32 {
   let fp = sqrt(max(dot(dx * sz, dx * sz), dot(dy * sz, dy * sz)));
   return select(0.0, 1.0 - smoothstep(0.55, 0.85, fp), lyr[${BASE + 7}].x > 0.5);
 }
-fn layerPlanar(i: i32, uv: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, strength: f32) -> LayerSample {
+fn layerPlanar(i: i32, uv: vec2f, dx0: vec2f, dy0: vec2f, F: mat3x3f, strength: f32) -> LayerSample {
+  let dx = dx0 * viewMipScale(); let dy = dy0 * viewMipScale();
   var r: LayerSample;
   let sz = vec2f(textureDimensions(albedoTex).xy);
   let k = magnifyK(sz, dx, dy);
@@ -202,7 +203,8 @@ fn layerPlanar(i: i32, uv: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, strength: f3
   r.n = normalize(F[0] * tn.x + F[1] * tn.y + F[2] * tn.z);
   return r;
 }
-fn layerTri(i: i32, p: vec3f, ln: vec3f, N: vec3f, dpx: vec3f, dpy: vec3f, strength: f32) -> LayerSample {
+fn layerTri(i: i32, p: vec3f, ln: vec3f, N: vec3f, dpx0: vec3f, dpy0: vec3f, strength: f32) -> LayerSample {
+  let dpx = dpx0 * viewMipScale(); let dpy = dpy0 * viewMipScale();
   var w = pow(abs(ln), vec3f(4.0)); w /= (w.x + w.y + w.z);
   var r: LayerSample;
   r.a = textureSampleGrad(albedoTex, matSampler, p.zy, i, dpx.zy, dpy.zy) * w.x + textureSampleGrad(albedoTex, matSampler, p.xz, i, dpx.xz, dpy.xz) * w.y + textureSampleGrad(albedoTex, matSampler, p.xy, i, dpx.xy, dpy.xy) * w.z;
@@ -247,7 +249,8 @@ fn hexTap(v: vec2f, st: vec2f, k: f32, rot: f32) -> HexTap {
   t.uv = rot2(st - cen, t.ang) + cen + r.yz * 8.0;
   return t;
 }
-fn hexPlanar(i: i32, st: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, strength: f32, P: vec4f, size: f32) -> LayerSample {
+fn hexPlanar(i: i32, st: vec2f, dx0: vec2f, dy0: vec2f, F: mat3x3f, strength: f32, P: vec4f, size: f32) -> LayerSample {
+  let dx = dx0 * viewMipScale(); let dy = dy0 * viewMipScale();
   let k = 3.4641016 / max(size, 0.05);
   let s = st * k;
   let sk = vec2f(s.x, -0.57735027 * s.x + 1.15470054 * s.y);
@@ -348,13 +351,13 @@ function surfWGSL(plan, o) {
   if (S.bake) {
     lines.push(`let bUv = ${bakeUv}; let dB1 = dpdx(bUv); let dB2 = dpdy(bUv);`);
     if (S.bake.n >= 0 && S.bake.object) lines.push(`{
-      let c = textureSampleGrad(userTex${S.bake.n}, matSampler, bUv, dB1, dB2).xyz * 2.0 - 1.0;
+      let c = textureSampleGrad(userTex${S.bake.n}, matSampler, bUv, dB1 * viewMipScale(), dB2 * viewMipScale()).xyz * 2.0 - 1.0;
       let side = select(-1.0, 1.0, dot(in.nrm, geoN0) >= 0.0);
       let on = normalize(mat3x3f(in.on0, in.on1, in.on2) * c) * side;
       r.geo = normalize(mix(geoN0, on, ${P_(6)}.x)); r.s.n = r.geo;
     }`);
     else if (S.bake.n >= 0) lines.push(`{
-      let c = textureSampleGrad(userTex${S.bake.n}, matSampler, bUv, dB1, dB2).xyz * 2.0 - 1.0;
+      let c = textureSampleGrad(userTex${S.bake.n}, matSampler, bUv, dB1 * viewMipScale(), dB2 * viewMipScale()).xyz * 2.0 - 1.0;
       let Fb = cotFrame(geoN0, dP1, dP2, dB1, dB2);
       let tn = vec3f(c.xy * ${P_(6)}.x, max(c.z, 0.05));
       r.geo = normalize(Fb[0] * tn.x + Fb[1] * tn.y + Fb[2] * tn.z); r.s.n = r.geo;
@@ -379,8 +382,8 @@ function surfWGSL(plan, o) {
         let n = i32(clamp(mix(${P_(3)}.z, ${P_(3)}.y, NoV) * sqrt(fade) + 1.0, 4.0, 64.0));
         let stepH = 1.0 / f32(n);
         var rayH = 1.0; var prevC = c; var prevD = 0.0;
-        var h = textureSampleGrad(ormTex, matSampler, c, 0, dC1, dC2).w;
-        for (var i = 0; i < n && h < rayH; i++) { prevC = c; prevD = rayH - h; rayH -= stepH; c += shift * stepH; h = textureSampleGrad(ormTex, matSampler, c, 0, dC1, dC2).w; }
+        var h = textureSampleGrad(ormTex, matSampler, c, 0, dC1 * viewMipScale(), dC2 * viewMipScale()).w;
+        for (var i = 0; i < n && h < rayH; i++) { prevC = c; prevD = rayH - h; rayH -= stepH; c += shift * stepH; h = textureSampleGrad(ormTex, matSampler, c, 0, dC1 * viewMipScale(), dC2 * viewMipScale()).w; }
         let after = max(h - rayH, 0.0);
         let t = after / max(after + prevD, 1e-5);
         c = mix(c, prevC, t); rayH = rayH + stepH * t;
@@ -393,7 +396,7 @@ function surfWGSL(plan, o) {
           let k = i32(clamp(${P_(4)}.y, 2.0, 32.0)); var occ = 0.0;
           for (var j = 1; j <= k; j++) {
             let fj = f32(j) / f32(k); let hr = rayH + (1.0 - rayH) * fj;
-            let hs = textureSampleGrad(ormTex, matSampler, c + sl * (1.0 - rayH) * fj, 0, dC1, dC2).w;
+            let hs = textureSampleGrad(ormTex, matSampler, c + sl * (1.0 - rayH) * fj, 0, dC1 * viewMipScale(), dC2 * viewMipScale()).w;
             occ = max(occ, (hs - hr) * (1.0 - fj));
           }
           r.shadow = clamp(occ * 12.0, 0.0, 1.0) * ${P_(4)}.x * fade;
@@ -413,7 +416,7 @@ function surfWGSL(plan, o) {
     lines.push(`if (tex) { let t = layerTri(0, in.lpos * mat.pbr.w, ln, r.geo, dL1 * mat.pbr.w, dL2 * mat.pbr.w, mat.pbr.z); r.s = t; r.s.n = normalize(mix(r.geo, t.n, 0.85)); }`);
     if (S.detail >= 0) lines.push(`if (ready) { r.s = ${detailCall('Tri', S.detail, ['r.s', `in.lpos * ${P_(1)}.x`, 'ln', `dL1 * ${P_(1)}.x`, `dL2 * ${P_(1)}.x`, P_(1), `1.0 - smoothstep(${P_(2)}.x, ${P_(2)}.y, camD)`])}; }`);
   }
-  if (S.bake && S.bake.o >= 0) lines.push(`r.ao = mix(1.0, textureSampleGrad(userTex${S.bake.o}, matSampler, bUv, dB1, dB2).x, ${P_(6)}.y);`);
+  if (S.bake && S.bake.o >= 0) lines.push(`r.ao = mix(1.0, textureSampleGrad(userTex${S.bake.o}, matSampler, bUv, dB1 * viewMipScale(), dB2 * viewMipScale()).x, ${P_(6)}.y);`);
   if (S.variation) lines.push(`r.s.a = vec4f(r.s.a.rgb * mix(mat.terrain.x, mat.terrain.y, fbmN((in.wpos.xz + r.dp.xz + frame.origin.xz) * mat.terrain.z, 4)), r.s.a.a);`);
   return `
 struct SurfBase { s: LayerSample, geo: vec3f, dp: vec3f, duv: vec2f, shadow: f32, ao: f32 };
@@ -448,7 +451,7 @@ export function layersWGSL(plan, binding, o = {}) {
       l.vertex ? `m *= in.col.${l.vertex};` : '',
       l.map >= 0 ? (() => { const c = { uv2: [uv2, 'dV1', 'dV2'], world: ['in.wpos.xz', 'dW1', 'dW2'] }[l.mapUv] || ['in.uv', 'dU1', 'dU2'], k = `${P(4)}.w`;
         const at = l.mapUv === 'world' ? `worldTile(in.wpos.xz, ${k})` : `${c[0]} * ${k}`;
-        return `if (m > 0.002) { m *= textureSampleGrad(userTex${l.map}, matSampler, ${at}, ${c[1]} * ${k}, ${c[2]} * ${k}).${l.channel}; }`; })() : '',
+        return `if (m > 0.002) { m *= textureSampleGrad(userTex${l.map}, matSampler, ${at}, ${c[1]} * ${k} * viewMipScale(), ${c[2]} * ${k} * viewMipScale()).${l.channel}; }`; })() : '',
       l.facing ? `m *= lstep(${P(2)}.x, ${P(2)}.y, dot(b.N, ${P(3)}.xyz));` : '',
       l.altitude ? `m *= lstep(${P(2)}.z, ${P(2)}.w, ${pos}.y);` : '',
       l.noise ? (l.invert ? `m *= lstep(${P(4)}.y, ${P(4)}.z, lfbm(${pos} * ${P(4)}.x, ${l.noise.octaves}, ${l.noise.seed}u));`

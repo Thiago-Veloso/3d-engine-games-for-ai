@@ -108,7 +108,7 @@ fn mipOf(u: vec2f) -> f32 { return mipBias; }
 fn setMip(in: VOut) {
   let size = f32(textureDimensions(albedoTex).x);
   let d = max(length(dpdx(in.uvA.xy)), length(dpdy(in.uvA.xy))) * size / mat.user[0].x;
-  mipBias = max(log2(max(d, 1e-6)), 0.0);
+  mipBias = max(log2(max(d, 1e-6)) + viewMipBias(), 0.0);
 }
 fn coverage(in: VOut, a: f32, fragPos: vec2f) -> f32 {
   return select(0.0, a, screenDither(fragPos) < in.fade);

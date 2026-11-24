@@ -33,7 +33,7 @@ fn applyDecals(s0: Surface, wpos: vec3f, geoN: vec3f, dpx: vec3f, dpy: vec3f) ->
     let facing = dot(geoN, up);
     let fade = smoothstep(d.info.y, d.info.y + 0.2, facing) * (1.0 - smoothstep(0.5 - d.info.z * 0.5, 0.5, abs(lp.y)));
     let uv = vec2f(lp.x + 0.5, 0.5 - lp.z);
-    let gx = vec2f(dot(d.r0.xyz, dpx), -dot(d.r2.xyz, dpx)); let gy = vec2f(dot(d.r0.xyz, dpy), -dot(d.r2.xyz, dpy));
+    let gx = vec2f(dot(d.r0.xyz, dpx), -dot(d.r2.xyz, dpx)) * viewMipScale(); let gy = vec2f(dot(d.r0.xyz, dpy), -dot(d.r2.xyz, dpy)) * viewMipScale();
     let layer = i32(d.info.x + 0.5);
     let a = textureSampleGrad(decalAlbedo, decalSampler, uv, layer, gx, gy);
     let alpha = a.a * d.tint.a * fade;

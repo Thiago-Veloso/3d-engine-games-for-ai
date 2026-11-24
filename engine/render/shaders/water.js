@@ -20,7 +20,7 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) wpos: vec3f };
   o.wpos = wp; o.clip = frame.viewProj * vec4f(wp, 1.0);
   return o;
 }
-fn waveN(uv: vec2f) -> vec3f { let c = textureSample(waveTex, wSampler, uv).xyz * 2.0 - 1.0; return c; }
+fn waveN(uv: vec2f) -> vec3f { let c = textureSampleBias(waveTex, wSampler, uv, viewMipBias()).xyz * 2.0 - 1.0; return c; }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   let t = frame.camPos.w;
   let sc = W.params.x;

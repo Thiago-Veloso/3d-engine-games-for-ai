@@ -150,8 +150,8 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
     if (mat.extra.x > 0.5) {
       let n = normalize(in.lnrm); var w = pow(abs(n), vec3f(4.0)); w /= (w.x + w.y + w.z);
       let p = in.lpos * mat.pbr.w;
-      a = textureSample(albedoTex, matSampler, p.zy, 0).a * w.x + textureSample(albedoTex, matSampler, p.xz, 0).a * w.y + textureSample(albedoTex, matSampler, p.xy, 0).a * w.z;
-    } else { a = textureSample(albedoTex, matSampler, in.uv * mat.pbr.w, 0).a; }
+      a = textureSampleBias(albedoTex, matSampler, p.zy, 0, viewMipBias()).a * w.x + textureSampleBias(albedoTex, matSampler, p.xz, 0, viewMipBias()).a * w.y + textureSampleBias(albedoTex, matSampler, p.xy, 0, viewMipBias()).a * w.z;
+    } else { a = textureSampleBias(albedoTex, matSampler, in.uv * mat.pbr.w, 0, viewMipBias()).a; }
     if (a < mat.color.a || (in.imp > 0.0 && screenDither(in.clip.xy) < in.imp)) { discard; }
   }` : ''}
   var n = normalize(in.nrm);
@@ -172,13 +172,13 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   var w = pow(abs(n), vec3f(4.0)); w /= (w.x + w.y + w.z);
   let ux = p.zy * scale; let uy = p.xz * scale; let uz = p.xy * scale;
   var t: Tri;
-  t.albedo = textureSample(albedoTex, matSampler, ux, 0) * w.x + textureSample(albedoTex, matSampler, uy, 0) * w.y + textureSample(albedoTex, matSampler, uz, 0) * w.z;
-  let o4 = textureSample(ormTex, matSampler, ux, 0) * w.x + textureSample(ormTex, matSampler, uy, 0) * w.y + textureSample(ormTex, matSampler, uz, 0) * w.z;
+  t.albedo = textureSampleBias(albedoTex, matSampler, ux, 0, viewMipBias()) * w.x + textureSampleBias(albedoTex, matSampler, uy, 0, viewMipBias()) * w.y + textureSampleBias(albedoTex, matSampler, uz, 0, viewMipBias()) * w.z;
+  let o4 = textureSampleBias(ormTex, matSampler, ux, 0, viewMipBias()) * w.x + textureSampleBias(ormTex, matSampler, uy, 0, viewMipBias()) * w.y + textureSampleBias(ormTex, matSampler, uz, 0, viewMipBias()) * w.z;
   t.orm = o4.xyz; t.h = o4.w;
   let s = mat.pbr.z;
-  let nx = unpackN(textureSample(normalTex, matSampler, ux, 0), s);
-  let ny = unpackN(textureSample(normalTex, matSampler, uy, 0), s);
-  let nz = unpackN(textureSample(normalTex, matSampler, uz, 0), s);
+  let nx = unpackN(textureSampleBias(normalTex, matSampler, ux, 0, viewMipBias()), s);
+  let ny = unpackN(textureSampleBias(normalTex, matSampler, uy, 0, viewMipBias()), s);
+  let nz = unpackN(textureSampleBias(normalTex, matSampler, uz, 0, viewMipBias()), s);
   let ax = vec3f(nx.xy + N.zy, abs(nx.z) * N.x);
   let ay = vec3f(ny.xy + N.xz, abs(ny.z) * N.y);
   let az = vec3f(nz.xy + N.xy, abs(nz.z) * N.z);
@@ -210,10 +210,10 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
       N = normalize(mix(geoN, t.normal, 0.85));
     } else {
       let uv = in.uv * mat.pbr.w;
-      albedo = textureSample(albedoTex, matSampler, uv, 0);
-      let o4 = textureSample(ormTex, matSampler, uv, 0);
+      albedo = textureSampleBias(albedoTex, matSampler, uv, 0, viewMipBias());
+      let o4 = textureSampleBias(ormTex, matSampler, uv, 0, viewMipBias());
       orm = o4.xyz; hgt = o4.w;
-      let tn = unpackN(textureSample(normalTex, matSampler, uv, 0), mat.pbr.z);
+      let tn = unpackN(textureSampleBias(normalTex, matSampler, uv, 0, viewMipBias()), mat.pbr.z);
       N = ${has(o, 'tangent') ? 'tbn(in.nrm * sign(dot(in.nrm, geoN)), in.tan, tn)' : 'perturb(geoN, in.wpos, uv, tn)'};
     }
   }`}${o.layers ? `
@@ -241,7 +241,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.specular = mat.shading.x; s.sheen = mat.sheen.rgb; s.sheenRough = mat.shading.y; s.transmit = mat.transmit.rgb; s.sheet = sheet;
   s.emissive = mat.emissive.rgb;${o.layers?.surf ? `
   s.selfShadow = sb.shadow;` : ''}
-  if (mat.flags.x > 0.5) { s.emissive *= textureSample(emissiveTex, matSampler, in.uv * mat.pbr.w, 0).rgb; }${o.ext ? `
+  if (mat.flags.x > 0.5) { s.emissive *= textureSampleBias(emissiveTex, matSampler, in.uv * mat.pbr.w, 0, viewMipBias()).rgb; }${o.ext ? `
   if (mat.shading.w > 0.5) { s.albedo = grassTint(s.albedo, in.wpos); } ` : ''}${o.decals ? `
   if (mat.shading.z > 0.5 && mat.color.a <= 0.0) { s = applyDecals(s, in.wpos, geoN, dpx, dpy); } ` : ''}
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});${o.alpha === 'blend' ? BLEND_WGSL(o) : `
@@ -257,9 +257,9 @@ struct DepthOut { @builtin(sample_mask) mask: u32 };
     if (mat.extra.x > 0.5) {
       let n = normalize(in.lnrm); var w = pow(abs(n), vec3f(4.0)); w /= (w.x + w.y + w.z);
       let p = in.lpos * mat.pbr.w;
-      a = textureSample(albedoTex, matSampler, p.zy, 0).a * w.x + textureSample(albedoTex, matSampler, p.xz, 0).a * w.y + textureSample(albedoTex, matSampler, p.xy, 0).a * w.z;
+      a = textureSampleBias(albedoTex, matSampler, p.zy, 0, viewMipBias()).a * w.x + textureSampleBias(albedoTex, matSampler, p.xz, 0, viewMipBias()).a * w.y + textureSampleBias(albedoTex, matSampler, p.xy, 0, viewMipBias()).a * w.z;
     } else {
-      a = textureSample(albedoTex, matSampler, in.uv * mat.pbr.w, 0).a;
+      a = textureSampleBias(albedoTex, matSampler, in.uv * mat.pbr.w, 0, viewMipBias()).a;
     }
   }
   let cutoff = mat.color.a;
@@ -316,7 +316,7 @@ const debugPrep = (o, uv, textured) => !TEXTURE_VIEWS.includes(o.debug) ? '' : `
   let dbgUV = ${uv};
   let dbgTex = ${textured} > 0.5;
   let dbgSize = f32(textureDimensions(albedoTex).x);
-  let dbgD = max(length(dpdx(dbgUV)), length(dpdy(dbgUV)));
+  let dbgD = max(length(dpdx(dbgUV)), length(dpdy(dbgUV))) * viewMipScale();
   let dbgM = max(length(dpdx(in.wpos)), length(dpdy(in.wpos)));
   let dbgW = fwidth(dbgUV);`;
 const debugChannels = (o, albedo, rough, metal, ao, height) => {
@@ -369,7 +369,8 @@ fn cascadeTint(wpos: vec3f) -> vec3f {
 const terrainBody = (o) => o.pre ? preBody(o, true) : `
 @vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug === 'wire' ? 'o.clip.z *= 1.0005; /* reversed Z: slightly nearer than the surface */' : ''} return o; }
 
-fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32, macroUv: vec2f) -> mat3x4f {
+fn layerPlanar(uv: vec2f, l: i32, dx0: vec2f, dy0: vec2f, macroMix: f32, macroUv: vec2f) -> mat3x4f {
+  let dx = dx0 * viewMipScale(); let dy = dy0 * viewMipScale();
   var a = textureSampleGrad(albedoTex, matSampler, uv, l, dx, dy);
   if (macroMix > 0.0) { a = a * (1.0 - macroMix) + textureSampleGrad(albedoTex, matSampler, macroUv, l, dx * 0.23, dy * 0.23) * macroMix; }
   let n = textureSampleGrad(normalTex, matSampler, uv, l, dx, dy);
