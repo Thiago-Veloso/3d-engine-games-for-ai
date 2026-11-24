@@ -15,6 +15,7 @@ import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
+import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA } from './core/validate.js';
 
 export class Engine {
   static async start({ canvas, game, quality = 'medium', params = new URLSearchParams(location.search), hud = true } = {}) {
@@ -87,6 +88,7 @@ export class Engine {
     if (p.get('q') && QUALITY[p.get('q')]) this.renderer.setQuality(p.get('q'));
     if (p.get('time')) this.env.time = Number(p.get('time'));
     if (p.get('timing') === '1') this.renderer.timing = true; // GPU timestamps every frame (off by default: costly in Safari)
+    if (p.get('debug')) this.renderer.setDebugView(p.get('debug')); // normals | uv | wire | overdraw | lod | cascades
     if (p.get('fly') === '1') this.player.mode = 'fly';
     const cam = p.get('cam');
     if (cam) {
@@ -151,14 +153,16 @@ export class SceneAPI {
   get density() { return this.engine.renderer.q.density; }
 
   /** Sky, sun, fog, wind, clouds, exposure and color grading. Merged into the current environment. */
-  environment(env) { Object.assign(this.engine.env, env); return this.engine.env; }
+  environment(env) { checkKeys(env, ENV_SCHEMA, 'environment'); Object.assign(this.engine.env, env); return this.engine.env; }
   /** Loads a game asset: games/<game>/assets/<name>.js. */
   asset(name, params) { return this.engine.assets.load(name, params); }
   /** Builds an asset from an inline function (params, kit) => parts. */
   build(fn, params) { return this.engine.assets.load(fn, params); }
 
   /** Places one asset. opts: position, rotation [x,y,z] degrees, scale, static (default true), name, collider (default true). */
-  add(asset, { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true } = {}) {
+  add(asset, opts = {}) {
+    checkKeys(opts, ADD_SCHEMA, `add(${asset?.name || 'asset'}) options`);
+    const { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true } = opts;
     const id = this.engine.world.create({ transform: { position, rotation, scale }, model: { asset, static: isStatic }, name: name || asset.name });
     if (collider && asset.collider) {
       const cols = this.addCollider(asset.collider, { position, rotation, scale }, id);
@@ -179,6 +183,7 @@ export class SceneAPI {
    * world.get(id, 'light').enabled = false.
    */
   light({ position = [0, 2, 0], ...opts } = {}) {
+    checkKeys(opts, LIGHT_SCHEMA, 'light options');
     return this.engine.world.create({ transform: { position }, light: { type: 'point', intensity: 3, range: 8, color: '#ffd9a0', ...opts }, name: opts.name || 'light' });
   }
   /** Region where sky light is reduced (interiors, caves). opts: center, size [w,h,d], ambient (0..1, default 0.15), softness (m). */
@@ -186,7 +191,10 @@ export class SceneAPI {
     return this.engine.world.create({ ambientVolume: { center, size, ambient, softness }, name: name || 'ambient volume' });
   }
   /** Places many copies of one asset efficiently. list: [{ position, rotation, scale }]. Returns the entity id. */
-  instances(asset, list, { collider = true, name } = {}) {
+  instances(asset, list, opts = {}) {
+    checkKeys(opts, INSTANCES_SCHEMA, `instances(${asset?.name || 'asset'}) options`);
+    for (let i = 0; i < Math.min(8, list.length); i++) checkKeys(list[i], COPY_SCHEMA, `instances(${asset?.name || 'asset'}) copy`);
+    const { collider = true, name } = opts;
     const inst = { asset, list, colliders: null };
     const id = this.engine.world.create({ instances: inst, name: name || asset.name + ' x' + list.length });
     if (collider && asset.collider) inst.colliders = list.map((t) => this.addCollider(asset.collider, t, id));
@@ -337,9 +345,12 @@ export class SceneAPI {
    */
   animate(entity, props, opts) { return this.engine.animator.animate(entity, props, opts); }
   /** Smoothly changes the environment (any numeric field or color, at any depth) over `seconds`. Resolves when done. */
-  transition(env, seconds = 3, opts) { return this.engine.envAnim.transition(env, seconds, opts); }
+  transition(env, seconds = 3, opts) { checkKeys(env, ENV_SCHEMA, 'transition'); return this.engine.envAnim.transition(env, seconds, opts); }
   /** Environment keyframes over game time: [{ day?, hour, env }]. Without `day` they repeat every day. Blended in between. */
-  envKeyframes(list) { this.engine.envAnim.keyframes(list); }
+  envKeyframes(list) {
+    for (const k of list) { checkKeys(k, { day: true, hour: true, env: true }, 'envKeyframes entry'); checkKeys(k.env, ENV_SCHEMA, 'envKeyframes env'); }
+    this.engine.envAnim.keyframes(list);
+  }
   /**
    * Swaps what a placed entity looks like (state changes: broken -> mended roof, empty -> full woodpile).
    * Replaces its model, colliders and lights. Pass an asset, or a name + params to build one.

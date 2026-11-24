@@ -45,7 +45,7 @@ struct P { texel: vec4f };
 `;
 
 export const TONEMAP_WGSL = FULLSCREEN + /* wgsl */ `
-struct P { a: vec4f, b: vec4f }; // a: exposure, bloom strength, vignette, saturation; b: contrast, warmth, time, -
+struct P { a: vec4f, b: vec4f }; // a: exposure, bloom strength, vignette, saturation; b: contrast, warmth, time, raw (debug views)
 @group(0) @binding(0) var hdr: texture_2d<f32>;
 @group(0) @binding(1) var bloom: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -62,6 +62,7 @@ fn aces(x: vec3f) -> vec3f {
 fn toSrgb(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308)); }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   var c = textureSample(hdr, samp, in.uv).rgb;
+  if (p.b.w > 0.5) { return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0); } // debug views: values are already for display
   c += textureSample(bloom, samp, in.uv).rgb * p.a.y;
   c *= p.a.x;
   c *= vec3f(1.0 + p.b.y * 0.06, 1.0, 1.0 - p.b.y * 0.06);

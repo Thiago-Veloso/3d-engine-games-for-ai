@@ -1,6 +1,7 @@
 // Renderer resources: bind group layouts, built-in shader modules, default textures and samplers, meshes, materials and
 // render targets. Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS } from './layouts.js';
+import { checkKeys, reportError, warn, MATERIAL_SCHEMA } from '../core/validate.js';
 import { SHADOW_WGSL } from './shaders/mesh.js';
 import { SKY_DRAW_WGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
@@ -55,14 +56,19 @@ export const resources = {
     this.particleLayout = d.createBindGroupLayout({ label: 'emitter', entries: [{ binding: 0, visibility: VF, buffer: { type: 'uniform' } }] });
     this.particlePL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.particleLayout] });
     this.modules = {
-      shadow: d.createShaderModule({ code: SHADOW_WGSL, label: 'shadow' }), sky: d.createShaderModule({ code: SKY_DRAW_WGSL, label: 'sky' }),
-      water: d.createShaderModule({ code: WATER_WGSL, label: 'water' }), down: d.createShaderModule({ code: BLOOM_DOWN_WGSL }),
-      up: d.createShaderModule({ code: BLOOM_UP_WGSL }), tone: d.createShaderModule({ code: TONEMAP_WGSL }),
-      particles: d.createShaderModule({ code: PARTICLES_WGSL, label: 'particles' }),
+      shadow: this.compile(SHADOW_WGSL, 'shadow'), sky: this.compile(SKY_DRAW_WGSL, 'sky'), water: this.compile(WATER_WGSL, 'water'),
+      down: this.compile(BLOOM_DOWN_WGSL, 'bloom down'), up: this.compile(BLOOM_UP_WGSL, 'bloom up'), tone: this.compile(TONEMAP_WGSL, 'tone map'),
+      particles: this.compile(PARTICLES_WGSL, 'particles'),
     };
-    for (const [name, mod] of Object.entries(this.modules)) {
-      mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[shader ${name}] ${m.lineNum}:${m.linePos} ${m.message}`); });
-    }
+  },
+  /** Shader module whose compilation errors (with the offending source line) go to the issue log (info().errors). */
+  compile(code, label) {
+    const mod = this.device.createShaderModule({ code, label });
+    mod.getCompilationInfo().then((info) => {
+      const lines = code.split('\n');
+      for (const m of info.messages) if (m.type === 'error') reportError(`shader "${label}" ${m.lineNum}:${m.linePos} ${m.message} | ${(lines[m.lineNum - 1] || '').trim().slice(0, 160)}`);
+    });
+    return mod;
   },
   initDefaults() {
     const g = this.gpu;
@@ -90,6 +96,9 @@ export const resources = {
   /** Material spec -> GPU material. Textures are generated asynchronously; the material renders untextured meanwhile. */
   createMaterial(spec = {}) {
     const g = this.gpu;
+    checkKeys(spec, MATERIAL_SCHEMA, `material "${spec.name || 'unnamed'}"`);
+    if ((spec.params?.length || 0) > 16) warn(`material "${spec.name || 'unnamed'}" has ${spec.params.length} params: only the first 16 reach the shader`);
+    if ((spec.maps?.length || 0) > MATERIAL_MAPS) warn(`material "${spec.name || 'unnamed'}" has ${spec.maps.length} maps: only the first ${MATERIAL_MAPS} are bound`);
     const mat = { id: this.matId++, spec, buffer: g.uniform(MATERIAL_BYTES, 'material ' + (spec.name || '')), hasTexture: false, layouts: new Set() };
     if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
     mat.kind = spec.layers ? 'terrain' : 'std';

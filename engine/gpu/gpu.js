@@ -1,4 +1,5 @@
 // WebGPU device and resource helpers.
+import { reportError } from '../core/validate.js';
 export class GPU {
   static async create(canvas) {
     if (!navigator.gpu) throw new Error('WebGPU is not available in this browser. Use a recent Chrome, Edge or Safari on desktop.');
@@ -10,8 +11,8 @@ export class GPU {
       requiredFeatures: features,
       requiredLimits: { maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, 512 * 1024 * 1024), maxBufferSize: Math.min(adapter.limits.maxBufferSize, 1024 * 1024 * 1024) },
     });
-    device.lost.then((info) => console.error('WebGPU device lost:', info.message));
-    device.addEventListener('uncapturederror', (e) => console.error('WebGPU error:', e.error.message));
+    device.lost.then((info) => reportError('WebGPU device lost: ' + info.message));
+    device.addEventListener('uncapturederror', (e) => reportError('WebGPU error: ' + e.error.message));
     const context = canvas.getContext('webgpu');
     const format = navigator.gpu.getPreferredCanvasFormat();
     context.configure({ device, format, alphaMode: 'opaque' });
@@ -23,7 +24,7 @@ export class GPU {
   }
   buffer(data, usage, label) {
     const size = Math.max(16, Math.ceil(data.byteLength / 4) * 4);
-    const buf = this.device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST, label, mappedAtCreation: true });
+    const buf = this.device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC, label, mappedAtCreation: true });
     new Uint8Array(buf.getMappedRange()).set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
     buf.unmap();
     return buf;

@@ -13,6 +13,8 @@ export async function setup(scene, kit) {
 
 ## scene API
 
+Options are checked: an unknown key in `environment`, `transition`, `envKeyframes`, `add`, `instances` (and its first copies), `light` or a material spec is ignored with a warning that names the closest known key (`unknown key "colour" in material "walls" (did you mean "color"?)`). Warnings show in the console, in `window.engine.info().warnings` and in every CLI command's output.
+
 | Call | What it does |
 |---|---|
 | `environment(env)` | Merges sky, sun, fog, wind and grading settings (see below). |

@@ -5,15 +5,16 @@ import { HDR } from './resources.js';
 export const post = {
   /** Bloom (when on), tone map, then the game's effects in order; the last one writes to the canvas. */
   postPasses(enc, env) {
-    const bloomOn = this.q.bloom && !this.skip.has('bloom');
+    const raw = this.debugRaw(); // debug views that write display values: shown as they are
+    const bloomOn = this.q.bloom && !this.skip.has('bloom') && !raw;
     if (bloomOn) this.drawBloom(enc, env);
     this.gpu.write(this.toneBuf, new Float32Array([
       env.exposure ?? 1.2, bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0.25, env.saturation ?? 1.05,
-      env.contrast ?? 1.04, env.warmth ?? 0.3, this.time % 100, 0]));
+      env.contrast ?? 1.04, env.warmth ?? 0.3, this.time % 100, raw ? 1 : 0]));
     if (!this.toneBG) this.toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
       { binding: 0, resource: this.resolvedView }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
     const toneBG = this.toneBG;
-    const effects = (this.effects || []).filter((fx) => fx.enabled !== false);
+    const effects = raw ? [] : (this.effects || []).filter((fx) => fx.enabled !== false);
     const screen = this.gpu.context.getCurrentTexture().createView();
     const ldr = effects.length ? this.effectTargets() : null;
     const out = enc.beginRenderPass({ label: 'tonemap', colorAttachments: [{ view: ldr ? ldr[0].view : screen, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],

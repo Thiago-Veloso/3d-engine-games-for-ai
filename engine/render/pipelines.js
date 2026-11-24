@@ -10,31 +10,32 @@ export const pipelines = {
   // Variants: `clip` (the reflection pass's clip plane) and `alpha` (alpha test) are compiled in only where needed, so
   // opaque surfaces in the main and shadow passes have no `discard` (it disables hidden-surface removal on Apple GPUs).
   // `layout` (the mesh's optional vertex attributes, 'tangent,uv2') changes the vertex input; shadows ignore it.
-  shaderModule(kind, mat, { clip = false, alpha = false, layout = '' } = {}) {
+  // `debug` compiles a debug view variant (renderer.debug; shaders/mesh.js).
+  shaderModule(kind, mat, { clip = false, alpha = false, layout = '', debug = '' } = {}) {
     if (kind === 'shadow' && !mat?.shaderKey) return this.modules.shadow;
     if (kind === 'shadow') layout = '';
-    const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + (mat?.shaderKey || '');
+    const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (mat?.shaderKey || '');
     if (!this.pipelines.has(key)) {
-      const h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha, attrs: layout ? layout.split(',') : [] };
+      const h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha, attrs: layout ? layout.split(',') : [], debug };
       const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h) : meshWGSL(h, opts);
-      const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (clip ? ' clip' : '') + (alpha ? ' alpha' : '') + (layout ? ' ' + layout : '');
-      const mod = this.device.createShaderModule({ code, label });
-      mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[${label} shader] ${m.lineNum}:${m.linePos} ${m.message}`); });
-      this.pipelines.set(key, mod);
+      const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (clip ? ' clip' : '') + (alpha ? ' alpha' : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '');
+      this.pipelines.set(key, this.compile(code, label));
     }
     return this.pipelines.get(key);
   },
-  meshPipeline(kind, doubleSided, alpha, samples, mirrored, mat, layout = '') {
-    const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}|${layout}|${mat?.shaderKey || ''}`;
+  meshPipeline(kind, doubleSided, alpha, samples, mirrored, mat, layout = '', debug = '') {
+    const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}|${layout}|${debug}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha, layout });
+    const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha, layout, debug });
+    // debug views: overdraw adds every rasterized fragment (no depth test), wire draws edge lines over the shaded scene
+    const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, over = debug === 'overdraw', wire = debug === 'wire';
     const p = this.device.createRenderPipeline({
       label: key, layout: this.mainPL,
       vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(layout ? layout.split(',') : []) },
-      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
-      primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
-      multisample: { count: samples, alphaToCoverageEnabled: alpha && samples > 1 },
+      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : undefined }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
+      primitive: wire ? { topology: 'line-list' } : { topology: 'triangle-list', cullMode: doubleSided || over ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
+      depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire, depthCompare: over ? 'always' : wire ? 'greater-equal' : 'greater' },
+      multisample: { count: samples, alphaToCoverageEnabled: alpha && samples > 1 && !over && !wire },
     });
     this.pipelines.set(key, p); return p;
   },
@@ -103,8 +104,7 @@ export const pipelines = {
     if (!code) throw new Error('effect ' + (fx.name || '') + ' needs code (the WGSL body of effect(color, uv))');
     const key = 'fx|' + format + '|' + code;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.device.createShaderModule({ code: effectWGSL(code), label: 'effect ' + (fx.name || '') });
-    mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[effect ${fx.name || ''}] ${m.lineNum}:${m.linePos} ${m.message}`); });
+    const mod = this.compile(effectWGSL(code), 'effect ' + (fx.name || ''));
     const p = this.device.createRenderPipeline({ label: key.slice(0, 40), layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.postLayout] }),
       vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
     this.pipelines.set(key, p); return p;

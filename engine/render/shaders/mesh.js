@@ -97,7 +97,7 @@ const alphaTest = (on) => on ? `
 
 /** Standard material fragment shader. */
 const meshBody = (o) => /* wgsl */ `
-@vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
+@vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug === 'wire' ? 'o.clip.z *= 1.0005; /* reversed Z: slightly nearer than the surface */' : ''} return o; }
 
 struct Tri { albedo: vec4f, normal: vec3f, orm: vec3f };
 fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
@@ -119,6 +119,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
 }
 
 @fragment fn fs(in: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  ${debugFirst(o)}
   clipTest(in.wpos);
   var geoN = normalize(in.nrm);
   // foliage (translucent) keeps its authored volume normals on both sides; other two-sided surfaces flip
@@ -141,6 +142,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
     }
   }
   ${alphaTest(o.alpha)}
+  ${debugSurface(o, 'N', 'in.uv * mat.pbr.w')}
   var s: Surface;
   s.albedo = albedo.rgb * mat.color.rgb * in.col.rgb;
   s.N = N;
@@ -150,15 +152,38 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.translucency = mat.extra.z;
   s.emissive = mat.emissive.rgb;
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});
-  let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos);
+  let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : ''};
   return vec4f(col, alpha);
 }
 `;
 const uv2 = (o) => has(o, 'uv2') ? 'in.uv2' : 'vec2f(0.0)';
 
+// Debug views (renderer.debug, ?debug=...): compiled into separate shader variants only while a view is on.
+// wire: the line overlay's color; overdraw: a constant added per rasterized fragment (additive pipeline).
+const debugFirst = (o) => o.debug === 'wire' ? 'return vec4f(0.1, 1.4, 2.0, 1.0);' : o.debug === 'overdraw' ? 'return vec4f(0.05, 0.03, 0.012, 1.0);' : '';
+// normals: world normal after normal mapping; uv: texture coordinates (fraction in red/green, 4x4 checker in blue);
+// lod<n>: level of detail n (green 0, yellow 1, orange 2, red 3) with simple sun shading for form.
+const LOD_COLORS = ['vec3f(0.3, 0.85, 0.35)', 'vec3f(0.95, 0.85, 0.2)', 'vec3f(0.95, 0.5, 0.15)', 'vec3f(0.9, 0.2, 0.2)'];
+const debugSurface = (o, N, uv) => {
+  if (o.debug === 'normals') return `return vec4f(${N} * 0.5 + 0.5, 1.0);`;
+  if (o.debug === 'uv') return `{ let q = ${uv}; let k = select(0.15, 0.85, (i32(floor(q.x * 4.0)) + i32(floor(q.y * 4.0))) % 2 == 0); return vec4f(fract(q), k, 1.0); }`;
+  if (o.debug?.startsWith('lod')) return `return vec4f(${LOD_COLORS[Math.min(3, +o.debug.slice(3) || 0)]} * (0.3 + 0.7 * max(dot(${N}, frame.sunDir.xyz), 0.0)), 1.0);`;
+  return '';
+};
+// cascades: lit color tinted by the shadow cascade that covers the pixel (red, green, blue, yellow; untinted beyond)
+const CASCADE_TINT = /* wgsl */ `
+fn cascadeTint(wpos: vec3f) -> vec3f {
+  let depth = viewDepth(wpos); let count = i32(frame.shadow.w);
+  var c = 0;
+  for (var i = 0; i < 4; i++) { if (i < count && depth > frame.splits[i]) { c = i + 1; } }
+  if (c >= count) { return vec3f(1.0); }
+  return array<vec3f, 4>(vec3f(1.0, 0.4, 0.4), vec3f(0.4, 1.0, 0.4), vec3f(0.45, 0.6, 1.0), vec3f(1.0, 1.0, 0.35))[c];
+}
+`;
+
 /** Terrain: vertex color rgb are the weights of layers 1..3 (layer 0 fills the rest). */
 const terrainBody = (o) => /* wgsl */ `
-@vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
+@vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug === 'wire' ? 'o.clip.z *= 1.0005; /* reversed Z: slightly nearer than the surface */' : ''} return o; }
 
 fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4f {
   // explicit gradients so layers with no weight can be skipped (saves most texture reads on a typical pixel)
@@ -169,6 +194,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   return mat3x4f(a, n, o);
 }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
+  ${debugFirst(o)}
   clipTest(in.wpos);
   let geoN = normalize(in.nrm);
   let w3 = clamp(in.col.rgb, vec3f(0.0), vec3f(1.0));
@@ -190,6 +216,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   }
   albedo /= wUsed; orm /= wUsed;
   var N = perturb(geoN, in.wpos, xz * mat.layers[0], normalize(tn));
+  ${debugSurface(o, 'N', 'xz * mat.layers[0]')}
   // large-scale brightness variation
   let largeVar = fbmN(xz * 0.02, 4);
   albedo *= mix(0.82, 1.12, largeVar);
@@ -202,7 +229,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   s.translucency = 0.0;
   s.emissive = vec3f(0.0);
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});
-  return vec4f(applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos), 1.0);
+  return vec4f(applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : ''}, 1.0);
 }
 `;
 
@@ -257,7 +284,8 @@ fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32, uv2: vec2f
 `;
 // opts: { clip } compiles the reflection clip plane in, { alpha } the alpha test (both off: no `discard` at all),
 // { attrs } the mesh's optional vertex attributes (layouts.js VERTEX_EXTRA names).
-export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + meshBody(o);
-export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + terrainBody(o);
+// { debug } a debug view variant ('normals', 'uv', 'lod0'..'lod3', 'overdraw', 'wire', 'cascades').
+export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : '') + meshBody(o);
+export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : '') + terrainBody(o);
 export const shadowWGSL = (h = DEFAULT_HOOKS) => MATERIAL + vertexHook(h) + shadowBody;
 export const MESH_WGSL = meshWGSL(), TERRAIN_WGSL = terrainWGSL(), SHADOW_WGSL = shadowWGSL();

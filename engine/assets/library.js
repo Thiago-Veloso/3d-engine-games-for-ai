@@ -57,7 +57,10 @@ export class AssetLibrary {
       const mesh = this.renderer.createMesh(data, name);
       // automatic levels of detail (spec.lod === false or a terrain turns them off)
       if (spec.lod !== false && !spec.layers && !res.noLod) {
-        mesh.lods = buildLods(data, { cards: (spec.alphaTest || 0) > 0 }).map((l) => ({ mesh: this.renderer.createMesh(l.data, name + ' lod'), distance: l.distance }));
+        mesh.lods = buildLods(data, { cards: (spec.alphaTest || 0) > 0 }).map((l, i) => {
+          const lod = this.renderer.createMesh(l.data, name + ' lod'); lod.lodLevel = i + 1;
+          return { mesh: lod, distance: l.distance };
+        });
       }
       const material = this.material(spec);
       material.layouts.add(mesh.layout); // prewarm compiles this material for every vertex layout it is drawn with

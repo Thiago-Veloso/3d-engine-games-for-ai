@@ -79,18 +79,59 @@ export const passes = {
     pass.end();
   },
 
-  /** Main pass: MSAA HDR, opaque and alpha groups, water, sky (where depth is still clear), particles. */
+  /**
+   * Main pass: MSAA HDR, opaque and alpha groups, water, sky (where depth is still clear), particles. Debug views
+   * (renderer.debug): normals, uv, lod and overdraw replace the shading and leave out water, sky and particles;
+   * cascades tints the lit scene; wire draws edge lines over it.
+   */
   mainPass(enc, f, world, stats) {
-    const S = this.q.msaa, env = f.env;
+    const S = this.q.msaa, env = f.env, dbg = this.debug || '', raw = this.debugRaw();
+    const clear = raw ? [0.08, 0.08, 0.08, 1] : env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1];
     const main = enc.beginRenderPass({ label: 'main',
-      colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: 'clear', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
+      colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: 'clear', clearValue: clear }],
       depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
     main.setBindGroup(0, this.frameBindGroups.main);
-    this.drawList(main, this.visible.main, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout), stats, 'main');
-    if (f.water && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
-    if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
-    if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
+    const shade = dbg === 'lod' ? (mesh) => 'lod' + (mesh.lodLevel || 0) : dbg === 'wire' ? () => '' : () => dbg;
+    this.drawList(main, this.visible.main, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main');
+    if (dbg === 'wire') this.drawWire(main, this.visible.main, S);
+    if (!raw) {
+      if (f.water && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
+      if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
+      if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
+    }
     main.end();
+  },
+  /** Debug views that replace the shading (shown untone-mapped, without water, sky, particles, bloom or effects). */
+  debugRaw() { return ['normals', 'uv', 'lod', 'overdraw'].includes(this.debug); },
+
+  /** Wireframe overlay: each visible mesh's edges as lines (edge lists are read back from the index buffers once, on demand). */
+  drawWire(pass, list, samples) {
+    let lastPipe = null, lastMat = null, lastMesh = null;
+    for (const it of list) {
+      const m = it.material, mesh = it.mesh, w = this.wireOf(mesh);
+      if (!w) continue;
+      const pipe = this.meshPipeline(m.kind, m.doubleSided, m.alpha, samples, false, m, mesh.layout, 'wire');
+      if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
+      if (m !== lastMat) { pass.setBindGroup(1, m.bindGroup); lastMat = m; }
+      if (mesh !== lastMesh) { pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(w.ib, 'uint32'); lastMesh = mesh; }
+      pass.drawIndexed(w.count, it.count, 0, 0, it.first);
+    }
+  },
+  wireOf(mesh) {
+    if (mesh.wire !== undefined) return mesh.wire;
+    mesh.wire = null; // pending
+    const d = this.device, size = mesh.indexCount * 4, read = d.createBuffer({ size: Math.ceil(size / 4) * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const enc = d.createCommandEncoder(); enc.copyBufferToBuffer(mesh.ib, 0, read, 0, Math.ceil(size / 4) * 4); d.queue.submit([enc.finish()]);
+    read.mapAsync(GPUMapMode.READ).then(() => {
+      const idx = new Uint32Array(read.getMappedRange().slice(0, size)), seen = new Set(), lines = [];
+      for (let i = 0; i + 2 < idx.length; i += 3) for (const [a, b] of [[idx[i], idx[i + 1]], [idx[i + 1], idx[i + 2]], [idx[i + 2], idx[i]]]) {
+        const k = a < b ? a * 4294967296 + b : b * 4294967296 + a;
+        if (!seen.has(k)) { seen.add(k); lines.push(a, b); }
+      }
+      read.unmap(); read.destroy();
+      mesh.wire = { ib: this.gpu.buffer(new Uint32Array(lines), GPUBufferUsage.INDEX, (mesh.label || '') + ' wire'), count: lines.length };
+    }).catch(() => {});
+    return null;
   },
 
   /** Encodes a visible list: consecutive items with the same pipeline, material and mesh that are contiguous in the instance buffer become one draw. */

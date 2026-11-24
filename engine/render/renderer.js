@@ -11,6 +11,9 @@ import { batching } from './batching.js';
 import { visibility } from './visibility.js';
 import { passes } from './passes.js';
 import { post } from './post.js';
+import { warn } from '../core/validate.js';
+
+export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades'];
 export { matrixOf } from './batching.js';
 
 export const QUALITY = {
@@ -46,6 +49,15 @@ export class Renderer {
     this.initTimestamps();
     this.size = [0, 0];
     this.visible = { main: [], reflection: null, shadows: [] };
+    this.debug = ''; // debug view (setDebugView)
+  }
+
+  /** Debug view: '' (off), 'normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades' (shaders/mesh.js). Returns the active one. */
+  setDebugView(name = '') {
+    name = name || '';
+    if (name && !DEBUG_VIEWS.includes(name)) { warn(`unknown debug view "${name}" (use ${DEBUG_VIEWS.join(', ')})`); return this.debug; }
+    this.debug = name;
+    return name;
   }
 
   initTimestamps() {

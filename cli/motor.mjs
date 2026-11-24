@@ -26,6 +26,7 @@ const HELP = `motor <command> [options]
        [--time 17.5] [--q low|medium|high|ultra] [--size 1280x720] [--env '{json}']
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
        [--paused]                          Deterministic picture: no game time passes (same scene, same pixels); for goldens
+       [--debug normals|uv|wire|overdraw|lod|cascades]  Debug view
   diff <a.png> <b.png> [--out d.png]       Compare two images: score (mean difference, % of range), psnr, changed pixels,
        [--max 0.05] [--tolerance 4]        and a diff image (changes in red). Exit code 1 when score > --max.
   diff <golden.png> --game <g> [shot options]  Render a --paused shot of the game and compare it with the golden
@@ -44,7 +45,9 @@ const HELP = `motor <command> [options]
                                            Safari uses macOS safaridriver; enable it once: \`safaridriver --enable\` and
                                            Safari Settings > Developer > Allow remote automation. Default chrome (headless).
 
-Images go to out/ by default. Every render command prints a JSON summary.`;
+Images go to out/ by default. Every render command prints a JSON summary. Page commands exit with code 1 when the
+engine reported errors (WebGPU validation, shader compilation; also in window.engine.info().errors) or the console
+had errors; engine warnings (unknown option keys...) are printed but do not fail.`;
 
 const commands = {
   help: async () => console.log(HELP),
@@ -219,6 +222,7 @@ function gameUrl(game, { paused = false } = {}) {
   // timing=1: GPU timestamps on (the CLI measures); capture=1: console kept in window.__motorLogs (Safari has no log API)
   const q = new URLSearchParams({ game, q: args.q || 'high', hud: '0', timing: '1' });
   if (paused) q.set('paused', '1'); // no frame loop: pictures render the scene at game time 0 (deterministic)
+  if (args.debug) q.set('debug', args.debug); // debug view
   if (browser() === 'safari') { q.set('capture', '1'); if (!args.size) q.set('size', '1280x720'); }
   if (args.cam) q.set('cam', args.cam);
   if (args.look) q.set('look', args.look);
@@ -246,8 +250,13 @@ async function withPage(url, size, fn) {
     await page.navigate(base + url);
     await fn(page);
     await page.flushLogs?.();
-    const errors = page.logs.filter((l) => /error|exception/i.test(l));
-    if (errors.length) console.error('console errors:\n' + errors.slice(0, 20).join('\n'));
+    // engine errors (WebGPU validation, shader compilation) and console errors make the command fail (exit code 1)
+    let engineIssues = null;
+    try { engineIssues = await page.evaluate('window.engine && window.engine.issues ? window.engine.issues() : null', { timeout: 10000 }); } catch {}
+    if (engineIssues?.warnings.length) console.error('engine warnings:\n' + engineIssues.warnings.slice(0, 20).join('\n'));
+    if (engineIssues?.errors.length) { console.error('engine errors:\n' + engineIssues.errors.slice(0, 20).join('\n')); process.exitCode = 1; }
+    const errors = page.logs.filter((l) => /^\[(error|exception)\]|error|exception/i.test(l) && !/^\[(warning|warn)\]/.test(l));
+    if (errors.length) { console.error('console errors:\n' + errors.slice(0, 20).join('\n')); process.exitCode = 1; }
   } finally {
     await page.close();
     server.closeAllConnections?.(); server.close();

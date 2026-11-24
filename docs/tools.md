@@ -7,6 +7,7 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | `serve --port 8080` | For a human to play: open `http://localhost:8080/?game=<g>`. |
 | `doctor` | Checks that headless Chrome (or `--browser safari`) can render with WebGPU; also says whether GPU timestamps exist there. Run it first if anything fails. |
 | `shot --game <g> [--cam x,y,z] [--look x,y,z] [--time h] [--q low\|medium\|high\|ultra] [--size WxH] [--env '{json}'] [--before '<js>'] [--out f.png]` | Screenshot of the game. `--before` runs JS first (`engine`, `scene` in scope) to set up a state, a UI, an effect. Without `--cam` it uses the player start. Prints performance as JSON. |
+| `shot ... --debug normals\|uv\|wire\|overdraw\|lod\|cascades` | Debug view (see Debug views below). Works with `--paused` and `diff`. |
 | `shot ... --paused` | Deterministic picture: the page runs with no frame loop and the picture is taken at game time 0, so the same scene gives the same pixels (goldens for `diff`). |
 | `diff <a.png> <b.png> [--out d.png] [--max 0.05] [--tolerance 4]` | Compares two pictures: `score` (mean difference in % of the full range), `psnr` (`identical` when equal), `changed` (% of pixels differing by more than `tolerance` out of 255), `maxDiff`, and a diff image (the second picture dimmed, changes in red). Exit code 1 when `score > max`. |
 | `diff <golden.png> --game <g> [shot options] [--render now.png]` | Renders a `--paused` shot of the game with the same options and compares it with the golden. Use it to prove a change does not alter the output (refactors, optimizations): keep goldens in `out/` or a task's `deliverables/`. |
@@ -18,7 +19,9 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | `task new --game <g> "<title>"` | Creates `games/<g>/tasks/NNN-slug/` from the template. |
 | `context-hook` | Claude Code hook that reports context usage (configured in `.claude/settings.json`). |
 
-URL parameters of `index.html`: `game`, `q`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`, `mute=1`, `bench=1 | <seconds> | diag`, `timing=1` (GPU timestamps every frame: off by default because the readback is costly in Safari; the CLI turns it on, so do `profile` and the benchmark), `capture=1` (keeps console output in `window.__motorLogs`; the CLI uses it for Safari).
+Every page command exits with code 1 when the engine reported errors (WebGPU validation, shader compilation: they are also in `window.engine.info().errors`) or the console had errors, and prints engine warnings (unknown option keys and similar; they do not fail the command). Treat a non-zero exit as a failed check.
+
+URL parameters of `index.html`: `game`, `q`, `debug=normals|uv|wire|overdraw|lod|cascades`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`, `mute=1`, `bench=1 | <seconds> | diag`, `timing=1` (GPU timestamps every frame: off by default because the readback is costly in Safari; the CLI turns it on, so do `profile` and the benchmark), `capture=1` (keeps console output in `window.__motorLogs`; the CLI uses it for Safari).
 
 In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles fly (Q/E down/up), `[` `]` change the time of day, 1-4 quality, H hides the stats, M mutes. Sound starts with the first click or key press.
 
@@ -30,9 +33,24 @@ Two scenes in `games/` belong to the engine, not to a game (Directors ignore the
 
 Open `http://localhost:8080/?game=<g>&bench=1` (from `motor serve`, not the public mode) in Safari, Firefox, Chrome or Edge. The game flies a fixed path for 12 s, then measures the cost of each feature and shows the result: fps, frame time average/p95/p99, hitches (frames over 33 ms), GPU time when the browser reports it, draws. The result is also saved on the dev machine in `out/bench/<date>-<browser>-<game>-<quality>.json`, so the engine owner can compare browsers. `bench=20` runs 20 s. `bench=diag` changes engine configuration instead of game features (GPU timers on, MSAA off, half resolution, no bloom, empty scene, no shadows, no reflection) and reports the median frame time of each, to find browser-specific costs (saved as `<quality>-diag`).
 
+## Debug views
+
+`?debug=<view>` (or `shot --debug <view>`, or `window.engine.debugView('<view>')`, `''` to turn off) replaces or marks the shading, so problems that are hard to see in the lit picture become obvious:
+
+| View | Shows | Look for |
+|---|---|---|
+| `normals` | world normal after normal mapping, as color (x red, y green, z blue) | flipped or seamed normals, faceting where it should be smooth |
+| `uv` | texture coordinates times the material scale: fraction in red and green, a 4x4 checker in blue | stretching, seams, wrong texture scale |
+| `wire` | edges as cyan lines over the lit scene | triangle density, LOD simplification, wasted detail |
+| `overdraw` | every rasterized fragment adds light, no depth test (meshes only) | stacked alpha cards, hidden geometry drawn many times |
+| `lod` | level of detail drawn: green 0 (full), yellow 1, orange 2, red 3 | switches too near or too far |
+| `cascades` | lit scene tinted by shadow cascade: red, green, blue, yellow; untinted beyond the shadow distance | where shadow resolution drops |
+
+`normals`, `uv`, `lod` and `overdraw` are shown without tone mapping, water, sky, particles, bloom or game effects. Debug variants compile on first use (a short hitch). Example sheet: `out/p2/debug-sandbox-sheet.png` (regenerate with `shot --debug`).
+
 ## Debug API (`window.engine`)
 
-`ready`, `error`, `info()` (includes `gpuTiming`: whether `gpuMs` is being measured, `staticRebuilds`: how many times the static batches were rebuilt, and `visible`: items in this frame's visible lists for `main`, `reflection` and `shadows`), `timing(on)` (GPU timestamps on/off; returns whether the browser has them), `await frameTimes(frames)` (`{ median, p95 }` of the real frame interval, any browser), `await idle(frames)` (waits for textures and renders `frames` frames; while paused it renders without advancing time, so lazy resources load), `getCamera()`, `setCamera({ position, target } | { position, yaw, pitch })`, `setEnv(partial)`, `setQuality(name)`, `pause(bool)`, `screenshot()` (renders the current state as a PNG data URL; game time does not move), `await contactSheet(views, opts)`, `list()` (entities), `assets()` (built assets with triangles and build time), `heightAt(x, z)`.
+`ready`, `error`, `info()` (includes `errors` and `warnings`: the engine's issue log, last 20 of each; `debugView`; and `gpuTiming`: whether `gpuMs` is being measured, `staticRebuilds`: how many times the static batches were rebuilt, and `visible`: items in this frame's visible lists for `main`, `reflection` and `shadows`), `timing(on)` (GPU timestamps on/off; returns whether the browser has them), `await frameTimes(frames)` (`{ median, p95 }` of the real frame interval, any browser), `await idle(frames)` (waits for textures and renders `frames` frames; while paused it renders without advancing time, so lazy resources load), `getCamera()`, `setCamera({ position, target } | { position, yaw, pitch })`, `setEnv(partial)`, `setQuality(name)`, `debugView(name)`, `issues()` (every error and warning so far), `pause(bool)`, `screenshot()` (renders the current state as a PNG data URL; game time does not move), `await contactSheet(views, opts)`, `list()` (entities), `assets()` (built assets with triangles and build time), `heightAt(x, z)`.
 
 Walking (scripted, headless):
 

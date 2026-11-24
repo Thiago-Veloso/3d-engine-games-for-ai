@@ -1,6 +1,7 @@
 // window.engine: the stable debug API used by the CLI, the viewer and agents. Every method is safe to call from
 // Runtime.evaluate (returns plain JSON-able values or data URLs).
 import { DEG } from '../core/math.js';
+import { issues, checkKeys, ENV_SCHEMA } from '../core/validate.js';
 
 export function installDebugApi(e) {
   const api = {
@@ -15,8 +16,11 @@ export function installDebugApi(e) {
         game: e.gameName, quality: e.renderer?.qualityName, fps: Math.round(e.fps || 0), frames: e.frames,
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer),
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, camera: api.getCamera(), env: e.env, error: e.error || null,
+        errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.debug || null,
       };
     },
+    /** Engine errors (WebGPU validation, shader compilation with the offending line) and warnings (unknown option keys...). */
+    issues() { return { errors: issues.errors.slice(), warnings: issues.warnings.slice() }; },
     /** Waits until textures are generated and a few frames are rendered. */
     // While paused (?paused=1) it renders frames without advancing game time, so resources the first frames ask for
     // (water waves, pipelines) load too, and the next screenshot is deterministic.
@@ -56,8 +60,10 @@ export function installDebugApi(e) {
       ts.shift(); ts.sort((a, b) => a - b);
       return { median: +ts[ts.length >> 1].toFixed(2), p95: +ts[Math.min(ts.length - 1, Math.floor(ts.length * 0.95))].toFixed(2) };
     },
-    setEnv(partial) { Object.assign(e.env, partial); return e.env; },
+    setEnv(partial) { checkKeys(partial, ENV_SCHEMA, 'setEnv'); Object.assign(e.env, partial); return e.env; },
     setQuality(name) { e.renderer.setQuality(name); return name; },
+    /** Debug view: 'normals' | 'uv' | 'wire' | 'overdraw' | 'lod' | 'cascades', or '' / null to turn it off. Same as ?debug=. */
+    debugView(name) { return e.renderer.setDebugView(name || ''); },
     pause(p = true) { e.running = !p; return e.running; },
     /** Renders the current state right now (game time does not move) and returns it as a PNG data URL. */
     screenshot({ type = 'image/png', quality } = {}) {
