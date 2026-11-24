@@ -1,5 +1,5 @@
 [
-  { "do": "assert", "label": "imported models parsed without errors", "js": "(await window.engine.models()).every((m) => !m.error) && (await window.engine.models()).length === 2" },
+  { "do": "assert", "label": "imported models parsed without errors (test model, crate, walker)", "js": "(await window.engine.models()).every((m) => !m.error) && (await window.engine.models()).length === 3" },
   { "do": "assert", "label": "GLB contents: 9 primitives, 7 materials, 7 images, a 2-joint skin, 2 animations, a light, a camera", "js": "(await window.engine.models()).some((m) => m.primitives === 9 && m.materials === 7 && m.images === 7 && m.skins[0].joints === 2 && m.animations.length === 2 && m.animations[0].channels === 3 && m.lights === 1 && m.cameras === 1)" },
   { "do": "run", "js": "ctx.model = await engine.assets.gltf('media/test-model.glb'); ctx.ch = (anim, i) => ctx.model.animations.find((a) => a.name === anim).channels[i];" },
   { "do": "assert", "label": "LINEAR rotation (0 to 180 degrees about y over 1 s) sampled at 0.5 s is 90 degrees", "js": "(() => { const q = scene.kit.sampleChannel(ctx.ch('idle', 0), 0.5); return Math.abs(q[1] - 0.70711) < 1e-3 && Math.abs(q[3] - 0.70711) < 1e-3; })()" },

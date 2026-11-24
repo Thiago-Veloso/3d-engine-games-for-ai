@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Writes the engine's import test files into games/sandbox/media/ (zero dependencies; JPEG and WebP are encoded by the
 // headless Chrome the CLI already uses): PNG/JPEG/WebP textures, KTX2 (BC1, ASTC 4x4, RGBA8, RGBA8 zlib), a GLB with
-// every feature the glTF loader reads, a .gltf + .bin with external and data-URI images, and a WAV sound.
-// Usage: node cli/make-test-media.mjs [--out games/sandbox/media]
+// every feature the glTF loader reads, a .gltf + .bin with external and data-URI images, a WAV sound, and a skinned
+// walker with walk, idle and wave clips (cli/lib/walker-glb.mjs).
+// Usage: node cli/make-test-media.mjs [--out games/sandbox/media] [--only walker]
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from './lib/png.mjs';
 import { launch } from './lib/chrome.mjs';
+import { buildWalker } from './lib/walker-glb.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outArg = process.argv.indexOf('--out');
@@ -217,6 +219,9 @@ const quad = (w, h) => ({ pos: [-w / 2, 0, 0, w / 2, 0, 0, w / 2, h, 0, -w / 2, 
 const quatAxis = (axis, deg) => { const a = deg * Math.PI / 360, s = Math.sin(a), l = Math.hypot(...axis); return [axis[0] / l * s, axis[1] / l * s, axis[2] / l * s, Math.cos(a)]; };
 
 // ---------------- write ----------------
+// --only walker: just the skeletal animation test model (no browser needed)
+if (process.argv.includes('--only') && process.argv[process.argv.indexOf('--only') + 1] === 'walker') { write('walker.glb', buildWalker(Gltf)); process.exit(0); }
+write('walker.glb', buildWalker(Gltf));
 const png = (im) => encodePng(im);
 const pngs = { albedo: png(brickAlbedo), normal: png(brickNormal), rough: png(brickRough), ao: png(brickAo), mr: png(brickMR), orm: png(brickORM), checker: png(checker), glow: png(glow), leaf: png(leaf) };
 write('brick-albedo.png', pngs.albedo); write('brick-normal.png', pngs.normal); write('brick-rough.png', pngs.rough); write('brick-ao.png', pngs.ao);
