@@ -10,7 +10,8 @@ import { addFoliageTest } from './foliage-test.js';
 import { addLayoutTest } from './layout-test.js';
 
 export async function setup(scene, kit) {
-  scene.environment({ time: 16.5, clouds: 0.4, fog: { density: 0.004, heightFalloff: 0.08 } });
+  // a light warm grade (the engine's tone map is neutral by default)
+  scene.environment({ time: 16.5, clouds: 0.4, fog: { density: 0.004, heightFalloff: 0.08 }, warmth: 0.3, vignette: 0.25, saturation: 1.05, contrast: 1.04 });
   // the sandbox's texture recipes (games/sandbox/textures/surfaces.js)
   const tex = (name, params) => kit.tex(name, params, { module: '/games/sandbox/textures/surfaces.js' });
 

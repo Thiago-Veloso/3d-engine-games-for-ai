@@ -50,7 +50,8 @@ scene.environment({
   sky: { ambient: 1.5, reflections: 1 },
   groundAlbedo: 0.22,      // bounce light from the ground
   sunIntensity: 1,
-  exposure: 1.2, bloom: 0.06, bloomThreshold: 1.2, saturation: 1.05, contrast: 1.04, warmth: 0.3, vignette: 0.25,
+  exposure: 1.2, bloom: 0.06, bloomThreshold: 1.2,
+  saturation: 1, contrast: 1, warmth: 0, vignette: 0,   // grading: neutral by default; the look is the game's choice
   drawDistance: 3000,
 });
 ```
@@ -120,8 +121,11 @@ const height = (x, z) => /* meters */;
 const t = kit.terrain({ size: 520, resolution: 320, chunks: 10, height, heightmapResolution: 512,
   color: (x, z, y, normal) => [dirt, rock, sand] });   // layer weights 0..1, grass (layer 0) fills the rest
 const tex = (name) => kit.tex(name, {}, { module: '/games/<g>/textures/ground.js' });   // the game's recipes (assets.md)
-await scene.terrain(t, { name: 'terrain', layers: [tex('grass'), tex('dirt'), tex('rock'), tex('sand')], layerScales: [3, 2.5, 6, 3] });
+await scene.terrain(t, { name: 'terrain', layers: [tex('grass'), tex('dirt'), tex('rock'), tex('sand')], layerScales: [3, 2.5, 6, 3],
+  variation: [0.82, 1.12], variationScale: 50, antiTiling: 0.35 });   // optional, off by default
 ```
+
+Terrain material options beyond the layers: `variation: [darkest, brightest]` multiplies the albedo by a large-scale noise (`variationScale` meters per noise unit, default 50) to break uniform fields; `antiTiling` (0..1) mixes in a second sample at about 4x the tile size up close (fades out from 30 to 80 m) to hide repetition. Both are off by default and cost about 0.3 ms together on a full-screen terrain (M1, 720p).
 
 `t.heightAt(x, z)` and `t.normalAt(x, z)` are available for placement. Keep resolution near 1.5 m per quad; chunks of about 50 m.
 
@@ -147,7 +151,21 @@ scene.world.create({ particles: { kind: 'burst', position: hitPoint, count: 24, 
 scene.world.get(smoke, 'particles').enabled = false;                                        // turn off; world.destroy(id) removes
 ```
 
-Fields: `kind` ('area': around the camera | 'column': rising from `position` | 'burst': one shot from `position`), `position`, `count`, `size`, `life`, `speed`, `spread`, `color`, `opacity`, `gravity`, `extent` (area size), `wind` (how much wind moves them), `emissive` (0 lit, 1 glows), `growth` (size at end of life), `stretch` (streaks, for rain), `wobble`, `upward` (burst direction), `seed`, `enabled`. Area counts scale down at low quality. Pair a glowing column with a `scene.light` (flicker) for light on the surroundings. Cost: `motor profile` shows it under `particles`. Keep the game's particle settings in one module so every fire or splash shares tuning.
+Shader hooks change how particles move and look, in WGSL, like material hooks; each is a statement list that edits variables:
+
+```js
+scene.world.create({ particles: { kind: 'column', position: [x, y, z], count: 90, size: 0.12, life: 2.5, speed: 0.9, color: '#ffd27a', emissive: 1, growth: 2,
+  params: [0.25, 0.5, 1.0, 0.6],                                               // 8 floats: E.user[0], E.user[1]
+  shader: {
+    vertex: 'p.x += sin(t * 3.0 + rnd.x * 6.28) * E.user[0].w * age;',          // edit p (world center), size, alpha, vel; also i, t, age (0..1), rnd (vec3f)
+    color: 'col = mix(col, E.user[0].rgb * 4.0, smoothstep(0.2, 0.9, age)); a *= 1.0 - age * 0.5;',  // edit col and a; also uv, wpos, age, rnd, t
+    functions: '',                                                              // helpers
+  } } });
+```
+
+Each distinct shader compiles once, on the emitter's first frame. `games/sandbox/particle-test.js` has one.
+
+Fields: `kind` ('area': around the camera | 'column': rising from `position` | 'burst': one shot from `position`), `position`, `count`, `size`, `life`, `speed`, `spread`, `color`, `opacity`, `gravity`, `extent` (area size), `wind` (how much wind moves them), `emissive` (0 lit, 1 glows), `growth` (size at end of life), `stretch` (streaks, for rain), `wobble`, `upward` (burst direction), `seed`, `enabled`, `params`, `shader`. Area counts scale down at low quality. Pair a glowing column with a `scene.light` (flicker) for light on the surroundings. Cost: `motor profile` shows it under `particles`. Keep the game's particle settings in one module so every fire or splash shares tuning.
 
 ## Changing the world at runtime
 

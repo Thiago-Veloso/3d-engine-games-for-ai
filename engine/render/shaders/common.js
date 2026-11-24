@@ -11,7 +11,7 @@ struct Frame {
   cascade: array<mat4x4f, 4>,
   camPos: vec4f,     // w: time (s)
   sunDir: vec4f,     // xyz: towards the sun, w: ground albedo (bounce light)
-  sunColor: vec4f,   // rgb: sun illuminance, w: exposure
+  sunColor: vec4f,   // rgb: sun illuminance, w: unused
   fog: vec4f,        // x density, y height falloff, z base height, w max opacity
   splits: vec4f,     // cascade far distances (view depth)
   shadow: vec4f,     // x texel size, y depth bias, z normal bias, w cascade count

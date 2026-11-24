@@ -23,7 +23,7 @@ export async function addWorld(scene, kit) {
       return [Math.min(1, Math.max(0, kit.noise.fbm2(x * 0.02, z * 0.02, { seed: 3 }) * 1.5)), Math.min(1, Math.max(0, (slope - 0.18) * 5)), Math.min(1, Math.max(0, (2.5 - y) / 2))];
     } });
   await scene.terrain(t, { name: 'terrain', layers: [tex(kit, 'grass'), tex(kit, 'grass', { color: '#6b5a3a', dry: '#8a7650', dryAmount: 0.8 }), tex(kit, 'rock'), tex(kit, 'plaster', { color: '#c8b48a', grimeAmount: 0.1 })],
-    layerScales: [3, 2.5, 6, 3] });
+    layerScales: [3, 2.5, 6, 3], variation: [0.82, 1.12], antiTiling: 0.35 });
   scene.water({ level: 0, size: SIZE, deep: '#0e2a33', shallow: '#2f6f6a' });
 
   const dry = (x, z) => h(x, z) > 1.2;

@@ -17,10 +17,10 @@ export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'overdraw', 'lod', 'cascade
 export { matrixOf } from './batching.js';
 
 export const QUALITY = {
-  low: { cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, renderScale: 0.75, maxDpr: 1, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureSize: 512, density: 0.35, bloom: true },
-  medium: { cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, renderScale: 1, maxDpr: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureSize: 1024, density: 0.6, bloom: true },
-  high: { cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, renderScale: 1, maxDpr: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureSize: 1024, density: 1, bloom: true },
-  ultra: { cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, renderScale: 1, maxDpr: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureSize: 2048, density: 1.5, bloom: true },
+  low: { cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, renderScale: 0.75, maxDpr: 1, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureSize: 512, density: 0.35 },
+  medium: { cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, renderScale: 1, maxDpr: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureSize: 1024, density: 0.6 },
+  high: { cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, renderScale: 1, maxDpr: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureSize: 1024, density: 1 },
+  ultra: { cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, renderScale: 1, maxDpr: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureSize: 2048, density: 1.5 },
 };
 
 export class Renderer {
@@ -42,7 +42,9 @@ export class Renderer {
     this.lightBuffer = gpu.device.createBuffer({ size: MAX_LIGHTS * 64, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'lights' });
     this.volumeBuffer = gpu.device.createBuffer({ size: MAX_VOLUMES * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'ambient volumes' });
     this.lightCount = 0; this.volumeCount = 0;
-    this.skip = new Set(); // profiling: 'shadows' | 'reflection' | 'bloom' | 'foliage' | 'water' | 'grass'
+    // profiling: turn parts off. Passes: 'shadows', 'reflection', 'water', 'sky', 'particles', 'bloom'. Material classes:
+    // 'alphaTest', 'maxDistance', 'terrain', 'opaque'. Engine savings: 'lod', 'occlusion', 'tiny'.
+    this.skip = new Set();
     // GPU timestamp queries cost a readback every frame (heavy in Safari): only while measuring. On when `timing` is set
     // (?timing=1, the CLI, the benchmark), while `profiling`, or with env.dynamicResolution (it needs the GPU time).
     this.timing = false;

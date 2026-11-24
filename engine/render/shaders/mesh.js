@@ -204,8 +204,8 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   var albedo = vec3f(0.0); var orm = vec3f(0.0); var tn = vec3f(0.0);
   let xz = in.wpos.xz;
   let dx = dpdx(xz); let dy = dpdy(xz);
-  // the anti-tiling second sample only matters up close
-  let macroMix = 0.35 * (1.0 - smoothstep(30.0, 80.0, distance(frame.camPos.xyz, in.wpos)));
+  // optional anti-tiling (material.antiTiling): a second, larger sample mixed in up close
+  let macroMix = mat.terrain.w * (1.0 - smoothstep(30.0, 80.0, distance(frame.camPos.xyz, in.wpos)));
   var wUsed = 0.0;
   for (var l = 0; l < 4; l++) {
     let wl = wts[l];
@@ -217,9 +217,8 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   albedo /= wUsed; orm /= wUsed;
   var N = perturb(geoN, in.wpos, xz * mat.layers[0], normalize(tn));
   ${debugSurface(o, 'N', 'xz * mat.layers[0]')}
-  // large-scale brightness variation
-  let largeVar = fbmN(xz * 0.02, 4);
-  albedo *= mix(0.82, 1.12, largeVar);
+  // optional large-scale brightness variation (material.variation: [darkest, brightest] multipliers)
+  if (mat.terrain.x != mat.terrain.y) { albedo *= mix(mat.terrain.x, mat.terrain.y, fbmN(xz * mat.terrain.z, 4)); }
   var s: Surface;
   s.albedo = albedo * mat.color.rgb;
   s.N = N;
@@ -288,4 +287,4 @@ fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32, uv2: vec2f
 export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : '') + meshBody(o);
 export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : '') + terrainBody(o);
 export const shadowWGSL = (h = DEFAULT_HOOKS) => MATERIAL + vertexHook(h) + shadowBody;
-export const MESH_WGSL = meshWGSL(), TERRAIN_WGSL = terrainWGSL(), SHADOW_WGSL = shadowWGSL();
+export const SHADOW_WGSL = shadowWGSL();

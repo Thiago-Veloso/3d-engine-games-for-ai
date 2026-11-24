@@ -49,6 +49,10 @@ export const MATERIAL_FIELDS = [
   { name: 'extra', vec4s: 1, doc: 'x triplanar, y wind, z translucency, w max draw distance (0 = unlimited)', pack: (s) => [s.triplanar ? 1 : 0, s.wind || 0, s.translucency || 0, s.maxDistance || 0] },
   { name: 'emissive', vec4s: 1, doc: 'rgb emissive, w: has texture', pack: (s, m) => [...(s.emissive ? linearColor(s.emissive).map((x) => x * (s.emissiveStrength ?? 1)) : [0, 0, 0]), m.hasTexture ? 1 : 0] },
   { name: 'layers', vec4s: 1, doc: 'terrain: tiles per meter of each layer', pack: (s) => (s.layerScales || [1, 1, 1, 1]).map((x) => 1 / x) },
+  { name: 'terrain', vec4s: 1, doc: 'terrain: x, y brightness variation range (equal = off), z its frequency (1/m), w anti-tiling mix', pack: (s) => {
+    const v = s.variation || [1, 1];
+    return [v[0], v[1], 1 / (s.variationScale || 50), s.antiTiling || 0];
+  } },
   { name: 'user', vec4s: 4, doc: '16 floats for custom material shaders (material.params): mat.user[0..3]', pack: (s) => [...(s.params || []), ...new Array(16).fill(0)].slice(0, 16) },
 ];
 export const MATERIAL_BYTES = MATERIAL_FIELDS.reduce((n, f) => n + f.vec4s * 16, 0);

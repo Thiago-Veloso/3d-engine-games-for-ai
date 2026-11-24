@@ -77,7 +77,6 @@ export const resources = {
     this.samplerClamp = g.sampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
     this.samplerSky = g.sampler({ addressModeU: 'repeat', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
     this.samplerShadow = g.sampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
-    this.waveTex = null;
     this.flatHeight = this.device.createTexture({ size: [1, 1], format: 'r16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.device.queue.writeTexture({ texture: this.flatHeight }, new Uint16Array([0xd640]), { bytesPerRow: 2 }, [1, 1]);
   },
@@ -200,7 +199,7 @@ export const resources = {
       this.bloom.push({ tex: t, view: t.createView(), w: bw, h: bh, buf });
     }
     this.toneBuf = this.toneBuf || this.gpu.uniform(32, 'tone');
-    this.frameBindGroups = null; this.waterBindGroup = null;
+    this.frameBindGroups = null;
   },
   makeFrameBindGroups() {
     const d = this.device;

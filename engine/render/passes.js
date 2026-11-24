@@ -204,7 +204,7 @@ export const passes = {
 
   /** Particle emitters from the world (`particles` component). Finished bursts are removed. */
   drawParticles(pass, world, samples, stats) {
-    let bound = false;
+    let bound = null;
     for (const [id, pe] of world.query('particles')) {
       const p = pe;
       const kind = p.kind === 'column' ? 1 : p.kind === 'burst' ? 2 : 0;
@@ -214,7 +214,7 @@ export const passes = {
       }
       if (p.enabled === false) continue;
       if (!pe._gpu) {
-        const buf = this.gpu.uniform(96, 'emitter');
+        const buf = this.gpu.uniform(128, 'emitter');
         pe._gpu = { buf, bg: this.device.createBindGroup({ layout: this.particleLayout, entries: [{ binding: 0, resource: { buffer: buf } }] }) };
       }
       const count = Math.max(1, Math.round((p.count ?? 100) * (kind === 0 ? Math.min(1, this.q.density) : 1)));
@@ -222,10 +222,10 @@ export const passes = {
       this.gpu.write(pe._gpu.buf, new Float32Array([
         ...pos, kind, p.size ?? 0.05, p.life ?? 2, p.speed ?? 1, p.spread ?? 0.3,
         ...c, p.opacity ?? 1, p.start ?? 0, count, p.gravity ?? 9.8, p.extent ?? 20,
-        p.wind ?? 0.5, p.emissive ?? 0, p.seed ?? id, p.growth ?? 1, p.stretch ?? 0, p.wobble ?? 0, p.upward ?? 1, 0]));
-      if (!bound) {
-        pass.setPipeline(this.particlePipeline(samples)); pass.setBindGroup(0, this.frameBindGroups.main); bound = true;
-      }
+        p.wind ?? 0.5, p.emissive ?? 0, p.seed ?? id, p.growth ?? 1, p.stretch ?? 0, p.wobble ?? 0, p.upward ?? 1, 0,
+        ...[...(p.params || []), 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)]));
+      const pipe = this.particlePipeline(samples, p.shader);
+      if (pipe !== bound) { pass.setPipeline(pipe); if (!bound) pass.setBindGroup(0, this.frameBindGroups.main); bound = pipe; }
       pass.setBindGroup(1, pe._gpu.bg);
       pass.draw(6, count);
       stats.draws++; stats.triangles += count * 2;
@@ -305,7 +305,7 @@ export const passes = {
     cascades.list.forEach((c, i) => f.set(c.viewProj, 48 + i * 16));
     f.set([...camPos, this.time], 112);
     f.set([...sunDir, env.groundAlbedo ?? 0.22], 116);
-    f.set([...sunCol, env.exposure ?? 1], 120);
+    f.set([...sunCol, 0], 120);
     const fog = env.fog || {};
     f.set([fog.density ?? 0.0025, fog.heightFalloff ?? 0.05, fog.height ?? 0, fog.max ?? 0.92], 124);
     const sp = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (sp[i] = c.split));

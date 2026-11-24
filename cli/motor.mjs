@@ -33,7 +33,7 @@ const HELP = `motor <command> [options]
   view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count)
        [--params '{json}'] [--out f.png]
   stats --game <g> [--cam ...] [--seconds 3] Performance numbers as JSON
-  profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, foliage, grass, bloom), top materials, load time, budget check
+  profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
   play --game <g> --script f.json|f.js     Scripted playtest: hold/tap keys, look, click, wait, run JS, assert, until, shot
        [--out dir] [--q low] [--stop-on-error]
@@ -139,7 +139,7 @@ const commands = {
       const gpu = async () => timed ? page.evaluate('window.engine.engine.renderer.stats.gpuMs') : (await page.evaluate('window.engine.frameTimes(40)')).median;
       const measure = async (f) => { await page.evaluate(`window.engine.engine.renderer.skip = new Set(${JSON.stringify(f ? [f] : [])})`); await sleep(timed ? 1200 : 300); return gpu(); };
       const cost = {};
-      for (const f of ['shadows', 'reflection', 'water', 'foliage', 'grass', 'terrain', 'sky', 'particles', 'bloom', 'lod', 'occlusion', 'tiny']) {
+      for (const f of ['shadows', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'particles', 'bloom', 'lod', 'occlusion', 'tiny']) {
         const a = await measure(null), b = await measure(f), c = await measure(null);
         cost[f] = Math.round(((a + c) / 2 - b) * 100) / 100;
       }

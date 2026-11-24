@@ -2,6 +2,7 @@
 // Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { meshWGSL, terrainWGSL, shadowWGSL } from './shaders/mesh.js';
 import { effectWGSL } from './shaders/effects.js';
+import { particlesWGSL } from './shaders/particles.js';
 import { HDR, DEPTH, VERTEX_LAYOUT } from './resources.js';
 import { vertexLayout } from './layouts.js';
 
@@ -75,14 +76,17 @@ export const pipelines = {
     });
     this.pipelines.set(key, p); return p;
   },
-  particlePipeline(samples) {
-    const key = `particles|${samples}`;
+  /** Particle pipeline: the built-in shader, or one built from an emitter's hooks (particles.shader; cached by code). */
+  particlePipeline(samples, shader) {
+    const code = shader ? JSON.stringify(shader) : '';
+    const key = `particles|${samples}|${code}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
     const pm = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
+    const mod = shader ? this.compile(particlesWGSL(shader), 'particles ' + code.slice(0, 40)) : this.modules.particles;
     const p = this.device.createRenderPipeline({
-      label: key, layout: this.particlePL,
-      vertex: { module: this.modules.particles, entryPoint: 'vs' },
-      fragment: { module: this.modules.particles, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: pm, alpha: pm } }] },
+      label: key.slice(0, 80), layout: this.particlePL,
+      vertex: { module: mod, entryPoint: 'vs' },
+      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: pm, alpha: pm } }] },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
       depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, multisample: { count: samples },
     });

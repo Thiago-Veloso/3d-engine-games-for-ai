@@ -32,7 +32,9 @@ export const visibility = {
     for (const groups of lists) for (const g of groups) {
       const m = g.material;
       if (filter && !filter(m)) continue;
-      if (skip.size && ((skip.has('foliage') && m.alpha) || (skip.has('grass') && m.maxDistance) || (skip.has('terrain') && m.kind === 'terrain') || (skip.has('opaque') && !m.alpha && m.kind !== 'terrain'))) continue;
+      // renderer.skip names material classes by their fields: 'alphaTest' (cutouts: leaves, cards), 'maxDistance' (faded
+      // detail: grass, small props), 'terrain', 'opaque' (everything else); 'foliage' and 'grass' are older aliases
+      if (skip.size && (((skip.has('alphaTest') || skip.has('foliage')) && m.alpha) || ((skip.has('maxDistance') || skip.has('grass')) && m.maxDistance) || (skip.has('terrain') && m.kind === 'terrain') || (skip.has('opaque') && !m.alpha && m.kind !== 'terrain'))) continue;
       if (!sphereInFrustum(planes, g.center, g.radius)) continue;
       const near = Math.max(0, v3.dist(camPos, g.center) - g.radius);
       if (m.maxDistance && near > m.maxDistance * distanceScale) continue;

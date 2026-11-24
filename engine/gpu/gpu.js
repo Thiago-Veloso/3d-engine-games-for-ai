@@ -5,7 +5,7 @@ export class GPU {
     if (!navigator.gpu) throw new Error('WebGPU is not available in this browser. Use a recent Chrome, Edge or Safari on desktop.');
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) throw new Error('No WebGPU adapter found.');
-    const want = ['timestamp-query', 'float32-filterable', 'texture-compression-bc'];
+    const want = ['timestamp-query', 'texture-compression-bc'];
     const features = want.filter((f) => adapter.features.has(f));
     const device = await adapter.requestDevice({
       requiredFeatures: features,
@@ -32,7 +32,7 @@ export class GPU {
   uniform(size, label) { return this.device.createBuffer({ size: Math.ceil(size / 16) * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, label }); }
   write(buf, data, offset = 0) { this.device.queue.writeBuffer(buf, offset, data.buffer, data.byteOffset, data.byteLength); }
 
-  /** Texture from mip levels of RGBA8 data. */
+  /** Empty RGBA8 texture sized for these mip levels (levels.length mips); fill it with uploadMips. */
   textureFromMips(levels, size, format, label, layers = 1) {
     const tex = this.device.createTexture({
       size: [size, size, layers], format, mipLevelCount: levels.length, label,

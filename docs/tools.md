@@ -13,7 +13,7 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | `diff <golden.png> --game <g> [shot options] [--render now.png]` | Renders a `--paused` shot of the game with the same options and compares it with the golden. Use it to prove a change does not alter the output (refactors, optimizations): keep goldens in `out/` or a task's `deliverables/`. |
 | `view --game <g> --asset <name> [--params '{json}'] [--out f.png]` | Contact sheet of one asset: 4 views in one image, with triangle count and size. |
 | `stats --game <g> [--cam ...] [--seconds 3]` | fps, GPU ms, draws, triangles, instances. |
-| `profile --game <g> [--cam ...] [--q medium] [--out f.json]` | total GPU ms, `cost` = how many ms each feature takes (shadows, reflection, water, foliage, grass, terrain, sky, particles, bloom; each turned off alone and compared with the baseline before and after), `savedByEngine` = ms saved by automatic LOD, terrain occlusion and tiny-object culling, the 12 materials with most triangles per pass, load time, and a budget check (`ok` or what is over). Use it before and after every change. In a browser without GPU timestamps (Safari, Firefox) `timing` is `frame`: costs are ms of median frame time and `gpuMs` is null (`frameMs` is always reported). |
+| `profile --game <g> [--cam ...] [--q medium] [--out f.json]` | total GPU ms, `cost` = how many ms each feature takes (passes: shadows, reflection, water, sky, particles, bloom; material classes: `alphaTest` = cutout materials such as leaves, `maxDistance` = faded detail such as grass, terrain; each turned off alone and compared with the baseline before and after), `savedByEngine` = ms saved by automatic LOD, terrain occlusion and tiny-object culling, the 12 materials with most triangles per pass, load time, and a budget check (`ok` or what is over). Use it before and after every change. In a browser without GPU timestamps (Safari, Firefox) `timing` is `frame`: costs are ms of median frame time and `gpuMs` is null (`frameMs` is always reported). |
 | `play --game <g> --script f.json [--out dir]` | Scripted playtest, deterministic and faster than real time (see below). Prints passed/failed checks and saves shots. |
 | `eval --game <g> "<js>"` | Runs JS in the page; `window.engine` is the debug API. Returns JSON. |
 | `task new --game <g> "<title>"` | Creates `games/<g>/tasks/NNN-slug/` from the template. |
@@ -46,7 +46,7 @@ Open `http://localhost:8080/?game=<g>&bench=1` (from `motor serve`, not the publ
 | `lod` | level of detail drawn: green 0 (full), yellow 1, orange 2, red 3 | switches too near or too far |
 | `cascades` | lit scene tinted by shadow cascade: red, green, blue, yellow; untinted beyond the shadow distance | where shadow resolution drops |
 
-`normals`, `uv`, `lod` and `overdraw` are shown without tone mapping, water, sky, particles, bloom or game effects. Debug variants compile on first use (a short hitch). Example sheet: `out/p2/debug-sandbox-sheet.png` (regenerate with `shot --debug`).
+`normals`, `uv`, `lod` and `overdraw` are shown without tone mapping, water, sky, particles, bloom or game effects. Debug variants compile on first use (a short hitch). Compare views side by side by running `shot --debug` once per view.
 
 ## Debug API (`window.engine`)
 

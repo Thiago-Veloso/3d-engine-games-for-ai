@@ -6,11 +6,12 @@ export const post = {
   /** Bloom (when on), tone map, then the game's effects in order; the last one writes to the canvas. */
   postPasses(enc, env) {
     const raw = this.debugRaw(); // debug views that write display values: shown as they are
-    const bloomOn = this.q.bloom && !this.skip.has('bloom') && !raw;
+    const bloomOn = !this.skip.has('bloom') && !raw;
     if (bloomOn) this.drawBloom(enc, env);
+    // neutral by default: grading (warmth, vignette, saturation, contrast) is the game's choice
     this.gpu.write(this.toneBuf, new Float32Array([
-      env.exposure ?? 1.2, bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0.25, env.saturation ?? 1.05,
-      env.contrast ?? 1.04, env.warmth ?? 0.3, this.time % 100, raw ? 1 : 0]));
+      env.exposure ?? 1.2, bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0, env.saturation ?? 1,
+      env.contrast ?? 1, env.warmth ?? 0, this.time % 100, raw ? 1 : 0]));
     if (!this.toneBG) this.toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
       { binding: 0, resource: this.resolvedView }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
     const toneBG = this.toneBG;
@@ -33,7 +34,7 @@ export const post = {
 
   drawBloom(enc, env) {
     const levels = this.bloom;
-    const run = (pipeline, src, srcW, srcH, dst, params, load = 'clear') => {
+    const run = (pipeline, src, dst, params, load = 'clear') => {
       const pk = params.join();
       if (dst.paramKey !== pk) { this.gpu.write(dst.buf, new Float32Array(params)); dst.paramKey = pk; }
       const bg = dst.downBG || (dst.downBG = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.buf } }] }));
@@ -41,8 +42,8 @@ export const post = {
       pass.setPipeline(pipeline); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     };
     const down = this.postPipeline('down', HDR), up = this.postPipeline('up', HDR, true);
-    run(down, this.resolvedView, this.w, this.h, levels[0], [1 / this.w, 1 / this.h, env.bloomThreshold ?? 1.2, 1]);
-    for (let i = 1; i < levels.length; i++) run(down, levels[i - 1].view, levels[i - 1].w, levels[i - 1].h, levels[i], [1 / levels[i - 1].w, 1 / levels[i - 1].h, 0, 0]);
+    run(down, this.resolvedView, levels[0], [1 / this.w, 1 / this.h, env.bloomThreshold ?? 1.2, 1]);
+    for (let i = 1; i < levels.length; i++) run(down, levels[i - 1].view, levels[i], [1 / levels[i - 1].w, 1 / levels[i - 1].h, 0, 0]);
     for (let i = levels.length - 1; i > 0; i--) {
       // separate uniform per upsample step to avoid overwriting the downsample params mid-frame
       const dst = levels[i - 1];

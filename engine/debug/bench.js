@@ -10,7 +10,7 @@ export async function runDiagnosis(e) {
   document.body.append(panel);
   while (e.textures.busy) await new Promise((r) => setTimeout(r, 200));
   await sleepFrames(20);
-  const r = e.renderer, all = ['shadows', 'reflection', 'water', 'foliage', 'grass', 'terrain', 'sky', 'opaque', 'particles', 'bloom'];
+  const r = e.renderer, all = ['shadows', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'opaque', 'particles', 'bloom'];
   const median = async (n = 24) => { await sleepFrames(6); const ts = []; let l = performance.now(); await new Promise((res) => { let k = 0; const f = () => { const t = performance.now(); ts.push(t - l); l = t; if (++k < n) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); }); ts.sort((a, b) => a - b); return +ts[ts.length >> 1].toFixed(1); };
   const ts0 = r.tsQuery, q0 = { ...r.q }, timing0 = r.timing;
   const configs = [
@@ -89,7 +89,7 @@ export async function runBench(e, { seconds = 12 } = {}) {
     await new Promise((r) => { let k = 0; const f = () => { const n = performance.now(); ts.push(n - l); l = n; if (++k < 60) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); });
     ts.sort((a, b) => a - b); return ts[Math.floor(ts.length / 2)];
   };
-  for (const f of ['shadows', 'reflection', 'water', 'foliage', 'grass', 'terrain', 'sky', 'bloom', 'opaque']) {
+  for (const f of ['shadows', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'bloom', 'opaque']) {
     say('Benchmark: measuring ' + f + '...');
     const a = await measure(null), b = await measure(f), d = await measure(null);
     result.cost[f] = +(((a + d) / 2) - b).toFixed(2);
