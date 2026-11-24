@@ -19,7 +19,7 @@ Read only the page you need:
 ```
 engine/     runtime the player downloads (renderer, scene, player, debug API). No game content.
 tools/      authoring kits: mesh/ (geometry), texture/ (procedural textures), noise.js. Pure JS, no DOM.
-games/<g>/  one game: game.js, assets/, textures/, systems/, components/, ui/ (its own code), bible.md, memory/, tasks/
+games/<g>/  one game: game.js (composes), its modules (systems/, components/, ui/, assets/, textures/, level/, lighting/, animation/, shaders/, vfx/, sounds/, narrative/, playtests/, media/: gameplay.md), bible.md, memory/, tasks/
 agents/     the agent layer: roles, protocol, knowledge, templates
 cli/        motor command line (serve, doctor, shot, view, stats, profile, play, eval, task, context-hook)
 docs/       this reference

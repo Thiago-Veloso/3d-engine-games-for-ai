@@ -173,7 +173,7 @@ The built-in player (walk mode) stands on the terrain and on the top of `walkabl
 Sounds are procedural recipes written by the game with the engine's DSP (no files yet): the engine renders each recipe once into a buffer, like texture recipes, and plays it through its mixer. There are no built-in game sounds. Sound starts on the player's first click or key press (browsers block it before); until then nothing is created, so headless renders and the CLI are silent and free of warnings. `M` mutes, `?mute=1` starts muted.
 
 ```js
-// games/<g>/sounds.js
+// games/<g>/sounds/impacts.js
 export const knock = { level: { peak: 0.8 }, defaults: { pitch: 1 }, render(p, rng, dsp) {
   const exc = new Float32Array(dsp.sec(0.35)), w = dsp.white(rng);
   for (let i = 0; i < dsp.sec(0.004); i++) exc[i] = w();
@@ -186,8 +186,8 @@ export const wind = { loop: true, level: { rms: 0.1 }, defaults: { seconds: 12 }
 } };
 
 // game.js
-import { knock, wind } from './sounds.js';
-const url = new URL('./sounds.js', import.meta.url).href;
+import { knock, wind } from './sounds/impacts.js';
+const url = new URL('./sounds/impacts.js', import.meta.url).href;
 scene.audio.define('knock', knock);                                          // renders on the main thread
 scene.audio.define('wind', { ...wind, module: url, export: 'wind' });         // module + export: renders in a worker (long loops)
 scene.sound('wind', { volume: 0.4 });                                         // ambient loop: no position, stereo, everywhere

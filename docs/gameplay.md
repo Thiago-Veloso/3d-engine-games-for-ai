@@ -35,7 +35,7 @@ export function addDoor(scene, { entity, collider, pivotYaw = 0, openYaw = 95, r
 
 Build each game so later work gets simpler: reuse code and rules, never the look.
 
-- Put reusable game code in modules inside the game: `games/<g>/systems/` (per-frame logic and rules), `games/<g>/components/` (data shapes and helpers for them), `games/<g>/ui/` (the game's interface pieces), `games/<g>/textures/` and `games/<g>/assets/` (recipes and builders with params). `game.js` composes them.
+- Put reusable game code in modules inside the game, one folder per concern (each role writes its own, `agents/roles/`): `systems/` (per-frame logic and rules), `components/` (data shapes and helpers for them), `playtests/` (scripted checks), `ui/` (the interface), `assets/` (object builders with params), `textures/` (texture recipes), `level/` (terrain, placement, scatter, paths, landmarks, the player's start), `lighting/` (environment, lights, ambient volumes), `animation/` (motion and its tuning), `shaders/` (custom material shaders and post effects), `vfx/` (particle and effect settings, one module per effect), `sounds/` (sound and music recipes), `narrative/` (the game's text, read by the code), `media/` (images and fonts). All under `games/<g>/`; `game.js` only composes them.
 - Write a module once, with params, the second time something needs it: one door system for every door, one builder for every fence, one sound recipe with a `variant` for every footstep.
 - Vary what the player sees and hears: different seeds, params, sizes, materials and placements per use. Shared code must not mean shared appearance; the eye must not find sameness.
 - Rules live in one place (a constant table or a small rules module), so tuning a value changes it everywhere.
