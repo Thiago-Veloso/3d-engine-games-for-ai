@@ -1,5 +1,6 @@
 // Sandbox: the engine's own test scene (not a game). Checks materials, texture recipes, foliage, lights, particles,
-// custom shaders, vertex and material layouts, post-effect hook, animation, walking and audio, using only the engine's general tools.
+// custom shaders, vertex and material layouts, post-effect hook, animation, walking, audio and asset import (glTF, images,
+// KTX2, audio files), using only the engine's general tools.
 // Everything specific (texture recipes, sounds, the tree) is written here, like any game would.
 import { addWalkTest } from './walk-test.js';
 import { addLightTest } from './light-test.js';
@@ -8,6 +9,7 @@ import { addShaderTest } from './shader-test.js';
 import { addAudioTest } from './audio-test.js';
 import { addFoliageTest } from './foliage-test.js';
 import { addLayoutTest } from './layout-test.js';
+import { addImportTest } from './import-test.js';
 
 export async function setup(scene, kit) {
   // a light warm grade (the engine's tone map is neutral by default)
@@ -46,6 +48,7 @@ export async function setup(scene, kit) {
   await addShaderTest(scene, kit);
   await addAudioTest(scene, kit, tex);
   await addLayoutTest(scene, kit, tex);
+  await addImportTest(scene, kit);
 
   scene.player({ position: [0, 6], yaw: 0 });
 }

@@ -1,0 +1,163 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "motor make-test-media"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "test",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "crate",
+   "mesh": 0,
+   "translation": [
+    0,
+    0.5,
+    0
+   ],
+   "rotation": [
+    0,
+    0.17364817766693033,
+    0,
+    0.984807753012208
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "crate",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "material": 0,
+     "indices": 3
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "crate",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.8
+   },
+   "normalTexture": {
+    "index": 1
+   },
+   "emissiveTexture": {
+    "index": 2
+   },
+   "emissiveFactor": [
+    0.4,
+    0.4,
+    0.4
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "brick-albedo.jpg"
+  },
+  {
+   "uri": "brick-normal.png"
+  },
+  {
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAApUlEQVR4nO3WoRHAMBAEsccpIthlp1OnDIFfIH6z6OZ95m42eoBWAD1AK4AeoBVAD9DmfuduVgA9QCuAHqAVQA/QCqCPiFYAPUArgB6gFUAP0Aqgj4hWAD1AK4AeoBVAD9AKoI+IVgA9QCuAHqAVQA/QCqCPiFYAPUArgB6gFUAP0Aqgj4hWAD1AK4AeoBVAD9AKoI+IVgA9QCuAHqAVQA/Q1gf4Ae+4adLInhdlAAAAAElFTkSuQmCC"
+  }
+ ],
+ "samplers": [
+  {}
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3",
+   "min": [
+    -0.5,
+    -0.5,
+    -0.5
+   ],
+   "max": [
+    0.5,
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 36,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 288
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 288,
+   "byteLength": 288
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 576,
+   "byteLength": 192
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 768,
+   "byteLength": 72
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "test-crate.bin",
+   "byteLength": 840
+  }
+ ]
+}
