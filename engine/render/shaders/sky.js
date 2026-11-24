@@ -3,7 +3,7 @@ import { FRAME } from './common.js';
 const ATMOSPHERE = `
 const PI = 3.14159265;
 const TW = 256.0; const TH = 64.0; const MSN = 32.0;
-struct Atmo { radius: vec4f, ray: vec4f, mie: vec4f, absorb: vec4f, absorbShape: vec4f, misc: vec4f, light: array<vec4f, 8> };
+struct Atmo { radius: vec4f, ray: vec4f, mie: vec4f, absorb: vec4f, absorbShape: vec4f, misc: vec4f, light: array<vec4f, 8>, user: array<vec4f, 16> };
 @group(0) @binding(0) var<uniform> A: Atmo;
 fn raySphere(o: vec3f, d: vec3f, r: f32) -> vec2f {
   let b = dot(o, d); let c = dot(o, o) - r * r; let h = b * b - c;
@@ -120,7 +120,7 @@ var<workgroup> partF: array<vec3f, 64>;
 }
 `;
 
-export const SKY_LUT_WGSL = ATMOSPHERE + `
+export const skyLutWGSL = (glow = '', glowFunctions = '') => ATMOSPHERE + `
 @group(0) @binding(1) var outTex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var transTex: texture_2d<f32>;
 @group(0) @binding(3) var msTex: texture_2d<f32>;
@@ -160,13 +160,26 @@ fn atmosphere(dir0: vec3f) -> vec3f {
   if (below) { col *= mix(0.55, 0.15, clamp(-dir0.y * 4.0, 0.0, 1.0)); }
   return col;
 }
+fn viewTransmittance(dir: vec3f) -> vec3f {
+  let o = vec3f(0.0, A.radius.x + 10.0, 0.0);
+  return select(transmittance(o, dir), vec3f(0.0), dir.y < -0.0018);
+}
+${glowFunctions}
+fn userGlow(dir: vec3f) -> vec3f {
+  var col = vec3f(0.0);
+  let user = A.user;
+  {
+${glow}
+  }
+  return col;
+}
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
   let size = textureDimensions(outTex);
   if (id.x >= size.x || id.y >= size.y) { return; }
   let uv = (vec2f(id.xy) + 0.5) / vec2f(size);
   let phi = (uv.x - 0.5) * 2.0 * PI; let theta = uv.y * PI;
   let d = vec3f(cos(phi) * sin(theta), cos(theta), sin(phi) * sin(theta));
-  textureStore(outTex, id.xy, vec4f(atmosphere(d), 1.0));
+  textureStore(outTex, id.xy, vec4f(min(atmosphere(d) + max(userGlow(d), vec3f(0.0)) * A.misc.y, vec3f(6e4)), 1.0));
 }
 `;
 

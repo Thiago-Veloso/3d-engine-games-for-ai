@@ -89,6 +89,7 @@ export const pipelines = {
     if (hook && this.skyHook && ['code', 'functions', 'clouds', 'after'].every((k) => hook[k] === this.skyHook[k])) { hook.version = this.skyHook.version; hook.module = this.skyHook.module; }
     else if (hook) hook.version = (this.skyVersion = (this.skyVersion || 0) + 1);
     this.skyHook = hook || null;
+    this.sky?.setGlow(hook?.glow || '', hook?.glowFunctions || '');
     if (hook) { this.skyPipeline(this.mainSamples ? this.mainSamples() : 4); if (this.q.reflection > 0) this.skyPipeline(1); }
     return hook;
   },

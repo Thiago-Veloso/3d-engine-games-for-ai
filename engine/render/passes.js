@@ -18,11 +18,12 @@ const overlaps = (a, b) => !a || !b || (a[0] < b[2] && b[0] < a[2] && a[1] < b[3
 export const passes = {
   setupFrame(enc, world, camera, env) {
     const sunDir = sunDirection(env);
+    if (this.skyHook?.update) this.skyHook.update({ env, sunDir, time: this.time, hook: this.skyHook });
     const A = this.atmosphere = atmosphereParams(env), skyI = env.sky?.intensity ?? 1;
     const sunCol = env.sun === false ? [0, 0, 0] : sunColor(sunDir, A).map((x) => x * (env.sunIntensity ?? 1));
     const dirs = this.directionalLights(env, A);
     const P = this.exposureFrame(env, this.frameDt || 0);
-    this.sky.update(enc, sunDir, A, { scale: P, energy: env.sun === false ? 0 : SKY_INTENSITY * skyI, albedo: env.groundAlbedo ?? 0.22,
+    this.sky.update(enc, sunDir, A, { scale: P, user: this.skyHook?.glow ? this.skyHook.glowParams || null : null, energy: env.sun === false ? 0 : SKY_INTENSITY * skyI, albedo: env.groundAlbedo ?? 0.22,
       lights: dirs.filter((d) => d.atmosphere).map((d) => ({ dir: d.dir, energy: d.rgb.map((v) => (v * skyI) / SUN_SHARE) })) });
 
     const aspect = this.w / this.h, fov0 = camera.fov || 60 * DEG, zoom = Math.max(1, camera.zoom || 1), fov = zoom > 1 ? 2 * Math.atan(Math.tan(fov0 / 2) / zoom) : fov0, near = camera.near || 0.1;
