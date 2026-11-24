@@ -153,16 +153,16 @@ Fields: `kind` ('area': around the camera | 'column': rising from `position` | '
 const rocks = scene.instances(rockAsset, spots);                  // entity id
 scene.removeInstance(rocks, index);       // hides one copy and switches off its colliders
 scene.restoreInstance(rocks, index);      // brings it back
-scene.updateInstance(rocks, index, { rotation: [85, 0, 0] });     // move, tilt or scale one copy
+scene.updateInstance(rocks, index, { rotation: [85, 0, 0] });     // move, tilt or scale one copy (its colliders follow)
 ```
 
-Each change rebuilds the static batches once (a few ms); fine for player actions, not for every frame.
+These write the one copy in place (no rebuild), cheap enough for many changes per frame. Adding or removing models and instance sets rebuilds the static batches once (a few ms); lights, particles, sounds and the game's own components never do (`window.engine.info().staticRebuilds` counts rebuilds). A static model whose transform changes anyway is promoted to `static: false` with a console warning, and `scene.animate` on its transform promotes it without one; still, place things that move with `static: false` from the start.
 
 State changes of one placed object: `await scene.setAsset(entity, 'woodpile', { logs: 8 })` (or pass a built asset). Its model, colliders and lights are replaced. Things that move every frame should be `add(..., { static: false })` models instead (animation.md).
 
 ## Gameplay
 
-Rules, controls, interface and saving are game code (gameplay.md). Systems run every frame: `scene.system((world, dt, time) => { ... })`. Moving entities must use `static: false`. The player is `scene.engine.player`, the camera `scene.engine.camera`, input `scene.engine.input`.
+Rules, controls, interface and saving are game code (gameplay.md). Systems run every frame: `scene.system((world, dt, time) => { ... })`. Moving entities should use `static: false` (a static model that moves is promoted, with a warning). The player is `scene.engine.player`, the camera `scene.engine.camera`, input `scene.engine.input`.
 
 ## Walking
 

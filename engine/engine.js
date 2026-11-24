@@ -192,7 +192,7 @@ export class SceneAPI {
     if (!inst || !inst.list[index] || inst.list[index].removed) return false;
     inst.list[index].removed = true;
     for (const c of inst.colliders?.[index] || []) c.enabled = false;
-    this.engine.world.version++;
+    this.changedInstance(inst.list[index]);
     return true;
   }
   /** Brings a removed copy back (with its colliders). */
@@ -201,17 +201,26 @@ export class SceneAPI {
     if (!inst || !inst.list[index]?.removed) return false;
     inst.list[index].removed = false;
     for (const c of inst.colliders?.[index] || []) c.enabled = true;
-    this.engine.world.version++;
+    this.changedInstance(inst.list[index]);
     return true;
   }
-  /** Changes one copy's transform. Partial: { position, rotation, scale }. */
+  /** Changes one copy's transform (and moves its colliders). Partial: { position, rotation, scale }. Updated in place: cheap. */
   updateInstance(entity, index, t) {
     const inst = this.engine.world.get(entity, 'instances');
     if (!inst || !inst.list[index]) return false;
-    Object.assign(inst.list[index], t);
-    this.engine.world.version++;
+    const copy = Object.assign(inst.list[index], t);
+    const old = inst.colliders?.[index];
+    if (old?.length) {
+      const enabled = old[0].enabled;
+      this.removeCollider(old);
+      inst.colliders[index] = this.addCollider(inst.asset.collider, copy, entity);
+      for (const c of inst.colliders[index]) c.enabled = enabled;
+    }
+    this.changedInstance(copy);
     return true;
   }
+  /** Writes one copy into the batches in place, or asks for a rebuild when it is not batched yet. */
+  changedInstance(copy) { if (!this.engine.renderer.updateStatic(copy)) this.engine.world.renderVersion++; }
   /**
    * Adds collider(s) in world space for a transform. c: one collider or an array:
    * { type: 'box', size: [w, h, d], center: [x, baseY, z], walkable, name } or { type: 'cylinder', radius, height, base, walkable, name }.

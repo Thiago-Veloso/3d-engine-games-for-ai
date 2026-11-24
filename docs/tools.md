@@ -25,7 +25,7 @@ Open `http://localhost:8080/?game=<g>&bench=1` (from `motor serve`, not the publ
 
 ## Debug API (`window.engine`)
 
-`ready`, `error`, `info()` (includes `gpuTiming`: whether `gpuMs` is being measured), `timing(on)` (GPU timestamps on/off; returns whether the browser has them), `await frameTimes(frames)` (`{ median, p95 }` of the real frame interval, any browser), `await idle(frames)`, `getCamera()`, `setCamera({ position, target } | { position, yaw, pitch })`, `setEnv(partial)`, `setQuality(name)`, `pause(bool)`, `screenshot()` (PNG data URL), `await contactSheet(views, opts)`, `list()` (entities), `assets()` (built assets with triangles and build time), `heightAt(x, z)`.
+`ready`, `error`, `info()` (includes `gpuTiming`: whether `gpuMs` is being measured, and `staticRebuilds`: how many times the static batches were rebuilt), `timing(on)` (GPU timestamps on/off; returns whether the browser has them), `await frameTimes(frames)` (`{ median, p95 }` of the real frame interval, any browser), `await idle(frames)`, `getCamera()`, `setCamera({ position, target } | { position, yaw, pitch })`, `setEnv(partial)`, `setQuality(name)`, `pause(bool)`, `screenshot()` (PNG data URL), `await contactSheet(views, opts)`, `list()` (entities), `assets()` (built assets with triangles and build time), `heightAt(x, z)`.
 
 Walking (scripted, headless):
 

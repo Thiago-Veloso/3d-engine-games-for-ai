@@ -35,10 +35,12 @@ export class Animator {
    * opts: duration, delay, ease (name or fn, per animation or per key [time, value, ease]), loop (true | count),
    * yoyo (ping-pong), speed, from ({ path: value }, default: current), onUpdate(t), onDone, events: [[time, fn]].
    * Returns a handle: { promise (then-able), pause(), resume(), stop(), reverse(), seek(t), speed, done }.
-   * Moving `transform` paths needs the entity placed with static: false.
+   * Animating `transform` paths of a static model makes it dynamic (static: false) first, so it follows the animation.
    */
   animate(entity, props, opts = {}) {
     const w = this.engine.world;
+    const model = w.get(entity, 'model');
+    if (model && model.static !== false && Object.keys(props).some((p) => p.startsWith('transform.'))) { model.static = false; w.renderVersion++; }
     const tracks = Object.entries(props).map(([path, spec]) => {
       const [comp, ...rest] = path.split('.'), field = rest.join('.');
       const target = w.get(entity, comp);

@@ -6,33 +6,49 @@ export class World {
     this.stores = new Map();
     this.alive = new Set();
     this.systems = [];
-    this.version = 0; // bumped on structural changes, lets caches know when to rebuild
+    this._version = 0; // bumped on every structural change
+    // bumped only when what the renderer batches changes (renderComponents added or removed, or the transform of an
+    // entity that has one), so lights, particles, sounds and game components never rebuild the static batches
+    this.renderVersion = 0;
+    this.renderComponents = new Set(['model', 'instances']);
     this.destroyHooks = []; // fn(id) called before an entity's components are dropped (engine-owned data cleanup)
   }
+  /** Structural version. Setting it (`world.version++`) also tells the renderer to rebuild its batches. */
+  get version() { return this._version; }
+  set version(v) { this._version = v; this.renderVersion++; }
+  /** True when an entity has a component the renderer batches. */
+  renderable(id) { for (const c of this.renderComponents) if (this.stores.get(c)?.has(id)) return true; return false; }
+  touches(id, name) { return this.renderComponents.has(name) || (name === 'transform' && this.renderable(id)); }
   create(components = {}) {
     const id = this.nextId++;
     this.alive.add(id);
     for (const [name, data] of Object.entries(components)) this.add(id, name, data);
-    this.version++;
+    this._version++;
     return id;
   }
   add(id, name, data) {
     if (!this.stores.has(name)) this.stores.set(name, new Map());
     this.stores.get(name).set(id, data);
-    this.version++;
+    if (this.touches(id, name)) this.renderVersion++;
+    this._version++;
     return data;
   }
   get(id, name) { return this.stores.get(name)?.get(id); }
   has(id, name) { return !!this.stores.get(name)?.has(id); }
-  remove(id, name) { this.stores.get(name)?.delete(id); this.version++; }
+  remove(id, name) {
+    if (!this.has(id, name)) return;
+    if (this.touches(id, name)) this.renderVersion++;
+    this.stores.get(name).delete(id); this._version++;
+  }
   destroy(id) {
     if (!this.alive.has(id)) return;
     for (const fn of this.destroyHooks) fn(id);
+    if (this.renderable(id)) this.renderVersion++;
     for (const s of this.stores.values()) s.delete(id);
     this.alive.delete(id);
-    this.version++;
+    this._version++;
   }
-  clear() { for (const id of [...this.alive]) for (const fn of this.destroyHooks) fn(id); this.stores.clear(); this.alive.clear(); this.version++; }
+  clear() { for (const id of [...this.alive]) for (const fn of this.destroyHooks) fn(id); this.stores.clear(); this.alive.clear(); this._version++; this.renderVersion++; }
   /** Calls fn(id) whenever an entity is destroyed, before its components are dropped. */
   onDestroy(fn) { this.destroyHooks.push(fn); }
   /** Iterates entities that have every listed component: yields [id, compA, compB, ...]. */
