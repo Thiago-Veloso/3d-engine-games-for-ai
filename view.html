@@ -169,11 +169,10 @@ function lightingTable(l) {
   return l;
 }
 function useLighting(E, base, parts) {
-  const e = E.engine, env = parts.reduce((acc, p) => deepMerge(acc, p?.env), base);
-  for (const k of Object.keys(e.env)) if (!(k in env)) delete e.env[k];
-  E.setEnv(env);
+  const env = parts.reduce((acc, p) => deepMerge(acc, p?.env), base);
+  E.setEnv(env, { replace: true });
   for (const p of parts) if (p?.rendering) E.setRendering(p.rendering);
-  return parts.flatMap((p) => p?.lights || []).map((l) => e.scene.light(l));
+  return parts.flatMap((p) => p?.lights || []).map((l) => E.engine.scene.light(l));
 }
 async function figureId(scene, f) {
   const { H, at, yaw } = figurePlacement(f);

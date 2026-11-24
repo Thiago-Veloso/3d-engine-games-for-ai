@@ -15,6 +15,18 @@ export function lerpEnv(a = {}, b = {}, t) {
 }
 
 const deepAssign = (dst, src) => { for (const [k, v] of Object.entries(src)) { if (v && typeof v === 'object' && !Array.isArray(v)) { dst[k] = dst[k] && typeof dst[k] === 'object' ? dst[k] : {}; deepAssign(dst[k], v); } else dst[k] = v; } return dst; };
+export function applyEnv(env, partial = {}, { replace = false } = {}) {
+  if (replace) for (const k of Object.keys(env)) delete env[k];
+  const put = (dst, src) => {
+    for (const [k, v] of Object.entries(src)) {
+      if (v === null || v === undefined) delete dst[k];
+      else if (typeof v === 'object' && !Array.isArray(v)) { if (!dst[k] || typeof dst[k] !== 'object' || Array.isArray(dst[k])) dst[k] = {}; put(dst[k], v); }
+      else dst[k] = Array.isArray(v) ? structuredClone(v) : v;
+    }
+  };
+  put(env, partial);
+  return env;
+}
 const pick = (src, shape) => { const o = {}; for (const k of Object.keys(shape)) { const v = src[k]; o[k] = shape[k] && typeof shape[k] === 'object' && !Array.isArray(shape[k]) ? pick(v || {}, shape[k]) : v; } return o; };
 
 export class EnvAnimator {

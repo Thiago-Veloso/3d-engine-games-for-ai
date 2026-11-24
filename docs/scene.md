@@ -62,6 +62,8 @@ scene.environment({
 });
 ```
 
+Each call changes only what it names: nested settings merge (`scene.environment({ sky: { reflections: 0.5 } })` keeps `sky.ambient`), and `null` removes a setting so it returns to its default (`{ sky: null, exposure: null }`). `scene.environment(env, { replace: true })` sets the whole environment: every setting not in `env` returns to its default (going from a night setup back to a saved day one leaves nothing of the night behind).
+
 Animate it: `await scene.transition({ fog: { density: 0.02 }, saturation: 0.4, clouds: 0.9 }, 5)` blends any numeric field or color over seconds. `scene.envKeyframes([{ hour: 6, env: {...} }, { hour: 18, env: {...} }])` blends settings over `env.time` (the hour; add `day` to keys and set `env.day` for changes over several days). A game's own clock moves the day by setting `env.time` (and `env.day`).
 
 ### Sky tools (the game decides the look)

@@ -4,7 +4,7 @@ import { Renderer, QUALITY } from './render/renderer.js';
 import { TexturePool } from './assets/textures.js';
 import { AssetLibrary, kit } from './assets/library.js';
 import { Camera, Input, Player } from './scene/player.js';
-import { EnvAnimator } from './scene/environment.js';
+import { EnvAnimator, applyEnv } from './scene/environment.js';
 import { Animator } from './animation/animation.js';
 import { SkeletalSystem } from './animation/skeletal.js';
 import { Wheel, Pointer, screenRay, pickGround, pickCollider } from './scene/controllers.js';
@@ -173,7 +173,7 @@ export class SceneAPI {
   get quality() { return this.engine.renderer.qualityName; }
   get density() { return this.engine.renderer.q.density; }
 
-  environment(env) { checkKeys(env, ENV_SCHEMA, 'environment'); Object.assign(this.engine.env, env); return this.engine.env; }
+  environment(env, opts) { checkKeys(env, ENV_SCHEMA, 'environment'); return applyEnv(this.engine.env, env, opts); }
   rendering(opts) { checkKeys(opts, RENDER_SCHEMA, 'rendering'); return this.engine.renderer.setFeatures(opts); }
   reflectionProbe(opts) { checkKeys(opts, PROBE_SCHEMA, 'reflectionProbe'); return this.engine.renderer.addProbe(opts); }
   grass(opts = {}) {

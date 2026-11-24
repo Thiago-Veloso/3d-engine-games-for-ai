@@ -2,6 +2,7 @@ import { DEG } from '../core/math.js';
 import { issues, checkKeys, ENV_SCHEMA } from '../core/validate.js';
 import { readTexture, textureStats, diffOutputs, textureSheet } from './textures.js';
 import { textureMemory } from '../render/texmemory.js';
+import { applyEnv } from '../scene/environment.js';
 
 export function installDebugApi(e) {
   const api = {
@@ -74,7 +75,7 @@ export function installDebugApi(e) {
       ts.shift(); ts.sort((a, b) => a - b);
       return { median: +ts[ts.length >> 1].toFixed(2), p95: +ts[Math.min(ts.length - 1, Math.floor(ts.length * 0.95))].toFixed(2) };
     },
-    setEnv(partial) { checkKeys(partial, ENV_SCHEMA, 'setEnv'); Object.assign(e.env, partial); return e.env; },
+    setEnv(partial, opts) { checkKeys(partial, ENV_SCHEMA, 'setEnv'); return applyEnv(e.env, partial, opts); },
     setQuality(name) { e.renderer.setQuality(name); return name; },
     debugView(name) { return e.renderer.setDebugView(name || ''); },
     pause(p = true) { e.running = !p; return e.running; },
