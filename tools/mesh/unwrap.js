@@ -216,38 +216,50 @@ function pack(charts, opts, area3) {
     for (let i = 0; i < m; i++) { ch.uv[i * 2] -= minx; ch.uv[i * 2 + 1] -= miny; }
     ch.w = maxx - minx; ch.h = maxy - miny;
   }
-  const cellPx = Math.max(1, padPx, R / 512), G = Math.max(16, Math.floor(R / cellPx)), dil = Math.max(1, Math.ceil(padPx / cellPx));
   const order = charts.slice().sort((a, b) => b.area - a.area || b.h - a.h);
-  const place = (scale, commit) => {
-    const occ = new Uint8Array(G * G), k = scale * G;
-    let fill = 0;
-    for (const ch of order) {
-      let best = null;
-      for (const rot of [0, 1]) {
-        const mask = chartMask(ch, k, rot, dil);
-        if (mask.w > G || mask.h > G) continue;
-        const pos = firstFit(occ, G, mask, best ? best.y + best.mask.h : G);
-        if (pos && (!best || pos.y + mask.h < best.y + best.mask.h || (pos.y + mask.h === best.y + best.mask.h && pos.x < best.x))) best = { ...pos, mask, rot };
-      }
-      if (!best) return false;
-      const { x, y, mask } = best;
-      for (let r = 0; r < mask.h; r++) for (const [a, b] of mask.rows[r]) occ.fill(1, (y + r) * G + x + a, (y + r) * G + x + b + 1);
-      if (commit) { ch.cell = { x, y, rot: best.rot, off: mask.off }; }
-      fill = Math.max(fill, y + mask.h);
-    }
-    return true;
-  };
-  let scale;
   const total = charts.reduce((s, ch) => s + ch.area, 0) || area3 || 1;
-  if (opts.texelsPerMeter) { scale = opts.texelsPerMeter / R; if (!place(scale, true)) scale = null; }
-  if (!scale) {
-    let lo = 0, hi = Math.sqrt(0.95 / total);
-    for (let i = 0; i < 40 && place(hi, false); i++) hi *= 1.25;
-    for (let i = 0; i < 40 && !place(hi * 0.5, false); i++) hi *= 0.5;
-    lo = hi * 0.5;
+  const attempt = (padPx, cellPx, commit, fixed) => {
+    const G = Math.max(16, Math.floor(R / cellPx)), dil = Math.max(1, Math.ceil(padPx / cellPx));
+    const place = (scale, save) => {
+      const occ = new Uint8Array(G * G), k = scale * G;
+      for (const ch of order) {
+        let best = null;
+        for (const rot of [0, 1]) {
+          const mask = chartMask(ch, k, rot, dil);
+          if (mask.w > G || mask.h > G) continue;
+          const pos = firstFit(occ, G, mask, best ? best.y + best.mask.h : G);
+          if (pos && (!best || pos.y + mask.h < best.y + best.mask.h || (pos.y + mask.h === best.y + best.mask.h && pos.x < best.x))) best = { ...pos, mask, rot };
+        }
+        if (!best) return false;
+        const { x, y, mask } = best;
+        for (let r = 0; r < mask.h; r++) for (const [a, b] of mask.rows[r]) occ.fill(1, (y + r) * G + x + a, (y + r) * G + x + b + 1);
+        if (save) ch.cell = { x, y, rot: best.rot, off: mask.off };
+      }
+      return true;
+    };
+    if (fixed) return place(fixed, commit) ? { scale: fixed, G, padPx } : null;
+    let hi = Math.sqrt(0.95 / total), lo;
+    if (place(hi, false)) { for (let i = 0; i < 40 && place(hi * 1.25, false); i++) hi *= 1.25; lo = hi; hi *= 1.25; }
+    else { let i = 0; while (i < 40 && !place(hi * 0.5, false)) { hi *= 0.5; i++; } if (i >= 40) return null; lo = hi * 0.5; }
     for (let it = 0; it < 9; it++) { const mid = (lo + hi) / 2; if (place(mid, false)) lo = mid; else hi = mid; }
-    scale = lo; place(scale, true);
+    if (commit) place(lo, true);
+    return { scale: lo, G, padPx };
+  };
+  const tries = [];
+  for (let pp = padPx; ; pp = Math.max(1, Math.floor(pp / 2))) { tries.push([pp, Math.max(1, pp, R / 512)]); if (pp === padPx) tries.push([pp, Math.max(1, R / 512)]); if (pp <= 1) break; }
+  let chosen = null;
+  if (opts.texelsPerMeter) for (const [pp, cp] of tries) { chosen = attempt(pp, cp, true, opts.texelsPerMeter / R); if (chosen) break; }
+  if (!chosen) {
+    let best = null;
+    for (const [pp, cp] of tries) {
+      const r = attempt(pp, cp, false);
+      if (r && (!best || r.scale > best.scale * 1.15)) best = { ...r, cp };
+      if (best && best.padPx === padPx && total * best.scale * best.scale >= 0.3) break;
+    }
+    if (!best) throw new Error(`unwrap atlas: ${charts.length} charts do not fit in ${R} px even with 1 px of padding: raise resolution or join charts (angle, crease)`);
+    chosen = attempt(best.padPx, best.cp, true);
   }
+  const { scale, G } = chosen;
   const cell = 1 / G;
   for (const ch of charts) {
     const { x, y, rot, off } = ch.cell;
@@ -258,7 +270,7 @@ function pack(charts, opts, area3) {
     }
   }
   const used = charts.reduce((s, ch) => s + ch.area, 0) * scale * scale;
-  return { uvPerMeter: +scale.toFixed(5), texelsPerMeter: Math.round(scale * R), fill: +(used).toFixed(3), fits: true };
+  return { uvPerMeter: +scale.toFixed(5), texelsPerMeter: Math.round(scale * R), fill: +(used).toFixed(3), fits: true, padding: chosen.padPx };
 }
 function turn(ch, u, v, rot) { return rot === 1 ? [ch.h - v, u] : rot === 2 ? [ch.w - u, ch.h - v] : rot === 3 ? [v, ch.w - u] : [u, v]; }
 function chartMask(ch, k, rot, dil) {
