@@ -220,7 +220,7 @@ scene.world.create({ particles: { kind: 'column', position: [x, y, z], count: 90
   } } });
 ```
 
-Each distinct shader compiles once, on the emitter's first frame. `games/sandbox/particle-test.js` has one.
+Each distinct shader compiles once, on the emitter's first frame. `games/sandbox/particle-test.js` has one. The hooks also read the emitter as `E`: `E.a` position xyz and kind (w: 0 area, 1 column, 2 burst), `E.b` size, life (s), speed (m/s), spread (m), `E.c` color (linear rgb) and opacity, `E.d` start time (burst), count, gravity, area extent (m), `E.e` wind, emissive, seed, growth, `E.f` stretch, wobble, upward, unused, `E.user[0..1]` the params. The vertex hook sees world positions; area particles have `age` 0.
 
 Fields: `kind` ('area': around the camera | 'column': rising from `position` | 'burst': one shot from `position`), `position`, `count`, `size`, `life`, `speed`, `spread`, `color`, `opacity`, `gravity`, `extent` (area size), `wind` (how much wind moves them), `emissive` (0 lit, 1 glows), `growth` (size at end of life), `stretch` (streaks, for rain), `wobble`, `upward` (burst direction), `seed`, `enabled`, `params`, `shader`. Area counts scale down at low quality. Pair a glowing column with a `scene.light` (flicker) for light on the surroundings. Cost: `motor profile` shows it under `particles`. Keep the game's particle settings in one module so every fire or splash shares tuning.
 

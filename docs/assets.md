@@ -56,7 +56,7 @@ Tips: make floors solid boxes from the ground up (or slabs with a real `center[1
 
 ## Mesh kit (`kit`)
 
-Primitives (return a `Mesh`):
+Primitives (return a `Mesh`; sizes in meters, uvs in meters so one texture tile covers 1 m):
 
 | Function | Notes |
 |---|---|
@@ -64,13 +64,13 @@ Primitives (return a `Mesh`):
 | `plane(w, d, { segX, segZ })` | Faces up. |
 | `cylinder(r, h, { radiusTop, segments, heightSegments, caps, center })` | Stands on y = 0. `cone(r, h)`. |
 | `sphere(r, { widthSegments, heightSegments })`, `icosphere(r, detail)` | Icosphere is the base for rocks. |
-| `torus(R, r, opts)`, `lathe(profile[[r, y]...], { segments })` | Lathe for posts, vases, lamps, columns. |
-| `extrude(polygon[[x, y]...], depth)` | Polygon in XY, extruded along +Z. Gables, signs, trims. |
+| `torus(R, r, opts)` (around Y), `lathe(profile[[r, y]...], { segments })` (profile bottom to top) | Lathe for posts, vases, lamps, columns. |
+| `extrude(polygon[[x, y]...], depth)` | Polygon in XY (counter-clockwise), extruded along +Z. Gables, signs, trims. `triangulate(polygon)` gives the index triples of a simple counter-clockwise polygon (ear clipping). |
 | `sweep(path[[x, y, z]...], { profile, radius, segments, caps })` | Tube or any closed 2D profile along a path. Branches, ropes, rails, pipes, beams. `radius` can be `t => scale`. |
 
 Mesh methods (chainable, in place): `computeTangents()` (MikkTSpace tangents from the uv layout, the convention of Blender, Substance, xNormal and glTF, so a normal map baked by those tools shades as baked; vertices on mirrored uv seams are split; without tangents the engine derives a frame per pixel), `transform({ position, rotation, scale })`, `translate`, `rotate(xDeg, yDeg, zDeg)`, `scale`, `merge(...meshes)` / `Mesh.merge(...)`, `clone()`, `computeNormals({ flat })`, `weld(eps)`, `displace(fn)`, `noiseDisplace({ amount, frequency, octaves, seed })`, `deform(fn)`, `taper(fn)`, `bend(radPerMeter)`, `twist(radPerMeter)`, `colorize(fn)` (vertex tint, multiplies the texture), `wind(...)` (sway weight in vertex alpha), `uvBox(scale)`, `uvScale`, `flattenBelow(y)`, `bounds()`.
 
-Simplification: `mesh.simplify({ ratio | triangles, error, lockBorder, weights })` keeps fewer triangles with the same look (QEM, below) and sets `mesh.simplifyError` (meters from the original surface); `kit.simplify(data, opts)`, `kit.simplifyChain(data, [{ triangles | ratio | error }])` and `kit.measureError(a, b)` work on mesh data (`mesh.toData()`, `kit.gltf` parts), and `Mesh.fromData(data)` turns data back into a mesh. Use them for an asset's own low-poly variant; the automatic levels of detail below need nothing.
+Simplification: `mesh.simplify({ ratio | triangles, error, lockBorder, weights })` keeps fewer triangles with the same look (QEM, below) and sets `mesh.simplifyError` (meters from the original surface); `kit.simplify(data, opts)`, `kit.simplifyChain(data, [{ triangles | ratio | error }], { minReduction })` (nested levels from one run; stops when a level would remove less than `minReduction`, 0.25, of the previous one's triangles) and `kit.measureError(a, b)` work on mesh data (`mesh.toData()`, `kit.gltf` parts), and `Mesh.fromData(data)` turns data back into a mesh. Use them for an asset's own low-poly variant; the automatic levels of detail below need nothing.
 
 Modeling beyond primitives (modeling.md): `kit.sdf` (shapes from signed distances: smooth and chamfered booleans, domain operations, noise displacement, colors and regions; `await kit.sdf.mesh(shape, { voxel })` meshes it with sharp features and adaptive density), `kit.csg` (`await kit.csg.subtract(wall, door, window)`: exact booleans on meshes that keep uvs), `kit.unwrap` (`await kit.unwrap(mesh, { layout: 'tile' | 'atlas', target })`: automatic uvs) and `kit.inspect(mesh)` (what is wrong with a mesh). They run in the worker pool and are cached across visits; `kit.offthread.simplify` and `kit.offthread.simplifyChain` do the same for simplification.
 
@@ -242,7 +242,20 @@ material: {
 }
 ```
 
-Engine data is available as `frame.*` (camPos, sunDir, sunColor, time in `frame.camPos.w`, wind). The surface and color hooks also get `uv2` (the mesh's second uv set; zero when it has none).
+In scope of each hook: `vertex` edits `wp` (world position after wind) and reads `local`, `nrm`, `uv`, `origin` (the instance's position), `t` (time, s); `surface` edits `s` (`albedo`, `N`, `rough`, `metal`, `ao`, `translucency`, `emissive`, `specular`, `sheen`, `sheenRough`, `transmit`) and reads `wpos`, `uv`, `nrm`, `t`, `uv2`; `color` edits `col` (lit color before fog) and reads `s`, `wpos`, `uv`, `t`, `uv2`. `uv2` is the mesh's second uv set (zero when it has none). Engine data is `frame.*` (camPos, sunDir, sunColor, time in `frame.camPos.w`, wind; every field in internals.md, Shader data) and the material's own uniform `mat.*`:
+
+| Field | Meaning |
+|---|---|
+| `mat.color` | rgb tint (linear), a: alpha test threshold |
+| `mat.pbr` | x roughness multiplier, y metallic, z normal strength, w uv scale (tiles per meter) |
+| `mat.extra` | x triplanar, y wind, z translucency, w max draw distance (0: unlimited) |
+| `mat.emissive` | rgb emissive, w: has a texture |
+| `mat.layers`, `mat.terrain` | terrain: tiles per meter of each layer; x, y brightness variation range (equal: off), z its frequency (1/m), w anti-tiling mix |
+| `mat.flags` | x has an emissive map, y normal map green sign (-1: image normal maps with green up; the engine's convention is green along +v), z two-channel normal map (z rebuilt), w texture arrays loaded |
+| `mat.glass` | x opacity, y transmission, z index of refraction, w thickness (m) |
+| `mat.shading` | x specular (0.5: 4% reflectance), y sheen roughness, z receives decals, w ground (grass grows on it) |
+| `mat.sheen`, `mat.transmit` | rgb sheen color times its amount; rgb tint of light through translucent surfaces |
+| `mat.user[0..3]` | the 16 `params` floats |
 
 Extra textures: `maps: [ref, ...]` (up to 4) binds textures the hooks sample as `userTex0..3` with `matSampler`: `textureSample(userTex0, matSampler, uv2)`. Each ref is an image (`kit.image('media/mask.png', { srgb })`, import.md) or a texture recipe reference (`kit.tex(...)`) with optional `map: 'albedo' | 'normal' | 'orm'` (which output of the recipe, default albedo) and `srgb: true` to decode it as color (default linear data, right for masks). Unused slots read white. `games/sandbox/layout-test.js` uses a uv2 decal, a fourth param vector and tangents. Change `params` at runtime by editing the material spec and calling `engine.renderer.writeMaterial(material)`. Each distinct shader is compiled once; keep the number of different shaders small.
 
