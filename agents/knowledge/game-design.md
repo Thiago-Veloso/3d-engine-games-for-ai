@@ -21,3 +21,5 @@ Alternate tension and release, open views and enclosed paths. Landmarks orient. 
 ## Honest warnings worth giving
 
 Scenes look worse at noon and better at golden hour, so the time of day is chosen early. Many small props across a big area cost more than a few rich places. A mechanic that needs a capability the engine lacks means engine work first, and that has to be budgeted.
+
+Every game reaches players on many machines, so every game gives them graphics settings: each costly engine feature the game uses (ray tracing, shadows, texture quality, upscaling, effects) can be turned up, down or off by the player. The team chooses the defaults from the performance it measures, and the game stays playable and good-looking at its lowest settings.
