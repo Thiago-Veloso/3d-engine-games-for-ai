@@ -1,8 +1,9 @@
 // Sandbox: the engine's own test scene (not a game). Checks materials, texture recipes, foliage, lights, particles,
 // custom shaders, vertex and material layouts, post-effect hook, animation, skeletal animation, walking, audio, asset
 // import (glTF, images, KTX2, audio files), collision and physics (bodies, joints, character controllers, triggers) and
-// rendering quality (TAA, AO, SSR, probes, glass, clustered lights, light shadows), geometry (QEM levels of detail) and
-// modeling (signed distances, booleans, automatic uvs: assets/), using only the engine's general tools.
+// rendering quality (TAA, AO, SSR, probes, glass, clustered lights, light shadows), geometry (QEM levels of detail),
+// modeling (signed distances, booleans, automatic uvs: assets/) and layered materials with GPU texture recipes, using only
+// the engine's general tools.
 // Everything specific (texture recipes, sounds, the tree) is written here, like any game would.
 import { addWalkTest } from './walk-test.js';
 import { addLightTest } from './light-test.js';
@@ -17,6 +18,7 @@ import { addPhysicsTest } from './physics-test.js';
 import { addRenderTest } from './render-test.js';
 import { addGeometryTest } from './geometry-test.js';
 import { addModelingTest } from './modeling-test.js';
+import { addMaterialTest } from './material-test.js';
 
 export async function setup(scene, kit) {
   // a light warm grade (the engine's tone map is neutral by default)
@@ -60,6 +62,7 @@ export async function setup(scene, kit) {
   await addPhysicsTest(scene, kit, tex);
   await addRenderTest(scene, kit, tex);
   await addGeometryTest(scene, kit, tex);
+  await addMaterialTest(scene, kit);
   addModelingTest(scene); // lazy: not awaited, the showcase appears when its worker jobs finish
 
   scene.player({ position: [0, 6], yaw: 0 });
