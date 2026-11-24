@@ -72,6 +72,7 @@ Status: [ ] todo, [~] doing, [x] done.
 
 ### 4.1d Follow-ups from the chair fixes
 - [ ] The normal-error bound in mesh simplification (default 3 degrees) multiplied triangle counts on organic SDF shapes (stump 1.9k to 16.8k, mushroom 4k to 10k, chair seat 1.3k to 3.6k). Keep the smooth shading at a sane cost: spend triangles only where large triangles would visibly break shading (shallow curvature under grazing light), let baked normal maps carry the rest, and make the bound a per-asset choice with the cost reported.
+- [ ] `view.html` opened by hand starts in walk mode at (0, 1.6, 5) facing away, with nothing in view (draws 0); it should frame the asset like `motor view` does.
 - [ ] Jagged shadow edges on grazing light at small objects (shadow-map resolution near the camera).
 
 ### 4.2 Sky (first part done in c45d9ac)
