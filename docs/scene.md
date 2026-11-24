@@ -92,6 +92,22 @@ The atmosphere is computed from these (transmittance and multiple-scattering tab
 
 **Exposure.** `exposure` multiplies the scene's light before the tone map (1.2 by default: daylight). The renderer stores every light pre-exposed (multiplied by the exposure as it is rendered, the way large engines do), so the 16-bit color buffers hold any scene at its exposure: noon at 1.2 and a moonlit night at 10^5 both keep their precision, and a value 16 stops darker than daylight is not lost before the exposure lifts it. `bloomThreshold` is in the exposed image's units (what is brighter than about white after the exposure blooms). A game's WGSL keeps working in light units: material `color` hooks, the sky hook and custom shading run before the exposure; only code that samples the HDR buffers themselves (the scene color, a reflection) reads exposed values (`unexposed(c)` converts back, `exposed(c)` forward; `frame.exposure.x` is the exposure in use).
 
+**Auto exposure** (opt-in; manual `exposure` stays the default):
+
+```js
+scene.environment({ autoExposure: {
+  min: -30, max: 16,          // bounds of the metered EV (log2 of the scene's luminance in the engine's light units: sunlit noon about 0, a clear night under -25)
+  key: 1,                     // exposure = key / metered luminance, before compensation (1 gives about 1.2 at a sunlit noon)
+  compensation: 0,            // stops added, or a curve over the metered EV: [[-1, 0], [-10, -1.5], [-26, -4]] keeps dusk and night darker than day
+  speedUp: 3, speedDown: 1,   // adaptation rates per second (log space) when the scene gets brighter / darker; a paused render adapts at once
+  low: 0.7, high: 0.97,       // the part of the histogram averaged: the bright pixels meter, so lamps at night and a lit window decide, not the black around them
+  metering: { center: [0.5, 0.5], radius: 0.35, weight: 0 },  // center weighting: 0 the whole frame alike, 1 a Gaussian spot (radius in screen heights)
+  meter: (h) => h.average,    // optional: the game's own meter from the histogram { bins, minLog, maxLog, binSize, average }; returns an EV
+} });
+```
+
+Each frame a compute pass builds a 128-bin histogram of log luminance (-40 to +16 EV, 320 samples across, weighted by the metering spot) from the image before the tone map, and reads it back a few frames later (no stall); the exposure eases toward the target. `autoExposure: true` uses the defaults, `{ enabled: false }` or `null` returns to the manual `exposure`, which is also the starting value. `renderer.resetExposure()` makes the next measurement apply at once (a cut, a teleport). Lights keep their physical ratios at any exposure: a lamp of `intensity` 0.05 (about a street lamp: the sun is about 6.6) lights its pool at night and is lost in daylight, the way it is outside, and bright emissives bloom from the exposed image. Lights tuned for daylight visibility (intensity 4 or more) are blinding once a night exposure lifts the scene 15 stops; give lamps and emissives their real brightness and let the exposure do the rest. `engine.exposure()` reports the meter.
+
 Golden hour is about `time` 16 to 17.5 with `haze` 1.2 to 1.5 and `warmth` 0.4 to 0.6. Very low sun (time above 17.5) puts hills in shadow; check the foreground.
 
 Optional sky and sun (space, caves, indoor or abstract games):

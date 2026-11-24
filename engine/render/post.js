@@ -7,6 +7,7 @@ export const post = {
     const final = up ? this.upscaleSource() : screen, finalFormat = up ? 'rgba8unorm' : this.gpu.format;
     if (this.debugScreen() && this.screenDebug(enc, final, finalFormat)) { if (up) this.upscalePass(enc, screen); return; }
     const bloomOn = !this.skip.has('bloom') && !raw && !this.debug?.startsWith('wire');
+    if (!raw) this.meterExposure(enc, input);
     if (bloomOn) this.drawBloom(enc, env, input);
     this.gpu.write(this.toneBuf, new Float32Array([
       (this.displayExposure ?? 1) / (this.preExposure ?? 1), bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0, env.saturation ?? 1,

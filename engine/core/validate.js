@@ -53,7 +53,7 @@ export const ENV_SCHEMA = {
   sunDisk: keys('size', 'edge', 'intensity'),
   atmosphere: keys('planetRadius', 'height', 'rayleigh', 'rayleighHeight', 'mie', 'mieHeight', 'mieAnisotropy', 'mieExtinction', 'absorption', 'absorptionHeight', 'absorptionWidth'),
   directional: true,
-  autoExposure: keys('enabled', 'min', 'max', 'compensation', 'speedUp', 'speedDown', 'metering', 'centerWeight', 'low', 'high'),
+  autoExposure: keys('enabled', 'min', 'max', 'key', 'compensation', 'speedUp', 'speedDown', 'metering', 'low', 'high', 'meter'),
   fog: keys('density', 'heightFalloff', 'height', 'max', 'color'),
   cloud: keys('height', 'scale', 'opacity', 'skyLight', 'color', 'silver'),
   wind: keys('direction', 'strength', 'gust'),

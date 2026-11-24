@@ -56,6 +56,7 @@ export function installDebugApi(e) {
         for (let i = 0; i < frames; i++) { await new Promise((r) => requestAnimationFrame(r)); if (!e.running && e.ready && !e.failed) e.render(); }
         if (!e.textures.busy && !(e.assets?.loading > 0)) break;
       }
+      if (!e.running && e.ready && !e.failed) await e.renderer.settleExposure(() => e.render());
       return api.info();
     },
     getCamera() {
@@ -93,6 +94,7 @@ export function installDebugApi(e) {
       return [...seen.values()];
     },
     pause(p = true) { e.running = !p; return e.running; },
+    exposure() { return e.renderer.exposureInfo(); },
     screenshot({ type = 'image/png', quality } = {}) {
       for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
       if (!e.physicsDebug?.on) return e.canvas.toDataURL(type, quality);
@@ -112,6 +114,7 @@ export function installDebugApi(e) {
       for (let i = 0; i < views.length; i++) {
         if (views[i].before) await views[i].before();
         api.setCamera(views[i]);
+        await e.renderer.settleExposure(() => e.render());
         for (let k = 0, n = Math.max(3, e.renderer.settleFrames()); k < n; k++) e.render();
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (annotate) { g.save(); annotate(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height); g.restore(); }
