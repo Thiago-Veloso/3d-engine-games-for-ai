@@ -154,6 +154,7 @@ export const screen = {
     const list = this.visible.main.filter((it) => !it.material.transparent);
     this.drawList(pass, list, (m, mesh) => this.prePipeline(m.kind, m.doubleSided, m.alpha, s.velocity, m, mesh.layout), stats, 'prepass', true);
     this.drawMeshlets(pass, 'pre', 1);
+    this.drawGrass(pass, 'pre', 1, null, s.velocity);
     pass.end();
   },
 

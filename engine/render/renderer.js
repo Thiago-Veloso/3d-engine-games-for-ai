@@ -17,6 +17,9 @@ import { lighting } from './lighting.js';
 import { screen } from './screen.js';
 import { probes } from './probes.js';
 import { meshlets } from './meshlets.js';
+import { grass } from './grass.js';
+import { decals } from './decals.js';
+import { impostors } from './impostors.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
@@ -29,13 +32,17 @@ export { matrixOf } from './batching.js';
 // refreshes for overlapping glass).
 export const QUALITY = {
   low: { cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, renderScale: 0.75, maxDpr: 1, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureSize: 512, imageSize: 1024, density: 0.35,
-    maxLights: 128, lightsPerCluster: 32, lightShadows: { count: 2, atlas: 1024, maxTile: 256, updates: 6 }, ao: 0, ssr: 0, probeSize: 64, refractionCopies: 0 },
+    maxLights: 128, lightsPerCluster: 32, lightShadows: { count: 2, atlas: 1024, maxTile: 256, updates: 6 }, ao: 0, ssr: 0, probeSize: 64, refractionCopies: 0,
+    grass: { density: 0.45, radius: 0.6, capture: 512, capacity: 60000 }, maxDecals: 128, decalsPerCluster: 16 },
   medium: { cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, renderScale: 1, maxDpr: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureSize: 1024, imageSize: 2048, density: 0.6,
-    maxLights: 256, lightsPerCluster: 64, lightShadows: { count: 8, atlas: 2048, maxTile: 512, updates: 12 }, ao: { scale: 0.5, slices: 2, steps: 6 }, ssr: 24, probeSize: 128, refractionCopies: 2 },
+    maxLights: 256, lightsPerCluster: 64, lightShadows: { count: 8, atlas: 2048, maxTile: 512, updates: 12 }, ao: { scale: 0.5, slices: 2, steps: 6 }, ssr: 24, probeSize: 128, refractionCopies: 2,
+    grass: { density: 0.7, radius: 0.85, capture: 1024, capacity: 160000 }, maxDecals: 256, decalsPerCluster: 24 },
   high: { cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, renderScale: 1, maxDpr: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureSize: 1024, imageSize: 4096, density: 1,
-    maxLights: 1024, lightsPerCluster: 64, lightShadows: { count: 16, atlas: 4096, maxTile: 1024, updates: 24 }, ao: { scale: 0.5, slices: 3, steps: 8 }, ssr: 40, probeSize: 256, refractionCopies: 4 },
+    maxLights: 1024, lightsPerCluster: 64, lightShadows: { count: 16, atlas: 4096, maxTile: 1024, updates: 24 }, ao: { scale: 0.5, slices: 3, steps: 8 }, ssr: 40, probeSize: 256, refractionCopies: 4,
+    grass: { density: 1, radius: 1, capture: 1024, capacity: 300000 }, maxDecals: 512, decalsPerCluster: 32 },
   ultra: { cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, renderScale: 1, maxDpr: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureSize: 2048, imageSize: 8192, density: 1.5,
-    maxLights: 1024, lightsPerCluster: 96, lightShadows: { count: 32, atlas: 4096, maxTile: 1024, updates: 48 }, ao: { scale: 1, slices: 4, steps: 8 }, ssr: 64, probeSize: 256, refractionCopies: 8 },
+    maxLights: 1024, lightsPerCluster: 96, lightShadows: { count: 32, atlas: 4096, maxTile: 1024, updates: 48 }, ao: { scale: 1, slices: 4, steps: 8 }, ssr: 64, probeSize: 256, refractionCopies: 8,
+    grass: { density: 1.3, radius: 1.25, capture: 2048, capacity: 500000 }, maxDecals: 1024, decalsPerCluster: 32 },
 };
 
 export class Renderer {
@@ -67,8 +74,11 @@ export class Renderer {
     this.initLighting(); // lights buffer, clusters, light shadow atlas (lighting.js)
     this.initScreen(); // TAA, AO, SSR, scene color (screen.js)
     this.initProbes(); // baked reflection probes (probes.js)
+    this.initGrass(); // GPU grass fields (grass.js)
+    this.initDecals(); // projected decals (decals.js)
+    this.initImpostors(); // octahedral impostors of far copies (impostors.js)
     // profiling: turn parts off. Passes: 'shadows', 'reflection', 'water', 'sky', 'particles', 'bloom', 'lightShadows', 'ao',
-    // 'ssr', 'taa', 'transparent', 'probes'. Material classes: 'alphaTest', 'maxDistance', 'terrain', 'opaque'. Engine
+    // 'ssr', 'taa', 'transparent', 'probes', 'grass', 'decals'. Material classes: 'alphaTest', 'maxDistance', 'terrain', 'opaque'. Engine
     // savings: 'lod', 'occlusion', 'tiny', 'clusters' (without them every pixel loops the nearest 64 lights).
     this.skip = new Set();
     // GPU timestamp queries cost a readback every frame (heavy in Safari): only while measuring. On when `timing` is set
@@ -131,6 +141,8 @@ export class Renderer {
     if (this.profiling) stats.byMaterial = {};
     this.clusterPass(enc, f);
     if (this.meshletMeshes) this.meshletPass(enc, f); // their clusters culled on the GPU
+    this.decalPass(enc, f); // decal lists per cluster (decals.js)
+    this.grassPass(enc, f); // grass: ground capture, tint, blades of this view (grass.js)
     if (this.screen.ssr || (this.q.refractionCopies > 0 && this.visible.main.some((it) => it.material.transparent))) this.ensureSceneColor();
     if (!this.frameBindGroups) this.makeFrameBindGroups(); // after anything this frame may have recreated (lights, atlas, clusters)
     this.shadowPasses(enc, f, stats);
@@ -142,6 +154,8 @@ export class Renderer {
     const image = this.taaPass(enc, f); // HDR image of this frame (TAA output, or the main pass's resolved color)
     this.postPasses(enc, env, image);
     this.submit(enc);
+    if (this.afterSubmit?.length) { const l = this.afterSubmit; this.afterSubmit = []; for (const fn of l) fn(); }
+    this.updateImpostors(); // bakes a queued impostor once its asset's materials are ready (impostors.js)
     this.updateProbes(world); // bakes a reflection probe that needs it (after the frame: it uses this frame's sun and shadows)
     this.adaptResolution(env);
     Object.assign(this.stats, stats, { gpuTiming: !!this.tsQuery && (this.timing || this.profiling || env.dynamicResolution === true), dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
@@ -211,4 +225,4 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors);

@@ -86,6 +86,54 @@ Normal maps use MikkTSpace tangents, the convention of Blender, Substance, xNorm
 
 When it pays: many copies of dense opaque meshes (rocks, statues, architecture pieces in the tens of thousands of triangles). On an M1 in Chrome, 1,500 rocks of 82 k triangles: main pass 11 M triangles and 15 ms to 2.3 M and 7 ms, frame 23 to 18 ms; 400 of them: main pass 2.7 M to 0.6 M triangles, frame 9.3 to 8.6 ms (noise is about 0.5); the culling itself costs about 0.2 ms. For a handful of copies, or meshes of a few thousand triangles, the usual path is as fast: leave it off. A cluster's bounds do not follow wind or custom vertex hooks that move vertices far. `?meshlets=0` turns the path off for A/B comparisons; `info().meshlets` reports batches, copies, visible clusters and triangles (read back every 30 frames, or every frame while timing); `profile` lists the saving as `savedByEngine.meshlets`.
 
+## Foliage and thin surfaces
+
+Materials with `translucency > 0` are thin sheets (leaves, blades, cards, paper). The shader works out which side of the sheet the viewer sees from the face itself, so authored "volume" normals (pointing out of a crown or up a grass clump) only soften the shading: the sun on the viewer's side reflects, the sun on the far side shines through, tinted by the albedo and `translucencyColor` and scaled by `translucency`, a little stronger looking toward the sun (forward scattering), shadowed like the rest. Transmission never exceeds what the sheet reflects lit from the front, so backlit leaves glow green-yellow and never go white; specular uses the side the viewer sees (grazing reflections off normals facing away were what made backlit foliage white). Values: thin leaves and blades `translucency` 0.6 to 0.9 with a slightly warm `translucencyColor` (`'#f0f08a'`), waxy leaves `specular` 0.35 to 0.5 and `roughness` 0.4 to 0.7. For any material: `specular` (0.5 = 4% reflectance at normal incidence, the default), `sheen` (0..1) with `sheenColor` and `sheenRoughness` (a soft fuzz rim: cloth, velvety leaves). Opaque surfaces without these fields shade as before. Looking into a low sun, the bright veil around the sun is the fog's in-scatter and bloom, not the foliage.
+
+## Grass
+
+```js
+const meadow = scene.grass({
+  radius: 40, density: 300, near: 6,               // m of blades, blades per m² at full density, m of full density
+  kinds: [{ weight: 0.6, height: [0.25, 0.55], width: [0.003, 0.006], bend: 0.5, lean: 0.25,
+            base: '#24330f', tip: '#8c9147', translucency: 0.8, roughness: 0.55, specular: 0.45, sheen: 0 }],  // up to 4
+  clump: { size: 0.7, follow: 0.35, lean: 0.25, heightVariation: 0.3 },
+  wind: { strength: 1, scale: 0.08, speed: 1.6, flutter: 1 }, bend: { strength: 1 },
+  masks: [{ map: kit.tex('meadowMask', {}, { module }), area: [x0, z0, x1, z1] }],   // up to 2, read with mask(i, p) in hooks
+  wgsl: { functions, density: 'd *= ...;', blade: 'b.tip = ...;' },                   // the game's WGSL (below)
+  tint: { distance: 120, start: 0.35, strength: 1, rootShade: 0.75 },
+  benders: ['player', { entity: id, radius: 0.5 }, { position: [x, y, z], radius }],
+  castShadow: true, shadowCascades: 1,
+});
+meadow.set({ density: 200 }); meadow.enabled = false; meadow.benders.push({ entity: cart, radius: 1 }); meadow.stats(); meadow.remove();
+```
+
+Blades grow on terrain materials and on any material with `ground: true` (a ground mesh, a mound, a streamed tile): the ground is captured from above around the camera (a depth render, made again when the camera moves a sixteenth of its size or the static content changes), so blades follow any terrain and streamed world. Whenever the view changes a compute pass generates them in 2 m world-anchored tiles (one workgroup per tile; tiles out of view or without ground stop at once): positions from a low-discrepancy sequence per tile (the same blades every frame, so TAA holds), density, clumps (Voronoi cells of `clump.size`: kind, height and facing per clump, blades leaning apart from its center), kinds by weight, culling per blade, then a near and a far bucket drawn as indirect instanced strips (5 and 2 segments). Thinning with distance keeps the first blades of each tile's sequence and widens them (beyond `near` the count falls as the square of the distance; blades thinner than `minWidthPx` are widened and kept with the matching probability), so coverage stays and nothing pops; over the last fifth of `radius` they shrink into the ground tint. The vertex shader bends each blade (a quadratic curve) by its lean, travelling wind gusts (the environment's wind; its default strength 0.25 is 1 here) and the benders (pushed away and flattened). Shading is the engine's: a translucent sheet (glows against the sun, never white), sun shadows (near blades also cast into the first cascade), sky, local lights, fog; darker toward the roots; far blades take the ground's normal. With TAA, AO or SSR they are in the prepass with motion vectors.
+
+WGSL hooks (statements, like material hooks): `density` edits `d` (0..1; starts at mask 0's red, or 1) from `p` (world xz), `h` (ground height), `n` (ground normal), `mask(i, p)`; `blade` edits `b` (`height`, `width`, `lean`, `bend`, `base`, `tip`, `kind`) from `p`, `h`, `n`, `clump` (world xz of the clump's center), `crnd` and `rnd` (random vec4 per clump and per blade) and `dist`; `functions` adds helpers; `gnoise(p)` is value noise. The ground tint: beyond `tint.start` x radius the terrain and ground materials take the blades' coverage-weighted color (a 256² map over `tint.distance` around the camera, from the same density), and under near blades the ground is darkened by `rootShade`.
+
+Quality: density x0.45 / 0.7 / 1 / 1.3 and radius x0.6 / 0.85 / 1 / 1.25 from low to ultra, capture 512 to 2048 px, 60 k to 500 k blades per bucket. Cost (Chrome, M1, medium, 1280x720, the sandbox meadow, about 14 k near and 14 k far blades in view): 1.5 to 2.7 ms GPU over two noisy runs. `rendering().grass` reports the blades generated; `renderer.skip` 'grass' and `profile` measure it.
+
+## Decals
+
+```js
+const puddle = scene.decal({ position, rotation: [0, 30, 0], size: [1.4, 0.8, 1],   // the box: width, depth along its y (the projection), length
+  texture: kit.tex('puddle', {}, { module }), color: '#ffffff', opacity: 1,
+  albedo: 1, normal: 1, roughness: 1, metallic: 0, occlusion: 0,                      // how much of each channel the decal sets
+  angleFade: 0.25, edgeFade: 0.3, order: 0 });
+puddle.set({ opacity: 0.5 }); puddle.remove();
+```
+
+A decal is a box that projects a texture set along its own y axis onto every opaque surface inside it, terrain and meshes alike, before lighting: albedo (by the texture's alpha, tinted by `color`), normal (the decal's normal laid on the surface), roughness, metallic and occlusion (from its orm). It fades where the surface turns away from the projection (`angleFade`: the facing below which it is gone) and near the top and bottom of the box (`edgeFade`). Overlaps stack by `order`, then by age. Textures are the game's GPU recipes (one image each, alpha zero at the borders: `games/sandbox/textures/decals.js`); all decal textures are layers of one set, made again when a new one appears. Decals are assigned to the light clusters' froxels by a compute pass and applied in the main view (not in reflections or probes; not on cutout, transparent or `decals: false` materials). Up to 128 / 256 / 512 / 1024 by quality, 16 to 32 per cluster. They need more than 16 sampled textures per shader stage (Chrome and Edge give 32; elsewhere the engine warns and leaves them out). Cost: the cluster compute plus a few texture reads per decal on a pixel (0.1 ms for the 16 decals of the sandbox meadow).
+
+## Impostors
+
+```js
+scene.impostor(treeAsset, { distance: 60, fade: 0.2, frames: 8, size: 1024, hemisphere: true, roughness: 0.8 });
+```
+
+Static copies of the asset (`add` and `instances`, before or after the call) beyond `distance` are drawn as one camera-facing quad textured from an octahedral atlas baked from the asset itself: `frames` x `frames` orthographic views (the upper hemisphere by default; `hemisphere: false` for things seen from below) of albedo with coverage, object-space normals and depth, `size` px in all, full mips. The four views around the direction to the camera are blended, each sampled where the camera ray meets its plane; the pixel is lit like a surface (sun, shadows at its baked depth, sky, local lights, fog; the leaves' translucency carries over). Over the last `fade` fraction of the distance the impostor fades in with a screen-door dither and the asset's cutout parts fade out with the complement (TAA turns it into a blend; opaque parts such as trunks switch at the distance). Shadows keep the real parts at their coarse levels of detail. The bake runs after the first frames once the materials are ready (the returned promise; `idle()` waits for it). In the sandbox row the far trees match their meshes within a mean difference of 6/255. `rendering().impostors` lists them.
+
 ## Costs (Chrome, M1, 1280x720)
 
 Measured with `profile` on the sandbox gallery (`games/sandbox/render-test.js`) and the stress scene; see `ENGINE.md` section 10 for the current numbers. Rough guide: TAA about the same as MSAA or cheaper (prepass plus resolve, against 4x multisampled shading), AO about 0.5 to 1 ms at half resolution, SSR 0.3 to 1.5 ms by how much glossy surface is on screen, each glass copy one draw (plus a frame copy when it refracts over another), clustered lights cheaper than any loop beyond a handful of lights, light shadows only for the tiles drawn that frame.

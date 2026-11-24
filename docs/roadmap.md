@@ -16,7 +16,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Rendering | Night sky (moon, stars) | ⬜ (nights fully dark; the game drives `env.time`) | survival, open world |
 | Rendering | GPU particles (area, column, burst; every look from explicit fields) | ✅ | almost all |
 | Rendering | Ambient occlusion (GTAO) / interior ambient | ✅ (rendering.md) | interiors, cities |
-| Rendering | LOD and impostors for far objects | 🟡 (automatic QEM LOD by projected error ✅, impostors ⬜) | open world, forests |
+| Rendering | LOD and impostors for far objects | ✅ (automatic QEM LOD by projected error, octahedral impostors per asset: rendering.md) | open world, forests |
 | Rendering | Meshlets with GPU culling ("Nanite lite") | 🟡 (opt-in per material: frustum, normal-cone and per-copy LOD on the GPU, one indirect draw per batch ✅; occlusion culling, shadow passes, continuous cluster LOD ⬜) | dense meshes in numbers |
 | World | Terrain, scatter, water (vegetation built by each game) | ✅ | outdoor games |
 | World | Removing / changing instances at runtime | ✅ | survival, sandbox, RPG |

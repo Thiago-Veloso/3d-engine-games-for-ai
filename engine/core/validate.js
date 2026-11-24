@@ -53,6 +53,7 @@ export const MATERIAL_SCHEMA = {
   ...keys('name', 'texture', 'layers', 'layerScales', 'color', 'roughness', 'metallic', 'normalScale', 'scale', 'triplanar', 'alphaTest',
     'doubleSided', 'translucency', 'wind', 'emissive', 'emissiveStrength', 'maxDistance', 'castShadow', 'reflect', 'textureSize', 'lod', 'meshlets', 'params', 'maps',
     'variation', 'variationScale', 'antiTiling', 'albedoMap', 'normalMap', 'ormMap', 'emissiveMap', 'opacity', 'transmission', 'ior', 'thickness'),
+  ...keys('specular', 'sheen', 'sheenColor', 'sheenRoughness', 'translucencyColor', 'decals', 'ground'), // foliage and surface shading, decal receiving
   shader: keys('vertex', 'surface', 'color', 'functions'),
 };
 export const ENV_SCHEMA = {
@@ -65,6 +66,14 @@ export const ENV_SCHEMA = {
 };
 export const RENDER_SCHEMA = { antialias: true, taa: keys('feedback', 'sharpness'), ao: keys('intensity', 'radius'), ssr: keys('intensity', 'maxDistance', 'thickness') };
 export const PROBE_SCHEMA = keys('position', 'center', 'size', 'min', 'max', 'blend', 'intensity');
+export const GRASS_SCHEMA = {
+  ...keys('radius', 'density', 'near', 'tile', 'minWidthPx', 'widen', 'nearBucket', 'fadeStart', 'seed', 'kinds', 'masks', 'wgsl', 'castShadow', 'shadowCascades', 'benders', 'enabled'),
+  clump: keys('size', 'follow', 'lean', 'heightVariation'), wind: keys('strength', 'scale', 'speed', 'flutter'), bend: keys('strength'),
+  tint: keys('distance', 'start', 'strength', 'rootShade'), wgsl: keys('density', 'blade', 'functions'),
+};
+export const GRASS_KIND_SCHEMA = keys('weight', 'height', 'width', 'bend', 'lean', 'base', 'tip', 'translucency', 'roughness', 'specular', 'sheen');
+export const IMPOSTOR_SCHEMA = keys('distance', 'fade', 'frames', 'size', 'hemisphere', 'roughness', 'translucency', 'translucencyColor', 'specular');
+export const DECAL_SCHEMA = keys('position', 'rotation', 'size', 'texture', 'color', 'opacity', 'albedo', 'normal', 'roughness', 'metallic', 'occlusion', 'angleFade', 'edgeFade', 'order');
 export const ADD_SCHEMA = keys('position', 'rotation', 'scale', 'static', 'name', 'collider', 'body', 'region');
 export const INSTANCES_SCHEMA = keys('collider', 'name', 'region', 'cell');
 export const COPY_SCHEMA = keys('position', 'rotation', 'scale', 'removed');

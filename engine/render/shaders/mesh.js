@@ -5,6 +5,7 @@ import { materialWGSL, vertexInputs } from '../layouts.js';
 import { meshletPullWGSL } from './meshlets.js';
 import { layersWGSL } from './layers.js';
 import { LAYER_BINDING } from '../layouts.js';
+import { FRAME_EXT } from './decals.js';
 
 export const MATERIAL = materialWGSL();
 
@@ -71,7 +72,7 @@ struct VIn {
 struct VOut {
   @builtin(position) ${o.alpha === 'prepass' || o.pre ? '@invariant ' : ''}clip: vec4f,
   @location(0) wpos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
-  @location(4) lpos: vec3f, @location(5) lnrm: vec3f,${has(o, 'tangent') ? ' @location(6) tan: vec4f,' : ''}${has(o, 'uv2') ? ' @location(7) uv2: vec2f,' : ''}${o.vel ? ' @location(8) cur: vec4f, @location(9) prv: vec4f,' : ''}
+  @location(4) lpos: vec3f, @location(5) lnrm: vec3f, @location(10) imp: f32,${has(o, 'tangent') ? ' @location(6) tan: vec4f,' : ''}${has(o, 'uv2') ? ' @location(7) uv2: vec2f,' : ''}${o.vel ? ' @location(8) cur: vec4f, @location(9) prv: vec4f,' : ''}
 };
 fn windOffset(wp: vec3f, origin: vec3f, weight: f32, t: f32) -> vec3f {
   if (weight <= 0.0 || mat.extra.y <= 0.0) { return vec3f(0.0); }
@@ -100,6 +101,10 @@ fn transformVertex(v: VIn) -> VOut {
   o.uv2 = v.uv2;` : ''}
   o.uv = v.uv;
   o.col = v.col;
+  // parts of an asset with an impostor (render/impostors.js): m[1].w = whole meters of its distance + the fade fraction;
+  // imp is how far the impostor has faded in here (the cutout parts dither out with the complement)
+  let impW = m[1].w;
+  o.imp = select(0.0, smoothstep(floor(impW) * (1.0 - fract(impW)), floor(impW), distance(origin, frame.camPos.xyz)), impW > 0.5);
   // triplanar works in the object's own frame, in meters along each local axis (per-axis scale), with the normal of
   // that scaled frame, so textures keep their size on stretched objects (skinned meshes: the bind pose, so textures
   // stay on the skin as it moves)
@@ -154,6 +159,7 @@ const alphaTest = (on) => on === 'prepass' ? `
     alpha = (alpha - cutoff) / max(fwidth(alpha), 1e-4) + 0.5; // sharp alpha-to-coverage
     if (alpha <= 0.0) { discard; }
   } else if (alpha < cutoff) { discard; }
+  if (in.imp > 0.0 && screenDither(in.clip.xy) < in.imp) { discard; }
   alpha = clamp(alpha, 0.0, 1.0);` : `
   let alpha = 1.0;`;
 
@@ -173,7 +179,7 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
       let p = in.lpos * mat.pbr.w;
       a = textureSample(albedoTex, matSampler, p.zy, 0).a * w.x + textureSample(albedoTex, matSampler, p.xz, 0).a * w.y + textureSample(albedoTex, matSampler, p.xy, 0).a * w.z;
     } else { a = textureSample(albedoTex, matSampler, in.uv * mat.pbr.w, 0).a; }
-    if (a < mat.color.a) { discard; }
+    if (a < mat.color.a || (in.imp > 0.0 && screenDither(in.clip.xy) < in.imp)) { discard; }
   }` : ''}
   var n = normalize(in.nrm);
   ${terrain ? '' : 'if (!front && mat.extra.z <= 0.0) { n = -n; }'}
@@ -216,6 +222,10 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   var geoN = normalize(in.nrm);
   // foliage (translucent) keeps its authored volume normals on both sides; other two-sided surfaces flip
   if (!front && mat.extra.z <= 0.0) { geoN = -geoN; }
+  // translucent materials: the face normal of the sheet (shade() decides the lit side by it; uniform branch per material)
+  let dpx = dpdx(in.wpos); let dpy = dpdy(in.wpos);
+  var sheet = vec3f(0.0);
+  if (mat.extra.z > 0.0) { sheet = cross(dpx, dpy); sheet *= inverseSqrt(max(dot(sheet, sheet), 1e-20)); }
   var albedo = vec4f(1.0);
   var orm = vec3f(1.0, 1.0, 0.0);
   var hgt = 0.5;
@@ -243,7 +253,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   ${alphaTest(o.alpha)}
   ${debugSurface(o, 'N', 'in.uv * mat.pbr.w')}
   ${debugChannels(o, o.layers ? `albedo.rgb${o.layers.vertexMask ? '' : ' * in.col.rgb'}` : 'albedo.rgb * mat.color.rgb * in.col.rgb', o.layers ? 'orm.y' : 'orm.y * mat.pbr.x', o.layers ? 'orm.z' : 'orm.z + mat.pbr.y', 'orm.x', 'hgt')}
-  var s: Surface;${o.layers ? `
+  var s = surfaceDefaults();${o.layers ? `
   s.albedo = albedo.rgb${o.layers.vertexMask ? '' : ' * in.col.rgb'};
   s.N = N;
   s.rough = clamp(orm.y, 0.02, 1.0);
@@ -254,8 +264,11 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.metal = clamp(orm.z + mat.pbr.y, 0.0, 1.0);`}
   s.ao = orm.x;
   s.translucency = mat.extra.z;
+  s.specular = mat.shading.x; s.sheen = mat.sheen.rgb; s.sheenRough = mat.shading.y; s.transmit = mat.transmit.rgb; s.sheet = sheet;
   s.emissive = mat.emissive.rgb;
-  if (mat.flags.x > 0.5) { s.emissive *= textureSample(emissiveTex, matSampler, in.uv * mat.pbr.w, 0).rgb; } // emissiveMap
+  if (mat.flags.x > 0.5) { s.emissive *= textureSample(emissiveTex, matSampler, in.uv * mat.pbr.w, 0).rgb; } // emissiveMap${o.ext ? `
+  if (mat.flags.w > 0.5) { s.albedo = grassTint(s.albedo, in.wpos); } // ground of a grass field` : ''}${o.decals ? `
+  if (mat.shading.z > 0.5 && mat.color.a <= 0.0) { s = applyDecals(s, in.wpos, geoN, dpx, dpy); } // decals on opaque surfaces` : ''}
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});${o.alpha === 'blend' ? BLEND_WGSL(o) : `
   let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : o.debug === 'lights' ? ' * lightsTint(in.wpos)' : ''};
   return vec4f(col, alpha);`}
@@ -278,6 +291,7 @@ struct DepthOut { @builtin(sample_mask) mask: u32 };
     }
   }
   let cutoff = mat.color.a;
+  if (in.imp > 0.0 && screenDither(in.clip.xy) < in.imp) { a = 0.0; }
   var o: DepthOut;
   if (MSAA) {
     let cov = clamp((a - cutoff) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0); // sharp alpha-to-coverage
@@ -440,14 +454,16 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32, macroUv: 
   ${debugChannels(o, 'albedo * mat.color.rgb', 'orm.y * mat.pbr.x', '0.0', 'orm.x', 'hgt')}
   // optional large-scale brightness variation (material.variation: [darkest, brightest] multipliers)
   if (mat.terrain.x != mat.terrain.y) { albedo *= mix(mat.terrain.x, mat.terrain.y, fbmN((xz + frame.origin.xz) * mat.terrain.z, 4)); }
-  var s: Surface;
+  var s = surfaceDefaults();
   s.albedo = albedo * mat.color.rgb;
   s.N = N;
   s.rough = clamp(orm.y * mat.pbr.x, 0.02, 1.0);
   s.metal = 0.0;
   s.ao = orm.x;
   s.translucency = 0.0;
-  s.emissive = vec3f(0.0);
+  s.emissive = vec3f(0.0);${o.ext ? `
+  s.albedo = grassTint(s.albedo, in.wpos);` : ''}${o.decals ? `
+  if (mat.shading.z > 0.5) { s = applyDecals(s, in.wpos, geoN, dpdx(in.wpos), dpdy(in.wpos)); }` : ''}
   s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});
   return vec4f(applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos)${o.debug === 'cascades' ? ' * cascadeTint(in.wpos)' : o.debug === 'lights' ? ' * lightsTint(in.wpos)' : ''}, 1.0);
 }
@@ -491,7 +507,7 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 /**
  * Custom material shader hooks (material.shader). All optional; each is a WGSL statement list that edits a variable:
  *   vertex:  edit `wp` (vec3f world position after wind). Also: local, nrm, uv, origin (instance position), t (time).
- *   surface: edit `s` (Surface: albedo, N, rough, metal, ao, translucency, emissive). Also: wpos, uv, nrm, t, uv2.
+ *   surface: edit `s` (Surface: albedo, N, rough, metal, ao, translucency, emissive, specular, sheen, sheenRough, transmit). Also: wpos, uv, nrm, t, uv2.
  *   color:   edit `col` (vec3f lit color before fog). Also: s, wpos, uv, t, uv2. Toon steps, rim light, holograms, damage flash.
  *   functions: extra WGSL helper functions.
  * Material custom floats: mat.user[0..3] (material.params, 16 floats); extra textures userTex0..3 (material.maps), sampled
@@ -516,11 +532,11 @@ fn userColor(col0: vec3f, s: Surface, wpos0: vec3f, uv: vec2f, t: f32, uv2: vec2
 export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => {
   // layered materials (h.layers: the plan from layers.js layerPlan) add their stack; not in prepass or shadow variants
   if (h.layers && !o.pre) o = { ...o, layers: h.layers };
-  const code = FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '')
+  const code = FRAME + (o.ext ? FRAME_EXT : '') + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '')
     + (TEXTURE_VIEWS.includes(o.debug) ? DEBUG_CHANNEL_WGSL : '') + (o.layers ? layersWGSL(o.layers, LAYER_BINDING, o) : '') + meshBody(o);
   return o.meshlet ? code.replace(/@vertex fn vs\(v: VIn\) -> VOut \{/, '@vertex fn vs(@builtin(vertex_index) vid: u32) -> VOut { let v = pullVertex(vid);') : code;
 };
-export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '')
+export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + (o.ext ? FRAME_EXT : '') + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '')
   + (TEXTURE_VIEWS.includes(o.debug) ? DEBUG_CHANNEL_WGSL : '') + terrainBody(o);
 export const shadowWGSL = (h = DEFAULT_HOOKS, o = {}) => MATERIAL + vertexHook(h) + shadowBody(o);
 export const SHADOW_WGSL = shadowWGSL();

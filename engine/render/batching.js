@@ -54,9 +54,11 @@ export const batching = {
     if (!models.length && !sets.length) { this.blocks.delete(key); if (relist) this.relist(); return; }
     const groups = new Map(), O = this.origin;
     const add = (asset, matrix, scaleMax, t, cs = CELL) => {
-      for (const part of asset.parts) {
+      // an asset with an impostor (impostors.js) adds its quad as one more part; every part's group knows the impostor
+      const imp = asset.impostor;
+      for (const part of imp ? [...asset.parts, imp.part] : asset.parts) {
         const gk = part.mesh.id + ':' + part.material.id;
-        if (!groups.has(gk)) groups.set(gk, { mesh: part.mesh, material: part.material, cells: new Map() });
+        if (!groups.has(gk)) groups.set(gk, { mesh: part.mesh, material: part.material, cells: new Map(), ...(imp ? { imp, impPart: part === imp.part } : {}) });
         const g = groups.get(gk);
         const pos = m4.point(matrix, part.mesh.bounds.center);
         const r = part.mesh.bounds.radius * scaleMax;
@@ -79,10 +81,11 @@ export const batching = {
     for (const g of groups.values()) {
       for (const [ck, c] of g.cells) {
         const center = [(c.min[0] + c.max[0]) / 2, (c.min[1] + c.max[1]) / 2, (c.min[2] + c.max[2]) / 2];
-        const entry = { mesh: g.mesh, material: g.material, first: off, count: c.mats.length, center, radius: v3.dist(c.min, c.max) / 2, min: c.min, max: c.max, cell: ck, scale: c.scale, block: key, ...(c.cs !== CELL ? { cs: c.cs } : {}) };
+        const entry = { mesh: g.mesh, material: g.material, first: off, count: c.mats.length, center, radius: v3.dist(c.min, c.max) / 2, min: c.min, max: c.max, cell: ck, scale: c.scale, block: key, ...(c.cs !== CELL ? { cs: c.cs } : {}), ...(g.imp ? { imp: g.imp, impPart: g.impPart } : {}) };
         c.mats.forEach((mm, i) => {
           const slot = off + i, t = c.refs[i], p = t.position || ZERO3, k = (slot - first) * 3;
           data.set(mm, slot * 16);
+          if (g.imp && !g.impPart) data[slot * 16 + 7] = g.imp.encoded; // m[1].w: the impostor's distance and fade (mesh shader)
           trans[k] = p[0]; trans[k + 1] = p[1]; trans[k + 2] = p[2];
           if (!this.staticSlots.has(t)) this.staticSlots.set(t, []);
           this.staticSlots.get(t).push({ slot, entry }); refs.add(t);
@@ -147,6 +150,7 @@ export const batching = {
     const m = t.removed ? ZERO_MATRIX : matrixOf(t, this.origin), sc = maxScale(t.scale), p = t.position || ZERO3;
     for (const { slot, entry } of refs) {
       this.staticData.set(m, slot * 16);
+      if (entry.imp && !entry.impPart && !t.removed) this.staticData[slot * 16 + 7] = entry.imp.encoded; // impostor fade (mesh shader)
       const b = this.blocks.get(entry.block);
       if (b) { const k = (slot - b.first) * 3; b.trans[k] = p[0]; b.trans[k + 1] = p[1]; b.trans[k + 2] = p[2]; }
       if (!t.removed) {

@@ -29,7 +29,7 @@ export const visibility = {
     const out = [];
     const lists = groups || (this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups]);
     // passes that only need coarse detail (shadows, reflections) switch to simpler meshes sooner
-    const lodBias = pass === 'main' ? 1 : 2, q = this.q, skip = this.skip;
+    const lodBias = pass === 'main' || pass === 'capture' ? 1 : 2, q = this.q, skip = this.skip; // capture: the grass's ground (grass.js)
     const pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);
     const occlusion = pass === 'main' && this.occluder && !skip.has('occlusion') ? new Map() : null;
     const gpuCulled = pass === 'main' && this.mlBatches?.length && this.meshletsActive(); // meshlet batches: culled and drawn on the GPU
@@ -43,6 +43,11 @@ export const visibility = {
       if (!sphereInFrustum(planes, g.center, g.radius)) continue;
       const near = Math.max(0, v3.dist(camPos, g.center) - g.radius);
       if (m.maxDistance && near > m.maxDistance * distanceScale) continue;
+      // impostors (impostors.js): the asset's parts until the impostor distance, the impostor from the start of its fade band
+      // (shadows keep the parts: the impostor casts none); copies inside a cell fade per pixel
+      if (g.imp && pass !== 'shadows' && pass !== 'capture') {
+        if (g.impPart ? near + 2 * g.radius < g.imp.distance * (1 - g.imp.fade) : near > g.imp.distance) continue;
+      } else if (g.impPart) continue;
       // too small to see: a mesh that covers less than ~tinyPx pixels at the nearest point of its cell
       const r = g.mesh.bounds.radius;
       if (!skip.has('tiny') && near > 0 && (r / near) * pxPerRad < q.tinyPx * lodBias) continue;

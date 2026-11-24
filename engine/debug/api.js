@@ -24,13 +24,16 @@ export function installDebugApi(e) {
     },
     /**
      * Rendering features: the game's choices, what runs this frame at this quality, and the local lights (count, clustered,
-     * shadowed lights, atlas tiles and tiles rendered this frame), transparent copies drawn, reflection probes.
+     * shadowed lights, atlas tiles and tiles rendered this frame), transparent copies drawn, reflection probes, grass, decals, impostors.
      */
     rendering() {
       const r = e.renderer; if (!r) return null;
       const s = r.screen || {};
       return { features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
-        lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null };
+        lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
+        // grass fields (blades generated near and far, read back every few frames), decals (placed, uploaded, texture layers, on this frame), impostors
+        grass: (r.grassFields || []).map((f) => ({ id: f.id, enabled: f.enabled, ...f.stats })),
+        decals: { ...r.decalStats, active: !!r.decalsOn?.(), supported: !!r.frameExt }, impostors: r.impostorStats?.() || null };
     },
     /**
      * Memory in MB: GPU meshes (count and bytes, levels of detail included), materials alive, material textures (count and
@@ -61,7 +64,7 @@ export function installDebugApi(e) {
       const t0 = performance.now();
       const settle = async () => {
         const streaming = () => e.streams?.some((s) => s.enabled && !s.settled) || e.world?.renderDirty?.size > 0; // cells still loading or not batched yet
-        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.assets?.loading > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if (streaming() && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
+        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.renderer?.impostorQueue?.length || e.renderer?.impostorBaking || e.assets?.loading > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if (streaming() && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
         if (!e.failed) await e.assets.ready();
       };
       for (let round = 0; round < 3; round++) {

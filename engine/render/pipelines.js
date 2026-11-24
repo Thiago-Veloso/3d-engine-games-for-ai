@@ -1,6 +1,7 @@
 // Renderer pipelines: shader module variants and render pipelines, cached by key in `renderer.pipelines`, plus prewarm.
 // Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { meshWGSL, terrainWGSL, shadowWGSL } from './shaders/mesh.js';
+import { impostorWGSL } from './shaders/impostor.js';
 import { effectWGSL } from './shaders/effects.js';
 import { particlesWGSL } from './shaders/particles.js';
 import { HDR, DEPTH, VERTEX_LAYOUT, GBUF, LINDEPTH, VELOCITY } from './resources.js';
@@ -27,8 +28,11 @@ export const pipelines = {
     if (kind === 'shadow') layout = L.skin ? 'joints,weights+skin' : '';
     const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (pre ? (vel ? 'preV' : 'pre') : '') + (meshlet ? '|ml' : '') + '|' + (mat?.shaderKey || '');
     if (!this.pipelines.has(key)) {
-      const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? (mat.layered ? { ...(mat.spec.shader || {}), layers: mat.layered } : mat.spec.shader) : undefined, opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel, meshlet };
-      const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h, { skin }) : meshWGSL(h, opts);
+      const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? (mat.layered ? { ...(mat.spec.shader || {}), layers: mat.layered } : mat.spec.shader) : undefined;
+      // frame extension (grass tint, decals) when the device has it; decals only in the main view's shaded variants
+      const ext = !!this.frameExt && !pre, decals = ext && !clip && alpha !== 'blend' && !['normals', 'uv', 'wire', 'overdraw'].includes(debug) && !debug.startsWith('lod');
+      const opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel, meshlet, ext, decals };
+      const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h, { skin }) : kind === 'impostor' ? impostorWGSL(h, opts) : meshWGSL(h, opts);
       const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (pre ? (vel ? ' prepass+motion' : ' prepass') : '') + (clip ? ' clip' : '') + (alpha ? ' alpha ' + alpha : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '') + (meshlet ? ' meshlets' : '');
       this.pipelines.set(key, this.compile(code, label));
     }
@@ -169,6 +173,7 @@ export const pipelines = {
       }
       if (castsShadow(m)) this.shadowPipeline(m.alpha, m, layout);
     }
+    this.prewarmGrass(S, prepass, shared, vel);
     this.skyPipeline(S); if (this.q.reflection > 0) this.skyPipeline(1);
     this.waterPipeline(S); this.particlePipeline(S);
     this.postPipeline('down', HDR); this.postPipeline('up', HDR, true); this.postPipeline('tone', this.gpu.format);

@@ -93,6 +93,7 @@ export const passes = {
         timestampWrites: this.tsw('shadows') });
       pass.setBindGroup(0, this.shadowBindGroups[c]);
       this.drawList(pass, this.visible.shadows[c], (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout), stats, 'shadows');
+      this.drawGrassShadow(pass, c);
       pass.end();
     }
   },
@@ -153,6 +154,7 @@ export const passes = {
         this.drawList(main, cut, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, mesh.layout), stats, 'main');
       }
     } else { this.drawList(main, raw || dbg ? this.visible.main : opaque.concat(cut), (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main'); this.drawMeshlets(main, 'main', S, stats); }
+    this.drawGrass(main, sc.sharedDepth ? 'equal' : 'main', S, stats);
     if (dbg === 'wire') this.drawWire(main, this.visible.main, S);
     if (!raw) {
       if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
@@ -421,6 +423,13 @@ export const passes = {
     f.set(sc.aoParams || [0, 0, 0, 0], 216);
     f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, 0], 220);
     f.set([...this.origin, 0], 224);
+    // grass tint of the far field (grass.js) and decals (decals.js, main view only: their lists follow its clusters)
+    const gt = this.grassTintField;
+    if (gt && this.frameExt) {
+      const o = gt.opts, R = o.radius * this.grassQuality().radius;
+      f.set([...gt.tintArea, o.tint.strength], 228); f.set([R * o.tint.start, R, 1, o.tint.rootShade], 232);
+    }
+    f.set([this.decalCount || 0, this.decalsPerCluster?.() || 24, opts.main && this.decalsOn?.() ? 1 : 0, 0], 236);
     return f;
   },
 };

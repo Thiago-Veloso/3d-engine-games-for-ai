@@ -211,7 +211,7 @@ const commands = {
       const cost = {};
       // rendering features (docs/rendering.md) are measured only when this frame runs them; 'clusters' is a saving
       const act = await page.evaluate('window.engine.rendering()');
-      const feats = [act.active.taa && 'taa', act.active.ao && 'ao', act.active.ssr && 'ssr', act.lights.shadowed && 'lightShadows', 'transparent', act.probes?.count && 'probes'].filter(Boolean);
+      const feats = [act.active.taa && 'taa', act.active.ao && 'ao', act.active.ssr && 'ssr', act.lights.shadowed && 'lightShadows', 'transparent', act.probes?.count && 'probes', act.grass?.length && 'grass', act.decals?.active && 'decals'].filter(Boolean);
       const ml = await page.evaluate('window.engine.info().meshlets?.active || false'); // meshlets: a saving against the usual path
       for (const f of ['shadows', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'particles', 'bloom', ...feats, 'lod', 'occlusion', 'tiny', ...(act.lights.clustered ? ['clusters'] : []), ...(ml ? ['meshlets'] : [])]) {
         const a = await measure(null), b = await measure(f), c = await measure(null);

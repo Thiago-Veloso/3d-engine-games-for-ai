@@ -97,7 +97,11 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   opacity: 1, transmission: 0,   // transparency: < 1 covers partly (film, hologram); transmission: glass, liquids (rendering.md)
   ior: 1.5, thickness: 0.02,     // refraction index (water 1.33) and meters of material the light crosses
   doubleSided: false,
-  translucency: 0,               // light through thin surfaces: leaves 0.5, grass 0.3
+  translucency: 0,               // light through thin sheets: thin leaves and blades 0.6..0.9 (rendering.md, Foliage)
+  translucencyColor: '#ffffff',  // tint of that light (warm for leaves: '#f0f08a')
+  specular: 0.5, sheen: 0,       // reflectance (0.5 = 4%; waxy leaves 0.35..0.5); fuzz rim (with sheenColor, sheenRoughness)
+  ground: false,                 // grass grows on it and its far tint reaches it (terrain always is ground)
+  decals: true,                  // receives projected decals (rendering.md, Decals)
   wind: 0,                       // sway strength, scaled per vertex by mesh.wind()
   emissive: '#000000', emissiveStrength: 1,
   maxDistance: 0,                // fade out and cull beyond this distance (grass, small props)
@@ -233,5 +237,5 @@ Judge a texture with `motor texture --game <g> --recipe <name>` (tools.md): ever
 - Real scale, real proportions: a door is 2 m, a step 18 cm, a table 75 cm.
 - Break symmetry and repetition: vary seeds, rotate, scale, tilt slightly, add wear and small props.
 - Vertex `colorize` for cheap ambient occlusion: darker at the base and inside crevices.
-- Foliage: alpha-tested cards + `translucency` + `wind`; normals pointing out of the crown (see `games/sandbox/foliage-test.js`).
+- Foliage: alpha-tested cards + `translucency` (0.6..0.9 for thin leaves, with `translucencyColor`) + `wind`; normals pointing out of the crown (see `games/sandbox/foliage-test.js`). Far trees: `scene.impostor(asset)`; dense grass: `scene.grass` (rendering.md). Stains, puddles, litter, footprints: `scene.decal` with the game's recipes.
 - More in `agents/knowledge/art-direction.md`.

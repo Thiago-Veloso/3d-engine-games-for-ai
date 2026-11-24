@@ -1,5 +1,5 @@
 // Shared WGSL: frame uniforms, sky lookup, atmosphere, fog, shadows, PBR.
-export const FRAME_FLOATS = 228; // keep in sync with struct Frame (912 bytes)
+export const FRAME_FLOATS = 240; // keep in sync with struct Frame (960 bytes)
 export const MAX_VOLUMES = 16;
 
 export const FRAME = /* wgsl */ `
@@ -32,6 +32,9 @@ struct Frame {
   ao: vec4f,         // x intensity
   misc: vec4f,       // x 1 / light shadow atlas size, y scene color mip levels, z scene color available
   origin: vec4f,     // xyz: the render origin (floating origin): world position = a shader position + origin
+  grassTint: vec4f,  // grass tint map (shaders/decals.js): xy render-space xz of its corner, z size (m), w strength
+  grassTint2: vec4f, // x distance where the tint starts, y where it is full, z on, w shade under the blades
+  decal: vec4f,      // x decals uploaded, y decals per cluster, z on in this view
 };
 struct Light { posRange: vec4f, colorInt: vec4f, dirCos: vec4f, params: vec4f }; // params: x cos inner, y shadow entry + 1 (0: none), z spot
 struct LShadow { m: mat4x4f, rect: vec4f, info: vec4f }; // atlas matrix, tile uv rect (inset), x world texel per meter, y depth bias
@@ -260,38 +263,83 @@ fn traceSSR(wpos: vec3f, R: vec3f, V: vec3f, rough: f32) -> vec4f {
   return vec4f(col * frame.ssr.x, clamp(conf, 0.0, 1.0));
 }
 
-struct Surface { albedo: vec3f, N: vec3f, rough: f32, metal: f32, ao: f32, translucency: f32, emissive: vec3f };
+// specular: dielectric reflectance at normal incidence is 0.08 * specular (0.5: 4%, most materials); sheen: color of a soft
+// retroreflective fuzz (cloth, velvety leaves, grass blades; zero: none) and its roughness; transmit: tint of the light that
+// passes through thin translucent surfaces (multiplies albedo * translucency); sheet: the face normal of a thin translucent
+// surface (zero: use N), which decides the lit side when the shading normals are authored for volume (crowns, clumps)
+struct Surface { albedo: vec3f, N: vec3f, rough: f32, metal: f32, ao: f32, translucency: f32, emissive: vec3f,
+  specular: f32, sheen: vec3f, sheenRough: f32, transmit: vec3f, sheet: vec3f };
+
+/** Default values of the surface fields added after the first ones (shaders that build a Surface call it first). */
+fn surfaceDefaults() -> Surface { var s: Surface; s.specular = 0.5; s.transmit = vec3f(1.0); s.sheenRough = 0.5; s.ao = 1.0; return s; }
+
+/** Charlie sheen (Estevez and Kulla) with Neubelt's visibility: the soft rim of fuzzy surfaces. */
+fn sheenLobe(NoH: f32, NoL: f32, NoV: f32, r: f32) -> f32 {
+  let inv = 1.0 / max(r, 0.07);
+  let sin2 = max(1.0 - NoH * NoH, 0.0);
+  let D = (2.0 + inv) * pow(sin2, inv * 0.5) / (2.0 * PI);
+  return D / (4.0 * (NoL + NoV - NoL * NoV) + 1e-4);
+}
+
+/**
+ * Thin translucent sheets (leaves, blades, paper): which side of the sheet the viewer sees. The shading normal turned
+ * toward the viewer (smoothly where the sheet is seen edge-on), so light on the viewer's side reflects and light on the
+ * other side passes through, whatever way the authored normals point (volume normals of a crown point out on both faces).
+ */
+fn sheetSide(N: vec3f, V: vec3f) -> f32 { return clamp(dot(N, V) * 6.0, -1.0, 1.0); }
 
 /** Full lighting: sun (with shadows) + sky ambient + sky reflections. */
 fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let V = normalize(frame.camPos.xyz - wpos);
   let L = frame.sunDir.xyz;
-  let N = s.N;
+  let thin = s.translucency > 0.0;
+  // translucent sheets (leaves, blades, cards): the authored normal may point out of a crown or straight up a grass clump,
+  // so which side of the sheet is lit comes from the sheet itself (s.sheet: its face normal, when the shader has it).
+  // Specular uses the side the viewer sees: grazing Fresnel on normals facing away is what turned backlit foliage white.
+  let side = select(1.0, sheetSide(s.N, V), thin);
+  var Fv = s.N * select(1.0, -1.0, side < 0.0);
+  if (dot(s.sheet, s.sheet) > 0.25) { Fv = s.sheet * select(1.0, -1.0, dot(s.sheet, V) < 0.0); }
+  let N = select(s.N, normalize(Fv * 0.75 + s.N * side * 0.25 + V * 1e-3), thin);
   let H = normalize(V + L);
   let NoV = max(dot(N, V), 1e-3);
   let NoL = max(dot(N, L), 0.0);
   let a = max(s.rough * s.rough, 0.002);
-  let F0 = mix(vec3f(0.04), s.albedo, s.metal);
+  let F0 = mix(vec3f(0.08 * s.specular), s.albedo, s.metal);
   let diffuseCol = s.albedo * (1.0 - s.metal);
-  // thin foliage lets some light through, so its shadows are softer
-  let shadow = mix(sampleShadow(wpos, geoN), 1.0, s.translucency * 0.35);
+  // thin foliage lets some light through, so its shadows are a little softer
+  let shadow = mix(sampleShadow(wpos, geoN), 1.0, s.translucency * 0.2);
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
-  var col = (diffuseCol / PI * (1.0 - F) + spec) * frame.sunColor.rgb * NoL * shadow;
-  // light passing through thin surfaces (leaves, grass)
-  if (s.translucency > 0.0) {
-    let back = max(dot(-N, L), 0.0) * 0.6 + pow(max(dot(-V, L), 0.0), 4.0) * 0.8;
-    col += diffuseCol * s.translucency * back * frame.sunColor.rgb * shadow / PI;
+  // reflected sun: on a thin sheet only where the sun is on the side the viewer sees (smooth across edge-on views), with
+  // what passes through taken out
+  let sunSide = smoothstep(-0.2, 0.2, dot(Fv, L));
+  let NoLd = select(NoL, max(dot(s.N, L) * side, 0.0) * sunSide * (1.0 - s.translucency * 0.5), thin);
+  var col = (diffuseCol / PI * (1.0 - F) * NoLd + spec * NoL) * frame.sunColor.rgb * shadow;
+  // light through thin surfaces: the sun on the far side of the sheet shines through it, tinted by the albedo and
+  // transmit, scaled by translucency (at most what the sheet reflects lit from the front: a thin leaf transmits about as
+  // much as it reflects), a little stronger looking toward the sun (forward scattering), dimmed by the shadow map like
+  // the rest. It is colored by the leaf, so it glows green-yellow, never white.
+  let tCol = diffuseCol * s.transmit * s.translucency;
+  if (thin) {
+    let through = mix(max(-dot(s.N, L) * side, 0.0), max(-dot(Fv, L), 0.0), 0.7);
+    let forward = pow(max(dot(-V, L), 0.0), 6.0);
+    col += tCol * through * (0.65 + 0.7 * forward) * frame.sunColor.rgb * shadow / PI;
+  }
+  if (s.sheen.x + s.sheen.y + s.sheen.z > 0.0) {
+    col += s.sheen * sheenLobe(max(dot(N, H), 0.0), NoL, NoV, s.sheenRough) * frame.sunColor.rgb * NoL * shadow;
   }
   // sky light
   let amb = ambientFactor(wpos);
   var skyAO = s.ao * amb;
   var localAO = s.ao; // occlusion of local radiance (probes, SSR): the material's and the screen's, not the ambient volume's
   if (frame.features.x > 0.5 && screenFx > 0.5) { let sao = screenAO(diffuseCol); skyAO *= sao; localAO *= sao; }
-  col += diffuseCol * skyIrradiance(N) / PI * skyAO;
+  // thin sheets take sky light by their authored normals (soft crowns), and the sky behind them through them
+  let Na = select(N, s.N, thin);
+  col += diffuseCol * skyIrradiance(Na) / PI * skyAO * select(1.0, 1.0 - s.translucency * 0.5, thin);
+  if (thin) { col += tCol * skyIrradiance(-N) / PI * skyAO * 0.65; }
   // light bounced off the ground: uniform ground radiance seen by the lower hemisphere
   let groundRad = frame.sunDir.w * (frame.sunColor.rgb * max(L.y, 0.0) * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
-  col += diffuseCol * groundRad * (0.5 - 0.5 * N.y) * skyAO;
+  col += diffuseCol * groundRad * (0.5 - 0.5 * Na.y) * skyAO;
   let R = reflect(-V, N);
   let lod = s.rough * 6.0;
   var env = skyRadiance(normalize(vec3f(R.x, max(R.y, 0.0), R.z)), lod) * frame.sky.w * amb;
@@ -328,11 +376,19 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
     let Hl = normalize(V + Ll);
     let Fl = F_Schlick(F0, max(dot(V, Hl), 0.0));
     let specL = D_GGX(max(dot(N, Hl), 0.0), a) * V_Smith(NoV, NoLl, a) * Fl;
-    col += (diffuseCol / PI * (1.0 - Fl) + specL) * radiance * NoLl;
-    if (s.translucency > 0.0) { col += diffuseCol * s.translucency * max(dot(-N, Ll), 0.0) * radiance / PI; }
+    if (thin) {
+      col += (diffuseCol / PI * (1.0 - Fl) * (1.0 - s.translucency * 0.5) * max(dot(s.N, Ll) * side, 0.0) + specL * NoLl) * radiance;
+      col += tCol * max(-dot(s.N, Ll) * side, 0.0) * (0.65 + 0.7 * pow(max(dot(-V, Ll), 0.0), 6.0)) * radiance / PI;
+    } else { col += (diffuseCol / PI * (1.0 - Fl) + specL) * radiance * NoLl; }
   }
   col += s.emissive;
   return col;
+}
+
+/** Screen-door threshold of a pixel (interleaved gradient noise; moves every frame under TAA, which averages it into a blend). */
+fn screenDither(p: vec2f) -> f32 {
+  let t = select(0.0, fract(frame.features.w * 0.618034), frame.proj.z != 0.0 || frame.proj.w != 0.0);
+  return fract(fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715)))) + t);
 }
 
 // small hash noise for shaders

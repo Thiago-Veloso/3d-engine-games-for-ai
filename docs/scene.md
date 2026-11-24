@@ -27,6 +27,9 @@ Options are checked: an unknown key in `environment`, `transition`, `envKeyframe
 | `instances(asset, list, { collider, region, cell })` | Places many copies cheaply. `list` = `[{ position, rotation, scale }]` (what `kit.scatter` returns). Use this for vegetation, rocks, props in numbers. `region` and `cell`: streaming.md. |
 | `stream(opts)` | Streams a large world in cells around the camera (streaming.md). `add` and `instances` take `region` to batch a group apart; `origin()` reads or sets the floating origin. |
 | `await terrain(t, material)` | Adds a terrain from `kit.terrain(...)`: its chunks, an exact collision heightfield (replacing the default ground plane at y = 0), water depth. |
+| `grass(opts)` | GPU grass around the camera on terrain and `ground: true` materials: kinds, clumps, density and blade WGSL hooks, masks, wind, benders, far tint (rendering.md, Grass). Returns a handle (`set`, `remove`, `enabled`, `benders`, `stats`). |
+| `decal(opts)` | A projected decal box on any opaque surface: the game's texture recipe, albedo, normal, roughness (rendering.md, Decals). Returns `{ set, remove }`. |
+| `impostor(asset, opts)` | Far static copies of the asset drawn as an octahedral impostor baked from it, crossfaded (rendering.md, Impostors). |
 | `water({ level, size, center, deep, shallow, clarity, waveScale, waveStrength, foam })` | Water plane. Depth color, transparency and foam come from the terrain heightmap. |
 | `player({ position: [x, z], yaw, mode })` | Start point. `mode`: `'walk'` (a capsule character controller: gravity, steps, slopes, collisions) or `'fly'`. |
 | `scene.physics` | The collision and physics world: queries (ray, shape cast, overlap), rigid bodies, joints, triggers, layers, character controllers. See physics.md. |

@@ -53,11 +53,14 @@ export const MATERIAL_FIELDS = [
     const v = s.variation || [1, 1];
     return [v[0], v[1], 1 / (s.variationScale || 50), s.antiTiling || 0];
   } },
-  { name: 'flags', vec4s: 1, doc: 'x: has an emissive map (emissiveMap), y: normal map green sign (-1: image normal maps with green up), z: two-channel normal map (rebuild z)', pack: (s, m) => [
+  { name: 'flags', vec4s: 1, doc: 'x: has an emissive map (emissiveMap), y: normal map green sign (-1: image normal maps with green up), z: two-channel normal map (rebuild z), w: ground (grass grows on it and tints it)', pack: (s, m) => [
     m.images?.emissive ? 1 : 0,
     s.normalMap && (s.normalMap.image || typeof s.normalMap === 'string') && s.normalMap.y !== 'down' ? -1 : 1, // engine convention: green along +v
-    /^(bc5|eac-rg)/.test(m.images?.normal?.motor?.format || '') ? 1 : 0, 0] },
+    /^(bc5|eac-rg)/.test(m.images?.normal?.motor?.format || '') ? 1 : 0, s.ground ? 1 : 0] },
   { name: 'glass', vec4s: 1, doc: 'transparency: x opacity, y transmission, z index of refraction, w thickness (m)', pack: (s) => [s.opacity ?? 1, s.transmission || 0, s.ior ?? 1.5, s.thickness ?? 0.02] },
+  { name: 'shading', vec4s: 1, doc: 'x specular (0.5: 4% reflectance), y sheen roughness, z decals received (1) or not (0), w unused', pack: (s) => [s.specular ?? 0.5, s.sheenRoughness ?? 0.5, s.decals === false ? 0 : 1, 0] },
+  { name: 'sheen', vec4s: 1, doc: 'rgb sheen color times its amount (cloth, fuzzy leaves, grass blades)', pack: (s) => s.sheen ? [...linearColor(s.sheenColor || '#ffffff').map((x) => x * s.sheen), 0] : [0, 0, 0, 0] },
+  { name: 'transmit', vec4s: 1, doc: 'rgb tint of the light through translucent surfaces (translucencyColor)', pack: (s) => [...linearColor(s.translucencyColor || '#ffffff'), 0] },
   { name: 'user', vec4s: 4, doc: '16 floats for custom material shaders (material.params): mat.user[0..3]', pack: (s) => [...(s.params || []), ...new Array(16).fill(0)].slice(0, 16) },
 ];
 export const MATERIAL_BYTES = MATERIAL_FIELDS.reduce((n, f) => n + f.vec4s * 16, 0);

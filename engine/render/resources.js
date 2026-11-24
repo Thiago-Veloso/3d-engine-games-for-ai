@@ -38,7 +38,13 @@ export const resources = {
       { binding: 16, visibility: F, buffer: { type: 'read-only-storage' } }, // reflection probes (probes.js)
       { binding: 17, visibility: F, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
       { binding: 18, visibility: V, buffer: { type: 'read-only-storage' } }, // last frame's dynamic instances (motion vectors)
-      { binding: 19, visibility: V, buffer: { type: 'read-only-storage' } }] }); // last frame's joint palette
+      { binding: 19, visibility: V, buffer: { type: 'read-only-storage' } }, // last frame's joint palette
+      // the frame extension (shaders/decals.js): grass tint map and decals, when the device has room for 4 more textures
+      ...((this.frameExt = d.limits.maxSampledTexturesPerShaderStage >= 20 && d.limits.maxStorageBuffersPerShaderStage >= 8) ? [
+        { binding: 20, visibility: F, texture: { sampleType: 'float' } }, { binding: 21, visibility: F, buffer: { type: 'read-only-storage' } },
+        { binding: 22, visibility: F, buffer: { type: 'read-only-storage' } },
+        { binding: 23, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } }, { binding: 24, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+        { binding: 25, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } }, { binding: 26, visibility: F, sampler: { type: 'filtering' } }] : [])] });
     this.matLayout = d.createBindGroupLayout({ label: 'material', entries: this.matEntries = [
       { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
       { binding: 1, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
@@ -123,6 +129,7 @@ export const resources = {
       atlas: this.atlasDummy.createView(), white: t('rgba8unorm', new Uint8Array([255, 255, 255, 255]), 4), black: t('rgba8unorm', new Uint8Array([0, 0, 0, 255]), 4),
       gbuf: t('rgba8unorm', new Uint8Array([128, 128, 128, 0]), 4), depth: t('r32float', new Float32Array([65000]), 4), cube: cube.createView({ dimension: 'cube-array' }),
       storage: d.createBuffer({ size: 256, usage: GPUBufferUsage.STORAGE, label: 'empty' }),
+      array: (() => { const a = d.createTexture({ size: [1, 1, 1], format: 'rgba8unorm', usage: U.TEXTURE_BINDING | U.COPY_DST }); return a.createView({ dimension: '2d-array' }); })(),
     };
     return this._dummies;
   },
@@ -347,14 +354,30 @@ export const resources = {
     this.toneBuf = this.toneBuf || this.gpu.uniform(32, 'tone');
     this.frameBindGroups = null; this.screenKey = null; this.screen = {};
   },
+  /** Frame bindings 20-26 (grass tint, decals) with placeholders for what is off. */
+  frameExtEntries(dm) {
+    const ds = this.decalSet, arr = (t, f) => t ? t.createView({ dimension: '2d-array', ...(f ? { format: f } : {}) }) : dm.array;
+    return [
+      { binding: 20, resource: this.grassTintField?.gpu?.tintView || dm.black }, { binding: 21, resource: { buffer: this.decalBuffer || dm.storage } },
+      { binding: 22, resource: { buffer: this.decalLists || dm.storage } }, { binding: 23, resource: arr(ds?.albedo) },
+      { binding: 24, resource: arr(ds?.normal) }, { binding: 25, resource: arr(ds?.orm) }, { binding: 26, resource: this.decalSampler }];
+  },
   makeFrameBindGroups() {
     const d = this.device, dm = this.dummies();
     // `own`: views a pass writes must not be bound in it (the prepass writes the gbuffer, a probe bake its cube)
-    const mk = (buf, own = {}) => d.createBindGroup({ layout: this.frameLayout, entries: [
+    const mk = (buf, own = {}) => this.frameBindGroup(buf, own);
+    this.frameBindGroups = { main: mk(this.frameMain), pre: mk(this.frameMain, { pre: true }), refl: mk(this.frameRefl), probe: mk(this.frameProbe, { probe: true }) };
+    this.shadowBindGroups = this.shadowViews.map((buf) => d.createBindGroup({ layout: this.shadowLayout, entries: [
+      { binding: 0, resource: { buffer: buf } }, { binding: 6, resource: { buffer: this.instanceBuffer } }, { binding: 9, resource: { buffer: this.paletteBuffer } }] }));
+  },
+  /** One frame bind group: `buf` the frame uniform; `own` the views its pass writes (left out); `instances` another instance buffer (impostor bakes). */
+  frameBindGroup(buf, own = {}, instances = this.instanceBuffer) {
+    const d = this.device, dm = this.dummies();
+    return d.createBindGroup({ layout: this.frameLayout, entries: [
       { binding: 0, resource: { buffer: buf } }, { binding: 1, resource: this.shadowTex.createView({ dimension: '2d-array' }) },
       { binding: 2, resource: this.samplerShadow }, { binding: 3, resource: this.sky.texture.createView() },
       { binding: 4, resource: this.sky.irradiance.createView() }, { binding: 5, resource: this.samplerSky },
-      { binding: 6, resource: { buffer: this.instanceBuffer } },
+      { binding: 6, resource: { buffer: instances } },
       { binding: 7, resource: { buffer: this.lightBuffer } }, { binding: 8, resource: { buffer: this.volumeBuffer } },
       { binding: 9, resource: { buffer: this.paletteBuffer } },
       { binding: 10, resource: this.atlasView || dm.atlas }, { binding: 11, resource: { buffer: this.lshadowBuffer } },
@@ -362,9 +385,7 @@ export const resources = {
       { binding: 13, resource: (!own.pre && this.aoView) || dm.white }, { binding: 14, resource: (!own.pre && this.linDepthView) || dm.depth },
       { binding: 15, resource: this.sceneColorView || dm.black }, { binding: 16, resource: { buffer: this.probeBuffer || dm.storage } },
       { binding: 17, resource: (!own.probe && this.probeCubeView) || dm.cube },
-      { binding: 18, resource: { buffer: this.prevInstanceBuffer || dm.storage } }, { binding: 19, resource: { buffer: this.prevPaletteBuffer || dm.storage } }] });
-    this.frameBindGroups = { main: mk(this.frameMain), pre: mk(this.frameMain, { pre: true }), refl: mk(this.frameRefl), probe: mk(this.frameProbe, { probe: true }) };
-    this.shadowBindGroups = this.shadowViews.map((buf) => d.createBindGroup({ layout: this.shadowLayout, entries: [
-      { binding: 0, resource: { buffer: buf } }, { binding: 6, resource: { buffer: this.instanceBuffer } }, { binding: 9, resource: { buffer: this.paletteBuffer } }] }));
+      { binding: 18, resource: { buffer: this.prevInstanceBuffer || dm.storage } }, { binding: 19, resource: { buffer: this.prevPaletteBuffer || dm.storage } },
+      ...(this.frameExt ? this.frameExtEntries(dm) : [])] });
   },
 };

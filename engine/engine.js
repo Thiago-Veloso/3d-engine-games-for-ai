@@ -20,7 +20,7 @@ import { installDebugApi } from './debug/api.js';
 import { Streamer } from './world/streaming.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
-import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, warn } from './core/validate.js';
+import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, warn } from './core/validate.js';
 
 export class Engine {
   static async start({ canvas, game, quality = 'medium', params = new URLSearchParams(location.search), hud = true } = {}) {
@@ -196,6 +196,50 @@ export class SceneAPI {
    * blend (m of fade outside the box, default 0.5), intensity }. Baked when textures are ready; returns { bake() } to bake again.
    */
   reflectionProbe(opts) { checkKeys(opts, PROBE_SCHEMA, 'reflectionProbe'); return this.engine.renderer.addProbe(opts); }
+  /**
+   * GPU grass (docs/rendering.md "Grass"): blades generated around the camera on the ground (terrain and materials with
+   * ground: true), shaped by the game's kinds, density (masks, WGSL hooks) and clumps; wind, benders, distance thinning and
+   * a far tint. Returns a handle: set(opts), remove(), enabled, benders (list read every frame: 'player', { entity,
+   * radius, offset } or { position, radius }), stats() (blades drawn near and far).
+   */
+  grass(opts = {}) {
+    const check = (o) => { checkKeys(o, GRASS_SCHEMA, 'grass'); (o.kinds || []).forEach((k, i) => checkKeys(k, GRASS_KIND_SCHEMA, 'grass kind ' + i)); };
+    check(opts);
+    const r = this.engine.renderer, { benders = [], enabled = true, ...rest } = opts, field = r.addGrass(rest), engine = this.engine;
+    field.enabled = enabled;
+    const handle = {
+      field, benders,
+      set: (o) => { check(o); const { benders: b, enabled: e, ...x } = o; if (b) handle.benders = b; if (e !== undefined) field.enabled = e; r.setGrass(field, x); return handle; },
+      remove: () => r.removeGrass(field),
+      get enabled() { return field.enabled; }, set enabled(v) { field.enabled = !!v; },
+      stats: () => ({ ...field.stats }),
+    };
+    field.benders = () => handle.benders.map((b) => {
+      if (b === 'player') { const p = engine.camera.position; return [p[0], engine.player?.feet ?? p[1] - 1.7, p[2], 0.4]; }
+      const t = b.entity !== undefined ? engine.world.get(b.entity, 'transform') : null, p = t ? t.position : b.position, o = b.offset || [0, 0, 0];
+      return p ? [p[0] + o[0], p[1] + o[1], p[2] + o[2], b.radius ?? 0.5] : null;
+    }).filter(Boolean);
+    return handle;
+  }
+  /**
+   * A projected decal (docs/rendering.md "Decals"): a box (position, rotation, size [w, depth, h]: the box's y axis is the
+   * projection) that lays a texture set (texture: kit.tex(...) or an image ref) on every opaque surface inside it.
+   * Returns a handle: set(opts), remove().
+   */
+  decal(opts = {}) {
+    checkKeys(opts, DECAL_SCHEMA, 'decal');
+    const r = this.engine.renderer, rec = r.addDecal(opts);
+    const h = { rec, set: (o) => { checkKeys(o, DECAL_SCHEMA, 'decal'); r.setDecal(rec, o); return h; }, remove: () => r.removeDecal(rec), get opts() { return rec.opts; } };
+    return h;
+  }
+  /**
+   * An octahedral impostor for an asset (docs/rendering.md "Impostors"): its static copies beyond `distance` (m) are one
+   * camera-facing quad textured from views baked from the asset itself (frames x frames, atlas `size` px, hemisphere
+   * views by default), crossfaded with the real parts over the last `fade` fraction of the distance. Baked after the
+   * first frames once its materials are ready (not blocking: await the returned promise only outside setup). Copies placed
+   * before or after both get it. Returns a promise of { asset, opts, size }.
+   */
+  impostor(asset, opts = {}) { checkKeys(opts, IMPOSTOR_SCHEMA, 'impostor'); return this.engine.renderer.addImpostor(asset, opts).ready; }
   /** Loads a game asset: games/<game>/assets/<name>.js. */
   asset(name, params) { return this.engine.assets.load(name, params); }
   /** Builds an asset from an inline function (params, kit) => parts. */
