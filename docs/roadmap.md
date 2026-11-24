@@ -37,7 +37,8 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Assets | Modeling in code: signed distance shapes with smooth booleans meshed with sharp features, mesh booleans, automatic uvs, inspection, see-each-step views | ✅ (modeling.md; sculpting brushes, texture baking to the atlas ⬜) | every game: all its objects are modeled by agents |
 | Input | Action mapping, gamepad, touch | 🟡 (keyboard and mouse) | all |
 | Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ✅ | gameplay, qa |
-| Tools | Persistent texture cache, progressive textures | ✅ |
+| Assets | Textures and materials: GPU texture recipes (WGSL, milliseconds per set, JS recipes as fallback with the same bytes), layered materials (masks by vertex color, texture, facing, altitude, noise, WGSL; height blending; up to 8 layers), texture inspection (channel, mip, texel, tiling, layers views; `motor texture`) | ✅ (assets.md; image textures as layers, baked maps from high-poly, skin/cloth/hair shading models ⬜) | every game: every surface |
+| Tools | Persistent texture cache (JS recipes), progressive textures | ✅ |
 | Tools | `motor profile`: cost per feature, top materials, budget | ✅ |
 | Rendering | Automatic LOD (QEM with seams, switched by measured error), terrain occlusion, tiny-object culling, cascade caching, optional dynamic resolution | ✅ | everyone |
 

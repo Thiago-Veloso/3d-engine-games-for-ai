@@ -105,11 +105,57 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   textureSize: 1024,             // cap; quality settings may lower it
   lod: true,                     // automatic levels of detail (false keeps full detail everywhere; { ... } options, below)
   meshlets: false,               // true: clusters culled on the GPU (dense opaque meshes in numbers; rendering.md, Meshlets)
+  layers: [],                    // coats over this surface, placed by masks (Layered materials, below)
   params: [],                    // up to 16 floats for custom shaders (mat.user[0..3])
   maps: [],                      // up to 4 extra textures for custom shaders (userTex0..3), see below
   albedoMap, normalMap, ormMap, emissiveMap,  // image files: kit.image('media/x.png'), kit.orm({...}); see import.md
 }
 ```
+
+### Layered materials
+
+`layers` puts several surfaces on one mesh: the material's own surface is the bottom layer, and each entry of `layers` is a coat on top, in order, placed by a mask. Moss on the tops of rocks, mud splashed up a wall and damp above it, snow on whatever faces the sky, puddles in the hollows of a path, a terrain splatted with many surfaces: all the same tool, through the material system (same textures, hooks, shadows and levels of detail as any material).
+
+```js
+material: {
+  name: 'path', texture: tex('grass'), scale: 3,                       // the bottom layer
+  layers: [
+    { texture: tex('mud'), scale: 2, mapping: 'world', heightBlend: 0.25, mask: { noise: { scale: 4, range: [0.5, 0.62] } } },
+    { texture: tex('cobbles'), mapping: 'world', mask: { map: { ...tex('pathMask'), map: 'orm' }, channel: 'a', mapScale: 14 } },
+    { texture: tex('rock'), mapping: 'triplanar', mask: { facing: [0.9, 0.75] } },                  // steep slopes
+    { texture: tex('snow'), normal: 'over', heightBlend: 0.2, mask: { facing: [0.5, 0.8], altitude: [12, 16] } },
+    { color: '#9a9a9a', roughness: 0.04, normalScale: 0, heightBlend: 0.08,                        // puddles: no texture
+      mask: { altitude: [0.12, 0.06], noise: { scale: 1.5, range: [0.25, 0.5] }, space: 'object' } },
+  ],
+}
+```
+
+A layer:
+
+| Field | Meaning |
+|---|---|
+| `texture` | a recipe ref (`kit.tex`). Without one the layer is the surface below, changed by the fields below: wet (darker `color`, low `roughness`, `normalScale` toward 0 flattens), dusty (lighter, rougher), painted over |
+| `scale`, `mapping` | meters per tile (default the material's); `'uv'` (default, or `'triplanar'` on a triplanar material), `'uv2'`, `'triplanar'` (object space, like the base), `'world'` (planar on world x and z: terrain, floors that continue across pieces) |
+| `color`, `roughness`, `metallic`, `normalScale` | as on a material: tint, multiplier, added, normal strength |
+| `normal` | `'cover'` (default: the layer's own relief replaces what is under it: moss, mud, gravel) or `'over'` (a thin coat that keeps the bumps below: light snow, dust, paint) |
+| `heightBlend` | 0 blends by the mask alone; above 0 (0.05 to 0.3: the width of the transition) the layer fills the low parts of the surface below first and its own high parts show first, by the heights in the textures (the fourth channel of the orm map): water in the gaps between stones, moss in the cracks, sand between pebbles |
+| `amount` | 0..1, multiplies the mask: the knob to animate (rain soaking a street, snow piling up). Change it on `material.spec.layers[i]` and call `engine.renderer.writeMaterial(material)`: no recompile |
+| `mask` | where the layer goes: every term given multiplies the others (below) |
+
+Mask terms (each optional; all given are multiplied, then clamped to 0..1):
+
+| Term | Gives 1 where |
+|---|---|
+| `vertex: 'r' \| 'g' \| 'b' \| 'a'` | the mesh's vertex color channel is 1 (painted masks; a material that reads vertex color as a mask no longer tints by it; `a` is the wind weight) |
+| `map`, `channel`, `mapUv`, `mapScale` | a mask texture: an image (`kit.image`) or a recipe ref (use `map: 'orm'` and channel `g` or `a` for values stored linearly; a recipe's albedo is sRGB), read on `'uv'`, `'uv2'` or `'world'` coordinates, `mapScale` meters per tile. Mask maps take the material's free `maps` slots (4 in all) |
+| `facing: [from, to]`, `dir` | the surface below faces `dir` (default up, `[0, 1, 0]`): a smooth step of the cosine from `from` to `to`. `[0.5, 0.8]` tops, `[0.9, 0.75]` (reversed) steep sides. Uses the normal of the layers below, so snow settles on the bumps of the rock |
+| `altitude: [from, to]` | height in meters, a smooth step (reversed for "below": `[0.6, 0.2]` = low parts) |
+| `noise: { scale, range, octaves, seed }` | 3D fractal noise (0..1) of the position, a smooth step over `range`; `scale` meters per feature |
+| `space` | `'world'` (default: masks continue across copies and pieces, and differ between copies) or `'object'` (they move with the object: use it for things that move) |
+| `invert` | `1 - mask` |
+| `wgsl` | statements that edit `m` (the mask so far): any rule. In scope: `in` (`wpos`, `lpos` object position in meters, `uv`, `uv2`, `col`), `geoN`, `b` (the surface below: `albedo`, `orm` (ao, rough, metal, height), `N`), `mat.user` (the material's params), `frame` (camera, time), and `lfbm(p, octaves, seed)`, `lnoise(p, seed)`, `lstep(a, b, x)` |
+
+Up to 8 layers. The base texture and every layer's texture share one texture array (same size, one binding), so layers add no texture slots; each layer with weight on a pixel samples its texture once (three times for triplanar), and layers with no weight are skipped. The structure of a stack (which mask terms, mappings and normal modes) compiles once per distinct material at load; the numbers are a uniform. Check masks with the debug view `layers` (each layer's weight as a color: first red, then green, blue, yellow, magenta, cyan, orange, white) and the channels with `albedo`, `roughness` and `height` (tools.md). `games/sandbox/material-test.js` shows a splatted ground patch, a boulder with painted moss, a boulder under a thin coat of snow and a wall with mud, damp and grime.
 
 ### Levels of detail
 
@@ -141,9 +187,30 @@ Extra textures: `maps: [ref, ...]` (up to 4) binds textures the hooks sample as 
 
 ## Procedural textures
 
-Texture sets (albedo, normal, ao/rough/metal with mips) are generated from recipes in web workers at load and cached (in memory and in IndexedDB, keyed by a hash of the recipe source). The engine provides the toolkit (`tools/texture/canvas.js`, `TexCanvas`) and only two recipes of its own: `solid` (color, rough, metal, noise) and `waterNormal` (used by water). Every surface of a game is a recipe the game writes.
+A texture set is albedo (with alpha), normal, and ao/rough/metal with height in the fourth channel, with mips. Every surface of a game is a recipe the game writes in `games/<g>/textures/<file>.js` and uses with `kit.tex('myRecipe', params, { module: '/games/<g>/textures/<file>.js', seed })`; the engine provides the toolkits and only two recipes of its own: `solid` (color, rough, metal, noise) and `waterNormal` (used by water). A recipe is one of two forms, chosen per recipe; a module may mix them.
 
-Recipes live in `games/<g>/textures/<file>.js` and are used with `kit.tex('myRecipe', params, { module: '/games/<g>/textures/<file>.js', seed })`. A recipe is `(t, params) => void`:
+**GPU recipes (the default choice):** an exported object whose WGSL runs once per pixel on the GPU at load, straight into the material's textures: a 1024 set takes a few milliseconds, so the first visit does not wait for textures (the sandbox loads in about 6 s instead of 10, the stress scene in 3 s instead of 15).
+
+```js
+export const moss = {
+  params: { color: '#3f5a24', dry: '#8a8a46', dryAmount: 0.3 },   // defaults; '#hex' -> vec3f linear, number/boolean -> f32, [a, b(, c, d)] -> vecN
+  normalStrength: 2,                                               // or (params) => number
+  ao: 1,                                                           // cavity darkening from the height (TexCanvas.autoAO), radius aoRadius px (3)
+  wgsl: /* wgsl */ `
+    let n = fbm(uv, vec2f(8.0), 5, 0.5, 0) * 0.5 + 0.5;            // freq in tiles per texture: integers tile
+    let w = warp(uv, vec2f(3.0), 0.05, 1);
+    let cells = worley(w, vec2f(6.0), 2, 1.0);                     // vec3f(f1, f2, id)
+    out.color = mix(p.color, p.dry, sstep(1.0 - p.dryAmount, 1.0, n)) * (0.7 + n * 0.4);
+    out.height = n; out.rough = 0.9;                               // also out.ao, out.metal, out.alpha
+  `,
+};
+```
+
+In scope: `uv` (pixel centers, 0..1), `px` (integer pixel), `p` (the params, defaults merged with the material's), `out` (the texel: `color` linear rgb, `height`, `rough`, `ao`, `metal`, `alpha`; defaults gray 0.5, 0, 0.8, 1, 0, 1). The toolkit (`tools/texture/wgsl.js`) mirrors the JS one call for call: `noise(uv, freq, s)`, `fbm(uv, freq, octaves, gain, s)`, `ridged(...)`, `worley(uv, freq, s, jitter)`, `warp(uv, freq, amount, s)`, `sstep(a, b, x)` (a smooth step that also runs downwards), `hex(0xrrggbbu)` (a constant color, linear), `var r = rngStart(); rand(&r)` (the seeded sequence of `t.rng`, same numbers), `hash(i, j)` (a random number per integer cell), `PI`, `TAU`, and the raw `noise2`, `fbm2`, `ridged2`, `worley2` with explicit periods. `s` is an extra seed; the texture's `seed` is mixed in as in JS, so seeds vary a recipe. `functions` adds WGSL helpers. `passes: ['statements', ...]` adds passes that read the previous one with `src(px + vec2i(dx, dy))` or `srcUV(uv)` (bilinear), both wrapping: blurs, edge wear from height, cell outlines that need neighbours. Unknown param keys are warned with the closest name; WGSL errors fail the material with the offending line (in `info().errors`, CLI exit 1).
+
+Same params and seed, same texture: the integer hashes, gradient tables and octave seeds are those of `tools/noise.js`, and the set is baked and mipped with `TexCanvas`'s arithmetic, so a GPU recipe ported from a JS one gives the same bytes (one 8-bit step at most, from float rounding; `motor texture --compare` measures it). GPU sets are made again on every visit (faster than reading them from the cache) and shared by materials whose texture refs are equal.
+
+**JS recipes (fallback):** a function `(t, params) => void` that fills a `TexCanvas` (`tools/texture/canvas.js`) in the worker pool; results are cached in IndexedDB (keyed by the recipe's source) and a 256 preview shows while the full size is made. Use it for what a per-pixel shader cannot express well: algorithms that work on the whole image in sequence (flood fills, erosion, placing stamps that depend on earlier ones). It is about a hundred times slower than the GPU on first visit.
 
 ```js
 export function moss(t, { color = '#3f5a24' } = {}) {
@@ -156,7 +223,9 @@ export function moss(t, { color = '#3f5a24' } = {}) {
 }
 ```
 
-Helpers on `t`: `color(hex)`, `mix(a, b, t)`, `ramp([[t, hex]...], x)`, `noise`, `fbm`, `ridged`, `worley` (returns `{ f1, f2, id }`), `warp(u, v, { freq, amount })`, `rng`, `autoAO(strength)`, `normalStrength`. Textures are generated in web workers at load and cached; keep recipes O(pixels × small constant).
+Helpers on `t`: `color(hex)`, `mix(a, b, t)`, `ramp([[t, hex]...], x)`, `noise`, `fbm`, `ridged`, `worley` (returns `{ f1, f2, id }`), `warp(u, v, { freq, amount })`, `rng`, `autoAO(strength)`, `normalStrength`. Keep recipes O(pixels × small constant).
+
+Judge a texture with `motor texture --game <g> --recipe <name>` (tools.md): every channel, a 3x3 tiling, the mips, and numbers (channel ranges, seam, repetition); `--lit` renders it on a floor, a sphere and a box. In a scene, the debug views `albedo`, `roughness`, `metallic`, `occlusion`, `height`, `mip`, `texel` and `tiling` show what each surface really gets (tools.md, Debug views). `games/sandbox/textures/surfaces.js` has GPU recipes for grass, rock, bark, planks, plaster, metal, leaves and end grain; `surfaces-cpu.js` the same recipes in JS.
 
 ## Making things look good
 

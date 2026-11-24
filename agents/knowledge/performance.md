@@ -23,7 +23,7 @@ For every agent. Performance is part of done, never a later phase, and it never 
 - **Draw calls**: one per mesh, material and 24 m cell. Fewer distinct materials and meshes, more instancing.
 - **Triangles** matter less than pixels until the millions; far and repeated things stay simple.
 - **CPU**: allocations every frame, work on what did not change, searching everything to find what is near.
-- **Load**: every distinct texture recipe and param set is generated once (then cached), and every sound recipe is rendered once.
+- **Load**: GPU texture recipes cost milliseconds each and equal ones are shared; a JS recipe costs about a hundred times more on the first visit (then cached), and so do the levels of detail of dense meshes (built in workers, cached). Every sound recipe is rendered once. Layered materials cost per pixel by how many layers have weight there.
 
 ## How to think about cuts
 
