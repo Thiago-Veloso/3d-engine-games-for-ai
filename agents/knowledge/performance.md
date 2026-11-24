@@ -31,7 +31,7 @@ The best cut is invisible work: distance (`maxDistance` fades, simpler far varia
 
 ## What the engine already does
 
-Culling per copy on the GPU for static things placed 16 times or more (per 24 m cell for the rest), terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (QEM levels switched when their measured error is under a pixel; off per material with `lod: false`), cached shadow cascades, a persistent texture cache, render resolution and dynamic resolution (`scene.rendering({ resolution })`, below), pipelines compiled before they are needed (no shader hitch in play). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
+Culling per copy on the GPU for static things placed 16 times or more (per 24 m cell for the rest), occlusion of those copies behind what is drawn when the game uses TAA, AO or SSR, terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (QEM levels switched when their measured error is under a pixel; off per material with `lod: false`), cached shadow cascades, a persistent texture cache, render resolution and dynamic resolution (`scene.rendering({ resolution })`, below), pipelines compiled before they are needed (no shader hitch in play). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
 
 ## Pixels: the first lever
 

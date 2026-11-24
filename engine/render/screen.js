@@ -174,16 +174,30 @@ export const screen = {
   prepass(enc, f, stats) {
     const s = this.screen;
     if (!s.prepass) return;
-    const color = [{ view: this.gbufView, loadOp: 'clear', storeOp: 'store', clearValue: [0.5, 0.5, 0.5, 0] }, { view: this.linDepthView, loadOp: 'clear', storeOp: 'store', clearValue: [65000, 0, 0, 0] }];
-    if (s.velocity) color.push({ view: this.velView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] });
-    const pass = enc.beginRenderPass({ label: 'prepass', colorAttachments: color, timestampWrites: this.tsw('prepass'),
-      depthStencilAttachment: { view: s.sharedDepth ? this.depthView : this.preDepthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: s.sharedDepth ? 'store' : 'discard' } });
-    pass.setBindGroup(0, this.frameBindGroups.pre);
+    const v0 = this.gcRes?.views[0], hz = v0?.frame === this.frameNo ? v0.hz : 0;
+    const begin = (first, keepDepth) => {
+      const load = first ? 'clear' : 'load';
+      const color = [{ view: this.gbufView, loadOp: load, storeOp: 'store', clearValue: [0.5, 0.5, 0.5, 0] }, { view: this.linDepthView, loadOp: load, storeOp: 'store', clearValue: [65000, 0, 0, 0] }];
+      if (s.velocity) color.push({ view: this.velView, loadOp: load, storeOp: 'store', clearValue: [0, 0, 0, 0] });
+      const pass = enc.beginRenderPass({ label: first ? 'prepass' : 'prepass revealed', colorAttachments: color, timestampWrites: this.tsw('prepass'),
+        depthStencilAttachment: { view: s.sharedDepth ? this.depthView : this.preDepthView, depthClearValue: 0, depthLoadOp: load, depthStoreOp: s.sharedDepth || keepDepth ? 'store' : 'discard' } });
+      pass.setBindGroup(0, this.frameBindGroups.pre);
+      return pass;
+    };
+    const pipe = (m, mesh) => this.prePipeline(m.kind, m.doubleSided, m.alpha, s.velocity, m, mesh.layout);
+    let pass = begin(true, hz === 2);
     const list = this.visible.main.filter((it) => !it.material.transparent);
-    this.drawList(pass, list, (m, mesh) => this.prePipeline(m.kind, m.doubleSided, m.alpha, s.velocity, m, mesh.layout), stats, 'prepass', true);
+    this.drawList(pass, list, pipe, stats, 'prepass', true);
     this.drawMeshlets(pass, 'pre', 1);
     this.drawGrass(pass, 'pre', 1, null, s.velocity);
     pass.end();
+    if (hz && this.hzbPass(enc)) {
+      const revealed = [];
+      for (const it of list) if (it.indirect?.argsB !== undefined) revealed.push({ ...it, indirect: { view: it.indirect.view, offset: it.indirect.offsetB, args: it.indirect.argsB } });
+      pass = begin(false, false);
+      this.drawList(pass, revealed, pipe, stats, 'prepass', true);
+      pass.end();
+    }
   },
 
   aoPasses(enc, f) {

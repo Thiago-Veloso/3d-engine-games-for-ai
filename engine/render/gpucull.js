@@ -1,4 +1,4 @@
-import { GPU_CULL_WGSL } from './shaders/gpucull.js';
+import { GPU_CULL_WGSL, HZB_REDUCE_WGSL } from './shaders/gpucull.js';
 import { sphereInFrustum } from '../core/math.js';
 
 const BATCH_FLOATS = 32, MAX_LEVELS = 9, VIEW_FLOATS = 64, MIN_COPIES = 16, READ_EVERY = 30;
@@ -102,13 +102,13 @@ export const gpuCulling = {
   gpuView(index) {
     const gc = this.gc, R = this.gcRes, d = this.device;
     let v = R.views[index];
-    if (v && (v.levelCap < gc.levels || v.regionCap < gc.region || v.batchCap < gc.list.length)) { for (const k of ['args', 'vis', 'rangeBuf', 'params', 'read']) v[k].destroy(); v = null; }
+    if (v && (v.levelCap < gc.levels || v.regionCap < gc.region || v.batchCap < gc.list.length || (v.twoPhase && v.itemCap < gc.items))) { for (const k of ['args', 'vis', 'rangeBuf', 'params', 'read']) v[k].destroy(); v = null; }
     if (!v) {
-      const levelCap = Math.ceil(gc.levels * 1.5) + 8, regionCap = Math.ceil(gc.region * 1.5) + 64, batchCap = Math.ceil(gc.list.length * 1.5) + 8;
-      v = R.views[index] = { index, levelCap, regionCap, batchCap, counts: new Uint32Array(levelCap), params: this.gpu.uniform(VIEW_FLOATS * 4, 'culling view ' + index), p: new Float32Array(VIEW_FLOATS), frame: -1, gc: null };
+      const levelCap = Math.ceil(gc.levels * 1.5) + 8, regionCap = Math.ceil(gc.region * 1.5) + 64, batchCap = Math.ceil(gc.list.length * 1.5) + 8, itemCap = Math.ceil(gc.items * 1.5) + 64, twoPhase = index === 0;
+      v = R.views[index] = { index, levelCap, regionCap, batchCap, itemCap, twoPhase, counts: new Uint32Array(levelCap), params: this.gpu.uniform(VIEW_FLOATS * 4, 'culling view ' + index), p: new Float32Array(VIEW_FLOATS), frame: -1, gc: null };
       v.u = new Uint32Array(v.p.buffer);
-      v.args = d.createBuffer({ size: levelCap * 20, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC, label: 'culling args ' + index });
-      v.vis = d.createBuffer({ size: regionCap * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX, label: 'culling visible ' + index });
+      v.args = d.createBuffer({ size: levelCap * 20 * (twoPhase ? 2 : 1), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC, label: 'culling args ' + index });
+      v.vis = d.createBuffer({ size: (twoPhase ? regionCap * 2 + itemCap : regionCap) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX, label: 'culling visible ' + index });
       v.rangeBuf = d.createBuffer({ size: batchCap * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'culling ranges ' + index });
       v.ranges = new Uint32Array(batchCap * 2);
       v.read = d.createBuffer({ size: levelCap * 20, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ, label: 'culling readback ' + index });
@@ -124,6 +124,8 @@ export const gpuCulling = {
     const v = this.gpuView(index), skip = this.skip, q = this.q, R = v.ranges, shadow = pass === 'shadows';
     const mlMain = !shadow && this.mlBatches?.length && this.meshletsActive();
     const tiny = skip.has('tiny') ? 0 : q.tinyPx * lodBias;
+    const hz = pass === 'main' && v.twoPhase ? this.hzbMode() : 0;
+    v.hz = hz;
     for (const b of gc.list) {
       const m = b.material;
       let lo = 1, hi = 0;
@@ -142,7 +144,7 @@ export const gpuCulling = {
         if (draw) {
           if (skip.has('lod')) { lo = 0; hi = 0; }
           else { lo = this.gpuLevel(b, near, b.scaleMax, pxPerRad, lodBias); hi = Math.max(lo, this.gpuLevel(b, far, b.scaleMin, pxPerRad, lodBias)); }
-          for (let l = lo; l <= hi; l++) out.push({ group: b, material: m, mesh: b.levels[l], first: 0, count: v.counts[b.argsBase + l], indirect: { view: v, offset: (b.region + l * b.count) * 4, args: (b.argsBase + l) * 20 } });
+          for (let l = lo; l <= hi; l++) out.push({ group: b, material: m, mesh: b.levels[l], first: 0, count: v.counts[b.argsBase + l], indirect: { view: v, offset: (b.region + l * b.count) * 4, args: (b.argsBase + l) * 20, ...(hz ? { offsetB: (v.regionCap + b.region + l * b.count) * 4, argsB: (v.levelCap + b.argsBase + l) * 20 } : {}) } });
         }
       }
       R[b.index * 2] = lo; R[b.index * 2 + 1] = hi;
@@ -156,6 +158,7 @@ export const gpuCulling = {
     p.set([distanceScale, shadow ? 1 : 0, 30, 0], 36);
     if (occ) { const hm = this.occluder; p.set([hm.res, hm.size, hm.center?.[0] || 0, hm.center?.[1] || 0], 40); }
     p.set([this.origin[0], this.origin[1], this.origin[2], 0], 44);
+    if (v.twoPhase) u.set([v.levelCap, v.regionCap, v.regionCap * 2, hz], 48);
     v.frame = this.frameNo;
     (this.gcPending || (this.gcPending = [])).push(v);
   },
@@ -176,8 +179,13 @@ export const gpuCulling = {
     const gc = this.gc, d = this.device;
     if (!this.gcPipe) {
       const B = (type) => ({ visibility: GPUShaderStage.COMPUTE, buffer: { type } });
-      this.gcLayout = d.createBindGroupLayout({ label: 'culling', entries: [B('uniform'), B('read-only-storage'), B('read-only-storage'), B('read-only-storage'), B('read-only-storage'), B('storage'), B('storage'), B('read-only-storage')].map((e, i) => ({ binding: i, ...e })) });
-      this.gcPipe = d.createComputePipeline({ label: 'instance culling', layout: d.createPipelineLayout({ bindGroupLayouts: [this.gcLayout] }), compute: { module: this.compile(GPU_CULL_WGSL, 'instance culling'), entryPoint: 'cull' } });
+      this.gcLayout = d.createBindGroupLayout({ label: 'culling', entries: [B('uniform'), B('read-only-storage'), B('read-only-storage'), B('read-only-storage'), B('read-only-storage'), B('storage'), B('storage'), B('read-only-storage'), B('uniform'),
+        { visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'unfilterable-float' } }].map((e, i) => ({ binding: i, ...e })) });
+      const layout = d.createPipelineLayout({ bindGroupLayouts: [this.gcLayout] }), module = this.compile(GPU_CULL_WGSL, 'instance culling');
+      this.gcPipe = d.createComputePipeline({ label: 'instance culling', layout, compute: { module, entryPoint: 'cull' } });
+      this.gcRetest = d.createComputePipeline({ label: 'occlusion retest', layout, compute: { module, entryPoint: 'retest' } });
+      this.hzbOcc = this.gpu.uniform(272, 'occlusion views'); this.hzbOccData = new Float32Array(68);
+      this.hzbNone = d.createTexture({ size: [1, 1], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING, label: 'no depth pyramid' });
       this.gcDummy = this.gpu.buffer(new Float32Array(4), GPUBufferUsage.STORAGE, 'culling no heights');
     }
     const heights = this.gcHeights?.buf || this.gcDummy;
@@ -185,9 +193,11 @@ export const gpuCulling = {
       this.gpu.write(v.params, v.p);
       this.gpu.write(v.rangeBuf, v.ranges.subarray(0, gc.list.length * 2));
       enc.copyBufferToBuffer(gc.template, 0, v.args, 0, gc.levels * 20);
-      if (!v.bg || v.inst !== this.instanceBuffer || v.heights !== heights || v.gen !== this.gcRes.gen) {
-        v.bg = d.createBindGroup({ layout: this.gcLayout, entries: [v.params, this.instanceBuffer, gc.itemBuf, gc.batchBuf, v.rangeBuf, v.args, v.vis, heights].map((buffer, i) => ({ binding: i, resource: { buffer } })) });
-        v.inst = this.instanceBuffer; v.heights = heights; v.gen = this.gcRes.gen;
+      if (v.hz) { enc.copyBufferToBuffer(gc.template, 0, v.args, v.levelCap * 20, gc.levels * 20); this.writeOcclusionViews(); }
+      const hzb = this.hzb?.tex || this.hzbNone;
+      if (!v.bg || v.inst !== this.instanceBuffer || v.heights !== heights || v.gen !== this.gcRes.gen || v.hzbTex !== hzb) {
+        v.bg = d.createBindGroup({ layout: this.gcLayout, entries: [...[v.params, this.instanceBuffer, gc.itemBuf, gc.batchBuf, v.rangeBuf, v.args, v.vis, heights, this.hzbOcc].map((buffer, i) => ({ binding: i, resource: { buffer } })), { binding: 9, resource: hzb.createView() }] });
+        v.inst = this.instanceBuffer; v.heights = heights; v.gen = this.gcRes.gen; v.hzbTex = hzb;
       }
     }
     const pass = enc.beginComputePass({ label: 'instance culling', timestampWrites: this.tsw('culling') });
@@ -198,7 +208,8 @@ export const gpuCulling = {
     this.gcFrame = (this.gcFrame || 0) + 1;
     if (!this.gcMapping && (this.tsActive || this.gcFrame % READ_EVERY === 0)) {
       this.gcMapping = views.slice();
-      for (const v of views) enc.copyBufferToBuffer(v.args, 0, v.read, 0, gc.levels * 20);
+      for (const v of views) if (!v.hz) enc.copyBufferToBuffer(v.args, 0, v.read, 0, gc.levels * 20);
+      this.gcReadLate = views.find((v) => v.hz) || null;
       this.afterSubmit = this.afterSubmit || [];
       const reading = this.gcMapping;
       this.afterSubmit.push(() => this.readGpuCounts(gc, reading));
@@ -218,5 +229,59 @@ export const gpuCulling = {
       if (main) for (const b of gc.list) b.levels.forEach((mesh, l) => { const n = main.counts[b.argsBase + l]; instances += n; triangles += n * mesh.triangles; });
       this.gpuCullStats = { batches: gc.list.length, copies: gc.items, levels: gc.levels, visible: instances, triangles };
     });
+  },
+
+  hzbMode() {
+    const sc = this.screen;
+    if (!sc?.prepass || this.skip.has('occlusion') || this.skip.has('hzb') || this.hzbEnabled === false) { this.hzbValid = false; return 0; }
+    return this.hzbValid && !sc.reset && this.hzb?.w === Math.ceil(this.w / 2) && this.hzb?.h === Math.ceil(this.h / 2) ? 2 : 1;
+  },
+  writeOcclusionViews() {
+    const o = this.hzbOccData, f = this.lastFrame, sc = this.screen, prev = this.hzbPrev;
+    o.set(prev ? prev.vp : sc.viewProjNJ, 0); o.set(sc.viewProjNJ, 16);
+    o.set(prev ? prev.view : f.view, 32); o.set(f.view, 48);
+    o[64] = this.w; o[65] = this.h; o[66] = this.hzb?.levels || 1; o[67] = f.near;
+    this.gpu.write(this.hzbOcc, o);
+  },
+  ensureHzb() {
+    const w = Math.ceil(this.w / 2), h = Math.ceil(this.h / 2), d = this.device;
+    let z = this.hzb;
+    if (!z || z.w !== w || z.h !== h) {
+      if (z) { const old = z.tex; (this.afterSubmit || (this.afterSubmit = [])).push(() => old.destroy()); }
+      const levels = Math.floor(Math.log2(Math.max(w, h))) + 1;
+      const tex = d.createTexture({ size: [w, h], format: 'r32float', mipLevelCount: levels, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING, label: 'depth pyramid' });
+      z = this.hzb = { tex, w, h, levels, mips: Array.from({ length: levels }, (_, i) => tex.createView({ baseMipLevel: i, mipLevelCount: 1 })), src: null };
+      this.hzbValid = false;
+    }
+    if (!this.hzbReduce) {
+      this.hzbLayout = d.createBindGroupLayout({ label: 'depth pyramid', entries: [{ binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'unfilterable-float' } }, { binding: 1, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'r32float' } }] });
+      this.hzbReduce = d.createComputePipeline({ label: 'depth pyramid', layout: d.createPipelineLayout({ bindGroupLayouts: [this.hzbLayout] }), compute: { module: this.compile(HZB_REDUCE_WGSL, 'depth pyramid'), entryPoint: 'reduce' } });
+    }
+    if (z.src !== this.linDepthView) {
+      z.src = this.linDepthView;
+      z.bgs = z.mips.map((dst, i) => d.createBindGroup({ layout: this.hzbLayout, entries: [{ binding: 0, resource: i ? z.mips[i - 1] : this.linDepthView }, { binding: 1, resource: dst }] }));
+    }
+    return z;
+  },
+  hzbPass(enc) {
+    const v = this.gcRes?.views[0];
+    if (!v?.hz || v.frame !== this.frameNo || !this.linDepthView) return false;
+    const z = this.ensureHzb(), gc = this.gc;
+    const pass = enc.beginComputePass({ label: 'depth pyramid', timestampWrites: this.tsw('occlusion') });
+    pass.setPipeline(this.hzbReduce);
+    let w = z.w, h = z.h;
+    for (let i = 0; i < z.levels; i++) { pass.setBindGroup(0, z.bgs[i]); pass.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8)); w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
+    const retest = v.hz === 2 && v.bg && v.hzbTex === z.tex;
+    if (retest) {
+      pass.setPipeline(this.gcRetest); pass.setBindGroup(0, v.bg);
+      const groups = Math.ceil(gc.items / 64);
+      pass.dispatchWorkgroups(Math.min(groups, 65535), Math.ceil(groups / 65535));
+    }
+    pass.end();
+    if (this.gcReadLate === v) { enc.copyBufferToBuffer(v.args, 0, v.read, 0, gc.levels * 20); this.gcReadLate = null; }
+    const prev = this.hzbPrev || (this.hzbPrev = { vp: new Float32Array(16), view: new Float32Array(16) });
+    prev.vp.set(this.screen.viewProjNJ); prev.view.set(this.lastFrame.view);
+    this.hzbValid = true;
+    return retest;
   },
 };
