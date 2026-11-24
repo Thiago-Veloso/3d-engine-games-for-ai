@@ -103,13 +103,14 @@ export class Player {
     const wasGrounded = this.grounded;
     if (this.grounded && act.jump) { this.vel[1] = this.jumpSpeed; this.grounded = false; ctrl.grounded = false; }
     this.vel[1] -= this.gravity * dt;
-    const feet0 = ctrl.position[1], wantDy = this.vel[1] * dt;
-    const r = ctrl.move([this.vel[0] * dt, wantDy, this.vel[2] * dt], dt);
+    const feet0 = ctrl.position[1];
+    const r = ctrl.move([this.vel[0] * dt, this.vel[1] * dt, this.vel[2] * dt], dt);
     if (r.grounded && this.vel[1] <= 0) this.vel[1] = 0;
     if (r.ceiling && this.vel[1] > 0) this.vel[1] = 0;
     this.grounded = r.grounded;
     this.ground = r.grounded ? groundOf(r.ground) : null;
-    const rise = ctrl.position[1] - feet0 - wantDy;
+    const mv = r.moved, n = r.normal || [0, 1, 0], along = n[1] > 0.3 ? -(n[0] * mv[0] + n[2] * mv[2]) / n[1] : 0;
+    const rise = ctrl.position[1] - feet0 - along;
     if (wasGrounded && r.grounded && Math.abs(rise) > 0.05) this.smoothY -= rise;
     this.smoothY *= Math.exp(-dt * 14);
     if (Math.abs(this.smoothY) < 1e-4) this.smoothY = 0;
