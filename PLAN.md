@@ -56,6 +56,18 @@ Status: [ ] todo, [~] doing, [x] done.
 - [x] `lab/chair/chair.js` rebuilt on the kit (`extrude` with bevels, `outline`, `deform`, named parts); `lib.js`, `figure.js`, `look.mjs` removed (the viewer and `lab/chair/views.json` replace them). Same chair, 9.6k triangles, closed, no issues outside the SDF seat (37 slivers from SDF meshing: open). Found on the way: fans over collinear runs folded under later deforms; `triangulate` now flips edges toward Delaunay.
 - [x] Trim sheets: tools to author a shared texture of strips (edges, planks, bevels) and map many assets' faces to it, the way large games save texture memory. (`trimSheet`/`trimWGSL` shared by recipe and asset, `trim()` in the WGSL toolkit, `kit.trim.map` with per-chart strip rules, fit or scale; `games/sandbox/assets/trim-bench.js`)
 
+### 4.1c Texturing fixes found by test 3.2 (the chair's surfaces)
+- [ ] Viewer lighting: set sun, sky, weather, time and local lights for an asset from the CLI (replace `lab/chair/lights.mjs`).
+- [ ] Texture compression per asset or material (not only a scene-wide switch before load), and a per-asset texture memory figure in `inspect`, `view` and the debug API.
+- [ ] Layers that can lighten, not only multiply: blend modes (multiply, screen, overlay, replace, add) for albedo, roughness and normal.
+- [ ] Detail maps with their own resolution, independent of the base texture.
+- [ ] One texture bound once when it serves several roles (occlusion and a mask).
+- [ ] Texture recipes that can read 3D position (and object space), so grain and patterns continue around corners: triplanar and volumetric recipes.
+- [ ] Sky ambient light not refreshing when the environment changes from night to day.
+- [ ] Atlas unwrap crashes at low resolution.
+- [ ] `occlusion` debug view ignores baked occlusion.
+- [ ] Close-up quality: pores and fine detail that hold under 20 cm (detail at a smaller scale, better filtering), so a hero asset is excellent close.
+
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).
 - [ ] Bug: the sky goes black about 8 degrees below the horizon even with +16 stops (multiple scattering or LUT range below the horizon).
