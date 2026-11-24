@@ -1,0 +1,12 @@
+[
+  { "do": "assert", "label": "scene loaded and rendering", "js": "!!engine.world && engine.frames > 0 && !engine.error" },
+  { "do": "run", "js": "ctx.copies = 0; for (const [, inst] of world.query('instances')) ctx.copies += inst.list.length; log('instance copies', ctx.copies);" },
+  { "do": "assert", "label": "tens of thousands of instance copies", "js": "ctx.copies > 40000" },
+  { "do": "assert", "label": "more than 50 local lights", "js": "[...world.query('light')].length > 50" },
+  { "do": "assert", "label": "many materials", "js": "engine.assets.materials.size > 80" },
+  { "do": "run", "js": "ctx.p = world.get([...world.query('model')].find(([id]) => world.get(id, 'name') === 'orb')[0], 'transform').position.slice();" },
+  { "do": "wait", "seconds": 0.5 },
+  { "do": "assert", "label": "dynamic orbs move", "js": "(() => { const id = [...world.query('model')].find(([id]) => world.get(id, 'name') === 'orb')[0]; return world.get(id, 'transform').position[0] !== ctx.p[0]; })()" },
+  { "do": "assert", "label": "no static rebuilds from motion", "js": "window.engine.info().staticRebuilds <= 2" },
+  { "do": "shot", "name": "stress-start" }
+]

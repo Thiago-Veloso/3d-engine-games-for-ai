@@ -19,6 +19,10 @@ URL parameters of `index.html`: `game`, `q`, `time`, `cam=x,y,z[,yaw,pitch]`, `l
 
 In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles fly (Q/E down/up), `[` `]` change the time of day, 1-4 quality, H hides the stats, M mutes. Sound starts with the first click or key press.
 
+## Engine test scenes
+
+Two scenes in `games/` belong to the engine, not to a game (Directors ignore them): `sandbox` (small; every feature once: materials, foliage, lights, particles, custom shaders, walking, audio) and `stress` (scale: a 1 km terrain with a lake, about 42 k instance copies in many variants, about 100 materials, 54 local lights, particles, water and 200 moving models; counts fixed at every quality). Use `stress` to measure anything about scale and to compare browsers (`?game=stress&bench=1`); its content stays fixed so numbers remain comparable over time. Both have a `playtests/smoke.json`.
+
 ## Benchmark in any browser
 
 Open `http://localhost:8080/?game=<g>&bench=1` (from `motor serve`, not the public mode) in Safari, Firefox, Chrome or Edge. The game flies a fixed path for 12 s, then measures the cost of each feature and shows the result: fps, frame time average/p95/p99, hitches (frames over 33 ms), GPU time when the browser reports it, draws. The result is also saved on the dev machine in `out/bench/<date>-<browser>-<game>-<quality>.json`, so the engine owner can compare browsers. `bench=20` runs 20 s. `bench=diag` changes engine configuration instead of game features (GPU timers on, MSAA off, half resolution, no bloom, empty scene, no shadows, no reflection) and reports the median frame time of each, to find browser-specific costs (saved as `<quality>-diag`).

@@ -111,7 +111,7 @@ export class Engine {
   loop(t) {
     requestAnimationFrame((tt) => this.loop(tt));
     if (!this.running || this.failed) return;
-    const dt = Math.min(0.1, (t - this.lastT) / 1000);
+    const dt = Math.min(0.1, Math.max(0, (t - this.lastT) / 1000)); // the first rAF time can be earlier than lastT
     this.lastT = t;
     this.frame(dt);
   }
