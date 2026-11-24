@@ -9,6 +9,7 @@ import { isTerrainLayers } from '../render/shaders/layers.js';
 import * as sdfShapes from '../../tools/mesh/sdf.js';
 import { runOp, hashValue } from '../../tools/mesh/ops.js';
 import { inspect } from '../../tools/mesh/inspect.js';
+import { trimSheet, trimWGSL, trimMap } from '../../tools/mesh/trim.js';
 
 const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, meshlets: true, collider: true, skeleton: true };
 
@@ -85,6 +86,17 @@ export const kit = {
     return { normal: { ...pixelsRef(r.normal, 'bake') }, occlusion: { ...pixelsRef(r.orm, 'bake') }, uv, stats: r.stats };
   },
   inspect: (mesh, opts) => inspect(asData(mesh), opts),
+  trim: {
+    sheet: trimSheet,
+    wgsl: trimWGSL,
+    map: async (mesh, sheet, opts = {}) => {
+      const d = asData(mesh), hasUv = opts.unwrap === false;
+      const tiled = hasUv ? d : (await runMesh('unwrap', { mesh: d, opts: { layout: 'tile', angle: opts.angle, crease: opts.crease } })).data;
+      const r = trimMap(tiled, sheet, opts), m = asMesh(r.data);
+      if (d.groups && tiled === d) { m.groupNames = d.groups.names.slice(); m.tg = Array.from(d.groups.ids); }
+      m.trimStats = r.stats; return m;
+    },
+  },
   offthread: {
     simplify: async (data, opts = {}) => (await runMesh('simplify', { mesh: asData(data), opts })).data,
     simplifyChain: async (data, targets, opts = {}) => (await runMesh('simplifyChain', { mesh: asData(data), targets, opts })).levels,

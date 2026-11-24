@@ -53,7 +53,7 @@ Status: [ ] todo, [~] doing, [x] done.
 - [x] Viewer for lab assets: load assets from `lab/`, set camera views and lens from the CLI, show a reference human figure of a given height. (`motor view --asset lab/<t>/<m> --views ... --lens ... --figure ...`; `lab/chair/views.json`)
 - [x] Part names and hard-edge (smoothing group) normals in the kit. (`mesh.named`, `parts()`, `part()`, names kept by merge and reported per part by `inspect`; `computeNormals({ crease, groups })`; `games/sandbox/assets/smoothing.js`)
 - [x] `inspect` reports long bevel strips as slivers: judge slivers by angle and size, not ratio alone. (sliver = a corner over 175 degrees or narrower than `minFeature`; narrow strips counted as `thin`, drawn cyan in `view --inspect`; it found near-duplicate points from fillets on almost straight corners, now skipped)
-- [ ] Trim sheets: tools to author a shared texture of strips (edges, planks, bevels) and map many assets' faces to it, the way large games save texture memory.
+- [x] Trim sheets: tools to author a shared texture of strips (edges, planks, bevels) and map many assets' faces to it, the way large games save texture memory. (`trimSheet`/`trimWGSL` shared by recipe and asset, `trim()` in the WGSL toolkit, `kit.trim.map` with per-chart strip rules, fit or scale; `games/sandbox/assets/trim-bench.js`)
 
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).

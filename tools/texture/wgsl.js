@@ -107,6 +107,7 @@ fn worley(uv: vec2f, freq: vec2f, s: i32, jitter: f32) -> vec3f { return worley2
 fn warp(uv: vec2f, freq: vec2f, amount: f32, s: i32) -> vec2f {
   return vec2f(uv.x + amount * fbm(uv, freq, 3, 0.5, s + 11), uv.y + amount * fbm(uv, freq, 3, 0.5, s + 23));
 }
+fn trim(uv: vec2f, r: vec4f) -> vec3f { return vec3f(uv.x, clamp((uv.y - r.x) / (r.y - r.x), 0.0, 1.0), select(0.0, 1.0, uv.y >= r.z && uv.y < r.w)); }
 fn sstep(a: f32, b: f32, x: f32) -> f32 { let t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
 fn rngStart() -> u32 { return tex.rngSeed; }
 fn rand(st: ptr<function, u32>) -> f32 {

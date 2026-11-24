@@ -199,6 +199,29 @@ A material using any of these (or `layers`) is a layered material: its base, lay
 array (same size, one binding). `antiTiling` as a number on a terrain material of the old form (Terrain in scene.md) keeps
 its old meaning.
 
+### Trim sheets
+
+One texture of horizontal strips (a plank face, a board edge, a worn bevel, end grain, a row of bolts...) shared by many assets, each face mapped to the strip it needs: how large games texture whole sets of props with one set in memory. The sheet's layout is written once and read by both sides:
+
+```js
+// games/<g>/textures/trim.js
+import { trimSheet, trimWGSL } from '../../../tools/mesh/trim.js';
+export const WOOD_TRIM = trimSheet({ resolution: 1024, meters: 0.6, gutter: 4, strips: [{ name: 'face', size: 6 }, { name: 'edge', size: 2 }, { name: 'bevel', size: 1 }, { name: 'end', size: 2, mode: 'scale' }] });
+export const woodTrim = { params: { ... }, functions: trimWGSL(WOOD_TRIM), wgsl: `
+  let b = trim(uv, TRIM_BEVEL);            // (u, v across the strip 0..1, 1 inside the strip and its gutter)
+  if (b.z > 0.0) { ... }                   // paint each strip; each must tile along u
+` };
+// an asset
+const mesh = await kit.trim.map(boards, WOOD_TRIM, { strip: (c) => (c.width < 0.008 ? 'bevel' : c.width < 0.04 ? 'edge' : 'face') });
+material: { texture: kit.tex('woodTrim', {}, { module: TEX }), scale: 1 }
+```
+
+- `trimSheet({ strips, resolution, meters, gutter })`: each strip `{ name, size, mode, flip }` gets a band of the sheet's height in proportion to `size`, with `gutter` pixels between bands (painted by the nearer strip, so mips do not bleed); `meters` is the world height of the whole sheet. Returns `{ strips: [{ name, v0, v1, area, meters }] }`.
+- `trimWGSL(sheet)` gives WGSL constants `TRIM_<NAME>` for the recipe's `functions`; `trim(uv, TRIM_X)` (in every GPU recipe) gives the strip's local coordinates and whether the pixel belongs to it.
+- `await kit.trim.map(mesh, sheet, opts)`: splits the mesh into charts (as `kit.unwrap`, `angle` and `crease`; or `unwrap: false` to use the charts of its own uvs), turns each so its long side runs along u, and maps it onto a strip: `strip` is a name or `(chart) => name`, where `chart` has `width` and `length` (meters, across and along), `area`, `normal`, `center` and `part` (its part name); without it the narrowest strip at least as tall as the chart is chosen. `mode: 'fit'` (default) stretches the chart's width over the strip's height (bevels, edges, rails: any width shows the whole strip), `'scale'` keeps real size when the chart fits the strip (end grain, panels). u follows at the same scale, each chart from a seeded random start (`offset`, `seed`) so neighbours do not line up. `target: 'uv2'` writes the second set (a trim over a unique bake). `mesh.trimStats` counts charts per strip. Use the material with `scale: 1`.
+
+`games/sandbox/assets/trim-bench.js` builds a bench of eased boards, all mapped to one 1024 wood sheet (`games/sandbox/textures/trim.js`): faces, edges, worn bevels and end grain.
+
 ### Texture resolution and memory
 
 A texture set's size is the material's `textureSize` capped at twice the quality's size (`textureSize` low 512, medium
