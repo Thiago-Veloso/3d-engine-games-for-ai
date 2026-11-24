@@ -72,17 +72,26 @@ return { mesh: low, material: { name: 'rock', texture: tex('rock'), triplanar: t
 - `high`: a dense `Mesh` (or mesh data) or a `kit.sdf` shape (sampled exactly, no meshing). Make the low mesh from the
   same large form (the SDF without its fine displacement meshed coarse, or a smooth version simplified): simplifying the
   detailed mesh itself stops early, because QEM will not turn faces against the bumps' shading normals.
-- opts: `size` (512), `distance` (the cage: how far outside and inside the low surface the source is searched, meters;
-  default 2% of the mesh's diagonal: raise it when `stats.missed` is high), `ao` (true), `aoSamples` (24 hemisphere rays
-  from a mesh source; a signed distance source samples distances along the normal instead), `aoDistance` (8% of the
-  diagonal), `padding` (4 texels of fill around each chart, so mips do not bleed), `seed`.
+- opts: `size` (512), `distance` (the cage: how far outside and inside the low surface the source is searched first, meters;
+  default 2% of the mesh's diagonal), `maxDistance` (4 x `distance`: a texel whose ray misses is searched again with the
+  cage doubled up to this, then by the nearest point of the source within it, so thin parts and deep corners still get
+  the right normal; `nearest: false` turns that last step off), `ao` (true), `aoSamples` (24 hemisphere rays from a mesh
+  source; a signed distance source samples distances along the normal instead), `aoDistance` (8% of the diagonal),
+  `denoise` (on for a mesh source below 256 rays: an edge-aware filter in texture space that averages each texel's occlusion only with
+  texels whose point on the source is near and faces the same way, so it never bleeds across parts or creases;
+  `denoiseRadius` in texels, from the ray count), `padding` (4 texels of fill around each chart, so mips do not bleed),
+  `seed`.
 - Returns `{ normal, occlusion, uv, stats }`: `normal` is tangent-space in the frame the shader builds from that uv
   set's gradients (no stored tangents needed; mirrored charts are fine), `occlusion` holds AO in red and the height
-  (0.5 on the low surface, 1 at +distance) in alpha; `stats` has texels, hits, missed, coverage and ms.
+  (0.5 on the low surface, 1 at +distance) in alpha; `stats` has texels, hits, `recovered` (found by the wider cage or the
+  nearest point), missed, coverage, `denoised`, `tiles` and ms.
 
-It runs in the worker pool and is cached across visits (keyed by both meshes and the options): the sandbox rock (512,
-SDF source) takes about 1.6 s once. A mesh source costs about a microsecond per ray: a 1024 bake with 24 AO samples is
-some 20 M rays (tens of seconds once); bake at 512, or turn `ao` off when the material's own AO suffices. Look at the
+It runs in the worker pool, split in bands of rows baked at once by every worker, then joined, denoised and padded, and
+is cached across visits (keyed by both meshes and the options); the result does not depend on how it was split. The sandbox
+rock (512, SDF source) takes about 1.6 s once; `lab/chair/baked.js` bakes the 10.8k chair onto its 750-triangle level
+(512, 16 rays, denoised) in about 3 s on 8 workers. Against a 256-ray reference the occlusion error is 8.8 levels raw
+at 16 rays, 6.5 denoised, 4.6 raw at 64: denoised 16 rays is the default choice. A mesh source costs about a
+microsecond per ray per worker. Look at the
 result with `--debug normals` beside the dense version, as in `games/sandbox/surface-test.js` (BAKE_VIEW).
 
 ## Inspection

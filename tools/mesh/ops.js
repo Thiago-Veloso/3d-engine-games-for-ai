@@ -2,7 +2,7 @@ import { contourShape } from './contour.js';
 import { csg } from './csg.js';
 import { unwrap } from './unwrap.js';
 import { simplify, simplifyChain } from './simplify.js';
-import { bake } from './bake.js';
+import { bake, bakeTile, bakeFinish } from './bake.js';
 
 export const SOURCES = ['ops.js', 'bake.js', 'sdf.js', 'contour.js', 'csg.js', 'unwrap.js', 'simplify.js', 'meshdist.js', 'flip.js', '../noise.js', '../../engine/core/math.js'];
 
@@ -24,6 +24,8 @@ export function runOp(op, args) {
     case 'simplify': return { data: simplify(args.mesh, args.opts || {}) };
     case 'simplifyChain': return { levels: simplifyChain(args.mesh, args.targets, args.opts || {}) };
     case 'bake': return bake(args.low, args.high, args.opts || {});
+    case 'bakeTile': return bakeTile(args.low, args.high, args.opts || {});
+    case 'bakeFinish': return bakeFinish(args.tiles, args.opts || {});
     default: throw new Error(`unknown mesh operation "${op}"`);
   }
 }

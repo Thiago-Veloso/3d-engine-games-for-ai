@@ -12,7 +12,7 @@ import { inspect } from '../../tools/mesh/inspect.js';
 
 const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, meshlets: true, collider: true, skeleton: true };
 
-let runMesh = async (op, args) => runOp(op, args);
+let runMesh = async (op, args) => runOp(op, args), meshWorkers = 1;
 const pendingPixels = new Map();
 let registerPixels = (key, px) => pendingPixels.set(key, px);
 const pixelsRef = (px, prefix = 'pixels') => { const key = `${prefix}:${hashValue(px.data)}:${px.width}x${px.height}`; registerPixels(key, px); return { image: key }; };
@@ -73,7 +73,15 @@ export const kit = {
   bake: async (low, high, opts = {}) => {
     const lowD = asData(low), uv = opts.uv || (lowD.attributes?.includes('uv2') ? 'uv2' : 'uv');
     const src = high instanceof sdfShapes.Shape ? { sdf: high.node } : high?.t ? { sdf: high } : asData(high);
-    const r = await runMesh('bake', { low: lowD, high: src, opts: { ...opts, uv } });
+    const size = opts.size || 512, n = Math.max(1, Math.min(meshWorkers * 2, Math.floor(size / 32)));
+    let r;
+    if (n === 1) r = await runMesh('bake', { low: lowD, high: src, opts: { ...opts, uv } });
+    else {
+      const t0 = performance.now(), cuts = Array.from({ length: n + 1 }, (_, i) => Math.round((size * i) / n));
+      const tiles = await Promise.all(cuts.slice(0, -1).map((y, i) => runMesh('bakeTile', { low: lowD, high: src, opts: { ...opts, uv, rows: [y, cuts[i + 1]] } })));
+      r = await runMesh('bakeFinish', { tiles, opts });
+      r.stats.ms = Math.round(performance.now() - t0);
+    }
     return { normal: { ...pixelsRef(r.normal, 'bake') }, occlusion: { ...pixelsRef(r.orm, 'bake') }, uv, stats: r.stats };
   },
   inspect: (mesh, opts) => inspect(asData(mesh), opts),
@@ -94,7 +102,7 @@ export class AssetLibrary {
     this.lodJobs = new Set();
     if (renderer.images) renderer.images.resolve = (u) => this.resolve(u);
     const pool = renderer.textures;
-    if (pool?.run) runMesh = (op, args) => { this.meshJobs = (this.meshJobs || 0) + 1; return pool.run({ type: 'mesh', op, args }, [], false); };
+    if (pool?.run) { runMesh = (op, args) => { this.meshJobs = (this.meshJobs || 0) + 1; return pool.run({ type: 'mesh', op, args }, [], false); }; meshWorkers = pool.workers?.length || 1; }
     kit.gltf = (path) => this.gltf(path);
     if (renderer.images) { registerPixels = (key, px) => renderer.images.register(key, px); for (const [k, px] of pendingPixels) registerPixels(k, px); pendingPixels.clear(); }
   }
