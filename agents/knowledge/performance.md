@@ -19,7 +19,7 @@ For every agent. Performance is part of done, never a later phase, and it never 
 ## Where the cost comes from
 
 - **Pixels**: shaded pixels times overdraw times shader work. Overlapping alpha-tested cards (foliage) are the usual suspect.
-- **Extra passes**: shadows render the scene again per cascade, water reflection once more. What does not show in them stays out of them (`castShadow: false`, `reflect: false`).
+- **Extra passes**: shadows render the scene again per cascade, water reflection once more; shadowed local lights draw their atlas tiles again whenever something moves in their range, and TAA, AO or SSR add a prepass (`docs/rendering.md` has each feature's cost). What does not show in them stays out of them (`castShadow: false`, `reflect: false`).
 - **Draw calls**: one per mesh, material and 24 m cell. Fewer distinct materials and meshes, more instancing.
 - **Triangles** matter less than pixels until the millions; far and repeated things stay simple.
 - **CPU**: allocations every frame, work on what did not change, searching everything to find what is near.
