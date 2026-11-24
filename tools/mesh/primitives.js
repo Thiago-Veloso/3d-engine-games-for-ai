@@ -1,4 +1,6 @@
 import { Mesh, faceNormal } from './mesh.js';
+import { triangulate } from './outline.js';
+export { triangulate };
 
 export function box(w = 1, h = 1, d = 1, { radius = 0, segments = 3, base = false } = {}) {
   const m = new Mesh(), hx = w / 2, hy = h / 2, hz = d / 2;
@@ -218,28 +220,3 @@ function rotateAxis(v, k, a) {
   return [v[0] * c + kv[0] * s + k[0] * kd * (1 - c), v[1] * c + kv[1] * s + k[1] * kd * (1 - c), v[2] * c + kv[2] * s + k[2] * kd * (1 - c)];
 }
 function signedArea(poly) { let a = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
-export function triangulate(poly) {
-  const idx = poly.map((_, i) => i), tris = [];
-  const isEar = (i0, i1, i2) => {
-    const [a, b, c] = [poly[i0], poly[i1], poly[i2]];
-    if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) <= 0) return false;
-    for (const k of idx) {
-      if (k === i0 || k === i1 || k === i2) continue;
-      const p = poly[k];
-      const d1 = (p[0] - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (p[1] - b[1]), d2 = (p[0] - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (p[1] - c[1]), d3 = (p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1]);
-      if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) return false;
-    }
-    return true;
-  };
-  let guard = 0;
-  while (idx.length > 3 && guard++ < 10000) {
-    let cut = false;
-    for (let i = 0; i < idx.length; i++) {
-      const i0 = idx[(i + idx.length - 1) % idx.length], i1 = idx[i], i2 = idx[(i + 1) % idx.length];
-      if (isEar(i0, i1, i2)) { tris.push([i0, i1, i2]); idx.splice(i, 1); cut = true; break; }
-    }
-    if (!cut) break;
-  }
-  if (idx.length === 3) tris.push([idx[0], idx[1], idx[2]]);
-  return tris;
-}
