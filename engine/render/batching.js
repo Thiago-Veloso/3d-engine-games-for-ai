@@ -17,9 +17,9 @@ export const batching = {
         const pos = m4.point(matrix, part.mesh.bounds.center);
         const r = part.mesh.bounds.radius * scaleMax;
         const ck = Math.floor(pos[0] / CELL) + ',' + Math.floor(pos[2] / CELL);
-        if (!g.cells.has(ck)) g.cells.set(ck, { mats: [], refs: [], min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] });
+        if (!g.cells.has(ck)) g.cells.set(ck, { mats: [], refs: [], min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], scale: 0 });
         const c = g.cells.get(ck);
-        c.mats.push(matrix); c.refs.push(t);
+        c.mats.push(matrix); c.refs.push(t); c.scale = Math.max(c.scale, scaleMax);
         for (let k = 0; k < 3; k++) { c.min[k] = Math.min(c.min[k], pos[k] - r); c.max[k] = Math.max(c.max[k], pos[k] + r); }
       }
     };
@@ -39,7 +39,7 @@ export const batching = {
     for (const g of groups.values()) {
       for (const [ck, c] of g.cells) {
         const center = [(c.min[0] + c.max[0]) / 2, (c.min[1] + c.max[1]) / 2, (c.min[2] + c.max[2]) / 2];
-        const entry = { mesh: g.mesh, material: g.material, first: off, count: c.mats.length, center, radius: v3.dist(c.min, c.max) / 2, min: c.min, max: c.max, cell: ck };
+        const entry = { mesh: g.mesh, material: g.material, first: off, count: c.mats.length, center, radius: v3.dist(c.min, c.max) / 2, min: c.min, max: c.max, cell: ck, scale: c.scale };
         c.mats.forEach((mm, i) => {
           data.set(mm, (off + i) * 16);
           const t = c.refs[i]; if (!slots.has(t)) slots.set(t, []); slots.get(t).push({ slot: off + i, entry });
@@ -71,6 +71,7 @@ export const batching = {
       this.staticData.set(m, slot * 16);
       if (!t.removed) {
         const b = entry.mesh.bounds, p = m4.point(m, b.center), r = b.radius * sc;
+        entry.scale = Math.max(entry.scale, sc);
         for (let k = 0; k < 3; k++) { entry.min[k] = Math.min(entry.min[k], p[k] - r); entry.max[k] = Math.max(entry.max[k], p[k] + r); }
         entry.center = entry.min.map((v, k) => (v + entry.max[k]) / 2); entry.radius = v3.dist(entry.min, entry.max) / 2;
         // a copy moved far from its cell: regroup on the next frame so culling stays tight
@@ -132,7 +133,7 @@ export const batching = {
         const sb = sk && sk.base >= 0 ? { center: m4.point(mm, sk.bounds.center), radius: sk.bounds.radius * sc } : null;
         for (const part of m.asset.parts) {
           const skin = !!(sb && part.skinned);
-          items.push({ t, mm, part, skin, base: skin ? sk.base : 0, center: skin ? sb.center : m4.point(mm, part.mesh.bounds.center), radius: skin ? sb.radius : part.mesh.bounds.radius * sc });
+          items.push({ t, mm, part, skin, scale: sc, base: skin ? sk.base : 0, center: skin ? sb.center : m4.point(mm, part.mesh.bounds.center), radius: skin ? sb.radius : part.mesh.bounds.radius * sc });
         }
       }
       items.sort((a, b) => a.part.mesh.id - b.part.mesh.id || a.part.material.id - b.part.material.id);
@@ -142,7 +143,7 @@ export const batching = {
         data.set(it.mm, i * 16);
         if (it.skin) data[i * 16 + 3] = it.base;
         if (vel) { const pm = this.prevMats?.get(it.t) || it.mm; prev.set(pm, i * 16); if (it.skin) prev[i * 16 + 3] = it.base; seen.set(it.t, it.mm); }
-        this.dynamicGroups.push({ mesh: it.part.mesh, material: it.part.material, first: this.staticCount + i, count: 1, center: it.center, radius: it.radius, skin: it.skin });
+        this.dynamicGroups.push({ mesh: it.part.mesh, material: it.part.material, first: this.staticCount + i, count: 1, center: it.center, radius: it.radius, skin: it.skin, scale: it.scale });
       });
       this.gpu.write(this.instanceBuffer, data, this.staticCount * 64);
       if (vel) {

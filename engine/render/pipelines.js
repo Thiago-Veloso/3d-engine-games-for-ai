@@ -20,16 +20,16 @@ export const pipelines = {
   // `layout` (the mesh's optional vertex attributes, 'tangent,uv2') changes the vertex input; shadows ignore it except
   // '+skin' (drawn with the joint palette: positions, normals and tangents skinned in the vertex shader).
   // `debug` compiles a debug view variant (renderer.debug; shaders/mesh.js).
-  // `pre` builds the prepass variant (gbuffer, and motion vectors with `vel`).
-  shaderModule(kind, mat, { clip = false, alpha = false, layout = '', debug = '', pre = false, vel = false } = {}) {
+  // `pre` builds the prepass variant (gbuffer, and motion vectors with `vel`). `meshlet` pulls vertices from storage (meshlets.js).
+  shaderModule(kind, mat, { clip = false, alpha = false, layout = '', debug = '', pre = false, vel = false, meshlet = false } = {}) {
     const L = splitLayout(layout);
     if (kind === 'shadow' && !mat?.shaderKey && !L.skin) return this.modules.shadow;
     if (kind === 'shadow') layout = L.skin ? 'joints,weights+skin' : '';
-    const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (pre ? (vel ? 'preV' : 'pre') : '') + '|' + (mat?.shaderKey || '');
+    const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (pre ? (vel ? 'preV' : 'pre') : '') + (meshlet ? '|ml' : '') + '|' + (mat?.shaderKey || '');
     if (!this.pipelines.has(key)) {
-      const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel };
+      const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel, meshlet };
       const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h, { skin }) : meshWGSL(h, opts);
-      const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (pre ? (vel ? ' prepass+motion' : ' prepass') : '') + (clip ? ' clip' : '') + (alpha ? ' alpha ' + alpha : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '');
+      const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (pre ? (vel ? ' prepass+motion' : ' prepass') : '') + (clip ? ' clip' : '') + (alpha ? ' alpha ' + alpha : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '') + (meshlet ? ' meshlets' : '');
       this.pipelines.set(key, this.compile(code, label));
     }
     return this.pipelines.get(key);
@@ -162,6 +162,10 @@ export const pipelines = {
         else if (m.alpha && this.alphaPrepass) { this.meshPipeline(m.kind, m.doubleSided, 'depth', S, false, m, layout); this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, layout); }
         else this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, layout);
         if (Q.reflection > 0) this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, layout);
+      }
+      if (m.spec.meshlets && !m.transparent && !m.alpha && m.kind === 'std' && !layout.includes('+skin')) {
+        if (prepass) this.meshletPipeline(m, 'pre', 1, layout, vel);
+        this.meshletPipeline(m, shared ? 'equal' : 'main', S, layout, vel);
       }
       if (castsShadow(m)) this.shadowPipeline(m.alpha, m, layout);
     }

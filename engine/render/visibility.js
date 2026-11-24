@@ -32,9 +32,11 @@ export const visibility = {
     const lodBias = pass === 'main' ? 1 : 2, q = this.q, skip = this.skip;
     const pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);
     const occlusion = pass === 'main' && this.occluder && !skip.has('occlusion') ? new Map() : null;
+    const gpuCulled = pass === 'main' && this.mlBatches?.length && this.meshletsActive(); // meshlet batches: culled and drawn on the GPU
     for (const groups of lists) for (const g of groups) {
       const m = g.material;
       if (filter && !filter(m)) continue;
+      if (gpuCulled && g.meshlet) continue;
       // renderer.skip names material classes by their fields: 'alphaTest' (cutouts: leaves, cards), 'maxDistance' (faded
       // detail: grass, small props), 'terrain', 'opaque' (everything else); 'foliage' and 'grass' are older aliases
       if (skip.size && (((skip.has('alphaTest') || skip.has('foliage')) && m.alpha) || ((skip.has('maxDistance') || skip.has('grass')) && m.maxDistance) || (skip.has('terrain') && m.kind === 'terrain') || (skip.has('opaque') && !m.alpha && m.kind !== 'terrain'))) continue;
@@ -50,7 +52,12 @@ export const visibility = {
         if (hidden) continue;
       }
       let mesh = g.mesh;
-      if (mesh.lods && !skip.has('lod')) for (const l of mesh.lods) if (near * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
+      if (mesh.lods && !skip.has('lod') && near > 0) {
+        // levels with a measured error (QEM): the coarsest whose error projects under 1 / lodScale pixels at the cell's
+        // nearest point (1 px at medium; twice that for shadows and reflections); others switch at multiples of the radius
+        const pxPerUnit = pxPerRad * (g.scale || 1) / near, limit = lodBias / q.lodScale;
+        for (const l of mesh.lods) if (l.error !== undefined ? l.error * pxPerUnit <= limit : near * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
+      }
       out.push({ group: g, material: m, mesh, first: g.first, count: g.count, skin: g.skin });
     }
     return out;

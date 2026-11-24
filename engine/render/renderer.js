@@ -1,6 +1,7 @@
 // Renderer: owns the GPU state and runs one frame. Scene data comes from the World: `model` (+ `transform`) and
 // `instances` components, plus one optional `water`, `light`s, `ambientVolume`s and `particles`.
-// Frame: batching (batching.js) -> frame setup (passes.js) -> one visible list per view (visibility.js) -> shadow,
+// Frame: batching (batching.js) -> frame setup (passes.js) -> meshlet culling on the GPU (meshlets.js) -> one visible list
+// per view (visibility.js) -> shadow,
 // reflection and main passes (passes.js) -> bloom, tone map, game effects (post.js). Resources and pipelines live in
 // resources.js and pipelines.js. Each module adds its methods to Renderer.prototype, so `renderer.x` works for all.
 import { FRAME_FLOATS, MAX_VOLUMES } from './shaders/common.js';
@@ -15,6 +16,7 @@ import { skinning } from './skinning.js';
 import { lighting } from './lighting.js';
 import { screen } from './screen.js';
 import { probes } from './probes.js';
+import { meshlets } from './meshlets.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor'];
@@ -111,11 +113,13 @@ export class Renderer {
     this.uploadPalette();
     const enc = this.device.createCommandEncoder();
     const f = this.setupFrame(enc, world, camera, env);
+    if (this.meshletMeshes) this.meshletBatches(); // meshlet batches (meshlets.js): the CPU lists leave them out
     this.collectVisible(f);
     const stats = { draws: 0, triangles: 0, instances: 0 };
     this.tsActive = !!this.tsQuery && !this.tsBusy && (this.timing || this.profiling || env.dynamicResolution === true); this.tsNames = [];
     if (this.profiling) stats.byMaterial = {};
     this.clusterPass(enc, f);
+    if (this.meshletMeshes) this.meshletPass(enc, f); // their clusters culled on the GPU
     if (this.screen.ssr || (this.q.refractionCopies > 0 && this.visible.main.some((it) => it.material.transparent))) this.ensureSceneColor();
     if (!this.frameBindGroups) this.makeFrameBindGroups(); // after anything this frame may have recreated (lights, atlas, clusters)
     this.shadowPasses(enc, f, stats);
@@ -179,4 +183,4 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets);

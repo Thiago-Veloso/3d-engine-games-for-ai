@@ -2,6 +2,7 @@
 // optional attributes (layouts.js): with tangents, normal maps use them; uv2 reaches the surface and color hooks.
 import { FRAME } from './common.js';
 import { materialWGSL, vertexInputs } from '../layouts.js';
+import { meshletPullWGSL } from './meshlets.js';
 
 export const MATERIAL = materialWGSL();
 
@@ -62,9 +63,9 @@ fn prevClip(v: VIn) -> vec4f {
 `;
 export const VERTEX = (o = {}) => /* wgsl */ `${o.skin ? SKIN_WGSL : ''}
 struct VIn {
-  ${vertexInputs(o.attrs)},
-  @builtin(instance_index) ii: u32,
-};
+  ${o.meshlet ? vertexInputs(o.attrs).replace(/@location\(\d+\) /g, '') : vertexInputs(o.attrs)},
+  ${o.meshlet ? 'ii: u32' : '@builtin(instance_index) ii: u32'},
+};${o.meshlet ? meshletPullWGSL(o.attrs) : ''}
 struct VOut {
   @builtin(position) ${o.alpha === 'prepass' || o.pre ? '@invariant ' : ''}clip: vec4f,
   @location(0) wpos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
@@ -310,12 +311,13 @@ const uv2 = (o) => has(o, 'uv2') ? 'in.uv2' : 'vec2f(0.0)';
 // wire: the line overlay's color; overdraw: a constant added per rasterized fragment (additive pipeline).
 const debugFirst = (o) => o.debug === 'wire' ? 'return vec4f(0.1, 1.4, 2.0, 1.0);' : o.debug === 'overdraw' ? 'return vec4f(0.05, 0.03, 0.012, 1.0);' : '';
 // normals: world normal after normal mapping; uv: texture coordinates (fraction in red/green, 4x4 checker in blue);
-// lod<n>: level of detail n (green 0, yellow 1, orange 2, red 3) with simple sun shading for form.
-const LOD_COLORS = ['vec3f(0.3, 0.85, 0.35)', 'vec3f(0.95, 0.85, 0.2)', 'vec3f(0.95, 0.5, 0.15)', 'vec3f(0.9, 0.2, 0.2)'];
+// lod<n>: level of detail n (green 0, yellow 1, orange 2, red 3, magenta 4, purple 5, blue 6, cyan 7, white 8+) with simple sun shading for form.
+const LOD_COLORS = ['vec3f(0.3, 0.85, 0.35)', 'vec3f(0.95, 0.85, 0.2)', 'vec3f(0.95, 0.5, 0.15)', 'vec3f(0.9, 0.2, 0.2)',
+  'vec3f(0.85, 0.25, 0.75)', 'vec3f(0.5, 0.3, 0.9)', 'vec3f(0.2, 0.45, 0.95)', 'vec3f(0.2, 0.8, 0.9)', 'vec3f(0.95, 0.95, 0.95)'];
 const debugSurface = (o, N, uv) => {
   if (o.debug === 'normals') return `return vec4f(${N} * 0.5 + 0.5, 1.0);`;
   if (o.debug === 'uv') return `{ let q = ${uv}; let k = select(0.15, 0.85, (i32(floor(q.x * 4.0)) + i32(floor(q.y * 4.0))) % 2 == 0); return vec4f(fract(q), k, 1.0); }`;
-  if (o.debug?.startsWith('lod')) return `return vec4f(${LOD_COLORS[Math.min(3, +o.debug.slice(3) || 0)]} * (0.3 + 0.7 * max(dot(${N}, frame.sunDir.xyz), 0.0)), 1.0);`;
+  if (o.debug?.startsWith('lod')) return `return vec4f(${LOD_COLORS[Math.min(8, +o.debug.slice(3) || 0)]} * (0.3 + 0.7 * max(dot(${N}, frame.sunDir.xyz), 0.0)), 1.0);`;
   return '';
 };
 // lights: lit color tinted by how many local lights the pixel's cluster holds (green few, yellow, red many; blue none)
@@ -448,8 +450,12 @@ fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32, uv2: vec2f
 // opts: { clip } compiles the reflection clip plane in, { alpha } the alpha test (both off: no `discard` at all; 'prepass':
 // `fs` without the test plus the `fsDepth` coverage entry point),
 // { attrs } the mesh's optional vertex attributes (layouts.js VERTEX_EXTRA names).
-// { debug } a debug view variant ('normals', 'uv', 'lod0'..'lod3', 'overdraw', 'wire', 'cascades').
-export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '') + meshBody(o);
+// { debug } a debug view variant ('normals', 'uv', 'lod0'..'lod8', 'overdraw', 'wire', 'cascades').
+// { meshlet } the vertex comes from the meshlet buffers (render/meshlets.js) by the index value instead of vertex buffers.
+export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => {
+  const code = FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '') + meshBody(o);
+  return o.meshlet ? code.replace(/@vertex fn vs\(v: VIn\) -> VOut \{/, '@vertex fn vs(@builtin(vertex_index) vid: u32) -> VOut { let v = pullVertex(vid);') : code;
+};
 export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '') + terrainBody(o);
 export const shadowWGSL = (h = DEFAULT_HOOKS, o = {}) => MATERIAL + vertexHook(h) + shadowBody(o);
 export const SHADOW_WGSL = shadowWGSL();

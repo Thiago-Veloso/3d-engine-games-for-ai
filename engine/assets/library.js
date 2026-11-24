@@ -9,7 +9,7 @@ import { loadGltf, sampleChannel, withJoint } from './gltf.js';
 import { Skeleton, Clip } from '../animation/skeleton.js';
 import { checkKeys } from '../core/validate.js';
 
-const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, collider: true, skeleton: true };
+const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, meshlets: true, collider: true, skeleton: true };
 
 /** Everything an asset author gets as `kit`. */
 export const kit = {
@@ -53,6 +53,7 @@ export class AssetLibrary {
     this.materials = new Map();
     this.models = new Map();
     this.info = [];
+    this.lodJobs = new Set(); // levels of detail being built in the worker pool
     if (renderer.images) renderer.images.resolve = (u) => this.resolve(u);
     /** Parsed glTF/GLB for asset builders: await kit.gltf('media/x.glb') -> model (parts(), nodes, skins, animations...). */
     kit.gltf = (path) => this.gltf(path);
@@ -71,7 +72,8 @@ export class AssetLibrary {
   /**
    * Asset from a glTF/GLB file. params: scene (index), node (index or name: only that subtree), merge (default true: one
    * part per material), scale (number or [x, y, z]), position, rotation ([x, y, z] degrees) applied to the whole model,
-   * lod (false: no automatic levels of detail), collider (true: a box around the model; or a collider spec).
+   * lod (false: no automatic levels of detail; { ... }: their options, docs/assets.md), meshlets (true: GPU cluster
+   * culling, docs/assets.md), collider (true: a box around the model; or a collider spec).
    */
   async loadModel(name, params) {
     checkKeys(params, MODEL_PARAMS, `model ${name} params`);
@@ -82,7 +84,8 @@ export class AssetLibrary {
     // skinned or animated files become skeletal assets (skeleton: false bakes the rest pose as a static model)
     const rig = params.skeleton !== false ? model.rig({ scene: params.scene, node: params.node, merge: params.merge !== false, transform }) : null;
     let parts = rig ? rig.parts : model.parts({ scene: params.scene, node: params.node, merge: params.merge !== false, transform });
-    if (params.lod === false) parts = parts.map((p) => ({ ...p, material: { ...p.material, lod: false } }));
+    if (params.lod !== undefined && params.lod !== true) parts = parts.map((p) => ({ ...p, material: { ...p.material, lod: params.lod } }));
+    if (params.meshlets) parts = parts.map((p) => ({ ...p, material: { ...p.material, meshlets: true } }));
     const res = { parts, ...(rig ? { skeleton: rig.skeleton, clips: rig.clips } : {}) };
     if (params.collider) {
       const b = boundsOfParts(parts);
@@ -129,19 +132,16 @@ export class AssetLibrary {
       const list = Array.isArray(res.clips) ? res.clips : Object.values(res.clips || {});
       asset.clips = new Map(list.map((c) => (c instanceof Clip ? c : Clip.from(c))).map((c) => [c.name, c]));
     }
+    const levelInfo = []; // per part: triangles, then lods (triangles per level), meshlets (clusters per level), lodMs
     for (const p of parts) {
       let data = p.data || p.mesh.toData(), spec = p.material || {};
       if (skel && p.joint !== undefined) data = withJoint(data, skel.joint(p.joint));
       const skinned = !!skel && p.skinned !== false && data.attributes.includes('joints');
       if (skinned) skel.pad = Math.max(skel.pad, skinReach(data, skel));
       const mesh = this.renderer.createMesh(data, name);
-      // automatic levels of detail (spec.lod === false or a terrain turns them off)
-      if (spec.lod !== false && !spec.layers && !res.noLod) {
-        mesh.lods = buildLods(data, { cards: (spec.alphaTest || 0) > 0 }).map((l, i) => {
-          const lod = this.renderer.createMesh(l.data, name + ' lod'); lod.lodLevel = i + 1;
-          return { mesh: lod, distance: l.distance };
-        });
-      }
+      // automatic levels of detail (spec.lod === false or a terrain turns them off; spec.lod: { ... } passes options)
+      const levels = { triangles: data.triangles }; levelInfo.push(levels);
+      if (!res.noLod) this.buildLods(mesh, data, name, spec, levels, skinned);
       const material = this.material(spec);
       material.layouts.add(mesh.layout + (skinned ? '+skin' : '')); // prewarm compiles this material for every vertex layout it is drawn with
       asset.parts.push({ mesh, material, skinned });
@@ -149,8 +149,43 @@ export class AssetLibrary {
     }
     const b = parts.map((p) => (p.data ? p.data.bounds : p.mesh.bounds()));
     asset.bounds = b.length ? { min: [0, 1, 2].map((k) => Math.min(...b.map((x) => x.min[k]))), max: [0, 1, 2].map((k) => Math.max(...b.map((x) => x.max[k]))) } : { min: [0, 0, 0], max: [0, 0, 0] };
-    this.info.push({ name, params, triangles: asset.triangles, parts: asset.parts.length, buildMs: Math.round(ms) });
+    this.info.push({ name, params, triangles: asset.triangles, parts: asset.parts.length, buildMs: Math.round(ms), levels: levelInfo });
     return asset;
+  }
+  /**
+   * Levels of detail for a mesh: card thinning and clustering here (fast), QEM simplification in the worker pool (cached
+   * across visits), with the meshlets of every level when the material asks for them (`meshlets: true`, GPU culling:
+   * render/meshlets.js). The mesh draws at full detail until its levels arrive; ready() waits for them.
+   */
+  buildLods(mesh, data, name, spec, info, skinned) {
+    const lodOn = spec.lod !== false && !spec.layers;
+    const wantMeshlets = !!spec.meshlets && !skinned && !spec.layers && !(spec.alphaTest > 0) && (spec.opacity ?? 1) >= 1 && !(spec.transmission > 0);
+    const opts = { ...(typeof spec.lod === 'object' ? spec.lod : {}), cards: (spec.alphaTest || 0) > 0 };
+    const attach = (levels) => {
+      mesh.lods = levels.map((l, i) => {
+        const lod = this.renderer.createMesh(l.data, name + ' lod'); lod.lodLevel = i + 1;
+        return { mesh: lod, distance: l.distance, error: l.error, triangles: l.data.triangles };
+      });
+      if (info) info.lods = mesh.lods.map((l) => l.triangles);
+    };
+    if (!wantMeshlets && (!lodOn || data.triangles < 300)) return;
+    const pool = this.renderer.textures;
+    if (!wantMeshlets && (opts.cards || opts.method === 'cluster' || !pool?.run)) return attach(buildLods(data, opts));
+    if (wantMeshlets) { opts.meshlets = true; if (!lodOn || opts.method === 'cluster') opts.lodOff = true; }
+    const copy = { vertices: data.vertices.slice(), indices: data.indices.slice(), triangles: data.triangles, stride: data.stride, attributes: data.attributes, bounds: data.bounds };
+    const job = pool.run({ type: 'lods', mesh: copy, opts }, [copy.vertices.buffer, copy.indices.buffer], true).then((r) => {
+      attach(r.levels);
+      if (r.meshlets) {
+        mesh.meshletGPU = this.renderer.createMeshlets([{ data, meshlets: r.meshlets, error: 0 }, ...r.levels], name);
+        this.renderer.meshletMeshes = (this.renderer.meshletMeshes || 0) + 1;
+        this.renderer.staticVersion = -1; // regroup the batches with the meshlet path
+        if (info) info.meshlets = mesh.meshletGPU.clusterCounts;
+      }
+      if (info) info.lodMs = Math.round(r.ms);
+    }, (err) => {
+      console.warn(`[motor] levels of detail for ${name} failed: ${err.message.split('\n')[0]}`);
+    });
+    this.lodJobs.add(job); job.finally(() => this.lodJobs.delete(job));
   }
   /** Shares GPU materials between assets that use the same spec. */
   material(spec) {
@@ -158,7 +193,7 @@ export class AssetLibrary {
     if (!this.materials.has(key)) this.materials.set(key, this.renderer.createMaterial(spec));
     return this.materials.get(key);
   }
-  ready() { return Promise.all([...this.materials.values()].map((m) => m.ready)); }
+  ready() { return Promise.all([...[...this.materials.values()].map((m) => m.ready), ...this.lodJobs]); }
 }
 
 /** Largest distance of a skinned vertex from the bind position of its main joint (bounds of posed characters). */

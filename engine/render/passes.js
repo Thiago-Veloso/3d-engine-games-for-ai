@@ -142,15 +142,17 @@ export const passes = {
     if (sc.sharedDepth) {
       // the prepass wrote the depth of everything opaque and cut out: shade each visible pixel once
       this.drawList(main, opaque.concat(cut), (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, mesh.layout), stats, 'main');
+      this.drawMeshlets(main, 'equal', S, stats);
     } else if (this.alphaPrepass && !dbg) {
       // opaque first; then alpha-tested surfaces twice: their coverage into depth (cheap, the only shader with a cutout),
       // then shaded with depth-equal, once per visible pixel and with no discard (keeps Apple GPUs' hidden-surface removal)
       this.drawList(main, opaque, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, false, S, false, m, mesh.layout), stats, 'main');
+      this.drawMeshlets(main, 'main', S, stats);
       if (cut.length) {
         this.drawList(main, cut, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'depth', S, false, m, mesh.layout), stats, 'main', true);
         this.drawList(main, cut, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, mesh.layout), stats, 'main');
       }
-    } else this.drawList(main, raw || dbg ? this.visible.main : opaque.concat(cut), (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main');
+    } else { this.drawList(main, raw || dbg ? this.visible.main : opaque.concat(cut), (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main'); this.drawMeshlets(main, 'main', S, stats); }
     if (dbg === 'wire') this.drawWire(main, this.visible.main, S);
     if (!raw) {
       if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);

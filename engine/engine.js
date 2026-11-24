@@ -98,6 +98,7 @@ export class Engine {
     if (p.get('time')) this.env.time = Number(p.get('time'));
     if (p.get('timing') === '1') this.renderer.timing = true; // GPU timestamps every frame (off by default: costly in Safari)
     if (p.get('alphaPrepass') === '0') this.renderer.alphaPrepass = false; // alpha-tested in one pass (A/B comparisons)
+    if (p.get('meshlets') === '0') this.renderer.meshletsEnabled = false; // meshlet meshes drawn the usual way (A/B comparisons)
     // rendering features for A/B comparisons: aa=msaa|taa|none, ao=0|1, ssr=0|1 (override the game's scene.rendering)
     const fx = {};
     if (p.get('aa')) fx.antialias = p.get('aa');
