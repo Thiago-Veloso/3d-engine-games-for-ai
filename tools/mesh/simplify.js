@@ -105,8 +105,9 @@ class Relaxed {
 const levelError = (l, geo) => { l.geometricError = geo; return Math.max(geo, l.attributeError); };
 
 class Simplifier {
-  constructor(data, { lockBorder = false, weights = {}, geometryOnly = false } = {}) {
+  constructor(data, { lockBorder = false, weights = {}, geometryOnly = false, attributeError = Infinity } = {}) {
     this.geometryOnly = geometryOnly;
+    this.attrLimit = attributeError === Infinity ? Infinity : attributeError * attributeError;
     const S = data.stride || 12, src = data.vertices, n = src.length / S;
     this.data = data; this.S = S;
     const b = boundsOf(src, S, n);
@@ -235,14 +236,15 @@ class Simplifier {
     const { P, QP, pos } = this, x = P[t * 3], y = P[t * 3 + 1], z = P[t * 3 + 2];
     const qo = pos[v] * Q, w = QP[qo + 10];
     const geo = w > 0 ? Math.abs(evalQ(QP, qo, x, y, z)) / w : 0;
-    let attr = this.attrCost(v, t, x, y, z);
-    if (this.kind[v] === SEAM) { const s0 = this.wedge[v], s1 = this.loop[v] === t ? this.loopback[s0] : this.loop[s0]; attr += this.attrCost(s0, s1, x, y, z); }
-    return [geo, geo + attr];
+    const a = this.attrCost(v, t, x, y, z);
+    let attr = a[0], drift = a[1];
+    if (this.kind[v] === SEAM) { const s0 = this.wedge[v], s1 = this.loop[v] === t ? this.loopback[s0] : this.loop[s0], b = this.attrCost(s0, s1, x, y, z); attr += b[0]; drift = Math.max(drift, b[1]); }
+    return [geo, geo + attr, drift];
   }
   attrCost(v, t, x, y, z) {
-    const { A } = this; if (!A) return 0;
+    const { A } = this; if (!A) return [0, 0];
     const { QA, G, attrs, S, P } = this, src = this.data.vertices, qo = v * Q, w = QA[qo + 10];
-    if (!(w > 0)) return 0;
+    if (!(w > 0)) return [0, 0];
     let r = evalQ(QA, qo, x, y, z), direct = 0;
     for (let k = 0; k < A; k++) {
       const a = src[t * S + attrs[k][0]] * attrs[k][1], go = (v * A + k) * 4, dv = a - src[v * S + attrs[k][0]] * attrs[k][1];
@@ -250,7 +252,7 @@ class Simplifier {
       direct += dv * dv;
     }
     const L2 = (x - P[v * 3]) ** 2 + (y - P[v * 3 + 1]) ** 2 + (z - P[v * 3 + 2]) ** 2;
-    return Math.min(Math.abs(r) / w, direct * L2);
+    return [Math.min(Math.abs(r) / w, direct * L2), Math.abs(r) / w];
   }
 
   allowed(v, t) {
@@ -279,7 +281,7 @@ class Simplifier {
 
   candidates(adj) {
     const { I, kind, pos } = this, m = I.length;
-    const from = new Int32Array(m), to = new Int32Array(m), geo = new Float64Array(m), cost = new Float32Array(m);
+    const from = new Int32Array(m), to = new Int32Array(m), geo = new Float64Array(m), cost = new Float32Array(m), drift = new Float64Array(m);
     let count = 0;
     for (let t = 0; t < m; t += 3) for (let e = 0; e < 3; e++) {
       const a = I[t + e], b = I[t + (e + 1) % 3], ka = kind[a], kb = kind[b];
@@ -288,9 +290,9 @@ class Simplifier {
       if (!okA && !okB) continue;
       const ca = okA ? this.cost(a, b) : null, cb = okB ? this.cost(b, a) : null;
       const useA = ca && (!cb || ca[1] <= cb[1]), c = useA ? ca : cb;
-      from[count] = useA ? a : b; to[count] = useA ? b : a; geo[count] = c[0]; cost[count] = c[1]; count++;
+      from[count] = useA ? a : b; to[count] = useA ? b : a; geo[count] = c[0]; cost[count] = c[1]; drift[count] = c[2]; count++;
     }
-    return { from, to, geo, cost, count };
+    return { from, to, geo, cost, drift, count };
   }
 
   collapse(adj, cand, goal, limit) {
@@ -302,7 +304,7 @@ class Simplifier {
     let removed = 0;
     for (let oi = 0; oi < cand.count && removed < goal; oi++) {
       const c = order[oi], v = cand.from[c], t = cand.to[c];
-      if ((this.totalLimit ? cand.cost[c] : cand.geo[c]) > limit) continue;
+      if ((this.totalLimit ? cand.cost[c] : cand.geo[c]) > limit || cand.drift[c] > this.attrLimit) continue;
       if (cand.cost[c] > passLimit && removed > goal / 10) break;
       if (touched[pos[v]] || touched[pos[t]]) continue;
       if (this.flips(adj, v, t)) continue;
