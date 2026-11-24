@@ -87,12 +87,13 @@ const CODE = /* wgsl */ `
   o *= mix(0.7, 1.0, vg);
   return vec4f(mix(color.rgb, o, amt), 1.0);`;
 
-export function addUnderwater(scene, { level = 0 } = {}) {
+export function addUnderwater(scene, { level = 0, light = null } = {}) {
   const [fx] = scene.engine.renderer.setEffects([{ name: 'underwater', code: CODE, params: new Array(16).fill(0) }]);
   const saved = {};
   let on = false;
   const swapEnv = (under) => {
     const env = scene.engine.env;
+    if (light) { if (under) light.hold({ fog: UW.fog, ...UW.env }); else light.release(); return; }   // the day cycle owns these fields
     if (under) {
       saved.fog = { ...env.fog }; for (const k in UW.env) saved[k] = env[k];
       scene.environment({ fog: UW.fog, ...UW.env });
@@ -123,6 +124,7 @@ export function addUnderwater(scene, { level = 0 } = {}) {
 
 /** Toward the sun, from the environment's time, north and maxElevation (scene.md, Environment). */
 function sunDirOf(env) {
-  const D = Math.PI / 180, h = env.time ?? 15, el = Math.max(-4, (env.maxElevation ?? 62) * Math.sin((Math.PI * (h - 6)) / 12)), az = 90 + ((h - 6) / 12) * 180 + (env.north ?? 0);
+  const D = Math.PI / 180, h = env.time ?? 15, fixed = env.sun && env.sun.elevation !== undefined;   // the day cycle sets the sun (or the moon) directly
+  const el = Math.max(-4, fixed ? env.sun.elevation : (env.maxElevation ?? 62) * Math.sin((Math.PI * (h - 6)) / 12)), az = fixed ? env.sun.azimuth ?? 180 : 90 + ((h - 6) / 12) * 180 + (env.north ?? 0);
   return [Math.cos(el * D) * Math.sin(az * D), Math.sin(el * D), -Math.cos(el * D) * Math.cos(az * D)];
 }

@@ -116,7 +116,7 @@ export async function addWorld(scene, kit) {
   scene.light({ position: toWorld([0, DIM.EY - 0.3, -0.2]), color: '#ffc890', intensity: 0.55, range: 4.6, name: 'cabin fill' });
   // porch and yard
   await place('furniture', { kind: 'bench', seed: 8 }, [1.35, FY, D2 + 0.3]);
-  await place('lantern', { seed: 2, intensity: 1.2, range: 5, shadow: false, hanging: true }, [0.6, 1.93, D2 + DIM.PD - 0.08], 0, { name: 'porch lantern' });
+  await place('lantern', { seed: 2, intensity: 2.2, range: 6, shadow: false, hanging: true }, [0.6, 1.93, D2 + DIM.PD - 0.08], 0, { name: 'porch lantern' });
   await place('barrel', { seed: 1, height: 0.9 }, [W2 + 0.45, 0, D2 - 0.45]);
   await place('woodpile', { seed: 1, logs: 18 }, [-W2 - 0.4, 0, -0.6], 90);
   await place('stump', { seed: 2, radius: 0.3, height: 0.5, moss: 0.3 }, [-W2 - 1.6, 0, 1.4]);

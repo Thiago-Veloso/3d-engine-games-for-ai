@@ -26,7 +26,7 @@ export function build({ seed = 1, kind = 'grass', blades = 22, height = 0.45, wi
   }
   for (let i = 0; i < m.n.length; i += 3) { const l = Math.hypot(m.n[i], m.n[i + 1], m.n[i + 2]); m.n[i] /= l; m.n[i + 1] /= l; m.n[i + 2] /= l; }
   const parts = [{ mesh: m, material: { name: reeds ? 'reed blades' : 'grass blades ' + (seed % 2), texture: tex(kit, 'blade', { color, tip }, seed % 2 + 1), scale: 1,
-    doubleSided: true, wind: reeds ? 0.8 : 1.2, translucency: 0.35, maxDistance: reeds ? 70 : 45, castShadow: false, lod: false } }];
+    doubleSided: true, wind: reeds ? 0.8 : 1.2, translucency: reeds ? 0.55 : 0.7, translucencyColor: reeds ? '#e2da92' : '#eef08c', specular: 0.4, maxDistance: reeds ? 70 : 45, castShadow: false, lod: false } }];
   if (reeds && heads.vertexCount) parts.push({ mesh: heads.wind({ from: 0, to: height * 1.2, strength: 0.8 }), material: { name: 'cattails', color: '#4a3424', roughness: 0.9, wind: 0.8, maxDistance: 70, castShadow: false } });
   return { parts };
 }

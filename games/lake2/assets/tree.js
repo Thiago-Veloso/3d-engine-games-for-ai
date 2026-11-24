@@ -96,8 +96,8 @@ export function build({ seed = 1, type = 'broadleaf', height = 9, autumn = 0, ti
     parts: [
       { mesh: bark, material: { name: conifer ? 'pine bark' : 'oak bark', texture: barkTex, scale: 1, wind: 1, reflect: !conifer } },
       { mesh: leaves, material: conifer
-        ? { name: 'needles ' + (seed % 2), texture: leafTex, alphaTest: 0.45, doubleSided: true, wind: 0.7, translucency: 0.35 }
-        : { name: 'leaves ' + (seed % 3) + (autumn ? ' autumn' : ''), texture: leafTex, alphaTest: 0.5, doubleSided: true, wind: 1, translucency: 0.55 } },
+        ? { name: 'needles ' + (seed % 2), texture: leafTex, alphaTest: 0.45, doubleSided: true, wind: 0.7, translucency: 0.45, translucencyColor: '#c8d27a', specular: 0.35 }
+        : { name: 'leaves ' + (seed % 3) + (autumn ? ' autumn' : ''), texture: leafTex, alphaTest: 0.5, doubleSided: true, wind: 1, translucency: 0.7, translucencyColor: '#ecee8c', specular: 0.42, sheen: 0.12, sheenColor: '#dfe6c0', sheenRoughness: 0.6 } },
     ],
     collider: { type: 'cylinder', radius: trunkR * 1.1, height: H },
   };
