@@ -13,7 +13,7 @@
 <canvas id="view"></canvas>
 <script src="engine/debug/capture.js"></script>
 <script type="module">
-// Asset viewer: /view.html?game=<g>&asset=<name>&params={json}
+// Asset viewer: /view.html?game=<g>&asset=<name>&params={json}   (name may be an imported model: media/x.glb)
 // Shows one asset on a neutral ground under daylight. window.viewer.sheet() renders a 4-view contact sheet.
 import { Engine } from './engine/engine.js';
 const p = new URLSearchParams(location.search);
@@ -32,7 +32,7 @@ const studio = async (scene, kit) => {
   scene.add(ground, { position: [0, min[1] - 0.001, 0] });
   scene.add(asset);
   const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-  info = { asset: name, params, triangles: asset.triangles, parts: asset.parts.length, size: size.map((v) => +v.toFixed(2)), buildMs: Math.round(asset.buildMs), materials: asset.parts.map((pt) => pt.material.spec.name || 'unnamed') };
+  info = { asset: name, params, triangles: asset.triangles, parts: asset.parts.length, size: size.map((v) => +v.toFixed(2)), buildMs: Math.round(asset.buildMs), materials: asset.parts.map((pt) => pt.material.spec.name || 'unnamed'), ...(asset.model ? { model: asset.model.summary() } : {}) };
   const d = r * 2.6;
   window.viewer.views = [
     { label: 'front 3/4', position: [c[0] + d * 0.7, c[1] + d * 0.35, c[2] + d * 0.7], target: c },

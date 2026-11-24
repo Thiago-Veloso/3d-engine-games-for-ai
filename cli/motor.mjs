@@ -20,7 +20,8 @@ const HELP = `motor <command> [options]
 
   serve [--port 8080] [--public <game>]    Serve the engine at http://localhost:<port> (open /?game=<name>).
                                            --public: only the files needed to play that game (for sharing)
-  doctor                                   Check that headless Chrome can render with WebGPU
+  doctor                                   Check that headless Chrome can render with WebGPU (and which compressed
+                                           texture formats it has: bc, astc, etc2)
   shot --game <g> [--out f.png]            Render a screenshot of a game
        [--cam x,y,z] [--look x,y,z]        Camera position and target (or --cam x,y,z,yaw,pitch)
        [--time 17.5] [--q low|medium|high|ultra] [--size 1280x720] [--env '{json}']
@@ -30,7 +31,8 @@ const HELP = `motor <command> [options]
   diff <a.png> <b.png> [--out d.png]       Compare two images: score (mean difference, % of range), psnr, changed pixels,
        [--max 0.05] [--tolerance 4]        and a diff image (changes in red). Exit code 1 when score > --max.
   diff <golden.png> --game <g> [shot options]  Render a --paused shot of the game and compare it with the golden
-  view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count)
+  view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count); <name> may be an
+                                           imported model in the game folder: --asset media/hero.glb
        [--params '{json}'] [--out f.png]
   stats --game <g> [--cam ...] [--seconds 3] Performance numbers as JSON
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom), top materials, load time, budget check
@@ -59,7 +61,7 @@ const commands = {
   },
   doctor: async () => withPage('/cli/probe.html', {}, async (page) => {
     for (let i = 0; i < 100 && !(await page.evaluate('window.probe?.done')); i++) await sleep(100);
-    const r = await page.evaluate('({ ok: window.probe.ok, adapter: window.probe.adapter, timestampQuery: (window.probe.features || []).includes("timestamp-query"), error: window.probe.error })');
+    const r = await page.evaluate('({ ok: window.probe.ok, adapter: window.probe.adapter, timestampQuery: (window.probe.features || []).includes("timestamp-query"), compressedTextures: ["bc", "astc", "etc2"].filter((f) => (window.probe.features || []).includes("texture-compression-" + f)), error: window.probe.error })');
     r.browser = browser();
     console.log(JSON.stringify(r, null, 2));
     if (!r.ok) process.exitCode = 1;
@@ -79,7 +81,7 @@ const commands = {
   },
   view: async () => {
     const game = need('game'), asset = need('asset');
-    const out = outPath(args.out, `${game}-${asset}.png`);
+    const out = outPath(args.out, `${game}-${asset.replace(/[^\w.-]+/g, '-')}.png`);
     const q = new URLSearchParams({ game, asset, params: args.params || '{}', q: args.q || 'high' });
     if (browser() === 'safari') q.set('capture', '1');
     await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {

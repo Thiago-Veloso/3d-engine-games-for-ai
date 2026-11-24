@@ -1,9 +1,14 @@
 // Asset library: loads asset modules from games/<game>/assets/<name>.js, builds them with the kit and uploads to the GPU.
 // An asset module exports `build(params, kit)` returning { parts: [{ mesh, material }], collider? } (or a single { mesh, material }).
+// Names ending in .glb / .gltf load an imported model instead (engine/assets/gltf.js, docs/import.md).
 import * as meshKit from '../../tools/mesh/index.js';
 import * as noise from '../../tools/noise.js';
 import * as math from '../core/math.js';
 import { buildLods } from '../../tools/mesh/lod.js';
+import { loadGltf, sampleChannel } from './gltf.js';
+import { checkKeys } from '../core/validate.js';
+
+const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, collider: true };
 
 /** Everything an asset author gets as `kit`. */
 export const kit = {
@@ -14,6 +19,21 @@ export const kit = {
   material: (spec) => spec,
   /** Procedural texture reference: kit.tex('bark', { color: '#5a4636' }, { module: '/games/<g>/textures/x.js', seed: 2 }). Without module: the engine's recipes (solid, waterNormal). */
   tex: (recipe, params = {}, { seed = 1, module } = {}) => ({ recipe, params, seed, module }),
+  /**
+   * Image file for a material slot (albedoMap, normalMap, ormMap, emissiveMap, maps): PNG, JPEG, WebP or KTX2. Path relative
+   * to the game folder ('media/wood.jpg') or absolute. opts: fallback (an image used when a KTX2 cannot be read here),
+   * channel ('r'|'g'|'b'|'a', inside kit.orm), srgb (maps only), y ('up' default: normal maps with green toward the top of
+   * the image, OpenGL/glTF; 'down': DirectX-style and the engine's own recipes).
+   */
+  image: (path, opts = {}) => ({ image: path, ...opts }),
+  /**
+   * An ao/rough/metal texture (ormMap) composed from separate images: kit.orm({ ao, roughness, metallic, aoStrength,
+   * roughnessFactor, metallicFactor }); each source a path or kit.image (channel: r for ao, g for roughness, b for metallic
+   * by default; use channel 'r' for grayscale files). Factors are baked in: keep the material's roughness 1 and metallic 0.
+   */
+  orm: (o) => ({ orm: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? { image: v, channel: 'r' } : v])) }),
+  /** Samples an imported animation channel at time t (seconds): engine/assets/gltf.js sampleChannel. */
+  sampleChannel,
 };
 
 export class AssetLibrary {
@@ -22,7 +42,44 @@ export class AssetLibrary {
     this.game = game;
     this.cache = new Map();
     this.materials = new Map();
+    this.models = new Map();
     this.info = [];
+    if (renderer.images) renderer.images.resolve = (u) => this.resolve(u);
+    /** Parsed glTF/GLB for asset builders: await kit.gltf('media/x.glb') -> model (parts(), nodes, skins, animations...). */
+    kit.gltf = (path) => this.gltf(path);
+  }
+  /** Path relative to the game folder ('media/x.png') -> URL path; absolute paths and URLs stay as they are. */
+  resolve(path) {
+    if (/^([a-z][a-z0-9+.-]*:|\/)/i.test(path)) return path;
+    return `/games/${this.game}/${path}`;
+  }
+  /** Parsed glTF model, cached per file (shared by every asset made from it). */
+  gltf(path) {
+    const url = this.resolve(path);
+    if (!this.models.has(url)) this.models.set(url, loadGltf(url, this.renderer.images));
+    return this.models.get(url);
+  }
+  /**
+   * Asset from a glTF/GLB file. params: scene (index), node (index or name: only that subtree), merge (default true: one
+   * part per material), scale (number or [x, y, z]), position, rotation ([x, y, z] degrees) applied to the whole model,
+   * lod (false: no automatic levels of detail), collider (true: a box around the model; or a collider spec).
+   */
+  async loadModel(name, params) {
+    checkKeys(params, MODEL_PARAMS, `model ${name} params`);
+    const t0 = performance.now(), model = await this.gltf(name);
+    const { scale, position, rotation } = params;
+    const transform = scale !== undefined || position || rotation ? math.m4.trs(position || [0, 0, 0],
+      rotation ? math.quat.euler(rotation[0] * math.DEG, rotation[1] * math.DEG, rotation[2] * math.DEG) : undefined, scale ?? 1) : null;
+    let parts = model.parts({ scene: params.scene, node: params.node, merge: params.merge !== false, transform });
+    if (params.lod === false) parts = parts.map((p) => ({ ...p, material: { ...p.material, lod: false } }));
+    const res = { parts };
+    if (params.collider) {
+      const b = boundsOfParts(parts);
+      res.collider = params.collider === true ? { type: 'box', size: [0, 1, 2].map((k) => b.max[k] - b.min[k]), center: [(b.min[0] + b.max[0]) / 2, b.min[1], (b.min[2] + b.max[2]) / 2] } : params.collider;
+    }
+    const asset = this.fromParts(res, name, params, performance.now() - t0);
+    asset.model = model;
+    return asset;
   }
   /** Loads and builds an asset by name (or a build function), cached by name + params. */
   async load(nameOrFn, params = {}) {
@@ -36,6 +93,7 @@ export class AssetLibrary {
     if (cache.has(key)) return cache.get(key);
     const p = (async () => {
       let build = nameOrFn;
+      if (typeof nameOrFn === 'string' && /\.(glb|gltf)$/i.test(nameOrFn)) return this.loadModel(nameOrFn, params);
       if (typeof nameOrFn === 'string') {
         const mod = await import(`/games/${this.game}/assets/${nameOrFn}.js`);
         build = mod.build || mod.default;
@@ -50,10 +108,11 @@ export class AssetLibrary {
   }
   /** Turns built meshes + material specs into a GPU asset. */
   fromParts(res, name = 'inline', params = {}, ms = 0) {
-    const parts = (res.parts || [res]).filter((p) => p.mesh && p.mesh.vertexCount > 0);
+    // a part is { mesh: kit Mesh, material } or { data: mesh data (Mesh.toData() shape, e.g. from kit.gltf), material }
+    const parts = (res.parts || [res]).filter((p) => (p.mesh && p.mesh.vertexCount > 0) || (p.data && p.data.indices.length > 0));
     const asset = { name, params, parts: [], collider: res.collider, lights: res.lights, triangles: 0, buildMs: ms };
     for (const p of parts) {
-      const data = p.mesh.toData(), spec = p.material || {};
+      const data = p.data || p.mesh.toData(), spec = p.material || {};
       const mesh = this.renderer.createMesh(data, name);
       // automatic levels of detail (spec.lod === false or a terrain turns them off)
       if (spec.lod !== false && !spec.layers && !res.noLod) {
@@ -67,7 +126,7 @@ export class AssetLibrary {
       asset.parts.push({ mesh, material });
       asset.triangles += data.triangles;
     }
-    const b = parts.map((p) => p.mesh.bounds());
+    const b = parts.map((p) => (p.data ? p.data.bounds : p.mesh.bounds()));
     asset.bounds = b.length ? { min: [0, 1, 2].map((k) => Math.min(...b.map((x) => x.min[k]))), max: [0, 1, 2].map((k) => Math.max(...b.map((x) => x.max[k]))) } : { min: [0, 0, 0], max: [0, 0, 0] };
     this.info.push({ name, params, triangles: asset.triangles, parts: asset.parts.length, buildMs: Math.round(ms) });
     return asset;
@@ -79,4 +138,10 @@ export class AssetLibrary {
     return this.materials.get(key);
   }
   ready() { return Promise.all([...this.materials.values()].map((m) => m.ready)); }
+}
+
+function boundsOfParts(parts) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const p of parts) for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], p.data.bounds.min[k]); max[k] = Math.max(max[k], p.data.bounds.max[k]); }
+  return { min, max };
 }
