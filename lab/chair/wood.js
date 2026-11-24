@@ -27,7 +27,7 @@ export const SEAT = { meters: 0.7, top: 0.58, ends: [[0.585, 0.64], [0.645, 0.7]
 
 const species = {
   late: '#b89a74', early: '#9a7d5c', pore: '#5e4630', fleck: '#cbb291', rayLine: '#7e6248',
-  ringMm: 2.6, poreSpread: 0, endDark: 0.62, rough: 0.62, poreRough: 0.8, fleckRough: 0.42, endRough: 0.82, tone: 1,
+  ringMm: 2.6, poreSpread: 0, endDark: 0.62, rough: 0.62, poreRough: 0.8, fleckRough: 0.52, endRough: 0.82, tone: 1,
 };
 
 export const PATINA = '#c6b39c';

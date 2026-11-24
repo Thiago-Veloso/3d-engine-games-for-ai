@@ -132,9 +132,9 @@ function layers({ bevel, grimeMap, feet = true, seat = true, pegs = false }) {
   const bev = bevel ? `let bv = select(0.0, 1.0, in.uv.y > ${bevel[0]} && in.uv.y < ${bevel[1]} && in.uv.x < 7.5);` : 'let bv = 0.0;';
   const raw = `${zones} ${bev} let raw = clamp(max(feet * lstep(0.3, 0.55, brk + 0.12), bv * 0.5 * lstep(0.4, 0.62, brk)) + floorG * bv * 0.3, 0.0, 1.0);`;
   return [
-    { name: 'patina', color: PATINA, roughness: 0.74, mask: { wgsl: `${raw} m = 1.0 - max(raw, seatC * 0.45 * (0.6 + 0.4 * brk));` } },
+    { name: 'patina', color: PATINA, roughness: 0.9, mask: { wgsl: `${raw} m = 1.0 - max(raw, seatC * 0.45 * (0.6 + 0.4 * brk));` } },
     pegs && { name: 'walnut', color: WALNUT_TINT, roughness: 0.95, mask: { wgsl: 'm = select(0.0, 1.0, in.uv.x > 7.5);' } },
-    { name: 'polish', color: '#ddd5ca', roughness: 0.62, normalScale: 0.5, mask: { wgsl: `${zones} ${bev} m = clamp(max(max(hands, seatC), thighs) * (0.75 + 0.25 * brk) + bv * 0.3, 0.0, 1.0);` } },
+    { name: 'polish', color: '#ddd5ca', roughness: 0.84, normalScale: 0.8, mask: { wgsl: `${zones} ${bev} m = clamp(max(max(hands, seatC), thighs) * (0.75 + 0.25 * brk) + bv * 0.3, 0.0, 1.0);` } },
     { name: 'grime', color: '#8c8078', roughness: 1.45, normalScale: 0.7,
       mask: { map: grimeMap, channel: 'r', mapUv: 'uv2', wgsl: `${zones} m = clamp(lstep(0.97, 0.7, m) * (0.4 + 0.6 * brk) + floorG * 0.6, 0.0, 1.0);` } },
     feet && { name: 'scuffs', color: '#7a7470', roughness: 1.1,
