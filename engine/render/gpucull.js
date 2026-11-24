@@ -122,7 +122,7 @@ export const gpuCulling = {
     if (!gc?.list.length) return;
     this.gpuBounds(gc);
     const v = this.gpuView(index), skip = this.skip, q = this.q, R = v.ranges, shadow = pass === 'shadows';
-    const mlMain = !shadow && this.mlBatches?.length && this.meshletsActive();
+    const mlMain = pass === 'main' && this.mlBatches?.length && this.meshletsActive();
     const tiny = skip.has('tiny') ? 0 : q.tinyPx * lodBias;
     const hz = pass === 'main' && v.twoPhase ? this.hzbMode() : 0;
     v.hz = hz;
