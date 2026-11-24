@@ -12,7 +12,7 @@ export const kit = {
   math,
   /** Material spec helper (documents the fields; returns the spec unchanged). */
   material: (spec) => spec,
-  /** Procedural texture reference: kit.tex('bark', { color: '#5a4636' }, { seed: 2 }). module: path to a game recipe file. */
+  /** Procedural texture reference: kit.tex('bark', { color: '#5a4636' }, { module: '/games/<g>/textures/x.js', seed: 2 }). Without module: the engine's recipes (solid, waterNormal). */
   tex: (recipe, params = {}, { seed = 1, module } = {}) => ({ recipe, params, seed, module }),
 };
 

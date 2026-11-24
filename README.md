@@ -21,7 +21,7 @@ Then open your agent in this folder and say what you want to make.
 |---|---|
 | `AGENTS.md` | The Director's guide (Claude Code reads it through `CLAUDE.md`) |
 | `agents/` | Specialist roles, the brief/report protocol, knowledge, templates |
-| `engine/` | Runtime: renderer, scene, player, debug API |
+| `engine/` | Runtime: renderer, scene, animation, audio, built-in player, debug API |
 | `tools/` | Authoring kits: procedural meshes, textures, noise |
 | `games/` | One folder per game. `sandbox` is the engine's own test scene |
 | `cli/` | `motor` command line: serve, shot, view, stats, eval, task, context-hook |
@@ -29,4 +29,4 @@ Then open your agent in this folder and say what you want to make.
 
 ## Status
 
-MVP. Rendering, procedural authoring, the CLI and the agent layer work. Skeletal animation, physics, audio and in-game UI are not built yet; the engine-developer role adds them when a game needs them.
+The engine gives general tools only (rendering, geometry and texture toolkits, animation, audio DSP and mixer, input, picking, CLI); each game writes its own rules, interface and content. Rendering, procedural authoring, the CLI and the agent layer work. Skeletal animation, physics and the rest of the AAA build plan are next (see `ENGINE.md`).

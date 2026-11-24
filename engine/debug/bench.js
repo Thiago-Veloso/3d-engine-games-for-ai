@@ -3,6 +3,41 @@
 // (POST /__bench, saved under out/bench/) so results from any browser (Safari, Firefox, Chrome) can be compared.
 const sleepFrames = (n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 
+/** Diagnosis (?bench=diag): changes engine configuration instead of game features, to find browser-specific costs. */
+export async function runDiagnosis(e) {
+  const panel = document.createElement('div');
+  panel.style.cssText = 'position:fixed;right:12px;top:12px;z-index:9;background:rgba(10,12,14,.85);color:#e8ecef;font:12px/1.5 ui-monospace,Menlo,monospace;padding:12px 14px;border-radius:8px;white-space:pre;max-width:46vw';
+  document.body.append(panel);
+  while (e.textures.busy) await new Promise((r) => setTimeout(r, 200));
+  await sleepFrames(20);
+  const r = e.renderer, all = ['shadows', 'reflection', 'water', 'foliage', 'grass', 'terrain', 'sky', 'opaque', 'particles', 'bloom'];
+  const median = async (n = 24) => { await sleepFrames(6); const ts = []; let l = performance.now(); await new Promise((res) => { let k = 0; const f = () => { const t = performance.now(); ts.push(t - l); l = t; if (++k < n) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); }); ts.sort((a, b) => a - b); return +ts[ts.length >> 1].toFixed(1); };
+  const ts0 = r.tsQuery, q0 = { ...r.q };
+  const configs = [
+    ['base', () => {}],
+    ['no GPU timers', () => { r.tsQuery = null; }],
+    ['no MSAA', () => { r.q.msaa = 1; r.size = [0, 0]; }],
+    ['half resolution', () => { r.q.renderScale = 0.5; r.size = [0, 0]; }],
+    ['no post (bloom)', () => { r.skip = new Set(['bloom']); }],
+    ['empty scene', () => { r.skip = new Set(all); }],
+    ['empty + no MSAA + no timers', () => { r.skip = new Set(all); r.q.msaa = 1; r.size = [0, 0]; r.tsQuery = null; }],
+    ['no shadows (cascades 0)', () => { r.q.cascades = 0; }],
+    ['no reflection', () => { r.q.reflection = 0; r.size = [0, 0]; }],
+    ['scene, no MSAA, no timers', () => { r.q.msaa = 1; r.size = [0, 0]; r.tsQuery = null; }],
+  ];
+  const out = { userAgent: navigator.userAgent, game: e.gameName, quality: r.qualityName, diagnosis: {} };
+  for (const [name, apply] of configs) {
+    r.q = { ...q0 }; r.size = [0, 0]; r.skip = new Set(); r.tsQuery = ts0;
+    apply();
+    panel.textContent = 'Diagnosis: ' + name + '...\n' + JSON.stringify(out.diagnosis, null, 1);
+    out.diagnosis[name] = await median();
+  }
+  r.q = { ...q0 }; r.size = [0, 0]; r.skip = new Set(); r.tsQuery = ts0;
+  let sent = false; try { sent = (await fetch('/__bench', { method: 'POST', body: JSON.stringify({ ...out, quality: r.qualityName + '-diag' }) })).ok; } catch {}
+  panel.textContent = 'Diagnosis (median frame ms)\n' + Object.entries(out.diagnosis).map(([k, v]) => k.padEnd(30) + v).join('\n') + (sent ? '\n\nSent.' : '');
+  return out;
+}
+
 export async function runBench(e, { seconds = 12 } = {}) {
   const panel = document.createElement('div');
   panel.style.cssText = 'position:fixed;right:12px;top:12px;z-index:9;background:rgba(10,12,14,.85);color:#e8ecef;font:12px/1.5 ui-monospace,Menlo,monospace;padding:12px 14px;border-radius:8px;white-space:pre;max-width:46vw;max-height:90vh;overflow:auto';

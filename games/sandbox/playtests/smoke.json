@@ -6,8 +6,10 @@
   { "do": "tap", "code": "Space" },
   { "do": "wait", "seconds": 0.2 },
   { "do": "assert", "label": "Space jumps", "js": "engine.player.vel[1] !== 0 || !engine.player.grounded" },
-  { "do": "run", "js": "ctx.inv = scene.inventory({ log: { name: 'Log', icon: '🪵' } }); ctx.inv.add('log', 3);" },
-  { "do": "assert", "label": "inventory counts", "js": "ctx.inv.count('log') === 3" },
-  { "do": "run", "js": "scene.ui.toast('+3 log');" },
+  { "do": "run", "js": "ctx.m = [...world.query('transform')].find(([id]) => world.get(id, 'name') === 'marker'); ctx.y0 = ctx.m[1].position[1];" },
+  { "do": "wait", "seconds": 0.6 },
+  { "do": "assert", "label": "scene.animate moves the marker", "js": "Math.abs(ctx.m[1].position[1] - ctx.y0) > 0.02" },
+  { "do": "assert", "label": "sandbox sound recipes are defined", "js": "['wind', 'water', 'knock'].every((n) => engine.audio.recipes[n])" },
+  { "do": "assert", "label": "a custom recipe renders", "js": "engine.audio.inspect('knock').peak > 0.5" },
   { "do": "shot", "name": "after-walk" }
 ]

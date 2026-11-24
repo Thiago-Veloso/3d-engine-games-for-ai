@@ -1,7 +1,7 @@
 // Audio: ambient loops, one-shots and positional sources on Web Audio; the listener is the camera (position and yaw).
 // Browsers block sound until the first user gesture, so the AudioContext is only created then. Before that, sounds
 // are only recorded (and one-shots logged), which keeps headless renders and the CLI free of audio hardware and warnings.
-import { RECIPES, renderRecipe, SR } from './synth.js';
+import { renderRecipe, SR } from './synth.js';
 import { DEG } from '../core/math.js';
 
 const GESTURES = ['pointerdown', 'keydown', 'touchend'];
@@ -32,7 +32,7 @@ export class AudioSystem {
     this.engine = engine;
     this.available = typeof window !== 'undefined' && typeof window.AudioContext === 'function';
     this.ctx = null; this.unlocked = false; this.error = null;
-    this.recipes = { ...RECIPES };
+    this.recipes = {}; // the game's recipes (define)
     this.samples = new Map(); // key -> rendered sample { channels, loop, sampleRate, seconds, ms }
     this.pending = new Map(); // key -> Promise of a sample rendered in the worker
     this.failed = new Set();
@@ -41,7 +41,7 @@ export class AudioSystem {
     this.voices = []; this.nextId = 1;
     this._volume = 1; this._muted = false;
     this.maxOneShots = 24; this.time = 0;
-    this.events = []; this.steps = null;
+    this.events = [];
     this.onGesture = () => this.unlock();
     if (this.available) for (const g of GESTURES) addEventListener(g, this.onGesture, true);
   }
@@ -76,26 +76,24 @@ export class AudioSystem {
     if (this.unlocked) return;
     this.unlocked = true;
     for (const g of GESTURES) removeEventListener(g, this.onGesture, true);
-    // render what the scene will need in the worker now, so the first door or footstep does not stall a frame
+    // render what the scene will need now, so the first play does not stall a frame
     for (const v of this.voices) this.prepare(v.name, v.params);
-    if (this.steps && !this.steps.sound) {
-      for (const name of new Set([this.steps.terrain, this.steps.other, ...Object.values(this.steps.surfaces)])) {
-        if (name && this.recipes[name]) for (let k = 0; k < this.steps.variants; k++) this.prepare(name, { variant: k });
-      }
-    }
     for (const [name, params] of this.preloads) this.prepare(name, params);
     this.update(0);
   }
-  /** Renders a sound ahead of its first play() (after the first gesture, in a worker), e.g. preload('door-creak-close'). */
+  /** Renders a sound ahead of its first play() (after the first gesture; in a worker for module recipes). */
   preload(name, params = {}) {
     this.recipe(name);
     if (this.unlocked) this.prepare(name, params); else this.preloads.push([name, params]);
   }
 
-  /** Adds a custom recipe: { loop, level: { peak } | { rms }, defaults, render(params, rng, dsp) => Float32Array }. */
+  /**
+   * Adds a sound recipe: { loop, level: { peak } | { rms }, defaults, render(params, rng, dsp) => Float32Array } (or just
+   * the render function). Add module (URL of the ES module that exports the recipe, e.g. import.meta.url) and export (its
+   * export name) to render it in a worker instead of on the main thread: worth it for long loops.
+   */
   define(name, recipe) {
     this.recipes[name] = typeof recipe === 'function' ? { render: recipe } : recipe;
-    this.recipes[name].custom = true;
     return name;
   }
   recipe(name) {
@@ -111,14 +109,14 @@ export class AudioSystem {
     if (!s) { s = renderRecipe(this.recipe(name), params); this.samples.set(key, s); }
     return s;
   }
-  /** Long built-in loops render in a worker; resolves when the sample is cached. */
+  /** Renders a sample (in the worker for module recipes); resolves when it is cached. */
   prepare(name, params = {}) {
     const key = this.keyOf(name, params);
     if (this.samples.has(key)) return Promise.resolve(this.samples.get(key));
     if (this.pending.has(key)) return this.pending.get(key);
     const rec = this.recipe(name);
     let pr;
-    if (rec.custom || typeof Worker !== 'function') pr = Promise.resolve(this.sample(name, params));
+    if (!rec.module || typeof Worker !== 'function') pr = Promise.resolve(this.sample(name, params));
     else {
       if (!this.worker) {
         this.worker = new Worker(new URL('./synth-worker.js', import.meta.url), { type: 'module' });
@@ -127,7 +125,7 @@ export class AudioSystem {
       }
       const id = this.jobId++;
       pr = new Promise((resolve, reject) => this.jobs.set(id, { resolve, reject })).then((s) => { this.samples.set(key, s); return s; });
-      this.worker.postMessage({ id, name, params });
+      this.worker.postMessage({ id, module: new URL(rec.module, location.href).href, exportName: rec.export, params });
     }
     pr = pr.catch((err) => { this.failed.add(key); this.error = String(err); console.error(err); return null; }).finally(() => this.pending.delete(key));
     this.pending.set(key, pr);
@@ -170,7 +168,7 @@ export class AudioSystem {
     this.voices.push(v);
     return v;
   }
-  /** Fires a one-shot (footstep, creak). Same opts as add (position or entity for a positional one). Returns the voice. */
+  /** Fires a one-shot. Same opts as add (position or entity for a positional one). Returns the voice. */
   play(name, opts = {}) {
     const v = this.add(name, { ...opts, loop: false, playing: false, transient: true });
     this.trigger(v);
@@ -196,44 +194,6 @@ export class AudioSystem {
     if (this.events.length > 64) this.events.shift();
   }
 
-  /**
-   * Footsteps for the walking player. opts: surfaces { <collider surface>: recipe } (colliders take `surface: 'wood'`),
-   * terrain (recipe on the terrain, default 'step-grass'), other (recipe on colliders without a matching surface),
-   * stride (m between steps, default 1.8: about 2.3 steps/s at walking speed; running uses 1.35x), volume, variants (takes per surface, default 4),
-   * sound(ground, x, z) to choose the recipe yourself. Pass false to turn footsteps off.
-   */
-  footsteps(opts = {}) {
-    this.steps = opts === false ? null : { surfaces: {}, terrain: 'step-grass', other: 'step-wood', stride: 1.8, volume: 0.35, variants: 4, ...opts, dist: 0, n: 0, air: 0, last: null };
-    return this.steps;
-  }
-  stepSound(ground, x, z) {
-    const s = this.steps;
-    if (s.sound) return s.sound(ground, x, z);
-    if (!ground) return s.surfaces.terrain || s.terrain;
-    return s.surfaces[ground.surface] || s.surfaces[ground.name] || s.other;
-  }
-  updateSteps(dt) {
-    const s = this.steps, p = this.engine.player, c = this.engine.camera.position;
-    if (p.mode !== 'walk' || !p.enabled) { s.last = null; return; }
-    const moved = s.last ? Math.hypot(c[0] - s.last[0], c[2] - s.last[1]) : 0;
-    s.last = [c[0], c[2]];
-    if (!p.grounded) { s.air += dt; return; }
-    const speed = Math.hypot(p.vel[0], p.vel[2]), running = speed > (p.walkSpeed + p.runSpeed) / 2;
-    if (s.air > 0.3) { s.dist = 0; this.step(1.3); } // landing
-    s.air = 0;
-    if (moved < 2) s.dist += moved; // larger jumps are teleports
-    const stride = s.stride * (running ? 1.35 : 1);
-    if (s.dist >= stride) { s.dist -= stride; this.step(running ? 1.15 : 1); }
-  }
-  step(loud) {
-    const s = this.steps, p = this.engine.player, c = this.engine.camera.position;
-    const name = this.stepSound(p.ground, c[0], c[2]);
-    if (!name) return;
-    const n = s.n++;
-    this.play(name, { volume: s.volume * loud * (0.9 + 0.1 * Math.sin(n * 2.1)), rate: 1 + 0.04 * Math.sin(n * 1.7), params: { variant: n % s.variants } });
-    this.events[this.events.length - 1].surface = p.ground ? p.ground.surface || p.ground.name || 'collider' : 'terrain';
-  }
-
   /** World position of a positional voice (follows its entity's transform: position, yaw, uniform scale). */
   sourcePos(v) {
     if (v.entity === undefined) return v.position || [0, 0, 0];
@@ -244,11 +204,10 @@ export class AudioSystem {
     return [p[0] + (ox * Math.cos(yaw) + oz * Math.sin(yaw)) * sc, p[1] + oy * sc, p[2] + (-ox * Math.sin(yaw) + oz * Math.cos(yaw)) * sc];
   }
 
-  /** Per frame: footsteps, voice gains and pans for the camera, starting and virtualizing loops. */
+  /** Per frame: voice gains and pans for the camera, starting and virtualizing loops. */
   update(dt) {
     this.time += dt;
     try {
-      if (this.steps) this.updateSteps(dt);
       const ctx = this.ctx;
       if (!ctx || !this.unlocked) return;
       const now = ctx.currentTime;
@@ -370,7 +329,7 @@ export class AudioSystem {
   info() {
     return {
       available: this.available, unlocked: this.unlocked, state: this.ctx ? this.ctx.state : 'locked', volume: this._volume, muted: this._muted,
-      sampleRate: this.ctx?.sampleRate || null, outputDb: this.outputLevel(), error: this.error, footsteps: !!this.steps,
+      sampleRate: this.ctx?.sampleRate || null, outputDb: this.outputLevel(), error: this.error,
       voices: this.voices.map((v) => ({ id: v.id, name: v.name, loop: v.loop, playing: v.playing, positional: v.positional, active: !!v.src,
         distance: +v.distance.toFixed(2), pan: v.positional ? +(v.pan || 0).toFixed(3) : null, level: +v.level.toFixed(4) })),
       samples: [...this.samples].map(([key, s]) => ({ key, seconds: +s.seconds.toFixed(2), renderMs: s.ms })),

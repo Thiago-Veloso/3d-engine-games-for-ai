@@ -7,8 +7,9 @@ Read only the page you need:
 | Page | Read it when you |
 |---|---|
 | [scene.md](scene.md) | arrange a game: `game.js`, environment, terrain, water, placing assets, player |
-| [assets.md](assets.md) | build an asset: meshes, materials, procedural textures, vegetation |
-| [gameplay.md](gameplay.md) | build the game loop: UI (bars, dialogue, menus, inventory), items, stats, day clock, objectives, save/load |
+| [assets.md](assets.md) | build an asset: meshes, materials, procedural textures |
+| [animation.md](animation.md) | move things over time: tweens and keyframes on any property (`scene.animate`) |
+| [gameplay.md](gameplay.md) | write the game's own code: systems, input, UI, saving, and how to reuse code inside a game |
 | [tools.md](tools.md) | run, look at or measure anything: CLI, screenshots, contact sheets, debug API |
 | [internals.md](internals.md) | change the engine itself: renderer, shaders, systems, adding features |
 | [roadmap.md](roadmap.md) | need something the engine may not have yet: what exists, what is planned, in which order |
@@ -18,9 +19,9 @@ Read only the page you need:
 ```
 engine/     runtime the player downloads (renderer, scene, player, debug API). No game content.
 tools/      authoring kits: mesh/ (geometry), texture/ (procedural textures), noise.js. Pure JS, no DOM.
-games/<g>/  one game: game.js, assets/, textures/ (custom recipes), bible.md, memory/, tasks/
+games/<g>/  one game: game.js, assets/, textures/, systems/, components/, ui/ (its own code), bible.md, memory/, tasks/
 agents/     the agent layer: roles, protocol, knowledge, templates
-cli/        motor command line (serve, shot, view, stats, eval, task, context-hook)
+cli/        motor command line (serve, doctor, shot, view, stats, profile, play, eval, task, context-hook)
 docs/       this reference
 index.html  runs a game: /?game=<name>
 view.html   shows one asset: /view.html?game=<g>&asset=<name>&params={json}
@@ -32,7 +33,8 @@ The engine must not assume any kind of game. Tomorrow someone makes a fighting g
 
 - Every engine feature is an optional building block with sensible defaults. Nothing turns on unless the game asks for it, or it can be turned off.
 - Every default (camera, controls, keys, physics values, sky, lighting, look, UI, timing) can be changed or replaced by the game without editing the engine.
-- Escape hatches everywhere: a custom controller, a custom post effect, custom UI elements, custom systems, raw access to the world and the renderer.
+- Escape hatches everywhere: a custom controller, custom post effects and material shaders, custom systems, raw access to the world, the renderer, the camera and input.
+- No chewed pieces: no UI widgets, gameplay kits, presets, prefab controllers or behaviors, game sounds, texture recipes or object generators. The agents write those per game, in the game's style.
 - Game-specific content (items, story, rules, assets) never goes into `engine/` or `tools/`.
 
 When adding to the engine, ask: "would a fighting game, a flight game and a management game all be able to use this, or switch it off?"
@@ -45,8 +47,12 @@ When adding to the engine, ask: "would a fighting game, a flight game and a mana
 - One asset per file in `games/<g>/assets/<name>.js`. One concern per file.
 - No external dependencies, no build step. ES modules loaded straight by the browser. Node 22+ for the CLI.
 
+## Reuse convention for game code
+
+Inside one game, write reusable code and rules once and vary the look: modules in `games/<g>/systems/`, `components/`, `ui/`, `textures/`, `assets/`, composed by `game.js`; builders and recipes take params and seeds so every use can look different. Reuse is within a game, not across games. Details in gameplay.md.
+
 ## What exists and what does not (yet)
 
-Exists: PBR materials (metal/roughness, normal maps, triplanar, alpha-tested foliage with translucency, wind), physical sky with sun and clouds, cascaded soft shadows, ground bounce light, height fog with aerial perspective, planar water reflections with depth-based color and shore foam, bloom, ACES tone mapping with grading, MSAA, instancing with cell culling, distance fade, quality levels, first-person walk/fly controller with cylinder/box colliders, procedural mesh and texture kits, ECS world with systems.
+Exists: PBR materials (metal/roughness, normal maps, triplanar, alpha-tested foliage with translucency, wind), custom material shaders and post effects, physical sky with sun and clouds (optional), cascaded soft shadows with caching, local point and spot lights, ambient volumes, ground bounce light, height fog with aerial perspective, planar water reflections with depth-based color and shore foam, GPU particles, bloom, ACES tone mapping with grading, MSAA, instancing with cell culling, automatic LOD, terrain occlusion, tiny-object culling, distance fade, quality levels, animation of any property (tweens, keyframes), procedural audio (DSP toolkit, positional mixer), built-in first-person walk/fly with box and cylinder colliders, screen picking, procedural mesh and texture toolkits, ECS world with systems, CLI to render, measure, profile and playtest.
 
-Not yet: skeletal animation, physics simulation, audio, in-game UI, save games, networking, glTF import, LOD meshes, SSAO/SSR. These are engine-developer work (see internals.md) and should be built when a game needs them.
+Not yet (ENGINE.md build plan): skeletal animation, physics simulation, sound files and music, networking, glTF import, SSAO/SSR, dynamic GI, GPU texture generation.

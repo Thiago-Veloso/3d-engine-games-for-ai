@@ -7,8 +7,7 @@ import { SKY_DRAW_WGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
-import { effectWGSL, EFFECTS } from './shaders/effects.js';
-import { PARTICLES } from './particle-presets.js';
+import { effectWGSL } from './shaders/effects.js';
 import { Sky, sunDirection, sunColor } from './sky.js';
 import { toHalf } from '../gpu/gpu.js';
 
@@ -524,7 +523,7 @@ export class Renderer {
   }
 
   /**
-   * Game post effects, applied in order after tone mapping. Each: { name, code (body of effect()) or preset (EFFECTS key),
+   * Game post effects, applied in order after tone mapping. Each: { name, code (WGSL body of effect()),
    * params: up to 16 floats, enabled }. Change params any frame (health tint, underwater, hit flash).
    */
   setEffects(list) { this.effects = list; return list; }
@@ -536,12 +535,12 @@ export class Renderer {
     return this.fxTargets.list;
   }
   effectPipeline(fx, format) {
-    const code = fx.code || EFFECTS[fx.preset];
-    if (!code) throw new Error('effect needs code or a known preset: ' + Object.keys(EFFECTS).join(', '));
+    const code = fx.code;
+    if (!code) throw new Error('effect ' + (fx.name || '') + ' needs code (the WGSL body of effect(color, uv))');
     const key = 'fx|' + format + '|' + code;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.device.createShaderModule({ code: effectWGSL(code), label: 'effect ' + (fx.name || fx.preset || '') });
-    mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[effect ${fx.name || fx.preset}] ${m.lineNum}:${m.linePos} ${m.message}`); });
+    const mod = this.device.createShaderModule({ code: effectWGSL(code), label: 'effect ' + (fx.name || '') });
+    mod.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error') console.error(`[effect ${fx.name || ''}] ${m.lineNum}:${m.linePos} ${m.message}`); });
     const p = this.device.createRenderPipeline({ label: key.slice(0, 40), layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.postLayout] }),
       vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] } });
     this.pipelines.set(key, p); return p;
@@ -551,7 +550,7 @@ export class Renderer {
   drawParticles(pass, world, samples, stats) {
     let bound = false;
     for (const [id, pe] of world.query('particles')) {
-      const p = { ...(PARTICLES[pe.preset] || {}), ...pe };
+      const p = pe;
       const kind = p.kind === 'column' ? 1 : p.kind === 'burst' ? 2 : 0;
       if (kind === 2) {
         if (p.start === undefined) pe.start = p.start = this.time;

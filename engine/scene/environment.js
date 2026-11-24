@@ -33,7 +33,7 @@ export class EnvAnimator {
   }
   /**
    * Keyframes over game time: [{ day, hour, env }] (day defaults to any day: then it repeats daily). The environment between
-   * two keys is blended. Uses the game clock (scene.clock) when there is one, otherwise env.time as the hour of day 1.
+   * two keys is blended. The current time is env.time (hour) and env.day (default 1); a game's own clock sets them.
    */
   keyframes(list) { this.keys = list.slice().map((k) => ({ ...k, at: (k.day ?? 0) * 24 + k.hour })).sort((a, b) => a.at - b.at); this.daily = list.every((k) => k.day === undefined); }
   update(dt) {
@@ -46,7 +46,7 @@ export class EnvAnimator {
     }
     this.transitions = this.transitions.filter((tr) => tr.t < 1);
     if (this.keys?.length) {
-      const c = this.engine.clock, hour = c ? c.hours : env.time ?? 12, day = c ? c.day : 1;
+      const hour = env.time ?? 12, day = env.day ?? 1;
       let now = this.daily ? hour : day * 24 + hour;
       const ks = this.keys;
       let i = ks.findIndex((k) => k.at > now);

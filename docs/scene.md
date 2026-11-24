@@ -20,16 +20,16 @@ export async function setup(scene, kit) {
 | `await build(fn, params)` | Builds an inline asset from `fn(params, kit)`. |
 | `add(asset, { position, rotation, scale, static, name, collider })` | Places one copy. `static: false` for things that move (their transform is uploaded every frame). Adds the asset's collider(s) unless `collider: false`. Returns the entity id. |
 | `colliders(id, name?)` | The live world colliders of an entity placed with `add` (all, or the ones with that name). Set `.enabled = false` to switch one off (an open door). |
-| `interactable({ position \| entity, offset, radius, reach, hint, onInteract, name })` | Something the player can use with E or a click. See Interaction below. |
 | `instances(asset, list, { collider })` | Places many copies cheaply. `list` = `[{ position, rotation, scale }]` (what `kit.scatter` returns). Use this for vegetation, rocks, props in numbers. |
 | `await terrain(t, material)` | Adds a terrain from `kit.terrain(...)`. Enables walking on it and water depth. |
 | `water({ level, size, center, deep, shallow, clarity, waveScale, waveStrength, foam })` | Water plane. Depth color, transparency and foam come from the terrain heightmap. |
 | `player({ position: [x, z], yaw, mode })` | Start point. `mode`: `'walk'` (gravity, collisions) or `'fly'`. |
 | `camera({ position, target \| yaw, pitch })` | Sets the camera directly. |
-| `system(fn, order)` | Per-frame logic `fn(world, dt, time)`. See gameplay below. |
+| `system(fn, order)` | Per-frame logic `fn(world, dt, time)`. See gameplay.md. |
+| `animate(entity, props, opts)` | Tweens and keyframes on any component property. See animation.md. |
+| `controller(name \| object)` | Who drives the camera: `'first-person'`, `'fly'`, `'none'` or the game's own object. See Cameras below. |
 | `sound(name, { position \| entity, offset, volume, ... })` | A sound in the scene: ambient loop, or positional source. See Sound below. |
-| `footsteps({ surfaces, terrain, stride, volume })` | Footstep sounds by what the player stands on. See Sound below. |
-| `scene.audio` | The audio system: `play(name, opts)` one-shots, `volume`, `muted`, `define`, `preload`. |
+| `scene.audio` | The audio system: `define(name, recipe)`, `play(name, opts)` one-shots, `volume`, `muted`, `preload`. |
 | `scene.density` | Quality multiplier (0.35 low … 1.5 ultra). Use it only for small decorative scatter (grass, pebbles, flowers). Never for trees, rocks or anything the player can bump into: the world must be the same on every machine. |
 | `scene.world` | The ECS world (advanced). |
 
@@ -52,7 +52,7 @@ scene.environment({
 });
 ```
 
-Animate it: `await scene.transition({ fog: { density: 0.02 }, saturation: 0.4, clouds: 0.9 }, 5)` blends any numeric field or color over seconds. `scene.envKeyframes([{ hour: 6, env: {...} }, { hour: 18, env: {...} }])` blends settings over the game clock (add `day` to keys for changes over several days).
+Animate it: `await scene.transition({ fog: { density: 0.02 }, saturation: 0.4, clouds: 0.9 }, 5)` blends any numeric field or color over seconds. `scene.envKeyframes([{ hour: 6, env: {...} }, { hour: 18, env: {...} }])` blends settings over `env.time` (the hour; add `day` to keys and set `env.day` for changes over several days). A game's own clock moves the day by setting `env.time` (and `env.day`).
 
 Golden hour is about `time` 16 to 17.5 with `haze` 1.2 to 1.5 and `warmth` 0.4 to 0.6. Very low sun (time above 17.5) puts hills in shadow; check the foreground.
 
@@ -64,39 +64,39 @@ scene.environment({ background: '#05060a', sun: false, sky: { ambient: 0.1, refl
 
 ## Post effects (the game's own look)
 
-Applied after tone mapping, in order. Use a preset or write the body of `effect(color, uv)` in WGSL; change `params` any frame:
+Applied after tone mapping, in order. Each effect is the body of `effect(color, uv)` in WGSL, written by the game; change `params` any frame:
 
 ```js
 const fx = scene.engine.renderer.setEffects([
-  { name: 'health', preset: 'tint', params: [1, 0.3, 0.3, 0] },            // a = amount: drive it from health
-  { name: 'hurt', preset: 'vignette', params: [0.5, 0, 0, 0] },
+  { name: 'hurt', code: 'let d = distance(uv, vec2f(0.5)); let k = smoothstep(0.3, 0.85, d) * P.v[0].a; return vec4f(mix(color.rgb, P.v[0].rgb, k), 1.0);', params: [0.5, 0, 0, 0] },
   { name: 'scan', code: 'let l = 0.92 + 0.08 * sin(uv.y * P.t.z * 1.5); return vec4f(color.rgb * l, 1.0);' },
 ]);
 fx[0].params[3] = 1 - health / 100;   // live update
-fx[2].enabled = false;
+fx[1].enabled = false;
 ```
 
-Presets: `tint`, `desaturate`, `vignette`, `wobble`, `pixelate`, `posterize`, `aberration` (params in `engine/render/shaders/effects.js`). In custom code: `color`, `uv`, `sampleSrc(uv)`, `luma(rgb)`, `P.v[0..3]` (your 16 floats), `P.t` (time, width, height). Each effect is one full-screen pass (about 0.2 ms at 1080p on a laptop); keep the list short.
+Inside the code: `color` (the sample at `uv`), `uv`, `sampleSrc(uv)`, `luma(rgb)`, `P.v[0..3]` (your 16 floats), `P.t` (time, width, height). Each effect is one full-screen pass (about 0.2 ms at 1080p on a laptop); keep the list short.
 
 ## Cameras and controllers
 
-One controller drives the camera (and, for characters, the character). Pick a built-in, tune any field, or write your own:
+One controller drives the camera (and, for characters, the character). The engine has the built-in first-person walker (gravity, colliders, steps) and a free fly camera, used by default and for development; anything else (third person, top-down, orbit, rails, vehicles, cinematics) is the game's own object:
 
 ```js
 scene.player({ position: [0, 5], walkSpeed: 3, runSpeed: 7, jumpSpeed: 6, gravity: 20, eye: 1.6, keys: { jump: 'KeyJ' } }); // first person (default)
-scene.controller('fly');
-const hero = scene.add(heroAsset, { position: [0, 0, 0], static: false, collider: false });
-scene.controller('third-person', { target: hero, distance: 5, height: 1.6, shoulder: 0.5, pitch: -15, speed: 4.5, run: 9, jump: 5.5, fly: false });
-scene.controller('top-down', { focus: [0, 0, 0], distance: 60, pitch: -55, yaw: 0, edgePan: 20, bounds: { x: [-200, 200], z: [-200, 200] } });
-scene.controller('orbit', { target: [0, 1, 0], distance: 6, autoRotate: 10 });
-scene.controller('path', { keys: [{ time: 0, position, target }, { time: 6, position, target }], onEnd: () => scene.controller('first-person') });
+scene.controller('fly');                                                                  // free camera
 scene.controller('none');                                                                 // the game moves scene.engine.camera itself
-scene.controller({ update(dt, input, engine) { /* any camera or movement logic */ } });   // fully custom
+scene.controller({ pointerLock: false, update(dt, input, engine) {                        // the game's own controller
+  const [dx, dy] = engine.pointer.take();                                                 // e.g. an orbit camera
+  this.yaw = (this.yaw || 0) - dx * 0.005;
+  engine.camera.position = [Math.sin(this.yaw) * 8, 4, Math.cos(this.yaw) * 8];
+  engine.camera.lookAt([0, 1, 0]);
+} });
+scene.controller('first-person');                                                         // back to the walker
 ```
 
-Every option is a field on the returned controller: change it at runtime (zoom limits, speeds, target swap). Input helpers: `input.down(code)`, `input.consumeMouse()`, `engine.wheel.take()`, `engine.pointer` (buttons, x, y, drag `take()`). Mouse-driven controllers (top-down, orbit) keep the cursor visible.
+The object's `update(dt, input, engine)` runs every frame while `scene.engine.player.enabled` is true. `pointerLock: false` keeps the cursor visible (mouse-driven games). Input helpers: `input.down(code)`, `input.consumeMouse()`, `engine.wheel.take()`, `engine.pointer` (buttons, x, y, drag `take()`). Useful engine pieces for your own controller: `engine.camera` (`position`, `yaw`, `pitch`, `fov`, `lookAt`, `forward()`), `engine.heightAt(x, z)`, `engine.player.floorAt(x, z, maxY)` and `engine.player.collide(x, z, y)` (resolve a position against walls), `scene.animate` for camera moves.
 
-Picking for mouse-driven games: `scene.pick.ground(clientX, clientY)` → `[x, y, z]` on the terrain, `scene.pick.collider(x, y)` → `{ collider, point, distance }`, `scene.pick.ray(x, y)` → `{ origin, dir }`.
+Picking: `scene.pick.ground(clientX, clientY)` → `[x, y, z]` on the terrain, `scene.pick.collider(x, y)` → `{ collider, point, distance }`, `scene.pick.ray(x, y)` → `{ origin, dir }`.
 
 Engine debug keys (F fly, H stats, M mute, [ ] time, 1-4 quality) are for development: `scene.debugKeys(false)` turns them off, `scene.debugKeys({ fly: 'KeyV' })` remaps.
 
@@ -116,7 +116,8 @@ scene.ambientVolume({ center: [x, y, z], size: [w, h, d], ambient: 0.12 });   //
 const height = (x, z) => /* meters */;
 const t = kit.terrain({ size: 520, resolution: 320, chunks: 10, height, heightmapResolution: 512,
   color: (x, z, y, normal) => [dirt, rock, sand] });   // layer weights 0..1, grass (layer 0) fills the rest
-await scene.terrain(t, { name: 'terrain', layers: [kit.tex('grass'), kit.tex('dirt'), kit.tex('rock'), kit.tex('sand')], layerScales: [3, 2.5, 6, 3] });
+const tex = (name) => kit.tex(name, {}, { module: '/games/<g>/textures/ground.js' });   // the game's recipes (assets.md)
+await scene.terrain(t, { name: 'terrain', layers: [tex('grass'), tex('dirt'), tex('rock'), tex('sand')], layerScales: [3, 2.5, 6, 3] });
 ```
 
 `t.heightAt(x, z)` and `t.normalAt(x, z)` are available for placement. Keep resolution near 1.5 m per quad; chunks of about 50 m.
@@ -134,112 +135,73 @@ Use a few variants of an asset (different seeds) and split the spots between the
 
 ## Particles
 
-Stateless GPU particles (no per-particle CPU cost). Start from a preset and override any field:
+Stateless GPU particles (no per-particle CPU cost). Every look comes from explicit fields set by the game:
 
 ```js
-scene.world.create({ particles: { preset: 'snow', count: 3000 } });                         // around the camera
-const smoke = scene.world.create({ particles: { preset: 'smoke', position: [x, y, z] } });  // chimney
-scene.world.create({ particles: { preset: 'chips', position: hitPoint } });                 // one-shot burst, removes itself
+scene.world.create({ particles: { kind: 'area', count: 3000, size: 0.035, speed: 0.9, extent: 28, color: '#ffffff', wind: 0.6, wobble: 0.6 } });   // snow around the camera
+const smoke = scene.world.create({ particles: { kind: 'column', position: [x, y, z], count: 70, size: 0.35, life: 9, speed: 0.6, spread: 0.6, color: '#8a8a88', opacity: 0.35, growth: 4 } });
+scene.world.create({ particles: { kind: 'burst', position: hitPoint, count: 24, size: 0.035, life: 0.9, speed: 3.5, gravity: 9.8, color: '#c8a070', upward: 1.5 } });   // one-shot, removes itself
 scene.world.get(smoke, 'particles').enabled = false;                                        // turn off; world.destroy(id) removes
 ```
 
-Presets: `snow`, `rain`, `dust`, `fireflies`, `leaves` (area: follow the camera), `smoke`, `steam`, `fire` (column at `position`), `chips`, `sparks`, `splash` (burst). Fields: `kind` ('area' | 'column' | 'burst'), `position`, `count`, `size`, `life`, `speed`, `spread`, `color`, `opacity`, `gravity`, `extent` (area size), `wind` (how much wind moves them), `emissive` (0 lit, 1 glows), `growth` (size at end of life), `stretch` (streaks, for rain), `wobble`, `upward` (burst direction), `seed`. Area counts scale down at low quality. Pair fire with a `scene.light` (flicker) for light on the surroundings. Cost: `motor profile` shows it under `particles` when you disable them.
+Fields: `kind` ('area': around the camera | 'column': rising from `position` | 'burst': one shot from `position`), `position`, `count`, `size`, `life`, `speed`, `spread`, `color`, `opacity`, `gravity`, `extent` (area size), `wind` (how much wind moves them), `emissive` (0 lit, 1 glows), `growth` (size at end of life), `stretch` (streaks, for rain), `wobble`, `upward` (burst direction), `seed`, `enabled`. Area counts scale down at low quality. Pair a glowing column with a `scene.light` (flicker) for light on the surroundings. Cost: `motor profile` shows it under `particles`. Keep the game's particle settings in one module so every fire or splash shares tuning.
 
 ## Changing the world at runtime
 
 ```js
-const trees = scene.instances(treeAsset, spots);                  // entity id
-scene.interactableInstances(trees, { hint: 'Chop (E)', offset: [0, 1.2, 0], radius: 0.5, reach: 2.5,
-  onInteract: (index) => { scene.removeInstance(trees, index); /* give wood, play a sound... */ } });
-scene.removeInstance(trees, index);       // hides one copy, its colliders and its interactable
-scene.restoreInstance(trees, index);      // brings it back (regrowth, respawn)
-scene.updateInstance(trees, index, { rotation: [85, 0, 0] });     // move, tilt or scale one copy
+const rocks = scene.instances(rockAsset, spots);                  // entity id
+scene.removeInstance(rocks, index);       // hides one copy and switches off its colliders
+scene.restoreInstance(rocks, index);      // brings it back
+scene.updateInstance(rocks, index, { rotation: [85, 0, 0] });     // move, tilt or scale one copy
 ```
 
 Each change rebuilds the static batches once (a few ms); fine for player actions, not for every frame.
 
-State changes of one placed object (roof mended, woodpile filling up, stove lit): `await scene.setAsset(entity, 'woodpile', { logs: 8 })` (or pass a built asset). Its model, colliders and lights are replaced. Things that move every frame should be `add(..., { static: false })` models instead.
+State changes of one placed object: `await scene.setAsset(entity, 'woodpile', { logs: 8 })` (or pass a built asset). Its model, colliders and lights are replaced. Things that move every frame should be `add(..., { static: false })` models instead (animation.md).
 
 ## Gameplay
 
-Systems run every frame: `scene.system((world, dt, time) => { ... })`. Components are plain objects: `world.create({ transform: { position, rotation, scale }, model: { asset, static: false }, myThing: {...} })`, `world.query('transform', 'myThing')` yields `[id, transform, myThing]`. Moving entities must use `static: false`. Input: `scene.engine.input.down('KeyE')`. The player is `scene.engine.player`, the camera `scene.engine.camera`.
+Rules, controls, interface and saving are game code (gameplay.md). Systems run every frame: `scene.system((world, dt, time) => { ... })`. Moving entities must use `static: false`. The player is `scene.engine.player`, the camera `scene.engine.camera`, input `scene.engine.input`.
 
-## Walking and interaction
+## Walking
 
-The player (walk mode) stands on the terrain and on the top of `walkable` colliders (assets.md, Colliders), walks up rises of up to 0.35 m (`scene.engine.player.stepHeight`), sticks to stairs going down, falls off edges and is blocked by every other collider. Add placed assets before `scene.player()` or after: the start is re-settled on the highest floor once `setup` returns. `scene.engine.player.ground` is the collider the player stands on (null on terrain); `scene.footsteps` (Sound below) uses its `surface`.
-
-Interaction: each frame, in walk mode, the engine picks the interactable the camera looks at (the view ray passes within `radius` of its point), within `reach` meters of the eye and not hidden behind a box collider. It shows that item's `hint` under the screen center and calls `onInteract(item, engine)` when the player presses E or clicks (while the mouse is captured). The hint is a page overlay, so it does not appear in `motor shot` images; check it with `window.engine.interaction()`.
-
-```js
-const cabin = await scene.asset('cabin');
-const id = scene.add(cabin, { position: [40, h, -12], rotation: [0, 200, 0] });
-const door = await scene.asset('cabin-door');
-const doorId = scene.add(door, { position: [...], rotation: [0, 200, 0], static: false });   // moves: static false
-const [doorCol] = scene.colliders(id, 'door');
-let open = false;
-scene.interactable({
-  entity: doorId, offset: [0.45, 1.0, 0],   // point in the door's local space (follows its transform; yaw and uniform scale)
-  radius: 0.5, reach: 2.2, hint: 'E  Open', name: 'cabin-door',
-  onInteract: (it) => {
-    open = !open;
-    it.hint = open ? 'E  Close' : 'E  Open';
-    doorCol.enabled = !open;                  // doorway passable while open
-    // animate the door's transform.rotation in a system
-  },
-});
-```
-
-Returned item: change `hint`, `enabled`, `reach`, `radius`, `position` at any time; `remove()` unregisters it. The key is `scene.engine.interaction.key` (default `'KeyE'`; in fly mode E still moves up and nothing is focused).
+The built-in player (walk mode) stands on the terrain and on the top of `walkable` colliders (assets.md, Colliders), walks up rises of up to 0.35 m (`scene.engine.player.stepHeight`), sticks to stairs going down, falls off edges and is blocked by every other collider. Add placed assets before `scene.player()` or after: the start is re-settled on the highest floor once `setup` returns. `scene.engine.player.ground` is the collider the player stands on (null on terrain), with its `name` and `surface` tag, so the game can choose footstep sounds, dust or slip.
 
 ## Sound
 
-All sounds are procedural recipes (no files): the engine synthesizes them once into buffers, like texture recipes. Sound starts on the player's first click or key press (browsers block it before); until then nothing is created, so headless renders and the CLI are silent and free of warnings. `M` mutes, `?mute=1` starts muted.
+Sounds are procedural recipes written by the game with the engine's DSP (no files yet): the engine renders each recipe once into a buffer, like texture recipes, and plays it through its mixer. There are no built-in game sounds. Sound starts on the player's first click or key press (browsers block it before); until then nothing is created, so headless renders and the CLI are silent and free of warnings. `M` mutes, `?mute=1` starts muted.
 
 ```js
-scene.sound('wind-trees', { volume: 0.4 });                                   // ambient loop: no position, stereo, everywhere
-scene.sound('lake-lapping', { position: [30, 0.2, -8], refDistance: 3, maxDistance: 35 });   // positional loop
-const creak = scene.sound('door-creak-open', { entity: doorId, offset: [0.4, 1, 0] });       // follows the door
-creak.play();                                                                // in onInteract (restarts if playing)
-scene.audio.play('door-creak-close', { entity: doorId, offset: [0.4, 1, 0] });              // fire-and-forget one-shot
-scene.footsteps({ surfaces: { wood: 'step-wood' }, terrain: 'step-grass' });  // colliders with surface: 'wood' sound like wood
+// games/<g>/sounds.js
+export const knock = { level: { peak: 0.8 }, defaults: { pitch: 1 }, render(p, rng, dsp) {
+  const exc = new Float32Array(dsp.sec(0.35)), w = dsp.white(rng);
+  for (let i = 0; i < dsp.sec(0.004); i++) exc[i] = w();
+  return dsp.resonate(exc, [[165 * p.pitch, 20, 1], [380 * p.pitch, 18, 0.8], [810 * p.pitch, 14, 0.5]]);
+} };
+export const wind = { loop: true, level: { rms: 0.1 }, defaults: { seconds: 12 }, render(p, rng, dsp) {
+  const n = dsp.sec(p.seconds), x = dsp.sec(1), out = new Float32Array(n + x), src = dsp.pink(rng), bp = dsp.biquad('bandpass', 300, 0.8);
+  for (let i = 0; i < out.length; i++) out[i] = bp(src());
+  return dsp.loopify(out, n, x);                                   // loops must be seamless
+} };
+
+// game.js
+import { knock, wind } from './sounds.js';
+const url = new URL('./sounds.js', import.meta.url).href;
+scene.audio.define('knock', knock);                                          // renders on the main thread
+scene.audio.define('wind', { ...wind, module: url, export: 'wind' });         // module + export: renders in a worker (long loops)
+scene.sound('wind', { volume: 0.4 });                                         // ambient loop: no position, stereo, everywhere
+scene.sound('wind', { position: [30, 0.2, -8], refDistance: 3, maxDistance: 35, params: { seed: 2 } });   // positional loop
+const k = scene.sound('knock', { entity: doorId, offset: [0.4, 1, 0] });     // follows the door
+k.play();                                                                     // restarts if playing
+scene.audio.play('knock', { position: [x, y, z], params: { variant: 2 } });  // fire-and-forget one-shot
 scene.audio.volume = 0.8;                                                     // master volume 0..1
 ```
 
-Options of `sound` and `audio.play`: `volume` (0..1), `rate` (playback speed, also pitch), `loop` (default: the recipe's), `playing` (loops default true), `position` or `entity` + `offset` (local space; follows its transform) to make it positional, `refDistance` (full volume within, default 2 m), `maxDistance` (silent beyond, default 40 m; loops farther away stop and resume in step), `rolloff` (1 = inverse distance), `params` (recipe params, e.g. `{ seed: 3, variant: 1 }`). The handle has `play()`, `stop(fade)`, `remove()` and live fields `volume`, `rate`, `position`, `playing`; read `distance` and `level`. Positional sounds fade with distance and pan with the camera's direction (soft stereo, a little quieter behind).
+Recipe: `{ loop, level: { peak } | { rms } (normalization target), defaults (params), render(params, rng, dsp) => Float32Array }` at `dsp.SR` (32 kHz). Every recipe also takes `seed`, `variant` (another take of the same sound) and `stereo`. `dsp`: `SR`, `sec(seconds)`, `biquad(type, freq, q)` (lowpass, highpass, bandpass; `.set(freq, q)`), `white`, `pink`, `brown` (noise from the rng), `slow(rng, hz)` (smooth random control signal), `tone(out, at, dur, f0, f1, amp, vib, vibHz)`, `bubble(out, at, freq, decay, amp)`, `resonate(excitation, [[freq, q, gain], ...])` (modal body), `mixInto(out, src, at, gain)`, `loopify(buf, n, crossfade)`, `normalize`.
 
-Built-in recipes (params in parentheses; every recipe also takes `seed`, `variant`, `stereo`):
+Options of `sound` and `audio.play`: `volume` (0..1), `rate` (playback speed, also pitch), `loop` (default: the recipe's), `playing` (loops default true), `position` or `entity` + `offset` (local space; follows its transform) to make it positional, `refDistance` (full volume within, default 2 m), `maxDistance` (silent beyond, default 40 m; loops farther away stop and resume in step), `rolloff` (1 = inverse distance), `params` (recipe params). The handle has `play()`, `stop(fade)`, `remove()` and live fields `volume`, `rate`, `position`, `playing`; read `distance` and `level`. Positional sounds fade with distance and pan with the camera's direction (soft stereo, a little quieter behind).
 
-| Recipe | Kind | Sound |
-|---|---|---|
-| `lake-lapping` | loop 12 s | small waves on a shore, low water bed, bubbles (`activity`, `bed`, `bubbles`) |
-| `wind-trees` | loop 16 s | gusting wind with leaf rustle (`gusts`, `leaves`) |
-| `birds` | loop 20 s | sparse chirps, trills and two-note whistles (`density`) |
-| `door-creak-open` | 1.7 s | latch click, then a wooden hinge creak (`seconds`, `pitch`) |
-| `door-creak-close` | 1.35 s | short creak, thump on the frame, latch click (`seconds`, `pitch`) |
-| `step-wood` | 0.35 s | heel and toe on hollow boards (`pitch`; `variant` 0..3 for takes) |
-| `step-grass` | 0.32 s | soft crunch and rustle (`pitch`, `variant`) |
-| `step-dirt`, `step-stone`, `step-snow` | 0.12-0.28 s | footsteps on other surfaces (`pitch`, `variant`) |
-| `hit-wood`, `hit-stone`, `hit-metal` | 0.25-0.9 s | impacts: axe on a trunk, pickaxe on rock, sword on armor (`pitch`, `hardness`) |
-| `thud` | 0.8 s | heavy fall: a tree hitting the ground, a body, a crate (`pitch`, `weight`) |
-| `whoosh` | 0.35 s | swing, throw, dash (`pitch`, `seconds`) |
-| `pickup`, `ui-click`, `ui-confirm` | 0.05-0.3 s | item collected, interface click, confirm (`pitch`) |
-| `fire-crackle` | loop 8 s | fireplace or campfire (`pops`) |
-| `rain` | loop 10 s | rain with droplets (`intensity`) |
-| `splash` | 0.9 s | something falling into water (`size`) |
-
-Footsteps: `scene.footsteps({ surfaces: { wood: 'step-wood', stone: 'step-wood' }, terrain: 'step-grass', other: 'step-wood', stride: 1.8, volume: 0.35 })`. A step plays every `stride` meters walked on the ground (1.35x when running) and on landing; the recipe comes from the `surface` (or `name`) of the collider the player stands on (assets.md, Colliders), `terrain` on the ground, `other` on colliders with no match. `sound: (ground, x, z) => name` decides it yourself. Takes rotate through `variant` 0..3 with a slight pitch change. `scene.footsteps(false)` turns them off.
-
-Custom recipe (runs on the main thread; built-ins render in a worker):
-
-```js
-scene.audio.define('bell', { level: { peak: 0.7 }, defaults: { pitch: 1 }, render(p, rng, dsp) {
-  const out = new Float32Array(dsp.sec(2));                       // dsp: SR, sec, biquad, white, pink, brown, slow, tone, bubble, loopify
-  for (let i = 0; i < out.length; i++) out[i] = Math.sin(2 * Math.PI * 660 * p.pitch * i / dsp.SR) * Math.exp(-i / dsp.sec(0.5));
-  return out;                                                      // loops: { loop: true } and return dsp.loopify(buf, n, x)
-} });
-```
-
-`scene.audio.preload('door-creak-close')` renders a one-shot ahead of its first play (built-ins and footsteps used by the scene are preloaded automatically when sound starts). Check audio headless with the debug API (tools.md): `audio()`, `audioInspect()`, `audioMeasure()`.
+`scene.audio.preload('knock')` renders a one-shot ahead of its first play (sounds placed with `scene.sound` are rendered when sound starts). Footsteps, impacts and ambience are game code: for footsteps, a system that measures the distance walked by `scene.engine.player` and plays the recipe for `player.ground?.surface`. Check audio headless with the debug API (tools.md): `audio()`, `audioInspect()`, `audioMeasure()`.
 
 ## Performance budget (medium quality, a laptop GPU)
 

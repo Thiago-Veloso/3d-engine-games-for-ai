@@ -106,32 +106,22 @@ export function installDebugApi(e) {
      * Scripted input, simulated synchronously without rendering (deterministic). keys: KeyboardEvent codes held the whole
      * time, e.g. ['KeyW']. yaw/pitch in degrees (optional). Returns the player state, plus a trace every `every` seconds.
      */
-    simulate({ seconds = 1, keys = [], yaw, pitch, dt = 1 / 60, every = 0, interact = false } = {}) {
+    simulate({ seconds = 1, keys = [], yaw, pitch, dt = 1 / 60, every = 0 } = {}) {
       const held = new Set(keys), input = { down: (k) => held.has(k), consumeMouse: () => [0, 0] };
       if (yaw !== undefined) e.camera.yaw = yaw * DEG;
       if (pitch !== undefined) e.camera.pitch = pitch * DEG;
       const trace = [], n = Math.round(seconds / dt);
-      let nextSample = 0, fired = null;
+      let nextSample = 0;
       for (let i = 0; i <= n; i++) {
         const t = i * dt;
         if (every && t >= nextSample - 1e-9) { const s = api.player(); trace.push({ t: +t.toFixed(2), x: s.position[0], z: s.position[2], feet: s.feet, on: s.on }); nextSample += every; }
         if (i === n) break;
         e.world.update(dt, e.renderer.time);
         e.player.update(dt, input);
-        e.interaction.update();
         e.audio?.update(dt);
       }
-      if (interact) fired = e.interaction.trigger();
-      return { ...api.player(), focused: api.interaction().focused, ...(interact ? { fired } : {}), ...(every ? { trace } : {}) };
+      return { ...api.player(), ...(every ? { trace } : {}) };
     },
-    /** What the player looks at: { focused: { id, name, hint, distance } | null, hintVisible, count }. */
-    interaction() {
-      e.interaction.update();
-      const f = e.interaction.focused;
-      return { focused: f ? { id: f.id, name: f.name || null, hint: f.hint, distance: f.distance } : null, hintVisible: e.interaction.hintVisible, count: e.interaction.items.length };
-    },
-    /** Uses the focused interactable as if E were pressed. Returns its id or null. */
-    interact() { e.interaction.update(); return e.interaction.trigger(); },
     /** Audio state: { available, unlocked, state, volume, muted, outputDb, voices, samples, events (recent plays), recipes }. */
     audio() { return e.audio ? e.audio.info() : null; },
     /** Starts audio as a click would (headless Chrome may refuse without a real gesture and log a warning). */

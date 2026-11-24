@@ -2,4 +2,3 @@
 export { Mesh } from './mesh.js';
 export { box, plane, cylinder, cone, sphere, icosphere, torus, lathe, extrude, sweep, triangulate } from './primitives.js';
 export { terrain, scatter } from './terrain.js';
-export { tree, grassClump, bush } from './vegetation.js';

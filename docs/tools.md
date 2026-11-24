@@ -15,35 +15,33 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | `task new --game <g> "<title>"` | Creates `games/<g>/tasks/NNN-slug/` from the template. |
 | `context-hook` | Claude Code hook that reports context usage (configured in `.claude/settings.json`). |
 
-URL parameters of `index.html`: `game`, `q`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`, `mute=1`.
+URL parameters of `index.html`: `game`, `q`, `time`, `cam=x,y,z[,yaw,pitch]`, `look=x,y,z`, `fly=1`, `hud=0`, `size=WxH`, `paused=1`, `mute=1`, `bench=1 | <seconds> | diag`.
 
 In the game: click for mouse look, WASD, Shift to run, Space to jump, F toggles fly (Q/E down/up), `[` `]` change the time of day, 1-4 quality, H hides the stats, M mutes. Sound starts with the first click or key press.
 
 ## Benchmark in any browser
 
-Open `http://localhost:8080/?game=<g>&bench=1` (from `motor serve`, not the public mode) in Safari, Firefox, Chrome or Edge. The game flies a fixed path for 12 s, then measures the cost of each feature and shows the result: fps, frame time average/p95/p99, hitches (frames over 33 ms), GPU time when the browser reports it, draws. The result is also saved on the dev machine in `out/bench/<date>-<browser>-<game>-<quality>.json`, so the engine owner can compare browsers. `bench=20` runs 20 s.
+Open `http://localhost:8080/?game=<g>&bench=1` (from `motor serve`, not the public mode) in Safari, Firefox, Chrome or Edge. The game flies a fixed path for 12 s, then measures the cost of each feature and shows the result: fps, frame time average/p95/p99, hitches (frames over 33 ms), GPU time when the browser reports it, draws. The result is also saved on the dev machine in `out/bench/<date>-<browser>-<game>-<quality>.json`, so the engine owner can compare browsers. `bench=20` runs 20 s. `bench=diag` changes engine configuration instead of game features (GPU timers off, MSAA off, half resolution, no bloom, empty scene, no shadows, no reflection) and reports the median frame time of each, to find browser-specific costs (saved as `<quality>-diag`).
 
 ## Debug API (`window.engine`)
 
 `ready`, `error`, `info()`, `await idle(frames)`, `getCamera()`, `setCamera({ position, target } | { position, yaw, pitch })`, `setEnv(partial)`, `setQuality(name)`, `pause(bool)`, `screenshot()` (PNG data URL), `await contactSheet(views, opts)`, `list()` (entities), `assets()` (built assets with triangles and build time), `heightAt(x, z)`.
 
-Walking and interaction (scripted, headless):
+Walking (scripted, headless):
 
 | Call | Returns |
 |---|---|
 | `placePlayer(x, z, { yaw, pitch, maxY })` | Walk mode, standing on the highest floor at x,z (below `maxY`). |
-| `simulate({ seconds, keys, yaw, pitch, dt, every, interact })` | Runs the game for `seconds` with `keys` held (e.g. `['KeyW', 'ShiftLeft']`), synchronously and without rendering, so the result is deterministic. `every`: trace interval in seconds. `interact: true` presses E at the end. Returns the player state (+ `focused`, `trace`, `fired`). |
+| `simulate({ seconds, keys, yaw, pitch, dt, every })` | Runs the world systems and the built-in player for `seconds` with `keys` held (e.g. `['KeyW', 'ShiftLeft']`), synchronously and without rendering, so the result is deterministic. `every`: trace interval in seconds. Returns the player state (+ `trace`). |
 | `player()` | `{ mode, position, feet, grounded, on, vel, yaw, pitch }`; `on` is the collider name, `'box'`, `'terrain'` or null in the air. |
 | `floorAt(x, z, maxY)` | Highest floor height there. |
-| `interaction()` | `{ focused: { id, name, hint, distance } \| null, hintVisible, count }`. |
-| `interact()` | Uses the focused item (like E); its id or null. |
 | `colliders()` | Every world collider (type, name, walkable, enabled, extents). |
 
-Audio (no sound device or gesture needed for the checks; `simulate` also runs footsteps):
+Audio (no sound device or gesture needed for the checks):
 
 | Call | Returns |
 |---|---|
-| `audio()` | `{ available, unlocked, state ('locked' before the first gesture), volume, muted, outputDb (live master level), voices: [{ name, loop, playing, positional, active, distance, pan, level }], samples, events, recipes }`. `events` are the recent plays `{ t, sound, kind, played, surface }`, logged even while locked, so footstep tests work headless. |
+| `audio()` | `{ available, unlocked, state ('locked' before the first gesture), volume, muted, outputDb (live master level), voices: [{ name, loop, playing, positional, active, distance, pan, level }], samples, events, recipes }`. `events` are the recent plays `{ t, sound, kind, played, at }`, logged even while locked, so sound triggers can be tested headless. |
 | `audioInspect(name, params, step)` | Levels of a recipe: `{ seconds, peak, rmsDb, zeroCrossHz, loopSeam, envelopeDb[] }` (RMS per `step` s, default 0.1). |
 | `await audioMeasure({ sound, params, source: [x,y,z], listener: { position, yaw }, maxDistance })` | Offline render through the live chain: `{ distance, gain, pan, leftDb, rightDb, balance }`. |
 | `audioUnlock()` | Starts audio as a click would. Without a real gesture Chrome may refuse; dispatch a CDP `Input.dispatchMouseEvent` click instead. |
@@ -55,7 +53,7 @@ node cli/motor.mjs eval --game sandbox "(() => { const E = window.engine; E.paus
   E.placePlayer(14, 19.5, { yaw: 0 }); return E.simulate({ seconds: 1.6, keys: ['KeyW'], every: 0.4 }); })()"
 ```
 
-`games/sandbox/walk-test.js` is a small rig (deck, steps, wall, button) for checking these features; `games/sandbox/audio-test.js` adds wind, a positional water loop (blue ball), a creaky post (E) and footsteps (wood on the deck).
+`games/sandbox/walk-test.js` is a small rig (deck, steps, wall, an animated marker) for checking walking; `games/sandbox/audio-test.js` defines its own recipes (`games/sandbox/sounds.js`): a wind loop rendered in the worker, a positional water loop (blue ball) and a knock one-shot on K.
 
 ## Playtests (`motor play`)
 
@@ -64,16 +62,16 @@ A script is a JSON array (or a `.js` module exporting one) of steps run in order
 | Step | Does |
 |---|---|
 | `{ "do": "hold", "code": "KeyW" \| ["KeyW","ShiftLeft"], "seconds": 2 }` | Holds keys while time passes |
-| `{ "do": "tap", "code": "KeyE" }` | Presses and releases (fires key handlers: interaction, UI, game keys) |
+| `{ "do": "tap", "code": "KeyE" }` | Presses and releases (fires the game's key handlers) |
 | `{ "do": "look", "dx": 200, "dy": 0 }` | Mouse look |
 | `{ "do": "click", "x": 0.5, "y": 0.5, "button": 0 }` | Click at a screen fraction |
 | `{ "do": "wait", "seconds": 1 }` | Lets time pass |
 | `{ "do": "run", "js": "..." }` | Any JS (`engine`, `scene`, `world`, `ctx` to keep values, `step(seconds)`, `log(...)`) |
 | `{ "do": "assert", "label": "...", "js": "expression" }` | Check; recorded as passed or failed |
 | `{ "do": "until", "js": "expression", "timeout": 30, "every": 0.2 }` | Advances time until true (fails on timeout) |
-| `{ "do": "shot", "name": "after-chop" }` | Screenshot into the out folder |
+| `{ "do": "shot", "name": "after-walk" }` | Screenshot into the out folder |
 
-Keep playtests next to the game (`games/<g>/playtests/*.json`). A whole loop (gather, craft, survive a night, reach an ending) can be checked in seconds. Example: `games/sandbox/playtests/smoke.json`.
+Keep playtests next to the game (`games/<g>/playtests/*.json`). A whole game loop can be checked in seconds. Example: `games/sandbox/playtests/smoke.json`.
 
 ## How to verify your work
 

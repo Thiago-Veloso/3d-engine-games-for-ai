@@ -3,14 +3,16 @@
 An asset is `games/<g>/assets/<name>.js`:
 
 ```js
+const TEX = '/games/<g>/textures/surfaces.js';   // the game's texture recipes (Procedural textures below)
+
 export function build({ seed = 1, width = 4 } = {}, kit) {
   const r = kit.noise.rng(seed);
   const body = kit.box(width, 3, 3, { radius: 0.05, base: true });
   const roof = kit.extrude([[-2.4, 0], [2.4, 0], [0, 1.6]], 3.4).translate(0, 3, -1.7);
   return {
     parts: [
-      { mesh: body, material: { name: 'walls', texture: kit.tex('planks', { color: '#8a6440' }), scale: 1.2 } },
-      { mesh: roof, material: { name: 'roof', texture: kit.tex('shingles'), scale: 1.5 } },
+      { mesh: body, material: { name: 'walls', texture: kit.tex('planks', { color: '#8a6440' }, { module: TEX }), scale: 1.2 } },
+      { mesh: roof, material: { name: 'roof', texture: kit.tex('shingles', {}, { module: TEX }), scale: 1.5 } },
     ],
     collider: { type: 'box', size: [width, 3, 3] },   // or { type: 'cylinder', radius, height }
   };
@@ -34,7 +36,7 @@ Rules: origin at the base center, resting on y = 0, real size in meters, front f
 | `radius`, `height`, `base` | Cylinder size; `base` is the y of its bottom. |
 | `walkable: true` | Its top is a floor: the player stands and walks on it, steps up onto it (rise up to 0.35 m) and falls off its edges. |
 | `name` | Lets game code find it (`scene.colliders(id, 'door')`). |
-| `surface` | What it is made of, for footstep sounds: `'wood'`, `'stone'`, ... (scene.md, Sound). Put it on walkable colliders. |
+| `surface` | A free tag the game reads (`scene.engine.player.ground.surface`), e.g. `'wood'` or `'stone'` for its own footstep sounds. |
 
 Without `walkable` a collider is a wall: it blocks the player at any height from its bottom to its top (ledges under 0.35 m are stepped over without being stood on). A collider resting on the ground (bottom y = 0) reaches 1 m below it, so slopes leave no gap.
 
@@ -67,7 +69,9 @@ Primitives (return a `Mesh`):
 
 Mesh methods (chainable, in place): `transform({ position, rotation, scale })`, `translate`, `rotate(xDeg, yDeg, zDeg)`, `scale`, `merge(...meshes)` / `Mesh.merge(...)`, `clone()`, `computeNormals({ flat })`, `weld(eps)`, `displace(fn)`, `noiseDisplace({ amount, frequency, octaves, seed })`, `deform(fn)`, `taper(fn)`, `bend(radPerMeter)`, `twist(radPerMeter)`, `colorize(fn)` (vertex tint, multiplies the texture), `wind(...)` (sway weight in vertex alpha), `uvBox(scale)`, `uvScale`, `flattenBelow(y)`, `bounds()`.
 
-Generators: `terrain(...)`, `scatter(...)` (scene.md), `tree({ seed, height, trunkRadius, shape: 'round' | 'conical', branches, leafSize, leafDensity, crown, droop, lean })` returns `{ bark, leaves, collider }`, `grassClump({ seed, blades, height, width, spread, bend })`, `bush({ seed, radius, height, leafSize, density })`.
+Generators: `terrain(...)`, `scatter(...)` (scene.md). Trees, grass, rocks and every other kind of object are built by the game with the primitives and mesh methods (`games/sandbox/foliage-test.js` builds a small tree: swept branches plus crossed leaf cards). Write a builder once per game with params and seeds, then vary it.
+
+Low-level: `new kit.Mesh()`, `addVertex(position, normal, uv, color)` (color alpha = wind weight), `addTri`, `addQuad`, `vertexCount`.
 
 Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gauss`), `noise2`, `noise3`, `fbm2`, `fbm3`, `ridged2`, `worley2`. `kit.math`: `smoothstep`, `lerp`, `clamp`, vectors and matrices.
 
@@ -76,7 +80,7 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
 ```js
 {
   name: 'walls',                 // shown in reports; materials with equal specs are shared
-  texture: kit.tex('planks', { color: '#8a6440' }, { seed: 2 }),  // procedural texture set (albedo, normal, ao/rough/metal)
+  texture: kit.tex('planks', { color: '#8a6440' }, { module: TEX, seed: 2 }),  // procedural texture set (albedo, normal, ao/rough/metal)
   color: '#ffffff',              // tint multiplier
   roughness: 1, metallic: 0,     // multiplier / added to the texture values (used directly without texture)
   normalScale: 1,
@@ -114,27 +118,9 @@ Engine data is available as `frame.*` (camPos, sunDir, sunColor, time in `frame.
 
 ## Procedural textures
 
-Built-in recipes (`tools/texture/recipes.js`) with their main params:
+Texture sets (albedo, normal, ao/rough/metal with mips) are generated from recipes in web workers at load and cached (in memory and in IndexedDB, keyed by a hash of the recipe source). The engine provides the toolkit (`tools/texture/canvas.js`, `TexCanvas`) and only two recipes of its own: `solid` (color, rough, metal, noise) and `waterNormal` (used by water). Every surface of a game is a recipe the game writes.
 
-| Recipe | Params |
-|---|---|
-| `grass` | color, dry, dark, dryAmount |
-| `dirt` | color, light, pebble, pebbles |
-| `rock` | color, dark, lichen, lichenAmount, cracks |
-| `sand` | color, dark, ripples |
-| `bark` | color, light, ridges |
-| `planks` | color, variation, plankCount, weathered, gap |
-| `shingles` | color, rows, cols, variation |
-| `stones` | color, mortar, scale, variation |
-| `plaster` | color, grime, grimeAmount |
-| `metal` | color, rust, rustAmount, brushed |
-| `fabric` | color, threads |
-| `leaves` | color, light, count, leafLength, leafWidth, autumn (alpha cut-out) |
-| `needles` | color, light, twigs (alpha cut-out) |
-| `waterNormal` | (used by water) |
-| `solid` | color, rough, metal, noise |
-
-A game can add recipes in `games/<g>/textures/<file>.js` and use them with `kit.tex('myRecipe', params, { module: '/games/<g>/textures/<file>.js' })`. A recipe is `(t, params) => void`:
+Recipes live in `games/<g>/textures/<file>.js` and are used with `kit.tex('myRecipe', params, { module: '/games/<g>/textures/<file>.js', seed })`. A recipe is `(t, params) => void`:
 
 ```js
 export function moss(t, { color = '#3f5a24' } = {}) {
@@ -155,5 +141,5 @@ Helpers on `t`: `color(hex)`, `mix(a, b, t)`, `ramp([[t, hex]...], x)`, `noise`,
 - Real scale, real proportions: a door is 2 m, a step 18 cm, a table 75 cm.
 - Break symmetry and repetition: vary seeds, rotate, scale, tilt slightly, add wear and small props.
 - Vertex `colorize` for cheap ambient occlusion: darker at the base and inside crevices.
-- Foliage: alpha-tested cards + `translucency` + `wind`; normals pointing out of the crown (the tree generator does this).
+- Foliage: alpha-tested cards + `translucency` + `wind`; normals pointing out of the crown (see `games/sandbox/foliage-test.js`).
 - More in `agents/knowledge/art-direction.md`.

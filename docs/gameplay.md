@@ -1,73 +1,46 @@
-# Gameplay kit and game UI
+# Game code: systems, state, UI and reuse
 
-Ready-made pieces for game loops, story and HUD. All through the scene API in `setup(scene, kit)` or in systems.
+The engine gives general tools; each game writes its own rules, controls, interface and content in `games/<g>/`. There are no ready-made widgets, inventories, stat bars, prefab controllers or game sounds in the engine: the agent writes exactly what this game needs, in this game's style.
 
-## UI (`scene.ui`)
+## The pieces you build with
 
-| Call | What it shows |
-|---|---|
-| `ui.bar(id, { label, value, max, color, low })` → `{ set(v), remove() }` | Status bar at the bottom left; pulses below `low` (fraction). |
-| `ui.toast(text, { duration })` | Short message in the middle ("+3 wood"). |
-| `ui.objective(text, { title })` | Current goal at the top right (empty text hides it). |
-| `ui.text(id, text, { position, size })` → `{ set, remove }` | Free label: `'top'`, `'center'`, `'bottom'` or a CSS top. |
-| `await ui.dialogue([{ speaker, text }, ...])` | Story or conversation, typed out; E, Space, Enter or click advances. Freezes the player. |
-| `await ui.menu({ title, items: [{ label, onSelect }], closable })` | Modal menu (start, pause, choices). Arrows/mouse/Enter. |
-| `ui.inventory(inventory)` | Inventory panel (the I key opens it once `scene.inventory()` exists). |
-| `await ui.fade(1, ms)` / `ui.fade(0, ms)` | Fade to black and back (sleep, chapter change). |
-| `ui.crosshair(true)` | Center dot to aim at interactables. |
-| `ui.open` | True while a dialogue, menu or panel is open (stats pause, player frozen). |
+- **Systems:** `scene.system((world, dt, time) => { ... }, order)` runs every frame. Components are plain objects: `world.create({ transform: { position, rotation, scale }, model: { asset, static: false }, health: { value: 100 } })`; `world.query('transform', 'health')` yields `[id, transform, health]`; `world.get(id, name)`, `world.add`, `world.remove`, `world.destroy`.
+- **Input:** `scene.engine.input.down('KeyE')`, `input.consumeMouse()`, any `addEventListener('keydown', ...)`; `scene.engine.wheel.take()` and `scene.engine.pointer` (buttons, x, y, drag `take()`) for mouse-driven games; `scene.pick.ray/ground/collider(clientX, clientY)` for screen picking.
+- **Camera and character:** the built-in first-person walker and fly camera, or your own controller object (scene.md, Cameras and controllers).
+- **Motion:** `scene.animate` for tweens and keyframes (animation.md); systems for everything procedural.
+- **Queries on the world:** `scene.engine.colliders` (box and cylinder records), `scene.engine.player.floorAt(x, z)`, `scene.engine.heightAt(x, z)`, `scene.pick.*`.
+- **Look and feel:** custom material shaders and post effects (assets.md, scene.md), environment transitions, particles from explicit fields, sound recipes written with the DSP (scene.md, Sound).
+- **Interface:** plain DOM over the canvas (`document.body.append(el)`), styled however the game wants. Images and fonts go in `games/<g>/media/`. The engine's own debug overlay is separate (`scene.debugHud(false)` hides it; `scene.debugKeys(false)` turns off the dev keys).
+- **Saving:** whatever fits the game (`localStorage`, IndexedDB), written by the game.
 
-## Making the UI the game's own
-
-Nothing is fixed. Every game can look and behave its own way:
+Example: a door the player opens with E, written by the game (not an engine feature).
 
 ```js
-const ui = scene.ui;
-ui.theme({ font: '16px Georgia, serif', text: '#f4ecd8', accent: '#c94f3d', panel: 'rgba(30,20,12,.9)', box: 'rgba(30,20,12,.8)', border: '#6b4a2b', radius: '2px' });
-ui.style(`.mui-bars { left: auto; right: 24px; bottom: 24px } .mui-dlg { bottom: auto; top: 8%; font-style: italic }`);  // move or restyle any widget
-const compass = ui.element('<div class="compass">N</div>', { css: 'top: 12px; left: 50%' });   // the game's own widget (any HTML)
-ui.override('dialogue', async function (lines, opts) { /* the game's own dialogue UI */ return this.builtin.dialogue(lines, opts); });
-ui.onKey((e) => e.code === 'KeyM' && (openMap(), true));      // keys for the game's own panels
-scene.inventory(defs, { key: null });                         // the game decides how the inventory opens (or uses its own UI)
-scene.debugHud(false);                                        // hide the engine's stats overlay
+// games/<g>/systems/doors.js
+export function addDoor(scene, { entity, collider, pivotYaw = 0, openYaw = 95, reach = 2.2 }) {
+  const door = { open: false, busy: false };
+  addEventListener('keydown', async (e) => {
+    if (e.code !== 'KeyE' || door.busy) return;
+    const p = scene.world.get(entity, 'transform').position, c = scene.engine.camera.position;
+    if (Math.hypot(p[0] - c[0], p[2] - c[2]) > reach) return;
+    door.busy = true; door.open = !door.open; collider.enabled = !door.open;
+    await scene.animate(entity, { 'transform.rotation': [0, pivotYaw + (door.open ? openYaw : 0), 0] }, { duration: 0.8, ease: 'out' });
+    door.busy = false;
+  });
+  return door;
+}
 ```
 
-- `theme(vars)`: CSS variables `font`, `text`, `accent`, `panel`, `box`, `border`, `radius`, `track`, `shadow`.
-- `style(css)`: any CSS. Widget classes: `.mui-bars`, `.mui-bar` (`.l` label, `.t` track, `.f` fill), `.mui-obj`, `.mui-toasts`, `.mui-toast`, `.mui-text`, `.mui-dlg` (`.s` speaker, `.x` text, `.n` hint), `.mui-modal`, `.mui-panel`, `.mui-grid`, `.mui-slot`, `.mui-fade`, `.mui-cross`.
-- `element(html | node, { css, interactive, className })`: anything the built-ins do not cover (map, compass, quest log, shop, minimap).
-- `override(name, fn)`: replace a built-in widget with the game's version; the original stays in `ui.builtin[name]`.
-- `dialogue(lines, { speed, keys, hint })`: keys and hint text are configurable.
-- Game images and fonts go in `games/<g>/media/` and are referenced from CSS or HTML (`/games/<g>/media/...`).
-- The built-ins are optional: a game can skip `scene.ui` entirely and build its whole interface with `element` or plain DOM.
+## Reuse inside a game
 
-## Gameplay
+Build each game so later work gets simpler: reuse code and rules, never the look.
 
-```js
-const inv = scene.inventory({ wood: { name: 'Wood', icon: '🪵', stack: 50 }, axe: { name: 'Axe', icon: '🪓', stack: 1 } });
-inv.add('wood', 3); inv.remove('wood', 1); inv.has('axe'); inv.craft({ wood: 3, stone: 1 }, { axe: 1 });
-
-const stats = scene.stats({ hunger: { value: 100, max: 100, rate: -0.4 }, health: { value: 100, rate: 0 } }); // rate per second
-stats.add('hunger', 30); stats.modifier('health', 'starving', -1);   // extra rate until set to 0
-
-const clock = scene.clock({ start: 7, dayMinutes: 12 });   // moves the sun; clock.day, clock.hours, clock.isNight, clock.skip(8)
-
-scene.objectives([
-  { id: 'wood', text: 'Gather 10 wood', check: () => inv.count('wood') >= 10 },
-  { id: 'fire', text: 'Light the campfire' },             // completed by scene.engine.objectives.complete('fire')
-]);
-
-scene.save.register('inventory', inv); scene.save.register('stats', stats); scene.save.register('clock', clock);
-scene.save.save(); scene.save.load(); scene.save.exists();   // localStorage, per game
-```
-
-Events (`scene.events.on(name, fn)`, returns an unsubscribe): `inventory` `{ id, count, delta }`, `stat` `{ id, value }` (whole-number changes), `stat:empty` `{ id }`, `clock:hour` `{ hour, day }`, `clock:day` `{ day }`, `objective` `{ done, next }`. Games can emit their own.
-
-Typical wiring: bars follow `stat` events; toasts follow `inventory` deltas; `stat:empty` on health triggers a fade and a respawn; interactables (`scene.interactable`, `scene.interactableInstances`) call `inv.add` and `scene.removeInstance`.
+- Put reusable game code in modules inside the game: `games/<g>/systems/` (per-frame logic and rules), `games/<g>/components/` (data shapes and helpers for them), `games/<g>/ui/` (the game's interface pieces), `games/<g>/textures/` and `games/<g>/assets/` (recipes and builders with params). `game.js` composes them.
+- Write a module once, with params, the second time something needs it: one door system for every door, one builder for every fence, one sound recipe with a `variant` for every footstep.
+- Vary what the player sees and hears: different seeds, params, sizes, materials and placements per use. Shared code must not mean shared appearance; the eye must not find sameness.
+- Rules live in one place (a constant table or a small rules module), so tuning a value changes it everywhere.
+- Reuse is within one game. Do not import another game's files; copy and adapt if a new game wants something similar.
 
 ## Performance notes
 
-UI widgets touch the DOM only when a value changes. Do not call `ui.bar(...)` every frame: keep the returned handle and `set()` it from an event. Stats, clock and objectives are tiny per-frame loops; objective `check()` runs every frame, so keep it cheap.
-
-## Not yet
-
-Night sky (nights are fully dark for now), sound (in progress), NPCs, combat helpers.
+Touch the DOM only when a value changes (keep element references, update them from your own events). Keep per-frame systems cheap; heavy work (pathfinding, generation) is spread over frames or done at load.

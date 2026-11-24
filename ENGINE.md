@@ -1,6 +1,6 @@
 # Engine owner: handoff and plan
 
-Read this first if you are the session that owns the engine (not a game Director). Last updated 2026-11-23 at a context hand-off. Also read `docs/README.md` (principle and layout), `docs/roadmap.md` and `agents/knowledge/performance.md`.
+Read this first if you are the session that owns the engine (not a game Director). Last updated 2026-11-23 (engine slimmed to general tools). Also read `docs/README.md` (principle and layout), `docs/roadmap.md` and `agents/knowledge/performance.md`.
 
 **The person:** Thiago, product manager (not a programmer). Talk in Brazilian Portuguese, short and objective, no em-dashes. He decides; you propose. His rules: validate the plan with him before implementing; flag destructive actions; one heavy job at a time (MacBook Air M1, 8 GB); quality first; performance through smart techniques, never by making things uglier.
 
@@ -23,11 +23,11 @@ Read this first if you are the session that owns the engine (not a game Director
 - **Domain directors** (idea to design): under the main Director, quality owners per domain who talk to each other: art (exists), audio, game design, narrative, level design, maybe more. Tools like Claude Code allow only two layers (agents cannot start agents), so domain directors are specialists the main Director consults; they approve work in their domain and share decisions through the game's files (bible, decisions.md).
 - Done in this style: `agents/knowledge/art-direction.md`, `agents/roles/art-director.md`. Still step-by-step and to rewrite: every other file in `agents/roles/`, `agents/protocol.md`, `AGENTS.md` (Director guide), `agents/knowledge/performance.md`.
 
-## 3. Engine audit (proposed to Thiago, removal not yet approved)
+## 3. Engine audit (removal approved by Thiago and done on 2026-11-23)
 
-**Keep (general tools):** renderer (PBR, shadows, sky, water, bloom, MSAA), local lights and ambient volumes, particle system (GPU, stateless kinds), custom material shaders, custom post effects, optional sky and sun, automatic LOD, terrain occlusion, tiny-object culling, cascade caching, draw merging, pipeline prewarm, persistent texture cache, mesh kit (primitives and ops), texture canvas and noise, audio engine and synth DSP, animation tool (uncommitted, see section 6), camera, input, screen picking, CLI (`shot`, `view`, `profile`, `play`, `eval`, `doctor`, `task`, `context-hook`), in-game benchmark (`?bench=1`, `?bench=diag`), context hook.
+**Kept (general tools):** renderer (PBR, shadows, sky, water, bloom, MSAA), local lights and ambient volumes, particle system (GPU, stateless kinds, every look from explicit fields), custom material shaders, custom post effects (the game's WGSL; no presets), optional sky and sun, automatic LOD, terrain occlusion, tiny-object culling, cascade caching, draw merging, pipeline prewarm, persistent texture cache, mesh kit (primitives, ops, terrain, scatter), texture canvas and noise (engine recipes: only `solid` for the viewer floor and `waterNormal` for water), audio engine and synth DSP (no built-in sounds; `define` with `module` + `export` renders a game recipe in the worker), animation tool (`scene.animate`, docs/animation.md), environment transitions and keyframes (driven by `env.time` / `env.day`), camera, input helpers (`Wheel`, `Pointer`), screen picking (`screenRay`, `pickGround`, `pickCollider`), the built-in first-person walker and fly camera (default and dev navigation) plus `scene.controller('none' | customObject)`, CLI (`shot`, `view`, `profile`, `play`, `eval`, `doctor`, `task`, `context-hook`), in-game benchmark (`?bench=1`, `?bench=diag`), debug API (`window.engine`).
 
-**Remove (chewed; the AI writes these per game):** `engine/ui/ui.js` (UI widgets), `engine/gameplay/gameplay.js` (inventory, stats, clock, objectives, save), particle presets (`engine/render/particle-presets.js`), effect presets (in `engine/render/shaders/effects.js`), `engine/audio/recipes-common.js` and the lakeside sounds in `engine/audio/synth.js` RECIPES (keep the DSP), prebuilt controllers in `engine/scene/controllers.js` (keep camera, input helpers and picking; maybe a dev fly camera), trigger regions (`Triggers` in the uncommitted animation file), the interaction helper (`engine/scene/interaction.js`) and audio footsteps (probably), and game content in tools (`tools/texture/recipes.js` grass/rock/bark/etc. and the tree/grass/bush generators in `tools/mesh/vegetation.js`). No game uses them anymore, so removal is safe once Thiago agrees; update docs and the sandbox scene at the same time.
+**Removed (chewed; the AI writes these per game):** `engine/ui/ui.js` (UI widgets, `scene.ui`), `engine/gameplay/gameplay.js` (inventory, stats, clock, objectives, save, events and their scene API), particle presets (`engine/render/particle-presets.js`), effect presets (`EFFECTS`; the custom effect hook stays), `engine/audio/recipes-common.js` and every game sound in `synth.js` RECIPES, audio footsteps (`scene.footsteps`), prebuilt controllers (third-person, top-down, orbit, path), trigger regions (`Triggers`, `scene.trigger`), the interaction helper (`engine/scene/interaction.js`, `scene.interactable`, `interactableInstances`, debug `interaction()` / `interact()`: judged game behavior, since focus rules, hint overlay and the E key are game choices; `scene.pick.collider` covers ray queries), the game texture recipes in `tools/texture/recipes.js` and `tools/mesh/vegetation.js` (tree, grass, bush). `docs/gameplay.md` now covers writing game code and the reuse convention. The sandbox writes its own texture recipes (`games/sandbox/textures/surfaces.js`), sounds (`games/sandbox/sounds.js`) and tree (`games/sandbox/foliage-test.js`).
 
 **Build (order to confirm with Thiago):**
 1. Real Nanite-like geometry: meshlet clusters, continuous LOD per cluster, GPU-driven culling.
@@ -38,7 +38,7 @@ Read this first if you are the session that owns the engine (not a game Director
 6. Physics: collision queries, raycasts, rigid bodies, character controller, vehicles, ragdolls.
 7. Effects and audio: advanced particles, destruction, spatial audio with reverb.
 8. World scale: streaming of large terrains, mass vegetation.
-9. Tools for the AI to see, measure and test all of the above; reuse convention for game code in docs.
+9. Tools for the AI to see, measure and test all of the above. (The reuse convention for game code is documented: `docs/gameplay.md`, `docs/README.md`.)
 
 ## 4. Open questions for Thiago
 
@@ -53,9 +53,10 @@ Read this first if you are the session that owns the engine (not a game Director
 
 ## 6. State
 
-- Git: everything is committed except the uncommitted engine work below. Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- **Uncommitted (review, then commit or drop):** `engine/animation/animation.js` (animation tool: animate any property with easing, keyframes, loop, ping-pong, events; plus `Triggers`, which is on the remove list), `engine/engine.js` (wires `scene.animate` and `scene.trigger`), `engine/debug/bench.js` (diagnosis mode `?bench=diag`), `cli/lib/server.mjs` (public mode allows `games/<g>/(assets|textures|systems|behaviors)`), `agents/knowledge/engine-lessons.md` (lessons added by a deleted session).
-- Games: only `games/sandbox` (engine test scene: materials, lights, particles, custom shaders, walk test). Test games (lakeside, homestead) were deleted with their tasks and memory.
+- Git: everything is committed. Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- **Engine slimmed to general tools (2026-11-23, see section 3):** the animation tool (`engine/animation/animation.js`, `scene.animate`) and the benchmark diagnosis (`?bench=diag`) were committed with it; the public server mode now serves any game code module (`games/<g>/**/*.js` except tasks, memory and playtests) and media. Debug API change: `interaction()`, `interact()` and `simulate({ interact })` were removed with the interaction helper.
+- Next for the agents: `agents/` files still describe the old engine in places and are being rewritten in the role-and-purpose style (section 2).
+- Games: only `games/sandbox` (engine test scene: materials, the game's own texture recipes and tree, lights, animation, particles from explicit fields, custom shaders, walk rig, audio from its own recipes; `playtests/smoke.json` passes). Sandbox at medium: about 6.4 ms GPU, 62 draws, 99 k triangles. Test games (lakeside, homestead) were deleted with their tasks and memory.
 - Servers: the public ngrok link and the public server are down. A full dev server may still be running on port 8124 (`node cli/motor.mjs serve --port 8124`); restart it if needed.
 - Sessions: all Director sessions were deleted. No agents are running.
 - Performance reference (old lake scene, medium, 1280x800, Chrome headless, M1): about 9.4 ms GPU, 760 draws, 2.2 M triangles after the optimizations (was about 15 ms, 2,277 draws, 5.1 M triangles).
@@ -64,4 +65,4 @@ Read this first if you are the session that owns the engine (not a game Director
 
 1. Read this file, then `docs/README.md` and `docs/roadmap.md`.
 2. Tell Thiago in a few lines where things stand and ask the open questions in section 4 that are still open.
-3. With his yes: decide the uncommitted work, remove the chewed parts, rewrite the agent files in the role-and-purpose style, then build in the agreed order, one item at a time, measuring with `profile` and the benchmark, and keeping this file current.
+3. With his yes: rewrite the agent files in the role-and-purpose style, then build in the agreed order, one item at a time, measuring with `profile` and the benchmark, and keeping this file current.

@@ -7,11 +7,9 @@ import { TexturePool } from './assets/textures.js';
 import { AssetLibrary, kit } from './assets/library.js';
 import { Camera, Input, Player } from './scene/player.js';
 import { EnvAnimator } from './scene/environment.js';
-import { Wheel, Pointer, ThirdPersonController, TopDownController, OrbitController, PathController, screenRay, pickGround, pickCollider } from './scene/controllers.js';
-import { Interaction } from './scene/interaction.js';
+import { Animator } from './animation/animation.js';
+import { Wheel, Pointer, screenRay, pickGround, pickCollider } from './scene/controllers.js';
 import { AudioSystem } from './audio/audio.js';
-import { UI } from './ui/ui.js';
-import { Events, Inventory, Stats, Clock, Objectives, SaveGame } from './gameplay/gameplay.js';
 import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
 import { DEG, m4 } from './core/math.js';
@@ -46,13 +44,11 @@ export class Engine {
     this.player = new Player(this);
     this.wheel = new Wheel(canvas); this.pointer = new Pointer(canvas);
     this.envAnim = new EnvAnimator(this);
+    this.animator = new Animator(this);
     this.controller = null; // null = the built-in first-person walker/flyer (player.js)
     this.debugKeys = { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', quality: true };
-    this.interaction = new Interaction(this);
     this.audio = new AudioSystem(this); // silent until the first click or key press
     if (params.get('mute') === '1') this.audio.muted = true;
-    this.events = new Events();
-    canvas.addEventListener('mousedown', (ev) => { if (ev.button === 0 && document.pointerLockElement === canvas) this.interaction.trigger(); });
     this.colliders = [];
     this.heightAt = null;
     this.env = { time: 15, clouds: 0.45, fog: { density: 0.0025, heightFalloff: 0.05, height: 0 } };
@@ -67,7 +63,7 @@ export class Engine {
     this.running = params.get('paused') !== '1';
     this.ready = true;
     requestAnimationFrame((t) => this.loop(t));
-    if (params.get('bench')) import('./debug/bench.js').then((m) => m.runBench(this, { seconds: Number(params.get('bench')) > 1 ? Number(params.get('bench')) : 12 }));
+    if (params.get('bench')) import('./debug/bench.js').then((m) => (params.get('bench') === 'diag' ? m.runDiagnosis(this) : m.runBench(this, { seconds: Number(params.get('bench')) > 1 ? Number(params.get('bench')) : 12 })));
   }
 
   async loadGame(name) {
@@ -96,7 +92,6 @@ export class Engine {
   }
 
   onKey(ev) {
-    if (ev.code === this.interaction.key && !ev.repeat && this.player.mode === 'walk') this.interaction.trigger();
     const d = this.debugKeys; if (!d) return;
     if (ev.code === d.fly && !this.controller) { this.player.mode = this.player.mode === 'fly' ? 'walk' : 'fly'; this.player.vel = [0, 0, 0]; }
     if (ev.code === d.hud) this.hud.toggle();
@@ -118,11 +113,7 @@ export class Engine {
   frame(dt) {
     this.world.update(dt, this.renderer.time);
     if (this.controller) { if (this.player.enabled) this.controller.update(dt, this.input, this); } else this.player.update(dt, this.input);
-    if (this.clock) this.clock.update(dt);
     this.envAnim.update(dt);
-    if (this.stats && !this.ui?.open) this.stats.update(dt);
-    if (this.objectives) this.objectives.update();
-    this.interaction.update();
     this.audio.update(dt);
     this.renderer.render(this.world, this.camera, this.env, this.canvas, dt);
     this.frames++;
@@ -186,49 +177,31 @@ export class SceneAPI {
     const cols = collider && asset.collider ? list.map((t) => this.addCollider(asset.collider, t)) : null;
     return this.engine.world.create({ instances: { asset, list, colliders: cols }, name: name || asset.name + ' x' + list.length });
   }
-  /** Hides one copy placed with instances() (a cut tree, a picked rock): its colliders and interactable go too. */
+  /** Hides one copy placed with instances() (and switches off its colliders). */
   removeInstance(entity, index) {
     const inst = this.engine.world.get(entity, 'instances');
     if (!inst || !inst.list[index] || inst.list[index].removed) return false;
     inst.list[index].removed = true;
     for (const c of inst.colliders?.[index] || []) c.enabled = false;
-    inst.interactables?.[index]?.remove();
     this.engine.world.version++;
     return true;
   }
-  /** Brings a removed copy back (regrowth, respawn). */
+  /** Brings a removed copy back (with its colliders). */
   restoreInstance(entity, index) {
     const inst = this.engine.world.get(entity, 'instances');
     if (!inst || !inst.list[index]?.removed) return false;
     inst.list[index].removed = false;
     for (const c of inst.colliders?.[index] || []) c.enabled = true;
-    if (inst.interactables?.[index]) this.engine.interaction.items.push(inst.interactables[index]);
     this.engine.world.version++;
     return true;
   }
-  /** Changes one copy's transform (a fallen tree, a moved crate). Partial: { position, rotation, scale }. */
+  /** Changes one copy's transform. Partial: { position, rotation, scale }. */
   updateInstance(entity, index, t) {
     const inst = this.engine.world.get(entity, 'instances');
     if (!inst || !inst.list[index]) return false;
     Object.assign(inst.list[index], t);
     this.engine.world.version++;
     return true;
-  }
-  /**
-   * Makes every copy of an instances() entity usable (chop each tree, pick each rock).
-   * opts: hint, reach, radius, offset [x,y,z] (local, scaled), onInteract(index, it, engine), enabled.
-   */
-  interactableInstances(entity, { offset = [0, 1, 0], radius = 0.6, reach = 2.5, hint = 'E', onInteract, enabled = true } = {}) {
-    const inst = this.engine.world.get(entity, 'instances');
-    if (!inst) return [];
-    inst.interactables = inst.list.map((t, i) => {
-      const s = typeof t.scale === 'number' ? t.scale : 1, p = t.position || [0, 0, 0];
-      const it = this.engine.interaction.add({ position: [p[0] + offset[0] * s, p[1] + offset[1] * s, p[2] + offset[2] * s], radius: radius * s, reach, hint, enabled,
-        onInteract: (it2, eng) => onInteract && onInteract(i, it2, eng) });
-      if (t.removed) it.remove();
-      return it;
-    });
-    return inst.interactables;
   }
   /**
    * Adds collider(s) in world space for a transform. c: one collider or an array:
@@ -263,12 +236,7 @@ export class SceneAPI {
     const list = this.engine.world.get(entity, 'colliders') || [];
     return name === undefined ? list : list.filter((c) => c.name === name);
   }
-  /**
-   * Something the player can use. opts: position [x,y,z] or entity (+ offset [x,y,z] in its local space), radius (target
-   * size, m), reach (max distance from the eye, m), hint (text shown while looked at), onInteract(it, engine), enabled.
-   */
-  interactable(opts) { return this.engine.interaction.add(opts); }
-  /** The audio system (engine/audio/audio.js): volume, muted, play(name, opts), define(name, recipe), footsteps(opts). */
+  /** The audio system (engine/audio/audio.js): volume, muted, play(name, opts), define(name, recipe), preload(name). */
   get audio() { return this.engine.audio; }
   /**
    * A sound in the scene: an ambient loop (no position), or a positional source at `position` or on an `entity`
@@ -276,8 +244,6 @@ export class SceneAPI {
    * play(), stop(fade), remove(). Silent until the player's first click or key press. See docs/scene.md "Sound".
    */
   sound(name, opts) { return this.engine.audio.add(name, opts); }
-  /** Footstep sounds by surface: { surfaces: { wood: 'step-wood' }, terrain: 'step-grass', stride, volume }. */
-  footsteps(opts) { return this.engine.audio.footsteps(opts); }
   /** Adds a terrain built with kit.terrain(): renders its chunks, enables walking on it and water depth. */
   async terrain(t, material) {
     const asset = this.engine.assets.fromParts({ parts: t.chunks.map((mesh) => ({ mesh, material })) }, 'terrain');
@@ -308,20 +274,19 @@ export class SceneAPI {
     if (position.length === 3 && mode === 'fly') this.engine.camera.position = position.slice();
   }
   /**
-   * Chooses who drives the camera (and the character). name: 'first-person' (default walker), 'fly', 'third-person',
-   * 'top-down', 'orbit', 'path', 'none' (the game moves engine.camera itself), or an object with update(dt, input, engine).
-   * opts tune the built-in (docs/scene.md, Cameras and controllers). Returns the controller (change its fields any time).
+   * Chooses who drives the camera (and the character). 'first-person' (the built-in walker, default), 'fly' (the built-in
+   * free camera), 'none' (the game moves engine.camera itself), or the game's own object with update(dt, input, engine)
+   * (set pointerLock: false on it to keep the cursor visible). Returns the active controller.
    */
-  controller(name, opts = {}) {
+  controller(name) {
     const e = this.engine;
-    if (typeof name === 'object') { e.controller = name; return name; }
-    if (name === 'first-person' || name === 'fly') { e.controller = null; e.player.mode = name === 'fly' ? 'fly' : 'walk'; return e.player; }
-    const C = { 'third-person': ThirdPersonController, 'top-down': TopDownController, orbit: OrbitController, path: PathController }[name];
-    e.controller = C ? new C(e, opts) : name === 'none' ? { update() {} } : null;
-    e.input.pointerLock = !(name === 'top-down' || name === 'orbit'); // cursor stays visible for mouse-driven cameras
+    if (name && typeof name === 'object') e.controller = name;
+    else if (name === 'first-person' || name === 'fly') { e.controller = null; e.player.mode = name === 'fly' ? 'fly' : 'walk'; }
+    else if (name === 'none') e.controller = { update() {} };
+    else throw new Error('unknown controller ' + name + " (use 'first-person', 'fly', 'none' or an object with update(dt, input, engine))");
+    e.input.pointerLock = !(e.controller && e.controller.pointerLock === false);
     if (!e.input.pointerLock && document.pointerLockElement) document.exitPointerLock();
-    if (!e.controller && name !== 'none') throw new Error('unknown controller ' + name);
-    return e.controller;
+    return e.controller || e.player;
   }
   /** Engine debug keys (fly, hud, mute, time, quality). false turns them off; an object remaps them. */
   debugKeys(map) { this.engine.debugKeys = map === false ? null : { ...(this.engine.debugKeys || {}), ...map }; }
@@ -339,17 +304,11 @@ export class SceneAPI {
   system(fn, order = 0) { this.engine.world.addSystem(fn, order); }
   get world() { return this.engine.world; }
 
-  // ---------- game UI and gameplay kit (docs/gameplay.md) ----------
-  /** Game UI overlay: bars, toasts, objective, dialogue, menus, inventory panel, fades. Created on first use. */
-  get ui() { return this.engine.ui || (this.engine.ui = new UI(this.engine)); }
-  /** Event bus shared by the gameplay kit and the game: scene.events.on('inventory', fn), emit(name, data). */
-  get events() { return this.engine.events; }
-  /** Creates the player's inventory. defs: { id: { name, icon, stack } }. opts.key opens the panel (default 'KeyI'; null = the game decides). */
-  inventory(defs = {}, { key = 'KeyI', ...opts } = {}) {
-    const inv = this.engine.inventory = new Inventory(defs, this.engine.events, opts);
-    if (key) addEventListener('keydown', (e) => { if (e.code === key && !this.ui.open) this.ui.inventory(inv); });
-    return inv;
-  }
+  /**
+   * Animates any property of any component: scene.animate(entity, { 'transform.rotation': [0, 95, 0] }, { duration: 0.8, ease: 'out' }).
+   * Keyframes: { 'light.intensity': [[0, 0], [0.1, 5, 'out'], [1, 3]] }. Returns a handle (then, pause, resume, stop, reverse, seek). docs/animation.md
+   */
+  animate(entity, props, opts) { return this.engine.animator.animate(entity, props, opts); }
   /** Smoothly changes the environment (any numeric field or color, at any depth) over `seconds`. Resolves when done. */
   transition(env, seconds = 3, opts) { return this.engine.envAnim.transition(env, seconds, opts); }
   /** Environment keyframes over game time: [{ day?, hour, env }]. Without `day` they repeat every day. Blended in between. */
@@ -370,14 +329,6 @@ export class SceneAPI {
     w.version++;
     return asset;
   }
-  /** Shows or hides the engine's debug stats overlay (the game's own UI is separate). */
+  /** Shows or hides the engine's debug stats overlay. */
   debugHud(on) { const h = this.engine.hud; if (h && h.visible !== on) h.toggle(); }
-  /** Stats that change every second: { hunger: { value, max, rate } }. */
-  stats(defs = {}) { return (this.engine.stats = new Stats(defs, this.engine.events)); }
-  /** Day clock that moves the sun: { start: hour, dayMinutes: real minutes per day }. */
-  clock(opts = {}) { return (this.engine.clock = new Clock(this.engine.env, this.engine.events, opts)); }
-  /** Objective chain shown at the top right: [{ id, text, check?, onDone? }]. */
-  objectives(steps) { return (this.engine.objectives = new Objectives(steps, this.ui, this.engine.events)); }
-  /** Save and load in the browser. Register parts with save.register(name, obj). */
-  get save() { return this.engine.saveGame || (this.engine.saveGame = new SaveGame(this.engine.gameName || 'game')); }
 }
