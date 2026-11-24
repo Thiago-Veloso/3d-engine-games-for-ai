@@ -57,10 +57,11 @@ export function installDebugApi(e) {
     },
     getCamera() {
       const c = e.camera; if (!c) return null;
-      return { position: c.position.map((v) => +v.toFixed(3)), yaw: +(c.yaw / DEG).toFixed(2), pitch: +(c.pitch / DEG).toFixed(2), mode: e.player?.mode };
+      return { position: c.position.map((v) => +v.toFixed(3)), yaw: +(c.yaw / DEG).toFixed(2), pitch: +(c.pitch / DEG).toFixed(2), zoom: c.zoom || 1, mode: e.player?.mode };
     },
-    setCamera({ position, target, yaw, pitch, mode = 'fly' }) {
+    setCamera({ position, target, yaw, pitch, zoom, mode = 'fly' }) {
       const c = e.camera;
+      if (zoom !== undefined) c.zoom = Math.max(1, zoom || 1);
       if (position) c.position = position.slice();
       if (target) c.lookAt(target);
       if (yaw !== undefined) c.yaw = yaw * DEG;
@@ -78,6 +79,16 @@ export function installDebugApi(e) {
     setEnv(partial, opts) { checkKeys(partial, ENV_SCHEMA, 'setEnv'); return applyEnv(e.env, partial, opts); },
     setQuality(name) { e.renderer.setQuality(name); return name; },
     debugView(name) { return e.renderer.setDebugView(name || ''); },
+    forceLod(level = null) { e.renderer.lodForce = level === null || level === undefined || level === false ? null : Math.max(0, level | 0); return e.renderer.lodForce; },
+    lodDrawn() {
+      const seen = new Map();
+      for (const it of e.renderer?.visible?.main || []) {
+        const base = it.group.mesh, key = base.id + ':' + it.mesh.id;
+        if (seen.has(key)) continue;
+        seen.set(key, { asset: base.label, material: it.material.spec?.name || null, level: it.mesh.lodLevel || 0, levels: (base.lods?.length || 0) + 1, triangles: it.mesh.triangles });
+      }
+      return [...seen.values()];
+    },
     pause(p = true) { e.running = !p; return e.running; },
     screenshot({ type = 'image/png', quality } = {}) {
       for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
@@ -102,7 +113,8 @@ export function installDebugApi(e) {
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (annotate) { g.save(); annotate(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height); g.restore(); }
         if (e.physicsDebug?.on) e.physicsDebug.draw(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
-        if (views[i].label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, Math.max(200, g.measureText(views[i].label).width + 16), 22); g.fillStyle = '#fff'; g.fillText(views[i].label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }
+        const label = typeof views[i].label === 'function' ? views[i].label() : views[i].label;
+        if (label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, Math.max(200, g.measureText(label).width + 16), 22); g.fillStyle = '#fff'; g.fillText(label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }
         if (views[i].after) await views[i].after();
       }
       e.renderer.fixedSize = prevSize;

@@ -2,7 +2,8 @@ import { DEG, clamp } from '../core/math.js';
 export { Input } from '../input/input.js';
 
 export class Camera {
-  constructor() { this.position = [0, 2, 5]; this.yaw = 0; this.pitch = 0; this.fov = 65 * DEG; this.near = 0.1; }
+  constructor() { this.position = [0, 2, 5]; this.yaw = 0; this.pitch = 0; this.fov = 65 * DEG; this.zoom = 1; this.near = 0.1; }
+  viewFov() { const z = Math.max(1, this.zoom || 1); return z > 1 ? 2 * Math.atan(Math.tan(this.fov / 2) / z) : this.fov; }
   forward() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
   lookAt(target) {
     const d = [target[0] - this.position[0], target[1] - this.position[1], target[2] - this.position[2]];

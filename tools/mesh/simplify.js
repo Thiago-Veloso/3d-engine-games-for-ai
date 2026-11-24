@@ -83,20 +83,67 @@ class Relaxed {
     for (let t = 0; t < I.length; t += 3) { if (small.has(find(pos[I[t]]))) continue; I[o++] = I[t]; I[o++] = I[t + 1]; I[o++] = I[t + 2]; }
     s.I = I.subarray(0, o); s.triangleCount = o / 3;
   }
+  charts() {
+    if (this.chart) return this.chart;
+    const { d, S, wedges } = this, V = d.vertices, I = d.indices, n = V.length / S, at = d.attributes || [];
+    const uvOff = at.includes('uv2') ? 12 + (at.includes('tangent') ? 4 : 0) : 6;
+    const parent = Int32Array.from({ length: n }, (_, i) => i), find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    for (let t = 0; t < I.length; t += 3) { const a = find(I[t]); parent[find(I[t + 1])] = a; parent[find(I[t + 2])] = a; }
+    for (const list of wedges) for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) {
+      const a = list[i], b = list[j];
+      if (V[a * S + uvOff] === V[b * S + uvOff] && V[a * S + uvOff + 1] === V[b * S + uvOff + 1]) parent[find(a)] = find(b);
+    }
+    const chart = new Int32Array(n), tris = new Map();
+    for (let i = 0; i < n; i++) chart[i] = find(i);
+    for (let t = 0; t < I.length; t += 3) { const c = chart[I[t]]; let l = tris.get(c); if (!l) tris.set(c, l = []); l.push(t); }
+    this.chartTris = tris; this.uvSets = [6, ...(at.includes('uv2') ? [uvOff] : [])];
+    return (this.chart = chart);
+  }
+  extendUv(c, p, base) {
+    const { d, S } = this, V = d.vertices, I = d.indices, out = V.slice(base * S, base * S + S);
+    let best = -1, bd = Infinity;
+    for (const t of this.chartTris.get(c) || []) {
+      let dd = 0; for (let k = 0; k < 3; k++) { const m = (V[I[t] * S + k] + V[I[t + 1] * S + k] + V[I[t + 2] * S + k]) / 3 - p[k]; dd += m * m; }
+      if (dd < bd) { bd = dd; best = t; }
+    }
+    if (best < 0) return out;
+    const a = I[best] * S, b = I[best + 1] * S, e = I[best + 2] * S;
+    const v0 = [0, 1, 2].map((k) => V[b + k] - V[a + k]), v1 = [0, 1, 2].map((k) => V[e + k] - V[a + k]), v2 = [0, 1, 2].map((k) => p[k] - V[a + k]);
+    const d00 = v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2], d01 = v0[0] * v1[0] + v0[1] * v1[1] + v0[2] * v1[2], d11 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2];
+    const d20 = v2[0] * v0[0] + v2[1] * v0[1] + v2[2] * v0[2], d21 = v2[0] * v1[0] + v2[1] * v1[1] + v2[2] * v1[2], den = d00 * d11 - d01 * d01;
+    if (Math.abs(den) < 1e-30) return out;
+    const wy = (d11 * d20 - d01 * d21) / den, wz = (d00 * d21 - d01 * d20) / den, wx = 1 - wy - wz;
+    for (const o of this.uvSets) for (let j = 0; j < 2; j++) out[o + j] = wx * V[a + o + j] + wy * V[b + o + j] + wz * V[e + o + j];
+    return out;
+  }
   output() {
-    const { d, S, wedges, W } = this, V = d.vertices, I = this.s.I, map = new Map(), idx = [];
+    const { d, S, wedges, W } = this, V = d.vertices, I = this.s.I, map = new Map(), idx = [], extra = [], chart = this.charts();
+    const fit = (w, fn) => V[w * S + 3] * fn[0] + V[w * S + 4] * fn[1] + V[w * S + 5] * fn[2];
+    const use = (w) => { if (!map.has(w)) map.set(w, map.size); return map.get(w); };
     for (let t = 0; t < I.length; t += 3) {
       const p = [I[t], I[t + 1], I[t + 2]].map((v) => [W[v * 12], W[v * 12 + 1], W[v * 12 + 2]]);
       const fn = cross(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2], p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]);
+      const fl = Math.hypot(fn[0], fn[1], fn[2]) || 1; fn[0] /= fl; fn[1] /= fl; fn[2] /= fl;
+      const score = new Map();
       for (let k = 0; k < 3; k++) {
-        let best = -1, bd = -Infinity;
-        for (const w of wedges[I[t + k]]) { const dd = V[w * S + 3] * fn[0] + V[w * S + 4] * fn[1] + V[w * S + 5] * fn[2]; if (dd > bd) { bd = dd; best = w; } }
-        if (!map.has(best)) map.set(best, map.size);
-        idx.push(map.get(best));
+        const seen = new Map();
+        for (const w of wedges[I[t + k]]) { const c = chart[w], f = fit(w, fn); if (!seen.has(c) || seen.get(c) < f) seen.set(c, f); }
+        for (const [c, f] of seen) { const s = score.get(c) || [0, 0]; s[0]++; s[1] += f; score.set(c, s); }
+      }
+      let bc = -1, bs = null;
+      for (const [c, s] of score) if (!bs || s[0] > bs[0] || (s[0] === bs[0] && s[1] > bs[1])) { bs = s; bc = c; }
+      for (let k = 0; k < 3; k++) {
+        let best = -1, bd = -Infinity, own = -1, od = -Infinity;
+        for (const w of wedges[I[t + k]]) { const f = fit(w, fn); if (f > bd) { bd = f; best = w; } if (chart[w] === bc && f > od) { od = f; own = w; } }
+        if (own >= 0) { idx.push(use(own)); continue; }
+        extra.push(this.extendUv(bc, p[k], best));
+        idx.push(-extra.length);
       }
     }
-    const vertices = new Float32Array(map.size * S);
+    const count = map.size + extra.length, vertices = new Float32Array(count * S);
     for (const [v, i] of map) vertices.set(V.subarray(v * S, v * S + S), i * S);
+    extra.forEach((row, i) => vertices.set(row, (map.size + i) * S));
+    for (let k = 0; k < idx.length; k++) if (idx[k] < 0) idx[k] = map.size - idx[k] - 1;
     return { vertices, indices: Uint32Array.from(idx), triangles: idx.length / 3, stride: d.stride, attributes: d.attributes, bounds: d.bounds,
       quadricError: Math.sqrt(this.s.maxGeo) * this.s.scale, attributeError: 0, relaxed: true };
   }
@@ -105,9 +152,11 @@ class Relaxed {
 const levelError = (l, geo) => { l.geometricError = geo; return Math.max(geo, l.attributeError); };
 
 class Simplifier {
-  constructor(data, { lockBorder = false, weights = {}, geometryOnly = false, attributeError = Infinity } = {}) {
+  constructor(data, { lockBorder = false, weights = {}, geometryOnly = false, attributeError = Infinity, shading = null } = {}) {
     this.geometryOnly = geometryOnly;
     this.attrLimit = attributeError === Infinity ? Infinity : attributeError * attributeError;
+    this.shading = shading && shading.angle > 0 ? { limit: (2 * Math.sin(shading.angle * Math.PI / 360) * (weights.normal ?? 0.5)) ** 2, size: shading.size ?? 4, mask: !!shading.mask, colors: !!shading.colors } : null;
+    this.shadeL2 = Infinity;
     const S = data.stride || 12, src = data.vertices, n = src.length / S;
     this.data = data; this.S = S;
     const b = boundsOf(src, S, n);
@@ -141,6 +190,18 @@ class Simplifier {
     this.attrs = attrs; this.A = attrs.length;
     this.fillQuadrics();
     this.maxGeo = 0; this.maxCost = 0;
+    if (this.shading) {
+      const sp = new Float64Array(n), cs = new Uint8Array(n), w2 = (weights.normal ?? 0.5) ** 2, I0 = this.I, { mask, colors } = this.shading;
+      for (let t = 0; t < I0.length; t += 3) for (let e = 0; e < 3; e++) {
+        const a = I0[t + e], b = I0[t + (e + 1) % 3];
+        if (mask) {
+          const d = ((src[a * S + 3] - src[b * S + 3]) ** 2 + (src[a * S + 4] - src[b * S + 4]) ** 2 + (src[a * S + 5] - src[b * S + 5]) ** 2) * w2;
+          if (d > sp[posOf[a]]) sp[posOf[a]] = d; if (d > sp[posOf[b]]) sp[posOf[b]] = d;
+        }
+        if (colors && (src[a * S + 8] !== src[b * S + 8] || src[a * S + 9] !== src[b * S + 9] || src[a * S + 10] !== src[b * S + 10] || src[a * S + 11] !== src[b * S + 11])) cs[posOf[a]] = cs[posOf[b]] = 1;
+      }
+      this.spread = sp; this.colorEdge = cs;
+    }
   }
 
   classify(lockBorder) {
@@ -239,7 +300,7 @@ class Simplifier {
     const a = this.attrCost(v, t, x, y, z);
     let attr = a[0], drift = a[1];
     if (this.kind[v] === SEAM) { const s0 = this.wedge[v], s1 = this.loop[v] === t ? this.loopback[s0] : this.loop[s0], b = this.attrCost(s0, s1, x, y, z); attr += b[0]; drift = Math.max(drift, b[1]); }
-    return [geo, geo + attr, drift];
+    return [geo, geo + attr, drift, (x - P[v * 3]) ** 2 + (y - P[v * 3 + 1]) ** 2 + (z - P[v * 3 + 2]) ** 2];
   }
   attrCost(v, t, x, y, z) {
     const { A } = this; if (!A) return [0, 0];
@@ -268,6 +329,7 @@ class Simplifier {
 
   run(target, maxError) {
     const limit = maxError === Infinity ? Infinity : (maxError / this.scale) ** 2;
+    this.shadeL2 = this.shading && maxError !== Infinity ? (this.shading.size * maxError / this.scale) ** 2 : Infinity;
     let guard = 0;
     while (this.triangleCount > target && guard++ < 200) {
       const adj = this.adjacency();
@@ -281,8 +343,15 @@ class Simplifier {
 
   candidates(adj) {
     const { I, kind, pos } = this, m = I.length;
-    const from = new Int32Array(m), to = new Int32Array(m), geo = new Float64Array(m), cost = new Float32Array(m), drift = new Float64Array(m);
-    let count = 0;
+    const from = new Int32Array(m), to = new Int32Array(m), geo = new Float64Array(m), cost = new Float32Array(m), drift = new Float64Array(m), move = new Float64Array(m);
+    let count = 0, ring = null;
+    if (this.shading) {
+      const P = this.P; ring = new Float64Array(this.n);
+      for (let t = 0; t < m; t += 3) for (let e = 0; e < 3; e++) {
+        const a = I[t + e], b = I[t + (e + 1) % 3], d = (P[a * 3] - P[b * 3]) ** 2 + (P[a * 3 + 1] - P[b * 3 + 1]) ** 2 + (P[a * 3 + 2] - P[b * 3 + 2]) ** 2;
+        if (d > ring[pos[a]]) ring[pos[a]] = d; if (d > ring[pos[b]]) ring[pos[b]] = d;
+      }
+    }
     for (let t = 0; t < m; t += 3) for (let e = 0; e < 3; e++) {
       const a = I[t + e], b = I[t + (e + 1) % 3], ka = kind[a], kb = kind[b];
       if (HAS_OPPOSITE[ka][kb] && pos[b] > pos[a]) continue;
@@ -290,9 +359,9 @@ class Simplifier {
       if (!okA && !okB) continue;
       const ca = okA ? this.cost(a, b) : null, cb = okB ? this.cost(b, a) : null;
       const useA = ca && (!cb || ca[1] <= cb[1]), c = useA ? ca : cb;
-      from[count] = useA ? a : b; to[count] = useA ? b : a; geo[count] = c[0]; cost[count] = c[1]; drift[count] = c[2]; count++;
+      from[count] = useA ? a : b; to[count] = useA ? b : a; geo[count] = c[0]; cost[count] = c[1]; drift[count] = c[2]; move[count] = ring ? Math.max(c[3], ring[pos[from[count]]]) : c[3]; count++;
     }
-    return { from, to, geo, cost, drift, count };
+    return { from, to, geo, cost, drift, move, count };
   }
 
   collapse(adj, cand, goal, limit) {
@@ -305,6 +374,7 @@ class Simplifier {
     for (let oi = 0; oi < cand.count && removed < goal; oi++) {
       const c = order[oi], v = cand.from[c], t = cand.to[c];
       if ((this.totalLimit ? cand.cost[c] : cand.geo[c]) > limit || cand.drift[c] > this.attrLimit) continue;
+      if (this.shading && cand.drift[c] > Math.max(this.shading.limit, this.spread[pos[v]]) && (cand.move[c] > this.shadeL2 || this.colorEdge[pos[v]])) continue;
       if (cand.cost[c] > passLimit && removed > goal / 10) break;
       if (touched[pos[v]] || touched[pos[t]]) continue;
       if (this.flips(adj, v, t)) continue;
@@ -442,7 +512,11 @@ export class TriangleGrid {
     }
     Object.assign(this, { S, v, I, min: b.min, cell, dims, off: count, list: tris[0], stamp: new Uint32Array(T), tick: 0 });
   }
-  distance(x, y, z, enough = 0) {
+  closest(x, y, z) {
+    this.hit = -1; const d = this.distance(x, y, z, 0, true);
+    return { distance: d, triangle: this.hit };
+  }
+  distance(x, y, z, enough = 0, track = false) {
     const { cell, dims, min, off, list, S, v, I, stamp } = this;
     const cx = Math.floor((x - min[0]) / cell), cy = Math.floor((y - min[1]) / cell), cz = Math.floor((z - min[2]) / cell);
     let best = Infinity; const tick = ++this.tick;
@@ -460,7 +534,7 @@ export class TriangleGrid {
             for (let k = off[c]; k < off[c + 1]; k++) {
               const t = list[k]; if (stamp[t] === tick) continue; stamp[t] = tick;
               const d = pointTriangle(x, y, z, v, I[t * 3] * S, I[t * 3 + 1] * S, I[t * 3 + 2] * S);
-              if (d < best) best = d;
+              if (d < best) { best = d; if (track) this.hit = t; }
             }
           }
         }
@@ -469,6 +543,44 @@ export class TriangleGrid {
     }
     return Math.sqrt(best);
   }
+}
+export function shadingSize(a, b, { angle = 2, gridA } = {}) {
+  const grid = gridA || new TriangleGrid(a), cosT = Math.cos(angle * Math.PI / 180);
+  const SA = a.stride || 12, VA = a.vertices, IA = a.indices, S = b.stride || 12, V = b.vertices, I = b.indices, T = I.length / 3;
+  const W = [[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]], sizes = [];
+  let total = 0;
+  for (let t = 0; t < T; t++) {
+    const o = [I[t * 3] * S, I[t * 3 + 1] * S, I[t * 3 + 2] * S];
+    const edge = Math.max(...[0, 1, 2].map((k) => Math.hypot(V[o[k]] - V[o[(k + 1) % 3]], V[o[k] + 1] - V[o[(k + 1) % 3] + 1], V[o[k] + 2] - V[o[(k + 1) % 3] + 2])));
+    const e1 = [0, 1, 2].map((k) => V[o[1] + k] - V[o[0] + k]), e2 = [0, 1, 2].map((k) => V[o[2] + k] - V[o[0] + k]), fn = cross(...e1, ...e2), area = Math.hypot(...fn) / 2;
+    total += area;
+    let bad = 0;
+    for (const w of W) {
+      const p = [0, 1, 2].map((k) => w[0] * V[o[0] + k] + w[1] * V[o[1] + k] + w[2] * V[o[2] + k]);
+      const n = [0, 1, 2].map((k) => w[0] * V[o[0] + 3 + k] + w[1] * V[o[1] + 3 + k] + w[2] * V[o[2] + 3 + k]), nl = Math.hypot(...n) || 1;
+      const { distance, triangle } = grid.closest(...p);
+      if (triangle < 0 || distance > edge * 0.25) continue;
+      const q = [IA[triangle * 3] * SA, IA[triangle * 3 + 1] * SA, IA[triangle * 3 + 2] * SA], bc = barycentric(p, VA, q);
+      const m = [0, 1, 2].map((k) => bc[0] * VA[q[0] + 3 + k] + bc[1] * VA[q[1] + 3 + k] + bc[2] * VA[q[2] + 3 + k]), ml = Math.hypot(...m) || 1;
+      const d = (n[0] * m[0] + n[1] * m[1] + n[2] * m[2]) / (nl * ml);
+      let mask = 1;
+      for (let i = 0; i < 3; i++) { const u = q[i], w = q[(i + 1) % 3]; mask = Math.min(mask, VA[u + 3] * VA[w + 3] + VA[u + 4] * VA[w + 4] + VA[u + 5] * VA[w + 5]); }
+      if (d > 0 && d < Math.min(cosT, mask)) bad++;
+    }
+    if (bad >= 2) sizes.push([Math.min(edge, 2 * area / (edge || 1) * 1.5), area]);
+  }
+  sizes.sort((x, y) => y[0] - x[0]);
+  let acc = 0;
+  for (const [edge, area] of sizes) { acc += area; if (acc > total * 0.002) return edge; }
+  return 0;
+}
+function barycentric(p, v, [a, b, c]) {
+  const v0 = [0, 1, 2].map((k) => v[b + k] - v[a + k]), v1 = [0, 1, 2].map((k) => v[c + k] - v[a + k]), v2 = [0, 1, 2].map((k) => p[k] - v[a + k]);
+  const d00 = v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2], d01 = v0[0] * v1[0] + v0[1] * v1[1] + v0[2] * v1[2], d11 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2];
+  const d20 = v2[0] * v0[0] + v2[1] * v0[1] + v2[2] * v0[2], d21 = v2[0] * v1[0] + v2[1] * v1[1] + v2[2] * v1[2], den = d00 * d11 - d01 * d01;
+  if (Math.abs(den) < 1e-30) return [1, 0, 0];
+  const y = Math.min(1, Math.max(0, (d11 * d20 - d01 * d21) / den)), z = Math.min(1 - y, Math.max(0, (d00 * d21 - d01 * d20) / den));
+  return [1 - y - z, y, z];
 }
 function pointTriangle(px, py, pz, v, a, b, c) {
   const ax = v[a], ay = v[a + 1], az = v[a + 2];

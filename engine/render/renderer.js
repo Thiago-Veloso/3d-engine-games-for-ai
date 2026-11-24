@@ -148,7 +148,7 @@ export class Renderer {
   renderCamera(camera) {
     const O = this.origin, rc = this.rcam || (this.rcam = { position: [0, 0, 0] });
     rc.position[0] = camera.position[0] - O[0]; rc.position[1] = camera.position[1] - O[1]; rc.position[2] = camera.position[2] - O[2];
-    rc.yaw = camera.yaw; rc.pitch = camera.pitch; rc.fov = camera.fov; rc.near = camera.near; rc.world = camera;
+    rc.yaw = camera.yaw; rc.pitch = camera.pitch; rc.fov = camera.fov; rc.zoom = camera.zoom; rc.near = camera.near; rc.world = camera;
     rc.forward = () => camera.forward();
     return rc;
   }

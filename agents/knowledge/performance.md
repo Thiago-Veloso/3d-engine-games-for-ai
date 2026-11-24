@@ -33,6 +33,10 @@ The best cut is invisible work: distance (`maxDistance` fades, simpler far varia
 
 Culling per cell, terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (QEM levels switched when their measured error is under a pixel; off per material with `lod: false`), cached shadow cascades, a persistent texture cache, optional dynamic resolution (`environment({ dynamicResolution: true, targetFps: 60 })`). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
 
+## Judging levels of detail
+
+The engine switches levels by how large their error is on screen, so how you look decides what you see. Look from the real distance at the game's own field of view (50 to 65 degrees vertical), never through a long lens or a narrow field of view: those make the object large on screen and keep its finest level, and the flaw the player will meet stays hidden. To see detail far away, keep the field of view and use the inspection zoom (`motor view --zoom 4`, or hold Z in `view.html`), which magnifies without changing the level drawn, or crop the image afterwards. Also look at each level forced on its own (`--lod all`) under a low grazing light, and read the level drawn in each picture's label. A level that shows facets, wedges or a changed sheen at the distance it is drawn is a bug to report, not a cost to accept; a smooth curved asset that keeps its finest level too far is better served by an object-space normal map (`docs/modeling.md`, Baking).
+
 ## Every browser
 
 Chrome, Edge, Safari and Firefox must all run the game well. Safari pays more per draw call and per shader compile: keep draws low and never create materials or pipelines mid-game. Alpha-tested cutouts (leaves, grass, cards) were by far Safari's biggest cost (about 104 ms of a 128 ms frame on the stress scene, against about 4 ms in Chrome): the engine now draws them with a depth prepass and depth-equal shading, but their covered area and overdraw are still what to keep small (fewer, well-filled cards; maxDistance on small ones). Check with `?bench=1` in each browser (`docs/tools.md`).

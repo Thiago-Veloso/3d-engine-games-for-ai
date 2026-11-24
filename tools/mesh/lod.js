@@ -1,4 +1,4 @@
-import { simplifyChain } from './simplify.js';
+import { simplifyChain, shadingSize, TriangleGrid } from './simplify.js';
 
 const SIZES = { tangent: 4, uv2: 2, joints: 4, weights: 4 };
 
@@ -56,7 +56,7 @@ export function thinCards(data, keep) {
   return { vertices: new Float32Array(outV), indices: new Uint32Array(outI), triangles: outI.length / 3, bounds: data.bounds, attributes: data.attributes, stride: data.stride };
 }
 
-export function buildLods(data, { cards = false, method = 'qem', levels = 8, minTriangles = 24, maxError = 0.25, lockBorder = false, weights } = {}) {
+export function buildLods(data, { cards = false, method = 'qem', levels = 8, minTriangles = 24, maxError = 0.25, lockBorder = false, weights, shading = 2, shadingPixels = 4 } = {}) {
   const r = data.bounds.radius || 1, out = [];
   if (data.triangles < 300) return out;
   if (cards) {
@@ -73,9 +73,13 @@ export function buildLods(data, { cards = false, method = 'qem', levels = 8, min
   }
   const targets = [];
   for (let e = r / 1024; e <= maxError * r * 1.0001; e *= 2) targets.push({ error: e });
-  for (const l of simplifyChain(data, targets, { lockBorder, weights })) {
-    if (l.error > maxError * r || l.triangles < minTriangles || out.length >= levels) break;
-    out.push({ data: l, error: l.error });
+  const shade = shading > 0 ? { angle: shading, size: shadingPixels, mask: true } : null, grid = shade ? new TriangleGrid(data) : null;
+  let last = 0;
+  for (const l of simplifyChain(data, targets, { lockBorder, weights, shading: shade })) {
+    const s = shade ? shadingSize(data, l, { angle: shading, gridA: grid }) : 0, error = Math.max(l.error, s / (shadingPixels || 1), last);
+    if (error > maxError * r || l.triangles < minTriangles || out.length >= levels) break;
+    out.push({ data: l, error, geometricError: l.error, shading: s });
+    last = error;
   }
   return out;
 }

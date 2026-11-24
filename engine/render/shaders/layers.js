@@ -16,7 +16,7 @@ export const HEX_SCHEMA = { rotation: true, sharpness: true, contrast: true, pre
 export const DETAIL_SCHEMA = { texture: true, scale: true, albedo: true, normal: true, roughness: true, distance: true, size: true, antiTiling: true };
 export const OWN_DETAIL = 1000;
 export const PARALLAX_SCHEMA = { depth: true, steps: true, distance: true, shadow: true, shadowSteps: true };
-export const BAKE_SCHEMA = { normal: true, occlusion: true, uv: true, strength: true, ao: true, stats: true };
+export const BAKE_SCHEMA = { normal: true, occlusion: true, uv: true, strength: true, ao: true, space: true, stats: true };
 const MAPPINGS = ['uv', 'uv2', 'triplanar', 'world'];
 const CH = { r: 'x', g: 'y', b: 'z', a: 'w' };
 
@@ -97,7 +97,7 @@ export function layerPlan(spec, { ownDetail = true } = {}) {
     let bake = null;
     if (spec.bake) {
       checkKeys(spec.bake, BAKE_SCHEMA, where0 + ' bake');
-      bake = { uv: spec.bake.uv === 'uv' ? 'uv' : 'uv2',
+      bake = { uv: spec.bake.uv === 'uv' ? 'uv' : 'uv2', object: spec.bake.space === 'object' && !!spec.bake.normal,
         n: spec.bake.normal ? slot({ ...spec.bake.normal, as: 'normal' }, where0 + ' bake normal') : -1,
         o: spec.bake.occlusion ? slot({ ...spec.bake.occlusion, as: 'data' }, where0 + ' bake occlusion') : -1 };
     }
@@ -347,7 +347,13 @@ function surfWGSL(plan, o) {
   lines.push(`let camD = distance(frame.camPos.xyz, in.wpos);`);
   if (S.bake) {
     lines.push(`let bUv = ${bakeUv}; let dB1 = dpdx(bUv); let dB2 = dpdy(bUv);`);
-    if (S.bake.n >= 0) lines.push(`{
+    if (S.bake.n >= 0 && S.bake.object) lines.push(`{
+      let c = textureSampleGrad(userTex${S.bake.n}, matSampler, bUv, dB1, dB2).xyz * 2.0 - 1.0;
+      let side = select(-1.0, 1.0, dot(in.nrm, geoN0) >= 0.0);
+      let on = normalize(mat3x3f(in.on0, in.on1, in.on2) * c) * side;
+      r.geo = normalize(mix(geoN0, on, ${P_(6)}.x)); r.s.n = r.geo;
+    }`);
+    else if (S.bake.n >= 0) lines.push(`{
       let c = textureSampleGrad(userTex${S.bake.n}, matSampler, bUv, dB1, dB2).xyz * 2.0 - 1.0;
       let Fb = cotFrame(geoN0, dP1, dP2, dB1, dB2);
       let tn = vec3f(c.xy * ${P_(6)}.x, max(c.z, 0.05));

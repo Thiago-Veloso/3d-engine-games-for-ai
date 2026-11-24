@@ -38,7 +38,8 @@ export const visibility = {
         if (hidden) continue;
       }
       let mesh = g.mesh;
-      if (mesh.lods && !skip.has('lod') && near > 0) {
+      if (mesh.lods && this.lodForce != null) { const k = Math.min(this.lodForce, mesh.lods.length); if (k > 0) mesh = mesh.lods[k - 1].mesh; }
+      else if (mesh.lods && !skip.has('lod') && near > 0) {
         const pxPerUnit = pxPerRad * (g.scale || 1) / near, limit = lodBias / q.lodScale;
         for (const l of mesh.lods) if (l.error !== undefined ? l.error * pxPerUnit <= limit : near * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
       }

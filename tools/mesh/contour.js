@@ -189,7 +189,8 @@ export function contourShape(shape, opts = {}) {
   let data = out.data;
   const tol = opts.simplify === false ? 0 : (opts.simplify ?? h * 0.25);
   if (tol > 0 && data.triangles > 0) {
-    const normals = opts.normals ?? 3, s = simplify(data, { triangles: 0, error: tol, measure: false, weights: { normal: 1, uv: 0, color: 0.5 }, attributeError: normals === false ? Infinity : 2 * Math.sin(normals * Math.PI / 360) });
+    const normals = opts.normals ?? 3, size = opts.normalsSize ?? 4, bounded = normals !== false && normals > 0;
+    const s = simplify(data, { triangles: 0, error: tol, measure: false, weights: { normal: 1, uv: 0, color: 0.5 }, attributeError: bounded && size === Infinity ? 2 * Math.sin(normals * Math.PI / 360) : Infinity, shading: bounded && size !== Infinity ? { angle: normals, size: size * h / tol, colors: true } : null });
     data = { vertices: s.vertices, indices: s.indices, triangles: s.triangles, stride: 12, attributes: [], bounds: s.bounds || data.bounds };
     stats.flips = improveTriangles(data, { planar: 2 });
   }

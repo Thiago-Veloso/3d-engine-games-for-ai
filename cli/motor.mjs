@@ -47,6 +47,8 @@ const HELP = `motor <command> [options]
        [--lighting @lights.json] [--lit a,b]  Named lightings { name: { label, env, lights, rendering } }: each view is
                                            drawn under each one (or those --lit names); a view may name its own "lighting"
        [--rendering '{json}']              Rendering features for the sheet (antialias, ao, ssr, textures)
+       [--lod 2 | all] [--zoom 4]          Force a level of detail (all: each view once per level); inspection zoom that
+                                           magnifies without changing the level drawn; every label names the level drawn
        <name> may also be a module path from the repository root: --asset lab/chair/chair (no --game needed)
   inspect --game <g> --asset <name>        Mesh report of each part, in Node (no browser, fast): triangles, bounds,
        [--params '{json}'] [--uv2]         closed or open edges, non-manifold, degenerate faces, normals, uv stretch,
@@ -112,7 +114,7 @@ const commands = {
     const [cw, ch] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [0, 0];
     const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv, views: viewsArg(args.views), lens: num(args.lens), fov: num(args.fov),
       figure: figureArg(args.figure), debug: typeof args.debug === 'string' ? args.debug : '', cols: Number(args.cols || 0), width: cw, height: ch,
-      env: jsonArg(args.env), lights: jsonArg(args.lights), lighting: jsonArg(args.lighting), lit: typeof args.lit === 'string' ? args.lit : null, rendering: jsonArg(args.rendering) };
+      env: jsonArg(args.env), lights: jsonArg(args.lights), lighting: jsonArg(args.lighting), lit: typeof args.lit === 'string' ? args.lit : null, rendering: jsonArg(args.rendering), lod: args.lod === 'all' ? 'all' : num(args.lod) ?? null, zoom: num(args.zoom) ?? null };
     await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {
       await readyPage(page);
       const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: 180000 });

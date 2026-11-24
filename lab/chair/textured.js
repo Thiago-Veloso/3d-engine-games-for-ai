@@ -239,8 +239,9 @@ function grainData(piece, rng, walnut = false) {
 const BOARDS = [{ z: -0.13, D: 0.11, dz: 0.004 }, { z: 0.025, D: 0.075, dz: -0.012 }, { z: 0.18, D: 0.095, dz: 0.009 }];
 const seatColor = (k) => SOLID.color([0.01 * (k - 1), 0.4503 - BOARDS[k].D, BOARDS[k].z + BOARDS[k].dz], 0, false);
 
-async function buildSolid({ seed = 7, mode = 'game', size, bakeSize, aoSamples = 32, compress } = {}, kit) {
-  const hero = mode === 'hero', rng = kit.noise.rng(seed), res = await chair({ parts: true }, kit), pieces = res.parts.map((p) => p.mesh);
+async function buildSolid({ seed = 7, mode = 'game', size, bakeSize, aoSamples = 32, compress, normalMap = 1024 } = {}, kit) {
+  const hero = mode === 'hero', rng = kit.noise.rng(seed), carry = !hero && normalMap > 0;
+  const res = await chair({ parts: true, ...(carry ? { seatNormals: false } : {}) }, kit), pieces = res.parts.map((p) => p.mesh);
   const frame = [], pegs = [];
   let seatPiece = null;
   for (const p of pieces) {
@@ -257,8 +258,11 @@ async function buildSolid({ seed = 7, mode = 'game', size, bakeSize, aoSamples =
     bake: { occlusion: baked.occlusion, uv: 'uv2', ao: 1 }, layers: layers({ bevel: band('bevel'), grimeMap: baked.occlusion, ...opts }) });
   if (!hero) {
     const S = size || 2048, low = await kit.unwrap(kit.Mesh.merge(...frame, seat, ...pegs), { layout: 'atlas', target: 'uv2', resolution: S });
-    const baked = await kit.bake(low, high, { size: bakeSize || 256, aoSamples });
-    return { compress: compress ?? true, parts: [{ name: 'chair', mesh: low.named('chair'), material: material('oak chair, solid', S, baked, {}) }], collider: res.collider };
+    const dense = carry ? kit.Mesh.merge(...(await chair({ parts: true, seatNormals: 1 }, kit)).parts.map((p) => p.mesh)) : high;
+    const baked = await kit.bake(low, dense, { size: bakeSize || 256, aoSamples });
+    const m = material('oak chair, solid', S, baked, {});
+    if (carry) m.bake = { ...m.bake, normal: (await kit.bake(low, dense, { size: normalMap, ao: false, space: 'object' })).normal, space: 'object' };
+    return { compress: compress ?? true, parts: [{ name: 'chair', mesh: low.named('chair'), material: m }], collider: res.collider };
   }
   const S = size || 2048, B = bakeSize || 1024;
   const frameLow = await kit.unwrap(kit.Mesh.merge(...frame, ...pegs), { layout: 'atlas', target: 'uv2', resolution: S });

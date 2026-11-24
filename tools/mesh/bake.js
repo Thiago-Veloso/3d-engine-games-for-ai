@@ -54,9 +54,9 @@ export function bakeTile(low, high, opts = {}) {
       if (!hit && opts.nearest !== false) { hit = src.nearest(P, maxDist); if (hit) { recovered++; hit.t = cage; } }
       let hn = N, off = 0;
       if (hit) { hn = hit.n; off = Math.max(-dist, Math.min(dist, (hit.p[0] - P[0]) * N[0] + (hit.p[1] - P[1]) * N[1] + (hit.p[2] - P[2]) * N[2])); }
-      const tn = solve(F, hn);
-      if (tn && tn[2] <= 0.02) tn[2] = 0.02;
-      const q = tn || [0, 0, 1]; norm(q);
+      let q;
+      if (opts.space === 'object') { q = hn.slice(); norm(q); }
+      else { const tn = solve(F, hn); if (tn && tn[2] <= 0.02) tn[2] = 0.02; q = tn || [0, 0, 1]; norm(q); }
       nrm[k * 4] = enc(q[0]); nrm[k * 4 + 1] = enc(q[1]); nrm[k * 4 + 2] = enc(q[2]); nrm[k * 4 + 3] = 255;
       let a = 1;
       if (hit && aoN && src.ao) a = src.ao(hit.p, hit.n, aoDist);

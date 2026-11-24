@@ -8,6 +8,7 @@ import { FRAME_EXT } from './decals.js';
 export const MATERIAL = materialWGSL();
 
 const has = (o, a) => (o.attrs || []).includes(a);
+const objN = (o) => !!o.layers?.surf?.bake?.object;
 export const SKIN_WGSL = `
 @group(0) @binding(9) var<storage, read> palette: array<vec4f>;
 struct SkinRows { r0: vec4f, r1: vec4f, r2: vec4f };
@@ -61,7 +62,7 @@ struct VIn {
 struct VOut {
   @builtin(position) ${o.alpha === 'prepass' || o.pre ? '@invariant ' : ''}clip: vec4f,
   @location(0) wpos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
-  @location(4) lpos: vec3f, @location(5) lnrm: vec3f, @location(10) imp: f32,${has(o, 'tangent') ? ' @location(6) tan: vec4f,' : ''}${has(o, 'uv2') ? ' @location(7) uv2: vec2f,' : ''}${o.vel ? ' @location(8) cur: vec4f, @location(9) prv: vec4f,' : ''}
+  @location(4) lpos: vec3f, @location(5) lnrm: vec3f, @location(10) imp: f32,${objN(o) ? ' @location(11) @interpolate(flat) on0: vec3f, @location(12) @interpolate(flat) on1: vec3f, @location(13) @interpolate(flat) on2: vec3f,' : ''}${has(o, 'tangent') ? ' @location(6) tan: vec4f,' : ''}${has(o, 'uv2') ? ' @location(7) uv2: vec2f,' : ''}${o.vel ? ' @location(8) cur: vec4f, @location(9) prv: vec4f,' : ''}
 };
 fn windOffset(wp: vec3f, origin: vec3f, weight: f32, t: f32) -> vec3f {
   if (weight <= 0.0 || mat.extra.y <= 0.0) { return vec3f(0.0); }
@@ -83,7 +84,8 @@ fn transformVertex(v: VIn) -> VOut {
   let c0 = cross(m[1].xyz, m[2].xyz);
   let nm = mat3x3f(c0, cross(m[2].xyz, m[0].xyz), cross(m[0].xyz, m[1].xyz));
   let mirror = select(1.0, -1.0, dot(m[0].xyz, c0) < 0.0);
-  o.nrm = normalize(nm * vnrm) * mirror;${has(o, 'tangent') ? `
+  o.nrm = normalize(nm * vnrm) * mirror;${objN(o) ? `
+  o.on0 = nm[0] * mirror; o.on1 = nm[1] * mirror; o.on2 = nm[2] * mirror;` : ''}${has(o, 'tangent') ? `
   o.tan = vec4f(normalize((m * vec4f(vtan, 0.0)).xyz), v.tangent.w * mirror);` : ''}${has(o, 'uv2') ? `
   o.uv2 = v.uv2;` : ''}
   o.uv = v.uv;

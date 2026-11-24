@@ -83,7 +83,7 @@ export const kit = {
       r = await runMesh('bakeFinish', { tiles, opts });
       r.stats.ms = Math.round(performance.now() - t0);
     }
-    return { normal: { ...pixelsRef(r.normal, 'bake') }, occlusion: { ...pixelsRef(r.orm, 'bake') }, uv, stats: r.stats };
+    return { normal: { ...pixelsRef(r.normal, 'bake') }, occlusion: { ...pixelsRef(r.orm, 'bake') }, uv, ...(opts.space === 'object' ? { space: 'object' } : {}), stats: r.stats };
   },
   inspect: (mesh, opts) => inspect(asData(mesh), opts),
   trim: {
@@ -213,7 +213,7 @@ export class AssetLibrary {
   buildLods(mesh, data, name, spec, info, skinned) {
     const lodOn = spec.lod !== false && !isTerrainLayers(spec.layers);
     const wantMeshlets = !!spec.meshlets && !skinned && !isTerrainLayers(spec.layers) && !(spec.alphaTest > 0) && (spec.opacity ?? 1) >= 1 && !(spec.transmission > 0);
-    const opts = { ...(typeof spec.lod === 'object' ? spec.lod : {}), cards: (spec.alphaTest || 0) > 0 };
+    const opts = { ...(spec.bake?.space === 'object' && spec.bake.normal ? { shading: 0 } : {}), ...(typeof spec.lod === 'object' ? spec.lod : {}), cards: (spec.alphaTest || 0) > 0 };
     const attach = (levels) => {
       if (mesh.released) return;
       mesh.lods = levels.map((l, i) => {

@@ -38,7 +38,7 @@ async function lineUp(scene) {
   return { bounds: { min, max }, parts: [], triangles: assets.reduce((s, a) => s + a.triangles, 0), buildMs: Math.max(...assets.map((a) => a.buildMs)), group: true };
 }
 function project(e, q, w, h) {
-  const c = e.camera, f = c.forward(), M = m4.mul(m4.perspective(c.fov || 1, w / h, c.near || 0.05, 1e4), m4.lookAt(c.position, [c.position[0] + f[0], c.position[1] + f[1], c.position[2] + f[2]]));
+  const c = e.camera, f = c.forward(), M = m4.mul(m4.perspective(c.viewFov ? c.viewFov() : c.fov || 1, w / h, c.near || 0.05, 1e4), m4.lookAt(c.position, [c.position[0] + f[0], c.position[1] + f[1], c.position[2] + f[2]]));
   const x = M[0] * q[0] + M[4] * q[1] + M[8] * q[2] + M[12], y = M[1] * q[0] + M[5] * q[1] + M[9] * q[2] + M[13], ww = M[3] * q[0] + M[7] * q[1] + M[11] * q[2] + M[15];
   return ww <= 1e-6 ? null : [(x / ww * 0.5 + 0.5) * w, (0.5 - y / ww * 0.5) * h];
 }
@@ -57,9 +57,30 @@ function liveLabels(e) {
   requestAnimationFrame(tick);
 }
 
+const hud = { status: '', el: null };
+function liveHud(e) {
+  const el = hud.el = document.createElement('div');
+  el.style.cssText = 'position:fixed;left:10px;bottom:10px;pointer-events:none;font:13px system-ui;color:#fff;background:rgba(0,0,0,.55);padding:5px 9px;border-radius:4px;white-space:pre';
+  document.body.appendChild(el);
+  const zoomBy = Number(p.get('zoom')) || 6;
+  addEventListener('keydown', (ev) => { if (ev.code === 'KeyZ' && !ev.repeat) e.camera.zoom = zoomBy; });
+  addEventListener('keyup', (ev) => { if (ev.code === 'KeyZ') e.camera.zoom = 1; });
+  addEventListener('blur', () => { e.camera.zoom = 1; });
+  setInterval(() => {
+    if (window.viewerError) { el.textContent = 'error: ' + String(window.viewerError).split('\n')[0]; el.style.color = '#ff8080'; return; }
+    const c = e.camera, d = assetRef ? Math.hypot(c.position[0] - center[0], c.position[1] - center[1], c.position[2] - center[2]) : 0;
+    let lod = ''; try { lod = assetRef ? lodTag() : ''; } catch {}
+    el.textContent = hud.status || [assetRef ? `${d.toFixed(2)} m` : '', lod, (c.zoom || 1) > 1 ? '' : `hold Z: zoom ${zoomBy}x, same LOD`].filter(Boolean).join('  |  ');
+  }, 200);
+}
+
 const studio = async (scene, kit) => {
   scene.environment({ time: p.get('time') ? Number(p.get('time')) : 14, clouds: 0.25, fog: { density: 0.0005 } });
   if (texture) return textureStudio(scene, kit);
+  scene.player({ mode: 'fly' });
+  scene.camera({ position: [1.7, 1.3, 1.9], target: [0, 0.45, 0] });
+  const untouched = ((p0, y0, q0) => () => e.camera.position.every((v, k) => Math.abs(v - p0[k]) < 1e-6) && e.camera.yaw === y0 && e.camera.pitch === q0)(e.camera.position.slice(), e.camera.yaw, e.camera.pitch);
+  hud.status = `building ${names.map((n) => labelOf(n)).join(', ')}...`;
   const asset = names.length > 1 ? await lineUp(scene) : await scene.asset(name, params);
   const [min, max] = [asset.bounds.min, asset.bounds.max];
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
@@ -77,9 +98,8 @@ const studio = async (scene, kit) => {
     { label: 'side', position: [c[0] + d, c[1], c[2]], target: c },
     { label: 'top', position: [c[0] + 0.01, c[1] + d * 1.1, c[2] + d * 0.25], target: c },
   ];
-  scene.camera(window.viewer.views[0]);
-  scene.player({ mode: 'fly' });
-  scene.camera(window.viewer.views[0]);
+  if (untouched()) scene.camera(window.viewer.views[0]);
+  hud.status = '';
 };
 
 function mergeData(list) {
@@ -215,15 +235,25 @@ async function figureId(scene, f) {
   return scene.add(a, { position: at, rotation: [0, yaw, 0] });
 }
 
+const viewed = () => (assetRef?.group ? placed.map((pl) => pl.asset) : assetRef ? [assetRef] : []);
+const lodCount = () => Math.max(0, ...viewed().flatMap((a) => a.parts.map((pt) => pt.mesh.lods?.length || 0)));
+function lodTag() {
+  const own = new Set(viewed().flatMap((a) => a.parts.map((pt) => pt.mesh.id))), E = window.engine;
+  const drawn = E.lodDrawn().filter((d) => d.levels > 1 && [...own].some((id) => E.engine.renderer.visible.main.some((it) => it.group.mesh.id === id && it.group.mesh.label === d.asset)));
+  if (!drawn.length) return '';
+  const z = E.engine.camera.zoom || 1, forced = (E.engine.renderer.lodForce != null ? ' forced' : '') + (z > 1 ? `, zoom ${+z.toFixed(1)}x` : ''), many = drawn.length > 1;
+  return drawn.map((d) => `${many && d.material ? d.material + ' ' : ''}LOD ${d.level}/${d.levels - 1} ${d.triangles} tris`).join(', ') + forced;
+}
+
 window.viewer = {
   async sheet({ turntable = 0, inspect: insp = false, uv = false, views: wanted = null, lens = null, fov = null, figure = null, debug = '', cols: wantCols = 0, width: cellW = 0, height: cellH = 0,
-    env = null, lights = null, lighting = null, lit = null, rendering = null } = {}) {
+    env = null, lights = null, lighting = null, lit = null, rendering = null, lod = null, zoom = null } = {}) {
     await window.viewer.loaded;
     if (window.viewerError) throw new Error(window.viewerError);
     await window.engine.idle(4);
     const E = window.engine, e = E.engine, scene = e.scene, kit = (await import('./engine/assets/library.js')).kit, d = radius * 2.6, c = center;
     const fig0 = figure ? { height: 1.8, pose: 'stand', ...(typeof figure === 'number' ? { height: figure } : figure) } : null;
-    const g = { lens, fov, figure: fig0, debug }, W0 = cellW || 640, H0 = cellH || 400;
+    const g = { lens, fov, figure: fig0, debug, lod: typeof lod === 'number' ? lod : null, zoom }, W0 = cellW || 640, H0 = cellH || 400;
     let views = this.views;
     if (turntable > 0) { const dt = fit * 2.4; views = Array.from({ length: turntable }, (_, i) => { const a = (i / turntable) * Math.PI * 2; return { label: `${Math.round(a * 180 / Math.PI)} deg`, position: [c[0] + Math.sin(a) * dt, c[1] + dt * 0.35, c[2] + Math.cos(a) * dt], target: c }; }); }
     if (wanted) views = wanted;
@@ -234,19 +264,22 @@ window.viewer = {
     const shared = env || lights ? { env, lights } : null, baseEnv = structuredClone(e.env), lightingOf = (x) => (typeof x === 'string' ? (table?.[x] ? { name: x, ...table[x] } : (() => { throw new Error(`unknown lighting "${x}"`); })()) : x);
     if (names.length) views = views.flatMap((v) => (isObj(v) && v.lighting ? [v] : names.map((n) => ({ ...(isObj(v) ? v : { preset: v }), lighting: n }))));
     const lightingOn = !!(shared || names.length || views.some((v) => isObj(v) && (v.lighting || v.env || v.lights)));
-    if (wanted || lens || fov || figure || debug || lightingOn) {
+    if (lod === 'all') { const n = lodCount(); views = views.flatMap((v) => Array.from({ length: n + 1 }, (_, k) => ({ ...(isObj(v) ? v : { preset: v }), lod: k }))); }
+    if (wanted || lens || fov || figure || debug || lightingOn || lod !== null || zoom) {
       const prevFov = e.camera.fov, prevNear = e.camera.near;
       views = views.map((v0) => {
         const v = resolveView(v0, g, W0 / H0), L = v.lighting ? lightingOf(v.lighting) : null, own = v.env || v.lights ? { env: v.env, lights: v.lights } : null;
-        const tag = L ? L.label || L.name : '';
+        const tag = L ? L.label || L.name : '', force = v.lod ?? g.lod;
         let fid = null, lids = [];
         return { ...v, label: tag ? `${v.label ? v.label + ' / ' : ''}${tag}` : v.label, before: async () => {
           e.camera.fov = v.fov * DEG; e.camera.near = Math.max(0.005, Math.min(0.1, frameBox(v.figure).r * 0.02));
           if (lightingOn) lids = useLighting(E, baseEnv, [shared, L, own]);
           if (v.figure) fid = await figureId(scene, v.figure);
           if (v.debug) E.debugView(v.debug);
+          if (force !== null && force !== undefined) E.forceLod(force);
+          e.camera.zoom = Math.max(1, v.zoom ?? g.zoom ?? 1);
           await E.idle(lightingOn ? 6 : 3);
-        }, after: () => { if (fid !== null) e.world.destroy(fid); fid = null; for (const id of lids) e.world.destroy(id); lids = []; if (v.debug) E.debugView(''); e.camera.fov = prevFov; e.camera.near = prevNear; } };
+        }, after: () => { E.forceLod(null); e.camera.zoom = 1; if (fid !== null) e.world.destroy(fid); fid = null; for (const id of lids) e.world.destroy(id); lids = []; if (v.debug) E.debugView(''); e.camera.fov = prevFov; e.camera.near = prevNear; } };
       });
     }
     if ((insp || uv) && assetRef?.group) throw new Error('inspect one asset at a time (--inspect and --uv take a single --asset)');
@@ -265,6 +298,7 @@ window.viewer = {
     const spread = names.length > 1 && names.length <= 4 && (wanted || []).some((v) => !(isObj(v) && v.lighting));
     const cols = wantCols || (insp ? 3 : spread ? names.length : Math.min(2, views.length)), W = W0, H = H0;
     const tris = info.triangles ?? assetRef?.triangles, title = assetRef?.group ? `${placed.map((pl) => `${pl.label} (${pl.asset.triangles} tris)`).join('  |  ')}` : texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m${fig0 ? `  figure ${fig0.height.toFixed(2)} m` : ''}`;
+    views = views.map((v) => (isObj(v) ? { ...v, label: () => [typeof v.label === 'function' ? v.label() : v.label, lodTag()].filter(Boolean).join('  |  ') } : v));
     let image = await E.contactSheet(views, { cols, width: W, height: H, title, annotate: placed.length ? (g2, x, y, w, h) => drawLabels(e, g2, x, y, w, h) : null });
     if (lightingOn) useLighting(E, baseEnv, []);
     if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) {
@@ -307,6 +341,7 @@ e.camera.fov = (Number(p.get('fov')) || VIEW_FOV) * DEG;
 e.assets.game = game;
 e.assets.keepData = p.get('inspect') === '1';
 if (p.get('compress')) e.renderer.setFeatures({ textures: { compress: p.get('compress') === '1' } });
+if (p.get('hud') !== '0') liveHud(e);
 window.viewer.loaded = studio(e.scene, (await import('./engine/assets/library.js')).kit).then(() => { if (placed.length && p.get('labels') !== '0') liveLabels(e); }).catch((err) => { window.viewerError = String(err.stack || err); e.fail(err); });
 </script>
 </body>

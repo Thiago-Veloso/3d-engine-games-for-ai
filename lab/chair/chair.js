@@ -1,6 +1,6 @@
 const AXES = { xy: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], zy: [[0, 0, 1], [0, 1, 0], [1, 0, 0]], xz: [[1, 0, 0], [0, 0, 1], [0, 1, 0]] };
 
-export async function build({ seed = 3, wear = 1, color = '#b4a690', parts: split = false, voxel = 0.0025 } = {}, kit) {
+export async function build({ seed = 3, wear = 1, color = '#b4a690', parts: split = false, voxel = 0.0025, seatNormals } = {}, kit) {
   const { outline } = kit, rng = kit.noise.rng(seed), J = (a) => rng.range(-a, a);
   const fillet = (poly, r, segments) => outline.fillet(poly, r, { segments });
   const rect = outline.rect, smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -119,7 +119,7 @@ export async function build({ seed = 3, wear = 1, color = '#b4a690', parts: spli
   seat = seat.subtract(sdf.ellipsoid(0.3, 0.05, 0.26).move(0, seatTs / 2 + 0.05 - 0.0065, -0.02), 0.03);
   seat = seat.subtract(sdf.capsule([-0.4, 0.0185, 0.262], [0.4, 0.0185, 0.262], 0.014), 0.008 + 0.004 * wear);
   const tilt = Math.atan(k);
-  const seatMesh = (await kit.sdf.mesh(seat, { voxel })).deform(([x, y, z]) => {
+  const seatMesh = (await kit.sdf.mesh(seat, { voxel, ...(seatNormals !== undefined ? { normals: seatNormals } : {}) })).deform(([x, y, z]) => {
     const yy = y + seatTs / 2, c = Math.cos(tilt), s = Math.sin(tilt);
     return [x, z * s + yy * c + yTop(0), z * c - yy * s];
   });
