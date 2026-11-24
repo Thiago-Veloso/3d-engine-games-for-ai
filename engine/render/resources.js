@@ -1,5 +1,5 @@
 import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS, EMISSIVE_BINDING, LAYER_BINDING } from './layouts.js';
-import { layerPlan, packLayers, isTerrainLayers, hasSurfaceFeatures, LAYER_FLOATS } from './shaders/layers.js';
+import { layerPlan, packLayers, isTerrainLayers, hasSurfaceFeatures, LAYER_FLOATS, DETAIL_BINDING } from './shaders/layers.js';
 import { ImageLoader } from '../assets/images.js';
 import { TextureGen } from '../assets/texgen.js';
 import { checkKeys, reportError, warn, MATERIAL_SCHEMA } from '../core/validate.js';
@@ -49,7 +49,8 @@ export const resources = {
       { binding: 4, visibility: F, sampler: { type: 'filtering' } },
       ...Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, visibility: F, texture: { sampleType: 'float' } })),
       { binding: EMISSIVE_BINDING, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
-      { binding: LAYER_BINDING, visibility: F, buffer: { type: 'uniform' } }] });
+      { binding: LAYER_BINDING, visibility: F, buffer: { type: 'uniform' } },
+      ...((this.detailExt = d.limits.maxSampledTexturesPerShaderStage >= (this.frameExt ? 23 : 19)) ? [0, 1, 2].map((k) => ({ binding: DETAIL_BINDING + k, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } })) : [])] });
     this.shadowLayout = d.createBindGroupLayout({ label: 'shadow view', entries: [
       { binding: 0, visibility: V, buffer: { type: 'uniform' } },
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
@@ -163,7 +164,7 @@ export const resources = {
     if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
     mat.kind = isTerrainLayers(spec.layers) ? 'terrain' : 'std';
     if ((spec.layers?.length || hasSurfaceFeatures(spec)) && mat.kind === 'std') {
-      mat.layered = layerPlan(spec);
+      mat.layered = layerPlan(spec, { ownDetail: this.detailExt });
       mat.shaderKey = (mat.shaderKey || '') + '|layers ' + mat.layered.key;
       mat.layerBuffer = g.uniform(LAYER_FLOATS * 4, 'layers ' + (spec.name || ''));
       mat.baseTexture = !!spec.texture;
@@ -201,6 +202,15 @@ export const resources = {
         return this.texgen.set(sets, size, { label, preview: preview >= size, compress }).then((t) => { mat.fullReady = true; apply(t, own(t)); });
       }).catch(fail)]);
     } else mat.ready = imagesReady;
+    if (mat.layered?.ownDetails.length) {
+      const dsize = Math.min(mat.layered.ownSize, this.q.textureSize * 2), label = (spec.name || '') + ' detail';
+      mat.ready = Promise.all([mat.ready, this.texgen.set(mat.layered.ownDetails, dsize, { share: true, label }).then((t) => {
+        if (!this.hold(mat, () => this.texgen.unref(t))) return;
+        mat.detail = [t.albedo, t.normal, t.orm];
+        mat.extraTextures = ['albedo', 'normal', 'orm'].map((k, i) => ({ role: `detail ${k}${t.layers > 1 ? ' x' + t.layers : ''}`, tex: mat.detail[i] }));
+        this.bindMaterial(mat, ...mat.base);
+      }).catch((e) => console.error('detail texture failed for material', spec.name, e))]);
+    }
     return mat;
   },
   destroyMaterial(mat) {
@@ -209,7 +219,7 @@ export const resources = {
     mat.buffer.destroy(); mat.layerBuffer?.destroy();
     mat.textureHold?.(); mat.textureHold = null;
     for (const release of mat.holds) release();
-    mat.holds = []; mat.textures = mat.textureSet = mat.base = mat.maps = null; mat.images = {}; mat.bindGroup = null;
+    mat.holds = []; mat.textures = mat.textureSet = mat.base = mat.maps = mat.detail = mat.extraTextures = null; mat.images = {}; mat.bindGroup = null;
     if (this.memory) this.memory.materials--;
     const k = mat.shaderKey;
     if (k) {
@@ -244,7 +254,8 @@ export const resources = {
       { binding: 0, resource: { buffer: mat.buffer } }, { binding: 1, resource: view(im.albedo || albedo) }, { binding: 2, resource: view(im.normal || normal) },
       { binding: 3, resource: view(im.orm || orm) }, { binding: 4, resource: this.samplerRepeat }, ...maps,
       { binding: EMISSIVE_BINDING, resource: view(im.emissive || this.defaults.albedo) },
-      { binding: LAYER_BINDING, resource: { buffer: mat.layerBuffer || (this.noLayers = this.noLayers || this.gpu.uniform(LAYER_FLOATS * 4, 'no layers')) } }] });
+      { binding: LAYER_BINDING, resource: { buffer: mat.layerBuffer || (this.noLayers = this.noLayers || this.gpu.uniform(LAYER_FLOATS * 4, 'no layers')) } },
+      ...(this.detailExt ? [0, 1, 2].map((k) => ({ binding: DETAIL_BINDING + k, resource: view(mat.detail?.[k] || [this.defaults.albedo, this.defaults.normal, this.defaults.orm][k]) })) : [])] });
   },
   hold(mat, release) { if (mat.destroyed) { release(); return false; } mat.holds.push(release); return true; },
   imageCap(spec) { return Math.min(spec.textureSize || this.q.imageSize, this.device.limits.maxTextureDimension2D); },
