@@ -10,13 +10,14 @@ Written 2026-11-24 by the engine owner from the person's decisions. This is the 
 - **Quality first, and in the details.** Little, done so well it never has to be redone. Small parts, each finished, reviewed and shown before the next.
 - **Performance through smart techniques**, never by looking worse; visual tradeoffs are opt-in. Device-specific optimizations are chosen by capability detection (features, limits, measured behavior), never by brand, and never change the image.
 - **Every browser**: Chrome, Safari, Firefox; desktop first.
+- **A framework for everyone, on every machine.** Other people will build games with it on hardware from a thin laptop to a desktop with a large discrete GPU. Features scale across that range: quality tiers and per-feature settings chosen by detected capability and measured cost, so a weak machine still runs well and a strong one reaches the ceiling. The M1 here is one low-end reference to measure on, not the limit of what the engine offers: a feature too heavy for it can still ship, opt-in, for machines that can carry it.
 
 ## 2. Working rules
 
 - **No automated tests and no code comments**, in engine and games. Verification is critical review by eye with the engine's tools (screenshots from many angles and hours, filmstrips, profiles, inspection). Knowledge lives in `docs/` and in clear names.
 - **Small parts.** Each part below is one delivery: built, looked at critically, committed, shown to the person with one image or number, then the next. A part that grows is split.
 - **Critical review always.** Speed shortens a review, never skips it. The reviewer looks from everywhere, over time, against reality, and lists every flaw.
-- **Machine load (MacBook Air M1, 8 GB, often in calls).** Before starting an agent, check `sysctl -n vm.loadavg` and `memory_pressure`. Run a second agent only when the 1-minute load is under 6 and free memory is above 30%, and only if the two touch different files (use worktrees). Only one headless Chrome at a time across all agents; close it after each look. Never leave dev servers running; start one only when the person wants to see something.
+- **Machine load (the development machine is a MacBook Air M1, 8 GB, often in calls; this rule is about not freezing it, not about what the engine targets).** Before starting an agent, check `sysctl -n vm.loadavg` and `memory_pressure`. Run a second agent only when the 1-minute load is under 6 and free memory is above 30%, and only if the two touch different files (use worktrees). Only one headless Chrome at a time across all agents; close it after each look. Never leave dev servers running; start one only when the person wants to see something.
 - **Agents' briefs** state tools, parameters and hooks, never a look. Each brief names its part, what done looks like, and asks for a report under 150 words with one image path.
 
 ## 3. Isolated quality tests (the loop that drives engine work)
@@ -93,9 +94,9 @@ Safari and Firefox measurement of every step; TAA sharpening; motion vectors for
 
 ### 4.8 Ray tracing (opt-in, general, software on WebGPU compute)
 
-WebGPU has no hardware ray tracing API, so ray tracing runs in compute shaders over a BVH in storage buffers. It must stay optional, scale by quality, and never be required for a game to look right. Each item is a small part; measure rays per second and memory on the M1 first, and stop at the first part that cannot pay for itself.
+WebGPU has no hardware ray tracing API, so ray tracing runs in compute shaders over a BVH in storage buffers. It must stay optional, scale by quality, and never be required for a game to look right. Each item is a small part. Measure rays per second and memory on the M1 as the low-end reference and estimate how it scales to larger GPUs; a feature that is too heavy for the M1 can still ship as an opt-in tier for stronger machines, with the engine choosing defaults by detected capability.
 
-- [ ] **Feasibility spike:** BVH build for static meshes (SAH in a worker, compact node layout), top-level structure over instances rebuilt or refit on the GPU each frame, a compute traversal kernel (stack-based or stackless), and a debug view that traces primary rays and shows depth and normals. Report Mrays/s at 1280x720 on the M1 in Chrome and Safari, memory per million triangles, build and refit times. Decide go or no-go with numbers.
+- [ ] **Feasibility spike:** BVH build for static meshes (SAH in a worker, compact node layout), top-level structure over instances rebuilt or refit on the GPU each frame, a compute traversal kernel (stack-based or stackless), and a debug view that traces primary rays and shows depth and normals. Report Mrays/s at 1280x720 on the M1 in Chrome and Safari, memory per million triangles, build and refit times, and how each feature would scale to faster GPUs. Decide per feature which tiers it serves.
 - [ ] **Geometry coverage:** alpha-tested foliage (opacity test in traversal), skinned meshes (refit of their bottom-level structures), streamed cells (add and remove), LOD choice for ray geometry, terrain as a heightfield or mesh in the BVH.
 - [ ] **Ray-traced shadows:** sun and local lights, soft shadows from area and disk sources, at reduced rays per pixel with temporal accumulation and a denoiser; fallback to shadow maps.
 - [ ] **Ray-traced reflections:** glossy and mirror, including water surfaces, replacing SSR and planar reflections where enabled; hit shading through the material system with a simplified path; roughness-aware denoising.
