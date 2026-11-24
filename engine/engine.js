@@ -20,7 +20,7 @@ import { installDebugApi } from './debug/api.js';
 import { Streamer } from './world/streaming.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
-import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA } from './core/validate.js';
+import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, warn } from './core/validate.js';
 
 export class Engine {
   static async start({ canvas, game, quality = 'medium', params = new URLSearchParams(location.search), hud = true } = {}) {
@@ -40,6 +40,8 @@ export class Engine {
     this.gameName = game;
     this.hud = new Hud(document.body, hudOn && params.get('hud') !== '0');
     this.gpu = await GPU.create(canvas);
+    // a lost device (GPU process reset, memory pressure, a reclaimed background tab) stops the game with a visible error
+    this.gpu.device.lost.then((info) => { if (info.reason !== 'destroyed') this.fail(new Error('WebGPU device lost: ' + (info.message || info.reason) + '. Reload the page.')); });
     this.textures = new TexturePool();
     this.renderer = new Renderer(this.gpu, this.textures, QUALITY[quality] ? quality : 'medium');
     const size = params.get('size');
@@ -452,12 +454,23 @@ export class SceneAPI {
     const w = this.engine.world, asset = typeof assetOrName === 'string' ? await this.asset(assetOrName, params) : assetOrName;
     const model = w.get(entity, 'model'), t = w.get(entity, 'transform');
     if (!model || !t) throw new Error('setAsset: entity has no model');
-    this.removeCollider(w.get(entity, 'colliders') || []);
+    // a body is rebuilt from the new asset (same options, same velocities); its joints cannot survive the swap
+    const phys = this.engine.physics, body = w.get(entity, 'body');
+    let keep = null;
+    if (body) {
+      const joints = [...phys.joints].filter((j) => j.a === body || j.b === body).length;
+      keep = { opts: body.opts || {}, v: body.v.slice(), w: body.w.slice(), joints };
+      w.remove(entity, 'colliders'); w.remove(entity, 'body');
+      phys.removeBody(body); phys.owned.get(entity)?.delete(body);
+    } else this.removeCollider(w.get(entity, 'colliders') || []);
     for (const lid of w.get(entity, 'lightIds') || []) w.destroy(lid);
     model.asset = asset;
     this.engine.skeletal.remove(entity); w.remove(entity, 'skeleton');
     if (asset.skeleton) { model.static = false; this.engine.skeletal.create(entity, asset); }
-    if (asset.collider) w.add(entity, 'colliders', this.addCollider(asset.collider, t, entity)); else w.remove(entity, 'colliders');
+    if (keep) {
+      phys.body(entity, { ...keep.opts, velocity: keep.v, angularVelocity: keep.w });
+      if (keep.joints) warn(`setAsset: entity ${entity} had ${keep.joints} joint(s) on its body; the body was rebuilt for the new asset and they were removed (add them again)`);
+    } else if (asset.collider) w.add(entity, 'colliders', this.addCollider(asset.collider, t, entity)); else w.remove(entity, 'colliders');
     if (asset.lights) w.add(entity, 'lightIds', this.placeLights(asset.lights, t)); else w.remove(entity, 'lightIds');
     w.touchRender(entity);
     return asset;

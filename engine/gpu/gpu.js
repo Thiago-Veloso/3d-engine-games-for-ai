@@ -9,9 +9,14 @@ export class GPU {
     const features = want.filter((f) => adapter.features.has(f));
     const device = await adapter.requestDevice({
       requiredFeatures: features,
-      requiredLimits: { maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, 512 * 1024 * 1024), maxBufferSize: Math.min(adapter.limits.maxBufferSize, 1024 * 1024 * 1024) },
+      requiredLimits: {
+        maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, 512 * 1024 * 1024), maxBufferSize: Math.min(adapter.limits.maxBufferSize, 1024 * 1024 * 1024),
+        // headroom above the defaults where the adapter offers it (the main pass uses 16 sampled textures per stage, the default maximum)
+        maxSampledTexturesPerShaderStage: Math.min(adapter.limits.maxSampledTexturesPerShaderStage, 32),
+        maxStorageBuffersPerShaderStage: Math.min(adapter.limits.maxStorageBuffersPerShaderStage, 16),
+      },
     });
-    device.lost.then((info) => reportError('WebGPU device lost: ' + info.message));
+    device.lost.then((info) => { if (info.reason !== 'destroyed') reportError('WebGPU device lost: ' + info.message); });
     device.addEventListener('uncapturederror', (e) => reportError('WebGPU error: ' + e.error.message));
     const context = canvas.getContext('webgpu');
     const format = navigator.gpu.getPreferredCanvasFormat();

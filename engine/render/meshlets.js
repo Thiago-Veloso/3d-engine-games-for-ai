@@ -156,10 +156,11 @@ export const meshlets = {
     if (this.pipelines.has(key)) return this.pipelines.get(key);
     const d = this.device;
     if (!this.mlDrawLayout) {
-      this.mlDrawLayout = d.createBindGroupLayout({ label: 'meshlet draw', entries: [
+      this.mlDrawLayout = d.createBindGroupLayout({ label: 'meshlet draw', entries: this.mlDrawEntries = [
         { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }] });
+      this.checkStageLimits('meshlet pass', [this.frameEntries, this.matEntries, this.mlDrawEntries]);
       this.mlPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.matLayout, this.mlDrawLayout] });
     }
     const pre = mode === 'pre';

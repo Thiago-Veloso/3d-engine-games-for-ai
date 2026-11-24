@@ -46,6 +46,15 @@ export class EnginePhysics extends PhysicsWorld {
   terrainTile(t, owner) {
     if (this.groundCollider) this.groundPlane(false);
     const g = t.grid, per = g.chunkCells;
+    // a safety floor 50 m under the lowest tile so far: a body or character over a cell that is not loaded yet (a teleport,
+    // a fast flight, past the stream's bounds) stops there instead of falling forever (hold the player until whenReady())
+    let low = Infinity; for (let i = 0; i < g.heights.length; i++) if (g.heights[i] < low) low = g.heights[i];
+    if (Number.isFinite(low) && !(this.safetyY <= low - 50)) {
+      if (this.safetyCollider) this.removeCollider(this.safetyCollider);
+      this.safetyY = low - 50;
+      this.safetyCollider = this.collider({ type: 'plane', name: 'safety floor' }, { position: [0, this.safetyY, 0] });
+      this.safetyCollider.terrain = true;
+    }
     const c = this.collider({ type: 'heightfield', heights: g.heights, columns: g.columns, rows: g.rows, cellSize: g.cellSize, origin: g.origin, name: 'terrain',
       diagonal: per ? (i, j) => ((i % per) + (j % per)) % 2 === 1 : undefined }, {});
     c.terrain = true;
@@ -70,6 +79,7 @@ export class EnginePhysics extends PhysicsWorld {
     if (old) this.engine.scene.removeCollider(old);
     const body = super.body({ ...o, type, shapes: specs.map((s) => bodyShape(s, t.scale ?? 1)), position: t.position, rotation: t.rotation, entity: id });
     body.follow = type === 'kinematic' && o.follow !== false;
+    body.opts = { ...o }; // what made it (setAsset rebuilds the body from the new asset with them)
     for (const c of body.colliders) c.entity = id;
     ecs.add(id, 'colliders', body.colliders);
     ecs.add(id, 'body', body);

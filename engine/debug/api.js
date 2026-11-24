@@ -45,6 +45,9 @@ export function installDebugApi(e) {
     },
     /** World streaming: per streamer { cellSize, radius, levels, settled, cells by state, loads, unloads, build and load ms }. */
     streaming() { return (e.streams || []).map((s) => s.summary()); },
+    /** Empties the persistent caches (textures, levels of detail, modeling jobs in IndexedDB) and the page's texture memory
+     * cache; reload afterwards to regenerate everything. `?cache=0` bypasses them for one page instead. */
+    clearCaches() { return e.textures?.clearCaches(); },
     /** Same as scene.rendering(opts) (antialias, taa, ao, ssr). */
     setRendering(opts) { return e.renderer.setFeatures(opts); },
     /** Engine errors (WebGPU validation, shader compilation with the offending line) and warnings (unknown option keys...). */

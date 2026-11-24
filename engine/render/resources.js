@@ -18,7 +18,7 @@ export const VERTEX_LAYOUT = vertexLayout([]); // the base vertex (water, meshes
 export const resources = {
   initLayouts() {
     const d = this.device, VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, F = GPUShaderStage.FRAGMENT, V = GPUShaderStage.VERTEX;
-    this.frameLayout = d.createBindGroupLayout({ label: 'frame', entries: [
+    this.frameLayout = d.createBindGroupLayout({ label: 'frame', entries: this.frameEntries = [
       { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
       { binding: 1, visibility: F, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
       { binding: 2, visibility: F, sampler: { type: 'comparison' } },
@@ -39,7 +39,7 @@ export const resources = {
       { binding: 17, visibility: F, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
       { binding: 18, visibility: V, buffer: { type: 'read-only-storage' } }, // last frame's dynamic instances (motion vectors)
       { binding: 19, visibility: V, buffer: { type: 'read-only-storage' } }] }); // last frame's joint palette
-    this.matLayout = d.createBindGroupLayout({ label: 'material', entries: [
+    this.matLayout = d.createBindGroupLayout({ label: 'material', entries: this.matEntries = [
       { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
       { binding: 1, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 2, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
@@ -67,6 +67,7 @@ export const resources = {
       { binding: 1, visibility: F, texture: { sampleType: 'float' } },
       { binding: 2, visibility: F, sampler: { type: 'filtering' } },
       { binding: 3, visibility: F, buffer: { type: 'uniform' } }] });
+    this.checkStageLimits('main pass', [this.frameEntries, this.matEntries]);
     this.mainPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.matLayout] });
     this.shadowPL = d.createPipelineLayout({ bindGroupLayouts: [this.shadowLayout, this.matLayout] });
     this.waterPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.waterLayout] });
@@ -79,13 +80,24 @@ export const resources = {
       particles: this.compile(PARTICLES_WGSL, 'particles'),
     };
   },
+  /** Throws a readable error when bind group layouts used together exceed the device's per-stage limits (instead of a pipeline layout failure far from the cause). */
+  checkStageLimits(label, entryLists) {
+    const L = this.device.limits, count = {};
+    for (const entries of entryLists) for (const e of entries) for (const [stage, bit] of [['vertex', GPUShaderStage.VERTEX], ['fragment', GPUShaderStage.FRAGMENT], ['compute', GPUShaderStage.COMPUTE]]) {
+      if (!(e.visibility & bit)) continue;
+      const kind = e.texture ? 'maxSampledTexturesPerShaderStage' : e.buffer?.type === 'read-only-storage' || e.buffer?.type === 'storage' ? 'maxStorageBuffersPerShaderStage' : e.buffer ? 'maxUniformBuffersPerShaderStage' : e.sampler ? 'maxSamplersPerShaderStage' : null;
+      if (kind) count[stage + ' ' + kind] = (count[stage + ' ' + kind] || 0) + 1;
+    }
+    for (const [k, n] of Object.entries(count)) { const lim = L[k.split(' ')[1]]; if (n > lim) throw new Error(`${label}: ${n} bindings of ${k} but this device allows ${lim}; move rarely used bindings to their own bind group`); }
+    return count;
+  },
   /** Shader module whose compilation errors (with the offending source line) go to the issue log (info().errors). */
   compile(code, label) {
     const mod = this.device.createShaderModule({ code, label });
     mod.getCompilationInfo().then((info) => {
       const lines = code.split('\n');
       for (const m of info.messages) if (m.type === 'error') reportError(`shader "${label}" ${m.lineNum}:${m.linePos} ${m.message} | ${(lines[m.lineNum - 1] || '').trim().slice(0, 160)}`);
-    });
+    }).catch(() => {}); // a lost device rejects; the loss itself is reported
     return mod;
   },
   initDefaults() {
@@ -132,7 +144,8 @@ export const resources = {
   destroyMesh(mesh) {
     if (!mesh || mesh.destroyed) return;
     mesh.destroyed = true;
-    mesh.vb?.destroy(); mesh.ib?.destroy(); mesh.wire?.ib?.destroy(); mesh.meshletGPU?.buffer?.destroy();
+    mesh.vb?.destroy(); mesh.ib?.destroy(); mesh.wire?.ib?.destroy();
+    if (mesh.meshletGPU) { mesh.meshletGPU.buffer?.destroy(); mesh.meshletGPU.info?.destroy(); this.meshletMeshes = Math.max(0, (this.meshletMeshes || 0) - 1); }
     if (this.memory) { this.memory.meshes--; this.memory.meshBytes -= mesh.bytes || 0; }
     for (const l of mesh.lods || []) this.destroyMesh(l.mesh);
   },
@@ -261,7 +274,7 @@ export const resources = {
     this.size = [this.w, this.h]; this.samples = S;
     const d = this.device, U = GPUTextureUsage;
     const tex = (w2, h2, format, usage, samples = 1, label) => d.createTexture({ size: [w2, h2], format, usage, sampleCount: samples, label });
-    for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth, this.shadowTex, ...(this.bloom || []).map((b) => b.tex)]) t?.destroy();
+    for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth, this.shadowTex, ...(this.bloom || []).flatMap((b) => [b.tex, b.buf])]) t?.destroy();
     // MSAA color only in 'msaa' mode; with one sample the main pass draws straight into `resolved`
     this.color = S > 1 ? tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, S, 'color msaa') : null;
     this.colorView = this.color?.createView();

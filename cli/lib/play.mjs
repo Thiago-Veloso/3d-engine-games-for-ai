@@ -47,7 +47,9 @@ export const RUNNER = String.raw`async (steps, opts) => {
       }
       else if (s.do === 'run') await runBlock(s.js);
       else if (s.do === 'assert') {
-        const v = await run(s.js); (v ? report.passed : report.failed).push((s.label || s.js) + (v === true || v === false ? '' : ' -> ' + JSON.stringify(v)));
+        // only true passes: any other value fails and is shown as the details (checks written cond ? true : details or cond || details)
+        const v = await run(s.js); let shown; try { shown = JSON.stringify(v); } catch { shown = String(v); }
+        (v === true ? report.passed : report.failed).push((s.label || s.js) + (v === true || v === false ? '' : ' -> ' + (shown ?? String(v))));
       }
       else if (s.do === 'shot') { e.frame(dt); report.shots.push({ name: s.name || 'shot' + report.shots.length, data: window.engine.screenshot() }); }
       else if (s.do === 'until') {

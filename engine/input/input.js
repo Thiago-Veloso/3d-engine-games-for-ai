@@ -51,6 +51,8 @@ export class Input {
     this.touch = { count: 0, drag: [0, 0], pan: [0, 0], pinch: 0, rotate: 0, center: null };
     this.virtual = new Map(); // game-fed controls: virtual.<name> (a virtual stick the game draws)
     this.contexts = new Map(); this.stack = [];
+    this.chorded = new Set(); this.boundKeys = new Set(); this.chordKeys = new Set(); this.inChord = false;
+    this.preventDefaults = true; // keys bound in active contexts do not reach the browser (Space scrolling, Ctrl+S saving) unless a DOM control has focus
     this.lastDevice = 'keyboard'; this.lastPad = -1;
     this.rawMouse = false; // request unadjusted (raw) pointer-lock deltas where the browser allows it
     this.time = 0; this.frame = 0;
@@ -64,16 +66,24 @@ export class Input {
     const editable = (e) => { const t = e.target; return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '')); };
     addEventListener('keydown', (e) => {
       if (editable(e)) return;
+      const focus = document.activeElement;
+      // with Ctrl, Cmd or Alt held only chord bases are kept from the browser (Cmd+R still reloads when R is bound alone)
+      if (this.preventDefaults && (!focus || focus === document.body || focus === el) && this.boundKeys.has(e.code) &&
+        (!(e.ctrlKey || e.metaKey || e.altKey) || this.chordKeys.has(e.code))) e.preventDefault();
       if (!e.repeat) this.tapped.add(e.code);
       this.keys.add(e.code); this.setDevice('keyboard');
       if (this.onKey) this.onKey(e);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.mouse.buttons.clear(); this.touches.clear(); });
-    el.addEventListener('click', () => { if (this.pointerLock !== false && document.pointerLockElement !== el) this.lockPointer(); });
-    el.addEventListener('mousedown', (e) => { this.dragging = true; this.mouse.buttons.add(e.button); this.acc.clicked.add(e.button); this.setDevice('keyboard'); });
+    // browsers follow a touch tap with compatibility mouse events: those are not the mouse (touch is read from pointer events)
+    this.touchTime = -1e9;
+    const fromTouch = (e) => e.sourceCapabilities?.firesTouchEvents || performance.now() - this.touchTime < 1000;
+    el.addEventListener('click', (e) => { if (!fromTouch(e) && this.pointerLock !== false && document.pointerLockElement !== el) this.lockPointer(); });
+    el.addEventListener('mousedown', (e) => { if (fromTouch(e)) return; this.dragging = true; this.mouse.buttons.add(e.button); this.acc.clicked.add(e.button); this.setDevice('keyboard'); });
     addEventListener('mouseup', (e) => { this.dragging = false; this.mouse.buttons.delete(e.button); });
     addEventListener('mousemove', (e) => {
+      if (fromTouch(e)) return;
       this.mouse.x = e.clientX; this.mouse.y = e.clientY;
       if (document.pointerLockElement === el || this.dragging) { this.dx += e.movementX; this.dy += e.movementY; }
       this.acc.dx += e.movementX; this.acc.dy += e.movementY;
@@ -85,9 +95,10 @@ export class Input {
     document.addEventListener('pointerlockchange', () => { this.mouse.locked = document.pointerLockElement === el; });
     // touch and pen through pointer events (multi-touch by pointerId); the canvas takes the gestures from the browser
     el.style.touchAction = 'none';
-    el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') this.touchStart(e.pointerId, e.clientX, e.clientY); });
+    // (preventDefault on a touch pointerdown also stops the compatibility mouse events in browsers that honor it)
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') { this.touchTime = performance.now(); e.preventDefault(); this.touchStart(e.pointerId, e.clientX, e.clientY); } });
     addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') this.touchMove(e.pointerId, e.clientX, e.clientY); });
-    for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => { if (e.pointerType !== 'mouse') this.touchEnd(e.pointerId, t === 'pointercancel'); });
+    for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => { if (e.pointerType !== 'mouse') { this.touchTime = performance.now(); this.touchEnd(e.pointerId, t === 'pointercancel'); } });
     addEventListener('gamepadconnected', (e) => this.padEvent(e.gamepad, true));
     addEventListener('gamepaddisconnected', (e) => this.padEvent(e.gamepad, false));
   }
@@ -139,6 +150,7 @@ export class Input {
     p.id = gp.id; p.type = padType(gp.id); p.standard = gp.mapping === 'standard'; p.connected = gp.connected !== false; p.gamepad = gp;
     for (let i = 0; i < PAD_BUTTONS.length; i++) { const b = gp.buttons[i]; p.buttons[i] = b ? (typeof b === 'object' ? b.value || (b.pressed ? 1 : 0) : b) : 0; }
     for (let i = 0; i < 4; i++) p.raw[i] = (gp.axes[i] || 0) * (i % 2 ? -1 : 1); // +y up
+    (p.rawT ||= new Float32Array(2)).set([p.buttons[6], p.buttons[7]]);
     this.shapePad(p);
   }
   /** Radial dead zone on the sticks and a dead zone on the triggers, both rescaled so movement starts from zero. */
@@ -148,7 +160,8 @@ export class Input {
       const x = p.raw[s], y = p.raw[s + 1], l = Math.hypot(x, y), k = l <= dz ? 0 : Math.min(1, (l - dz) / (1 - dz)) / l;
       p.axes[s] = x * k; p.axes[s + 1] = y * k;
     }
-    for (const t of [6, 7]) { const v = p.buttons[t], d = this.deadzone.trigger; p.buttons[t] = v <= d ? 0 : (v - d) / (1 - d); }
+    const rt = p.rawT ||= new Float32Array([p.buttons[6], p.buttons[7]]); // raw trigger values (shaping is never applied twice)
+    for (const t of [6, 7]) { const v = rt[t - 6], d = this.deadzone.trigger; p.buttons[t] = v <= d ? 0 : (v - d) / (1 - d); }
   }
   /** Gamepad rumble where the browser has it (Chrome, Edge; Safari and Firefox mostly not): strong and weak 0..1, duration ms. Returns a promise of true when it played. */
   async rumble({ pad = this.lastPad, strong = 1, weak = 0.5, duration = 200 } = {}) {
@@ -244,7 +257,8 @@ export class Input {
       const mods = [].concat(b.with || []).map((m) => this.reader(m));
       return () => {
         if (mods.some((m) => num(m()) < 0.5)) return 0;
-        let v = base();
+        this.inChord = mods.length > 0;
+        let v; try { v = base(); } finally { this.inChord = false; }
         if (Array.isArray(v)) {
           const s = Array.isArray(scale) ? scale : [scale, scale], i = Array.isArray(inv) ? inv : [inv, inv];
           let x = v[0] * s[0] * (i[0] ? -1 : 1), y = v[1] * s[1] * (i[1] ? -1 : 1);
@@ -299,7 +313,8 @@ export class Input {
     }
     if (s.startsWith('virtual.')) { const n = s.slice(8); return () => this.virtual.get(n) ?? 0; }
     const code = s.startsWith('key.') ? s.slice(4) : s;
-    return () => (this.keys.has(code) || this.tapped.has(code) ? 1 : 0);
+    // a key that is the base of an active chord (S of Ctrl+S) reads as up for plain bindings this frame
+    return () => ((this.keys.has(code) || this.tapped.has(code)) && (this.inChord || !this.chorded.has(code)) ? 1 : 0);
   }
 
   // ---------- actions and contexts ----------
@@ -340,14 +355,42 @@ export class Input {
   /** The stack, bottom first. */
   get active() { return this.stack.slice(); }
   /** Evaluates every action of every context on the stack, top first; blocked contexts read as idle (and release cleanly). */
+  // Listeners run after every action is evaluated, so one that pushes or pops a context (a pause key opening a menu)
+  // changes the stack for the next frame, never the walk in progress.
   evaluate(dt, listening = !!this.listening) {
     let blocked = listening;
-    for (let i = this.stack.length - 1; i >= 0; i--) {
-      const ctx = this.contexts.get(this.stack[i]); if (!ctx) continue;
+    const stack = this.stack.slice(), fire = this.fire = [];
+    this.scanBindings(stack);
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const ctx = this.contexts.get(stack[i]); if (!ctx) continue;
       for (const a of ctx.actions.values()) this.evalAction(a, blocked, dt);
       if (ctx.block) blocked = true;
     }
-    for (const ctx of this.contexts.values()) if (!this.stack.includes(ctx.name)) for (const a of ctx.actions.values()) if (a.state.down || a.state.value) this.evalAction(a, true, dt);
+    for (const ctx of this.contexts.values()) if (!stack.includes(ctx.name)) for (const a of ctx.actions.values()) if (a.state.down || a.state.value) this.evalAction(a, true, dt);
+    this.fire = null;
+    for (const [f, st] of fire) f(st);
+  }
+  /** Keys bound in the active contexts (their browser default is prevented) and bases of chords held now (Ctrl+S: S). */
+  scanBindings(stack) {
+    const bound = this.boundKeys = new Set(), bases = this.chordKeys = new Set(), chorded = new Set(), keyOf = (b) => (typeof b === 'string' && deviceOf(b) === 'keyboard' && !b.startsWith('mouse.') ? (b.startsWith('key.') ? b.slice(4) : b) : null);
+    const walk = (b) => {
+      if (!b) return;
+      if (Array.isArray(b)) { for (const x of b) walk(x); return; }
+      if (typeof b === 'string') { const k = keyOf(b); if (k) bound.add(k); return; }
+      for (const f of ['binding', 'up', 'down', 'left', 'right', 'x', 'y', 'positive', 'negative']) walk(b[f]);
+      const k = keyOf(b.binding), mods = [].concat(b.with || []);
+      if (k && mods.length) bases.add(k);
+      if (k && mods.length && (this.keys.has(k) || this.tapped.has(k)) && mods.every((m) => num(this.reader(m)()) >= 0.5)) chorded.add(k);
+    };
+    this.chorded = new Set(); // plain reads while scanning
+    for (const n of stack) { const ctx = this.contexts.get(n); if (ctx) for (const a of ctx.actions.values()) walk(a.bindings); }
+    this.chorded = chorded;
+  }
+  /** True when a context is not on the stack or a blocking context sits above it (its actions read as idle). */
+  blocked(name) {
+    const i = this.stack.lastIndexOf(name); if (i < 0) return true;
+    for (let j = i + 1; j < this.stack.length; j++) if (this.contexts.get(this.stack[j])?.block) return true;
+    return !!this.listening;
   }
   evalAction(a, blocked, dt) {
     const st = a.state, wasDown = st.down, vec = a.type === 'vector';
@@ -378,7 +421,7 @@ export class Input {
     st.device = mag > 0 ? dev : null; st.binding = mag > 0 ? bind : null;
     if (st.pressed || st.released) {
       const fns = this.listeners.action.get(a.name);
-      if (fns) for (const f of fns) if (f.phase === (st.pressed ? 'pressed' : 'released')) f.fn(st);
+      if (fns) for (const f of fns) if (f.phase === (st.pressed ? 'pressed' : 'released')) { if (this.fire) this.fire.push([f.fn, st]); else f.fn(st); }
     }
   }
   /** The live state of an action: { value, vector, down, pressed, released, time (s held), device, binding }. Idle when blocked or undefined. */
@@ -473,12 +516,20 @@ export class Input {
    * The game draws the glyph from { device, padType, control }.
    */
   prompt(name, { device = this.lastDevice, context } = {}) {
-    const a = this.findAction(name, context), fam = device === 'mouse' ? 'keyboard' : device;
+    const a = this.knownAction(name, context); if (!a) return null;
+    const fam = device === 'mouse' ? 'keyboard' : device;
     for (const b of a.bindings) if (deviceOf(b) === fam) return { action: name, ...this.describe(b) };
     return null;
   }
   /** Every binding of an action described: [{ device, binding, control, label, padType }]. */
-  prompts(name, opts) { return this.findAction(name, opts?.context).bindings.map((b) => ({ action: name, ...this.describe(b) })); }
+  prompts(name, opts) { return (this.knownAction(name, opts?.context)?.bindings || []).map((b) => ({ action: name, ...this.describe(b) })); }
+  /** The action, or null with one warning per name (a HUD may ask for prompts before the game defines its actions). */
+  knownAction(name, context) {
+    try { return this.findAction(name, context); } catch (e) {
+      (this.warned ||= new Set()); if (!this.warned.has(name)) { this.warned.add(name); console.warn(e.message); }
+      return null;
+    }
+  }
   describe(b) {
     if (Array.isArray(b)) return this.describe(b.find(Boolean) || '');
     if (typeof b === 'object' && b) {
@@ -518,8 +569,9 @@ function makeInjector(input) {
     const fresh = !p?.virtual || !p.connected;
     if (!p?.virtual) p = input.pads[index] = { index, buttons: new Float32Array(PAD_BUTTONS.length), axes: new Float32Array(4), raw: new Float32Array(4), virtual: true };
     p.connected = true; p.id = state.id || p.id || 'virtual pad'; p.type = state.type || p.type || 'xbox'; p.standard = true;
-    if (state.reset !== false) { p.buttons.fill(0); p.raw.fill(0); }
-    for (const [k, v] of Object.entries(state.buttons || {})) { const i = PAD_BUTTONS.indexOf(k); if (i < 0) throw new Error(`inject.pad: unknown button "${k}" (${PAD_BUTTONS.join(', ')})`); p.buttons[i] = +v; }
+    p.rawT ||= new Float32Array(2);
+    if (state.reset !== false) { p.buttons.fill(0); p.raw.fill(0); p.rawT.fill(0); }
+    for (const [k, v] of Object.entries(state.buttons || {})) { const i = PAD_BUTTONS.indexOf(k); if (i < 0) throw new Error(`inject.pad: unknown button "${k}" (${PAD_BUTTONS.join(', ')})`); if (i === 6 || i === 7) p.rawT[i - 6] = +v; else p.buttons[i] = +v; }
     for (const [k, v] of Object.entries(state.axes || {})) {
       if (k === 'leftStick' || k === 'rightStick') { const o = k === 'leftStick' ? 0 : 2; p.raw[o] = v[0]; p.raw[o + 1] = v[1]; continue; }
       const i = PAD_AXES.indexOf(k); if (i < 0) throw new Error(`inject.pad: unknown axis "${k}" (${PAD_AXES.join(', ')}, leftStick, rightStick)`); p.raw[i] = +v;
@@ -545,7 +597,7 @@ function makeInjector(input) {
     /** Forces an action's value (number or [x, y]) until set back to null: drives a game's own actions headless. */
     action(name, value = 1) { if (value == null) input.injected.delete(name); else input.injected.set(name, value); },
     /** Releases everything injected (keys, buttons, actions; virtual pads stay connected at rest). */
-    clear() { input.keys.clear(); input.mouse.buttons.clear(); input.injected.clear(); for (const p of input.pads) if (p?.virtual) { p.buttons.fill(0); p.raw.fill(0); input.shapePad(p); } },
+    clear() { input.keys.clear(); input.mouse.buttons.clear(); input.injected.clear(); for (const p of input.pads) if (p?.virtual) { p.buttons.fill(0); p.raw.fill(0); p.rawT?.fill(0); input.shapePad(p); } },
   };
 }
 

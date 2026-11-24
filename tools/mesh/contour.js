@@ -74,7 +74,9 @@ export function contourShape(shape, opts = {}) {
   // 3. crossings (cached per grid edge) and one vertex per surface cell
   const P = [], VN = [], cellIndex = new Map(), crossCache = new Map(), cross = [];
   const tau = opts.sharp === false ? 2 : 0.02; // eigenvalues under tau * largest are dropped (2: never sharp)
-  const ge = h * 0.01;
+  // gradient step well under the grid's offset from round positions (0.7 to 1.4% of a cell, below), so a crossing on a
+  // face next to a crease of a shape whose sizes are whole cells does not read a normal blended across the crease
+  const ge = h * 0.001;
   const grad = (x, y, z, out) => { // tetrahedral gradient (4 evaluations)
     const a = f(x + ge, y - ge, z - ge), c = f(x - ge, y - ge, z + ge), d = f(x - ge, y + ge, z - ge), e = f(x + ge, y + ge, z + ge);
     let gx = a - c - d + e, gy = -a - c + d + e, gz = -a + c - d + e; const l = Math.hypot(gx, gy, gz) || 1;

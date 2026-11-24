@@ -332,7 +332,7 @@ async function withPage(url, size, fn) {
     try { engineIssues = await page.evaluate('window.engine && window.engine.issues ? window.engine.issues() : null', { timeout: 10000 }); } catch {}
     if (engineIssues?.warnings.length) console.error('engine warnings:\n' + engineIssues.warnings.slice(0, 20).join('\n'));
     if (engineIssues?.errors.length) { console.error('engine errors:\n' + engineIssues.errors.slice(0, 20).join('\n')); process.exitCode = 1; }
-    const errors = page.logs.filter((l) => /^\[(error|exception)\]|error|exception/i.test(l) && !/^\[(warning|warn)\]/.test(l));
+    const errors = page.logs.filter((l) => /^\[(error|exception|assert)\]/i.test(l)); // only console errors and uncaught exceptions (a log line mentioning 'error' is not one)
     if (errors.length) { console.error('console errors:\n' + errors.slice(0, 20).join('\n')); process.exitCode = 1; }
   } finally {
     await page.close();

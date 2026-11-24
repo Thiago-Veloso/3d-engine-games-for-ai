@@ -84,8 +84,9 @@ export class Player {
   update(dt, input) {
     if (!this.enabled) return;
     const c = this.engine.camera;
-    const [mx, my] = input.consumeMouse();
+    let [mx, my] = input.consumeMouse(); // drained every frame, so a menu's mouse moves do not turn the camera after it closes
     const act = this.actionsOf(input);
+    if (input.blocked('engine.player')) mx = my = 0; // a blocking context above (a menu) takes mouse look too
     c.yaw -= mx * this.mouseSensitivity + act.look[0] * this.padLookSpeed * dt;
     c.pitch = clamp(c.pitch - my * this.mouseSensitivity + act.look[1] * this.padLookSpeed * dt, -1.5, 1.5);
     const f = act.move[1], s = act.move[0], u = act.rise, run = act.run;

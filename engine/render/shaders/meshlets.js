@@ -53,7 +53,10 @@ fn inView(c: vec3f, r: f32) -> bool {
   let r0 = cross(b, c); let r1 = cross(c, a); let r2 = cross(a, b); let det = dot(a, r0);
   let d = P.cam.xyz - m[3].xyz;
   let camL = vec3f(dot(r0, d), dot(r1, d), dot(r2, d)) / det;
-  let cones = det > 0.0 && P.misc.z < 0.5;
+  // normal cones hold in object space only under uniform scale (a squashed copy turns its faces): skip them otherwise
+  let la = length(a); let lb = length(b); let lc = length(c);
+  let uniformScale = max(la, max(lb, lc)) <= min(la, min(lb, lc)) * 1.02;
+  let cones = det > 0.0 && P.misc.z < 0.5 && uniformScale;
   for (var i = lid; i < cn; i += 64u) {
     let k = P.more.y + (cs + i) * 12u;
     let cc = vec3f(gf(k), gf(k + 1u), gf(k + 2u)); let cr = gf(k + 3u);

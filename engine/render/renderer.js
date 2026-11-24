@@ -104,7 +104,7 @@ export class Renderer {
     if (!QUALITY[name]) throw new Error('unknown quality ' + name);
     this.q = { ...QUALITY[name] }; this.qualityName = name;
     if (this.prewarmList) this.prewarm(this.prewarmList);
-    this.size = [0, 0]; this.shadowTex = null; this.staticVersion = -1;
+    this.size = [0, 0]; this.shadowTex?.destroy(); this.shadowTex = null; this.staticVersion = -1;
     this.bakeProbes?.(); // probe resolution follows the quality
   }
 

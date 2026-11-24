@@ -52,7 +52,7 @@ Action types: `button` (down when its value reaches `threshold`, default 0.5; a 
 | `{ up, down, left, right, normalize }` | a vector from four controls (diagonals normalized unless `normalize: false`) |
 | `{ x, y }` | a vector from two axes |
 | `{ positive, negative }` | an axis from two controls |
-| `{ binding, scale, invert, deadzone, with }` | processors: scale (number or `[x, y]`), invert (bool or `[x, y]`), a dead zone, and `with` (a modifier or a list held with it: Ctrl+S) |
+| `{ binding, scale, invert, deadzone, with }` | processors: scale (number or `[x, y]`), invert (bool or `[x, y]`), a dead zone, and `with` (a modifier or a list held with it: Ctrl+S; while a chord is held, plain bindings of its key read as up, so Ctrl+S does not also move back) |
 
 An unknown control name warns once in the console.
 
@@ -68,7 +68,7 @@ if (input.pressed('back')) input.pop('menu');
 input.active;                                         // the stack, bottom first
 ```
 
-The top context answers first. A blocking context (`block: true`) makes every context below it read as idle (they release cleanly, so nothing stays held). A control that was already down when a context was pushed or unblocked counts only after it is let go: Escape that opens a menu does not close it on the next frame, and the Escape that closes it does not reopen it. The same name may exist in several contexts; the topmost active one answers. The built-in walker reads its own context, `engine.player`, at the bottom of the stack, so a blocking menu also stops it.
+The top context answers first. A blocking context (`block: true`) makes every context below it read as idle (they release cleanly, so nothing stays held). A control that was already down when a context was pushed or unblocked counts only after it is let go: Escape that opens a menu does not close it on the next frame, and the Escape that closes it does not reopen it. The same name may exist in several contexts; the topmost active one answers. The built-in walker reads its own context, `engine.player`, at the bottom of the stack, so a blocking menu also stops it (mouse look included). `input.blocked(name)` tells whether a context is off the stack or under a blocking one. `onAction` listeners run once every action of the frame is evaluated, so a listener that pushes or pops a context changes the stack from the next frame on.
 
 ## Rebinding, saving, loading
 
@@ -99,6 +99,7 @@ input.prompts('move');                  // every binding described; composites h
 ## Devices
 
 - **Keyboard:** `input.down(code)` and `input.keys` (the held codes). Keys typed into a text field (`input`, `textarea`, `contenteditable`) are not game input.
+- **Browser defaults:** keys bound in the active contexts do not reach the browser (Space does not scroll, Ctrl+S does not open Save) while no DOM control has focus; with Ctrl, Cmd or Alt held only chord keys are kept from it. `input.preventDefaults = false` turns this off. On touch screens the browser's compatibility mouse events after a tap are ignored: a tap is `touch.tap`, never `mouse.left`.
 - **Mouse:** `input.mouse` (`x`, `y`, `dx`, `dy` and `wheel` this frame, `buttons`, `locked`). Clicking the canvas locks the pointer unless the controller says `pointerLock: false`; `input.lockPointer()`, `input.unlockPointer()`; `input.rawMouse = true` asks for unaccelerated deltas (Chrome and Edge; others fall back to the normal lock). `input.consumeMouse()` returns and clears the deltas gathered since its last call (what the built-in walker and simple controllers use); `scene.engine.pointer` and `scene.engine.wheel` remain for drag and wheel helpers.
 - **Gamepads:** `input.pads[i]`: `{ index, id, type, standard, connected, buttons (Float32Array by the names above), axes [leftX, leftY, rightX, rightY] (+y up, dead zone applied) }`; `input.on('pad', ({ index, connected, type }) => ...)`. Browsers show a pad only after one of its buttons is pressed on the page. Dead zones: `input.deadzone = { stick: 0.15 (radial, rescaled), trigger: 0.04 }`. A pad without the standard mapping is read by index and marked `standard: false`.
 - **Rumble:** `await input.rumble({ pad, strong, weak, duration })` (0..1, ms): true when it played (Chrome and Edge have it; Safari and Firefox mostly not; on a phone with touch it falls back to `navigator.vibrate`).

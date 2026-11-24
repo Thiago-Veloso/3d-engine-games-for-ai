@@ -180,7 +180,7 @@ scene.updateInstance(rocks, index, { rotation: [85, 0, 0] });     // move, tilt 
 
 These write the one copy in place (no rebuild), cheap enough for many changes per frame. Adding or removing models and instance sets rebuilds the static batches once (a few ms); lights, particles, sounds and the game's own components never do (`window.engine.info().staticRebuilds` counts rebuilds). A static model whose transform changes anyway is promoted to `static: false` with a console warning, and `scene.animate` on its transform promotes it without one; still, place things that move with `static: false` from the start.
 
-State changes of one placed object: `await scene.setAsset(entity, 'woodpile', { logs: 8 })` (or pass a built asset). Its model, colliders and lights are replaced. Things that move every frame should be `add(..., { static: false })` models instead (animation.md).
+State changes of one placed object: `await scene.setAsset(entity, 'woodpile', { logs: 8 })` (or pass a built asset). Its model, colliders and lights are replaced; a physics body is rebuilt from the new asset with its options and velocities (joints on it are removed, with a warning). Things that move every frame should be `add(..., { static: false })` models instead (animation.md).
 
 ## Gameplay
 

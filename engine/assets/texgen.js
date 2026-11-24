@@ -144,7 +144,11 @@ export class TextureGen {
   set(sets, size, opts = {}) {
     if (!opts.share) return this.build(sets, size, opts);
     const key = JSON.stringify([sets.map((s) => [s.recipe, s.module || '', s.params || {}, s.seed ?? 1]), size, !!opts.linearAlbedo]);
-    if (!this.shared.has(key)) this.shared.set(key, this.build(sets, size, opts).then((t) => { t.shared = true; return t; }));
+    if (!this.shared.has(key)) {
+      const job = this.build(sets, size, opts).then((t) => { t.shared = true; return t; });
+      job.catch(() => { if (this.shared.get(key) === job) this.shared.delete(key); }); // a failed set (a WGSL typo) is rebuilt once fixed
+      this.shared.set(key, job);
+    }
     return this.shared.get(key);
   }
 
@@ -154,13 +158,15 @@ export class TextureGen {
       usage: U().TEXTURE_BINDING | U().RENDER_ATTACHMENT | U().COPY_DST | U().COPY_SRC });
     const t = { albedo: mk('rgba8unorm-srgb', 'albedo', ['rgba8unorm']), normal: mk('rgba8unorm', 'normal'), orm: mk('rgba8unorm', 'orm'), size, layers: n };
     if (linearAlbedo) t.albedo.viewFormat = 'rgba8unorm';
-    const kinds = await Promise.all(sets.map((s) => this.resolve(s)));
-    await Promise.all(sets.map(async (spec, i) => {
-      if (kinds[i].kind === 'gpu') return this.render(kinds[i], spec, size, t, i, label);
-      const baked = await this.pool.get(spec, size, { preview });
-      for (const [key, tx] of [['albedo', t.albedo], ['normal', t.normal], ['orm', t.orm]]) this.r.gpu.uploadMips(tx, baked[key], size, i);
-      this.list.push({ recipe: spec.recipe, module: spec.module || 'engine', kind: 'cpu', size, seed: spec.seed ?? 1 });
-    }));
+    try {
+      const kinds = await Promise.all(sets.map((s) => this.resolve(s)));
+      await Promise.all(sets.map(async (spec, i) => {
+        if (kinds[i].kind === 'gpu') return this.render(kinds[i], spec, size, t, i, label);
+        const baked = await this.pool.get(spec, size, { preview });
+        for (const [key, tx] of [['albedo', t.albedo], ['normal', t.normal], ['orm', t.orm]]) this.r.gpu.uploadMips(tx, baked[key], size, i);
+        this.list.push({ recipe: spec.recipe, module: spec.module || 'engine', kind: 'cpu', size, seed: spec.seed ?? 1 });
+      }));
+    } catch (err) { t.albedo.destroy(); t.normal.destroy(); t.orm.destroy(); throw err; }
     return t;
   }
 
@@ -256,11 +262,17 @@ export class TextureGen {
       // errors also named by the line of the recipe's own code (the generated shader wraps it in the toolkit)
       const start = src.split('\n').indexOf('// --- recipe ---') + 2;
       module.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error' && start > 1 && m.lineNum >= start)
-        reportError(`texture recipe "${name}"${i ? ' pass ' + i : ''} wgsl line ${m.lineNum - start + 1}: ${m.message}`); });
-      this.pipes.set(k, this.device.createRenderPipelineAsync({ label: 'texture recipe ' + k, layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.recipeLayout()] }),
-        vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba32float' }, { format: 'rgba32float' }] } }));
+        reportError(`texture recipe "${name}"${i ? ' pass ' + i : ''} wgsl line ${m.lineNum - start + 1}: ${m.message}`); }).catch(() => {});
+      this.pipes.set(k, this.newPipe(k, () => this.device.createRenderPipelineAsync({ label: 'texture recipe ' + k, layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.recipeLayout()] }),
+        vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba32float' }, { format: 'rgba32float' }] } })));
     }
     return this.pipes.get(k);
+  }
+  /** A pipeline promise that leaves the cache when it fails, so a fixed recipe compiles again. */
+  newPipe(k, make) {
+    const p = make();
+    p.catch(() => { if (this.pipes.get(k) === p) this.pipes.delete(k); });
+    return p;
   }
   /** 1x1 float texture bound as the previous pass of the first pass (which reads none). */
   dummy() { return (this._dummy = this._dummy || this.device.createTexture({ size: [1, 1], format: 'rgba32float', usage: U().TEXTURE_BINDING, label: 'texture recipe no source' })); }

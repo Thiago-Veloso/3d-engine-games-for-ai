@@ -201,21 +201,23 @@ export class Streamer {
    * game's setup: place the player once the ground under it exists): it steps the streamer itself while no frame does.
    */
   whenReady() {
-    if (this.settled) return Promise.resolve();
+    if (this.settled || !this.enabled) return Promise.resolve(); // a stopped or disabled streamer has nothing to wait for
     return new Promise((r) => { this.waiters.push(r); this.pump(); });
   }
   pump() {
     if (this.pumping) return;
     this.pumping = true;
     const tick = () => {
-      if (this.settled || !this.enabled) { this.pumping = false; return; }
+      if (this.settled || !this.enabled) { this.pumping = false; if (!this.enabled) this.releaseWaiters(); return; }
       if (now() - (this.lastUpdate || 0) > 40) this.update();
       setTimeout(tick, 8);
     };
     tick();
   }
   /** Unloads every cell and stops. */
-  stop() { this.enabled = false; for (const c of [...this.cells.values()]) { if (c.state === 'loaded') this.unloadCell(c); else { c.cancel = true; this.cells.delete(c.key); } } this.queue = []; this.toPlace = []; }
+  stop() { this.enabled = false; for (const c of [...this.cells.values()]) { if (c.state === 'loaded') this.unloadCell(c); else { c.cancel = true; this.cells.delete(c.key); } } this.queue = []; this.toPlace = []; this.releaseWaiters(); }
+  /** Resolves whenReady() promises and pending ctx.frame() calls (on stop: nothing more will load). */
+  releaseWaiters() { const ws = [...this.waiters, ...this.frameWaiters]; this.waiters = []; this.frameWaiters = []; ws.forEach((r) => r()); }
   /** A JSON summary for tools. */
   summary() {
     const st = this.stats, round = (v) => +v.toFixed(2), byState = {};

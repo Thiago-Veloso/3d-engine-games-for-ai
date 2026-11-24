@@ -141,7 +141,11 @@ export class AssetLibrary {
   /** Parsed glTF model, cached per file (shared by every asset made from it). */
   gltf(path) {
     const url = this.resolve(path);
-    if (!this.models.has(url)) this.models.set(url, loadGltf(url, this.renderer.images));
+    if (!this.models.has(url)) {
+      const job = loadGltf(url, this.renderer.images);
+      job.catch(() => { if (this.models.get(url) === job) this.models.delete(url); });
+      this.models.set(url, job);
+    }
     return this.models.get(url);
   }
   /**
@@ -194,6 +198,7 @@ export class AssetLibrary {
       return this.fromParts(res, typeof nameOrFn === 'string' ? nameOrFn : 'inline', params, performance.now() - t0);
     })();
     p.finally(() => { this.loading--; }).catch(() => {});
+    p.catch(() => { if (cache.get(key) === p) cache.delete(key); }); // a failed build (a file still being written, a typo) is retried on the next request
     cache.set(key, p);
     return p;
   }
@@ -256,8 +261,11 @@ export class AssetLibrary {
     this.lodShared = this.lodShared || new Map();
     if (!this.lodShared.has(key)) {
       const copy = { vertices: data.vertices.slice(), indices: data.indices.slice(), triangles: data.triangles, stride: data.stride, attributes: data.attributes, bounds: data.bounds };
-      this.lodShared.set(key, pool.run({ type: 'lods', mesh: copy, opts }, [copy.vertices.buffer, copy.indices.buffer], true));
+      const run = pool.run({ type: 'lods', mesh: copy, opts }, [copy.vertices.buffer, copy.indices.buffer], true);
+      run.catch(() => { if (this.lodShared.get(key) === run) this.lodShared.delete(key); }); // a failed job is retried next time
+      this.lodShared.set(key, run);
     }
+    mesh.lodKey = key;
     const job = this.lodShared.get(key).then((r) => {
       attach(r.levels);
       if (r.meshlets && !mesh.released) {
@@ -280,7 +288,10 @@ export class AssetLibrary {
     if (!asset || asset.released) return;
     asset.released = true;
     const r = this.renderer;
-    for (const p of asset.parts) { p.mesh.released = true; r.releaseQueue.push({ mesh: p.mesh, region, frame: r.frameNo || 0 }); }
+    for (const p of asset.parts) {
+      p.mesh.released = true; r.releaseQueue.push({ mesh: p.mesh, region, frame: r.frameNo || 0 });
+      if (p.mesh.lodKey) this.lodShared?.delete(p.mesh.lodKey); // its levels (full vertex arrays) are not kept for a mesh that is gone
+    }
   }
   /** Shares GPU materials between assets that use the same spec. */
   material(spec) {

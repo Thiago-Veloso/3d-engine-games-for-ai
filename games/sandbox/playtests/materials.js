@@ -30,8 +30,9 @@ export default [
   { do: 'assert', label: 'runtime: the layer amount set to 0 (writeMaterial, no recompile) removes the snow', js: `ctx.gray(ctx.snowOff) || ctx.snowOff` },
   { do: 'run', js: at([-23.8, 4.2, 30.42], [-23.8, 0, 30.4], 'albedo') + ' ctx.snowAlb = (await ctx.grid(1))[0];' + at([-23.8, 0.55, 33.4], [-23.8, 0.55, 30.4], 'albedo') + ' ctx.rockAlb = (await ctx.grid(1))[0];' },
   { do: 'assert', label: 'albedo view: snow on top is bright (over 200), the rock side darker (under 160)', js: `ctx.snowAlb[0] > 200 && ctx.rockAlb[0] < 160 || [ctx.snowAlb, ctx.rockAlb]` },
-  { do: 'run', js: at([-32.2, 4.2, 30.62], [-32.2, 0, 30.6], 'layers') + ' ctx.mossTop = await ctx.grid(3, 0.03);' + at([-32.2, 0.35, 33.4], [-32.2, 0.35, 30.6], 'layers') + ' ctx.mossLow = (await ctx.grid(1))[0];' },
-  { do: 'assert', label: 'mossy boulder: moss where the vertex color paints it (top), none on the unpainted bottom', js: `ctx.mossTop.filter(ctx.red).length >= 5 && ctx.gray(ctx.mossLow) || [ctx.mossTop, ctx.mossLow]` },
+  { do: 'run', js: at([-32.2, 4.2, 30.62], [-32.2, 0, 30.6], 'layers') + ' ctx.mossTop = await ctx.grid(5, 0.1);' + at([-32.2, 0.35, 33.4], [-32.2, 0.35, 30.6], 'layers') + ' ctx.mossLow = (await ctx.grid(1))[0];' },
+  // the mask's noise (range 0.3..0.5) leaves bare patches on the painted top, so the check counts moss over a 5 x 5 grid across it
+  { do: 'assert', label: 'mossy boulder: moss where the vertex color paints it (top, in patches), none on the unpainted bottom', js: `ctx.mossTop.filter(ctx.red).length >= 5 && ctx.gray(ctx.mossLow) ? true : [ctx.mossTop.filter(ctx.red).length, ctx.mossLow]` },
   { do: 'run', js: at([-30.6, 3.0, 32.22], [-30.6, 0, 32.2], 'roughness') + ' ctx.pud = await ctx.grid(5, 0.08);' },
   { do: 'assert', label: 'puddles: the hollow of the ground holds a smooth layer (roughness under 0.1 somewhere)', js: `Math.min(...ctx.pud.map((p) => p[0])) < 26 || ctx.pud.map((p) => p[0])` },
   { do: 'run', js: at([-30.6, 3.0, 32.22], [-30.6, 0, 32.2], 'layers') + ' ctx.pudL = await ctx.grid(5, 0.08);' },

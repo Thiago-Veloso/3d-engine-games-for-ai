@@ -1,6 +1,6 @@
 # Roadmap: every kind of 3D game
 
-> The current plan and its order live in `ENGINE.md` (section 3); it overrides this page. Since 2026-11-23 the engine gives only general tools: game pieces (UI, inventory, stats, interaction, prefab cameras, presets, game sounds, texture recipes, vegetation generators) were removed and are written by each game (gameplay.md).
+> The current plan and its order live in `ENGINE.md` (section 10, the v1 execution plan: steps A to J done); it overrides this page. Since 2026-11-23 the engine gives only general tools: game pieces (UI, inventory, stats, interaction, prefab cameras, presets, game sounds, texture recipes, vegetation generators) were removed and are written by each game (gameplay.md).
 
 The engine grows when a game needs something. This page shows what each kind of game needs, what exists, and the order we build the rest. Status: ✅ exists, 🟡 partial, ⬜ missing.
 
@@ -39,8 +39,8 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Input | Action mapping in contexts, keyboard, mouse (pointer lock, raw), gamepad (dead zones, rumble), touch gestures, rebinding with save and load, device prompts, headless injection | ✅ (input.md) | all |
 | Tools | `motor play`: scripted playtest (inputs over time, assertions, screenshots) | ✅ | gameplay, qa |
 | Assets | Textures and materials: GPU texture recipes (WGSL, milliseconds per set, JS recipes as fallback with the same bytes), layered materials (masks by vertex color, texture, facing, altitude, noise, WGSL; height blending; up to 8 layers), texture inspection (channel, mip, texel, tiling, layers views; `motor texture`) | ✅ (assets.md; image textures as layers, baked maps from high-poly, skin/cloth/hair shading models ⬜) | every game: every surface |
-| Tools | Persistent texture cache (JS recipes), progressive textures | ✅ |
-| Tools | `motor profile`: cost per feature, top materials, budget | ✅ |
+| Tools | Persistent caches (JS texture recipes, levels of detail, modeling jobs) keyed by the code and everything it imports, with size caps; `?cache=0`, `engine.clearCaches()`; progressive textures | ✅ (tools.md) | all |
+| Tools | `motor profile`: cost per feature, top materials, budget | ✅ | all |
 | Rendering | Automatic LOD (QEM with seams, switched by measured error), terrain occlusion, tiny-object culling, cascade caching, optional dynamic resolution | ✅ | everyone |
 
 ## Fixed assumptions to remove (generality)
@@ -56,4 +56,4 @@ The engine grows when a game needs something. This page shows what each kind of 
 
 ## Order
 
-The build order is in `ENGINE.md` (section 3, Build). Each item is done by the engine owner (or an engine-developer agent), committed, documented in `docs/`, and measured with `profile` and the benchmark.
+The build order is in `ENGINE.md` (section 10); what each step left for later is listed there under its **Remains**. Each item is done by the engine owner (or an engine-developer agent), committed, documented in `docs/`, and measured with `profile` and the benchmark.

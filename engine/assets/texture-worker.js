@@ -4,6 +4,7 @@
 // in IndexedDB by their inputs and the code they depend on).
 import { TexCanvas, mipChain } from '../../tools/texture/canvas.js';
 import * as builtin from '../../tools/texture/recipes.js';
+import { openCache, cacheGet, cachePut, moduleGraphHash } from './cache-db.js';
 
 self.onmessage = async ({ data }) => {
   const { id } = data;
@@ -47,19 +48,19 @@ self.onmessage = async ({ data }) => {
   }
 };
 
-// levels of detail: persistent cache keyed by the mesh's bytes, the options and a hash of the LOD source code
+// levels of detail: persistent cache keyed by the mesh's bytes, the options and a hash of the LOD source code (and its imports)
 // (opts.meshlets: also the meshlets of the mesh and of every level, tools/mesh/meshlets.js). Returns { levels, meshlets, ms }.
-const LOD_SOURCES = ['../../tools/mesh/lod.js', '../../tools/mesh/simplify.js', '../../tools/mesh/meshlets.js'];
+const LOD_SOURCES = ['../../tools/mesh/lod.js', '../../tools/mesh/meshlets.js'];
 let lodLib, mlLib, lodVersion, lodDb;
 async function lods(mesh, opts) {
   const t0 = performance.now();
   lodLib = lodLib || import('../../tools/mesh/lod.js');
   if (opts.meshlets) mlLib = mlLib || import('../../tools/mesh/meshlets.js');
-  lodVersion = lodVersion || Promise.all(LOD_SOURCES.map((u) => fetch(new URL(u, import.meta.url)).then((r) => r.text()).catch(() => ''))).then((t) => hashText(t.join('\n')));
-  lodDb = lodDb || openDb('motor-lods');
+  lodVersion = lodVersion || moduleGraphHash(LOD_SOURCES.map((u) => new URL(u, import.meta.url).href));
+  lodDb = lodDb || openCache('motor-lods', 'lods');
   const key = (await lodVersion) + ':' + hashArray(new Uint32Array(mesh.vertices.buffer, mesh.vertices.byteOffset, mesh.vertices.length)) + ':' +
     hashArray(mesh.indices) + ':' + mesh.stride + ':' + JSON.stringify(opts);
-  const hit = await dbGet(await lodDb, key);
+  const hit = await cacheGet(lodDb, 'lods', key);
   if (hit?.levels) return { ...hit, ms: performance.now() - t0, cached: true };
   const { lodOff, ...lodOpts } = opts;
   const levels = lodOff ? [] : (await lodLib).buildLods(mesh, lodOpts).map((l) => ({ data: { vertices: l.data.vertices, indices: l.data.indices, triangles: l.data.triangles,
@@ -71,36 +72,24 @@ async function lods(mesh, opts) {
     for (const l of levels) l.meshlets = ml.buildMeshlets(l.data);
   }
   const out = { levels, meshlets, ms: performance.now() - t0 };
-  dbPut(await lodDb, key, out);
+  cachePut(lodDb, 'lods', key, out);
   return out;
 }
 function hashArray(a) { let h = 2166136261, g = 0x9e3779b9; for (let i = 0; i < a.length; i++) { h = Math.imul(h ^ a[i], 16777619); g = Math.imul(g ^ a[i], 2246822519); } return (h >>> 0).toString(36) + (g >>> 0).toString(36) + a.length.toString(36); }
-function hashText(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-function openDb(name) {
-  return new Promise((resolve) => {
-    try { const req = indexedDB.open(name, 1); req.onupgradeneeded = () => req.result.createObjectStore('lods'); req.onsuccess = () => resolve(req.result); req.onerror = () => resolve(null); }
-    catch { resolve(null); }
-  });
-}
-function dbGet(db, key) {
-  if (!db) return null;
-  return new Promise((resolve) => { try { const r = db.transaction('lods').objectStore('lods').get(key); r.onsuccess = () => resolve(r.result || null); r.onerror = () => resolve(null); } catch { resolve(null); } });
-}
-function dbPut(db, key, value) { if (!db) return; try { db.transaction('lods', 'readwrite').objectStore('lods').put(value, key); } catch { /* the cache is optional */ } }
 
 // modeling operations: persistent cache keyed by the job's inputs and a hash of the code they run
 let meshOps, meshVersion, meshDb;
 async function meshJob(op, args) {
   meshOps = meshOps || import('../../tools/mesh/ops.js');
   const ops = await meshOps;
-  meshVersion = meshVersion || Promise.all(ops.SOURCES.map((u) => fetch(new URL('../../tools/mesh/' + u, import.meta.url)).then((r) => r.text()).catch(() => ''))).then((t) => hashText(t.join('\n')));
-  meshDb = meshDb || openDb('motor-meshes');
+  meshVersion = meshVersion || moduleGraphHash(ops.SOURCES.map((u) => new URL('../../tools/mesh/' + u, import.meta.url).href));
+  meshDb = meshDb || openCache('motor-meshes', 'lods');
   const key = (await meshVersion) + ':' + op + ':' + ops.hashValue(args);
-  const hit = await dbGet(await meshDb, key);
+  const hit = await cacheGet(meshDb, 'lods', key);
   if (hit) return { ...hit, cached: true };
   const t0 = performance.now(), out = ops.runOp(op, args);
   out.ms = performance.now() - t0;
-  dbPut(await meshDb, key, out);
+  cachePut(meshDb, 'lods', key, out);
   return out;
 }
 
@@ -116,7 +105,12 @@ async function callJob({ module, export: name, args }) {
 }
 function pack(v, transfer, seen) {
   if (v === null || typeof v !== 'object') return typeof v === 'function' ? undefined : v;
-  if (ArrayBuffer.isView(v)) { if (!seen.has(v.buffer)) { seen.add(v.buffer); transfer.push(v.buffer); } return v; }
+  if (ArrayBuffer.isView(v)) {
+    // only a view that owns its whole buffer is transferred: a view into a buffer the module keeps (a memoized table) is copied
+    if (v.byteOffset !== 0 || v.byteLength !== v.buffer.byteLength) return v.slice();
+    if (!seen.has(v.buffer)) { seen.add(v.buffer); transfer.push(v.buffer); }
+    return v;
+  }
   if (typeof v.toData === 'function' && 'vertexCount' in v) { const d = v.toData(); return pack({ meshData: true, ...d }, transfer, seen); }
   if (Array.isArray(v)) return v.map((x) => pack(x, transfer, seen));
   const o = {};

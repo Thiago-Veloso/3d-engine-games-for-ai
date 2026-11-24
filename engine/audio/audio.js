@@ -131,6 +131,8 @@ export class AudioSystem {
         }
         return { channels, loop: !!rec.loop, sampleRate: buf.sampleRate, seconds: buf.duration, ms: Math.round(performance.now() - t0), file: url };
       })());
+      const job = this.files.get(url);
+      job.catch(() => { if (this.files.get(url) === job) this.files.delete(url); }); // a 404 while the file is being written is retried later
     }
     return this.files.get(url);
   }

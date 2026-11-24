@@ -20,7 +20,8 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null } 
     new RegExp(`^/games/${publicGame}/((?!tasks/|memory/|playtests/)[\\w/-]+\\.js|media/.+)$`), // game code modules and media
   ];
   const server = http.createServer((req, res) => {
-    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    let p;
+    try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end('bad url'); return; } // a malformed escape must not stop the server
     if (req.method === 'POST' && p === '/__bench' && !publicGame) { // benchmark results from any browser (dev server only)
       let body = '';
       req.on('data', (d) => { body += d; if (body.length > 1e6) req.destroy(); });

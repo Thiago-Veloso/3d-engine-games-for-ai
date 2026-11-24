@@ -5,6 +5,7 @@
 // render origin (renderer.origin: floating origin for large worlds), from double-precision positions kept per block.
 // Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { m4, v3, quat, DEG } from '../core/math.js';
+import { warn } from '../core/validate.js';
 
 export const CELL = 24;
 
@@ -207,16 +208,31 @@ export const batching = {
     this.stats.rebases = (this.stats.rebases || 0) + 1;
     this.stats.rebaseMs = performance.now() - t0;
   },
-  /** GPU meshes of released assets: destroyed once the batches that drew them were rebuilt (their region is not dirty). */
+  /**
+   * GPU meshes of released assets: destroyed once the batches that drew them were rebuilt (their region is not dirty) and
+   * nothing else draws them (a copy placed outside its cell, a dynamic copy): those wait, with one warning, until it goes.
+   */
   flushReleases(world) {
     if (!this.releaseQueue.length) return;
-    const keep = [];
-    for (const r of this.releaseQueue) {
-      if (r.region !== undefined && world.renderDirty.has(r.region)) { keep.push(r); continue; }
-      if (r.frame >= (this.frameNo || 0)) { keep.push(r); continue; }
-      this.destroyMesh(r.mesh);
+    const keep = [], ready = [], frame = this.frameNo || 0;
+    for (const r of this.releaseQueue) ((r.region !== undefined && world.renderDirty.has(r.region)) || r.frame >= frame ? keep : ready).push(r);
+    if (ready.length) {
+      const used = this.meshesInUse(world);
+      for (const r of ready) {
+        if (!used.has(r.mesh)) { this.destroyMesh(r.mesh); continue; }
+        if (!r.warned) warn(`a mesh released with its streamed cell (${r.mesh.label || r.mesh.id}) is still placed elsewhere (scene.add from a cell, or a dynamic copy): it stays until nothing draws it. Place cell content with ctx.add / ctx.instances.`);
+        keep.push({ ...r, warned: true, frame: frame + 120 }); // look again in about two seconds
+      }
     }
     this.releaseQueue = keep;
+  },
+  /** Every mesh some batch, dynamic copy or not yet rebuilt region still draws. */
+  meshesInUse(world) {
+    const used = new Set(), addParts = (asset) => { for (const p of asset?.parts || []) used.add(p.mesh); };
+    for (const b of this.blocks.values()) for (const g of b.groups) used.add(g.mesh);
+    for (const [, , m] of world.query('transform', 'model')) if (m.static === false) addParts(m.asset);
+    for (const key of world.renderDirty) for (const id of world.regions.get(key) || []) { addParts(world.get(id, 'model')?.asset); addParts(world.get(id, 'instances')?.asset); }
+    return used;
   },
   /**
    * Uploads the static batches (whole, or only the changed slot ranges) and this frame's dynamic models after them.
