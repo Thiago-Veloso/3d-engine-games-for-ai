@@ -11,7 +11,7 @@ const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 
 const GET = { 5120: 'getInt8', 5121: 'getUint8', 5122: 'getInt16', 5123: 'getUint16', 5125: 'getUint32', 5126: 'getFloat32' };
 /** Extensions the loader understands; a file that requires any other one is refused with its name. */
 export const GLTF_EXTENSIONS = ['KHR_materials_emissive_strength', 'KHR_texture_transform', 'KHR_lights_punctual', 'KHR_mesh_quantization',
-  'EXT_texture_webp', 'KHR_materials_unlit', 'KHR_texture_basisu'];
+  'EXT_texture_webp', 'KHR_materials_unlit'];
 const EXTRA = { tangent: 4, uv2: 2, joints: 4, weights: 4 }; // tools/mesh/mesh.js EXTRA (same order and sizes)
 const EXTRA_DEFAULT = { tangent: [1, 0, 0, 1], uv2: [0, 0], joints: [0, 0, 0, 0], weights: [1, 0, 0, 0] };
 
