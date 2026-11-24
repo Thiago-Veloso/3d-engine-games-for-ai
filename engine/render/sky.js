@@ -1,4 +1,4 @@
-import { TRANSMITTANCE_WGSL, MULTISCATTER_WGSL, SKY_LUT_WGSL, SKY_MIP_WGSL, IRRADIANCE_WGSL } from './shaders/sky.js';
+import { TRANSMITTANCE_WGSL, MULTISCATTER_WGSL, skyLutWGSL, SKY_MIP_WGSL, IRRADIANCE_WGSL } from './shaders/sky.js';
 import { DEG } from '../core/math.js';
 
 const W = 256, H = 128, IRR_W = 32, IRR_H = 16, TW = 256, TH = 64, MSN = 32;
@@ -29,7 +29,7 @@ export function atmosphereParams(env) {
     planet: a.planetRadius ?? 6360e3, top: (a.planetRadius ?? 6360e3) + (a.height ?? 100e3),
     rayleigh: rgb(a.rayleigh, [5.8e-6, 13.5e-6, 33.1e-6]), rayleighHeight: a.rayleighHeight ?? 8000,
     mie: rgb(a.mie, [21e-6, 21e-6, 21e-6]).map((v) => v * haze), mieHeight: a.mieHeight ?? 1200, mieAnisotropy: a.mieAnisotropy ?? 0.76,
-    mieExtinction: a.mieExtinction ?? 1.1, absorption: rgb(a.absorption, [0.650e-6, 1.881e-6, 0.085e-6]),
+    mieExtinction: a.mieExtinction ?? 1.1, absorption: rgb(a.absorption, [2.0e-6, 1.881e-6, 0.085e-6]),
     absorptionHeight: a.absorptionHeight ?? 25000, absorptionWidth: a.absorptionWidth ?? 15000,
   };
 }
@@ -68,19 +68,18 @@ export class Sky {
     this.transmittance = d.createTexture({ size: [TW, TH], format: 'rgba16float', usage: U.TEXTURE_BINDING | U.STORAGE_BINDING, label: 'sky transmittance' });
     this.multiscatter = d.createTexture({ size: [MSN, MSN], format: 'rgba16float', usage: U.TEXTURE_BINDING | U.STORAGE_BINDING, label: 'sky multiple scattering' });
     this.sampler = gpu.sampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
-    this.params = gpu.uniform(56 * 4, 'atmosphere');
+    this.params = gpu.uniform(120 * 4, 'atmosphere');
     const make = (code, label) => d.createComputePipeline({ label, layout: 'auto', compute: { module: d.createShaderModule({ code, label }), entryPoint: 'main' } });
     this.transPipe = make(TRANSMITTANCE_WGSL, 'sky transmittance');
     this.msPipe = make(MULTISCATTER_WGSL, 'sky multiple scattering');
-    this.lutPipe = make(SKY_LUT_WGSL, 'sky');
+    this.make = make; this.glow = '';
+    this.lutPipe = make(skyLutWGSL(), 'sky');
     this.mipPipe = make(SKY_MIP_WGSL, 'sky mips');
     this.irrPipe = make(IRRADIANCE_WGSL, 'sky irradiance');
     this.transBG = d.createBindGroup({ layout: this.transPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.params } }, { binding: 1, resource: this.transmittance.createView() }] });
     this.msBG = d.createBindGroup({ layout: this.msPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.params } },
       { binding: 1, resource: this.transmittance.createView() }, { binding: 2, resource: this.sampler }, { binding: 3, resource: this.multiscatter.createView() }] });
-    this.lutBG = d.createBindGroup({ layout: this.lutPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.params } },
-      { binding: 1, resource: this.texture.createView({ baseMipLevel: 0, mipLevelCount: 1 }) }, { binding: 2, resource: this.transmittance.createView() },
-      { binding: 3, resource: this.multiscatter.createView() }, { binding: 4, resource: this.sampler }] });
+    this.lutBindGroup();
     this.mipBGs = [];
     for (let m = 1; m < this.mips; m++) {
       this.mipBGs.push(d.createBindGroup({ layout: this.mipPipe.getBindGroupLayout(0), entries: [
@@ -90,26 +89,41 @@ export class Sky {
     this.irrBG = d.createBindGroup({ layout: this.irrPipe.getBindGroupLayout(0), entries: [
       { binding: 0, resource: this.texture.createView({ baseMipLevel: 2, mipLevelCount: 1 }) },
       { binding: 1, resource: this.irradiance.createView() }] });
-    this.lastKey = ''; this.tableKey = ''; this.updates = 0;
+    this.lastKey = ''; this.tableKey = ''; this.updates = 0; this.scale = 1;
   }
-  update(encoder, sunDir, A, { energy = SKY_INTENSITY, lights = [], albedo = 0.22, tolerance = 0.99999986 } = {}) {
+  lutBindGroup() {
+    this.lutBG = this.gpu.device.createBindGroup({ layout: this.lutPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.params } },
+      { binding: 1, resource: this.texture.createView({ baseMipLevel: 0, mipLevelCount: 1 }) }, { binding: 2, resource: this.transmittance.createView() },
+      { binding: 3, resource: this.multiscatter.createView() }, { binding: 4, resource: this.sampler }] });
+  }
+  setGlow(code = '', functions = '') {
+    const key = code ? code + '\u0000' + functions : '';
+    if (key === this.glow) return;
+    this.glow = key;
+    this.lutPipe = this.make(skyLutWGSL(code, code ? functions : ''), code ? 'sky with glow' : 'sky');
+    this.lutBindGroup(); this.lastKey = '';
+  }
+  update(encoder, sunDir, A, { energy = SKY_INTENSITY, lights = [], albedo = 0.22, tolerance = 0.99999986, scale = 1, user = null } = {}) {
+    if (!(Math.abs(Math.log2(scale / this.scale)) <= 1)) this.scale = scale;
     const tkey = JSON.stringify(A) + albedo.toFixed(4);
     const all = [{ dir: sunDir, energy: [energy, energy, energy] }, ...lights.slice(0, MAX_DIRECTIONAL)];
-    const key = tkey + '|' + all.map((l) => l.energy.map((v) => v.toPrecision(4)).join()).join(';');
+    const userKey = this.glow && user ? Array.from(user).join() : '';
+    const key = tkey + '|' + this.scale + '|' + userKey + '|' + all.map((l) => l.energy.map((v) => v.toPrecision(4)).join()).join(';');
     const moved = !this.lastDirs || this.lastDirs.length !== all.length || all.some((l, i) => l.dir[0] * this.lastDirs[i][0] + l.dir[1] * this.lastDirs[i][1] + l.dir[2] * this.lastDirs[i][2] < tolerance);
     if (key === this.lastKey && !moved) return false;
     this.lastKey = key; this.lastDirs = all.map((l) => l.dir.slice());
     this.updates++;
-    const p = new Float32Array(56);
+    const p = new Float32Array(120);
     p.set([A.planet, A.top, A.rayleighHeight, A.mieHeight, ...A.rayleigh, 0, ...A.mie, A.mieAnisotropy, ...A.absorption, A.mieExtinction,
-      A.absorptionHeight, A.absorptionWidth, 0, 0, all.length, 0, albedo, 0], 0);
-    all.forEach((l, i) => { p.set([...l.dir, 0], 24 + i * 8); p.set([...l.energy, 0], 28 + i * 8); });
+      A.absorptionHeight, A.absorptionWidth, 0, 0, all.length, this.scale, albedo, 0], 0);
+    if (this.glow && user) p.set(Array.from(user).slice(0, 64), 56);
+    all.forEach((l, i) => { p.set([...l.dir, 0], 24 + i * 8); p.set([...l.energy.map((v) => v * this.scale), 0], 28 + i * 8); });
     this.gpu.write(this.params, p);
     const pass = encoder.beginComputePass({ label: 'sky' });
     if (tkey !== this.tableKey) {
       this.tableKey = tkey;
       pass.setPipeline(this.transPipe); pass.setBindGroup(0, this.transBG); pass.dispatchWorkgroups(TW / 8, TH / 8);
-      pass.setPipeline(this.msPipe); pass.setBindGroup(0, this.msBG); pass.dispatchWorkgroups(MSN / 8, MSN / 8);
+      pass.setPipeline(this.msPipe); pass.setBindGroup(0, this.msBG); pass.dispatchWorkgroups(MSN, MSN);
     }
     pass.setPipeline(this.lutPipe); pass.setBindGroup(0, this.lutBG);
     pass.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8));

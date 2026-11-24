@@ -64,6 +64,7 @@ export async function sweep(e, api, { cams = 'auto', count = 6, hours = null, qu
       for (let ri = 0; ri < rows; ri++) {
         const v = views[ri];
         api.setCamera(v);
+        await e.renderer.settleExposure(() => e.render());
         for (let k = 0, n = Math.max(4, e.renderer.settleFrames()); k < n; k++) e.render();
         const x = col * width, y = pad + head + ri * height;
         g.drawImage(e.canvas, x, y, width, height);

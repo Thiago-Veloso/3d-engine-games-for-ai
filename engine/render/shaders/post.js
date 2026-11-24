@@ -21,7 +21,7 @@ struct P { texel: vec4f };
   if (p.texel.w > 0.5) {
     let l = max(c.r, max(c.g, c.b));
     c = c * max(l - p.texel.z, 0.0) / max(l, 1e-4);
-    c = min(c, vec4f(400.0));
+    c = min(c, vec4f(100.0));
   }
   return c;
 }
@@ -39,12 +39,12 @@ struct P { texel: vec4f };
   c += textureSample(src, samp, in.uv + vec2f(t.x, 0.0)) * 0.25;
   c += textureSample(src, samp, in.uv + vec2f(0.0, -t.y)) * 0.25;
   c += textureSample(src, samp, in.uv + vec2f(0.0, t.y)) * 0.25;
-  return c;
+  return c * p.texel.z;
 }
 `;
 
 export const TONEMAP_WGSL = FULLSCREEN + `
-struct P { a: vec4f, b: vec4f };
+struct P { a: vec4f, b: vec4f, night: vec4f, tint: vec4f, c: vec4f };
 @group(0) @binding(0) var hdr: texture_2d<f32>;
 @group(0) @binding(1) var bloom: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -55,19 +55,25 @@ fn aces(x: vec3f) -> vec3f {
   let v = m1 * x;
   let a = v * (v + 0.0245786) - 0.000090537;
   let b = v * (0.983729 * v + 0.4329510) + 0.238081;
-  return clamp(m2 * (a / b), vec3f(0.0), vec3f(1.0));
+  return clamp(m2 * (max(a / b, vec3f(0.0)) + p.c.x * v * exp(-v / 0.02)), vec3f(0.0), vec3f(1.0));
 }
 fn toSrgb(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308)); }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   var c = textureSample(hdr, samp, in.uv).rgb;
   if (p.b.w > 0.5) { return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0); }
   c += textureSample(bloom, samp, in.uv).rgb * p.a.y;
+  if (p.night.x > 0.0) {
+    let Y = dot(c, vec3f(0.2126, 0.7152, 0.0722));
+    let V = dot(c, vec3f(0.04, 0.58, 0.38)) * mix(1.0, Y / max(dot(c, vec3f(0.04, 0.58, 0.38)), 1e-9), p.night.w);
+    let sigma = p.night.x * p.night.z / (p.night.z + Y * p.night.y);
+    c = mix(c, V * p.tint.rgb, clamp(sigma, 0.0, 1.0));
+  }
   c *= p.a.x;
   c *= vec3f(1.0 + p.b.y * 0.06, 1.0, 1.0 - p.b.y * 0.06);
   var m = aces(c);
   let l = dot(m, vec3f(0.2126, 0.7152, 0.0722));
   m = mix(vec3f(l), m, p.a.w);
-  m = clamp((m - 0.5) * p.b.x + 0.5, vec3f(0.0), vec3f(1.0));
+  m = clamp(0.18 * pow(max(m, vec3f(0.0)) / 0.18, vec3f(p.b.x)), vec3f(0.0), vec3f(1.0));
   let d = in.uv - 0.5;
   m *= 1.0 - p.a.z * dot(d, d) * 1.6;
   var s = toSrgb(m);

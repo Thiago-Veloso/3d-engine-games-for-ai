@@ -1,4 +1,4 @@
-export const FRAME_FLOATS = 428;
+export const FRAME_FLOATS = 432;
 export const MAX_VOLUMES = 16;
 
 export const FRAME = `
@@ -39,6 +39,7 @@ struct Frame {
   dirCascade: array<mat4x4f, 8>,
   fogColor: vec4f,
   shadowSoft: vec4f,
+  exposure: vec4f,
 };
 struct DirLight { dir: vec4f, color: vec4f, disk: vec4f, shadow: vec4f };
 struct Light { posRange: vec4f, colorInt: vec4f, dirCos: vec4f, params: vec4f };
@@ -84,7 +85,9 @@ fn worldTile(p: vec2f, scale: f32) -> vec2f { return p * scale + fract(frame.ori
 fn dirToEquirect(d: vec3f) -> vec2f {
   return vec2f(atan2(d.z, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI);
 }
-fn skyRadiance(d: vec3f, lod: f32) -> vec3f { return textureSampleLevel(skyTex, skySampler, dirToEquirect(d), lod).rgb; }
+fn skyRadiance(d: vec3f, lod: f32) -> vec3f { return textureSampleLevel(skyTex, skySampler, dirToEquirect(d), lod).rgb * frame.exposure.z; }
+fn exposed(c: vec3f) -> vec3f { return min(c * frame.exposure.x, vec3f(6e4)); }
+fn unexposed(c: vec3f) -> vec3f { return c * frame.exposure.y; }
 fn skyIrradiance(n: vec3f) -> vec3f { return textureSampleLevel(irrTex, skySampler, dirToEquirect(n), 0.0).rgb * frame.sky.z; }
 
 fn applyFog(col: vec3f, wpos: vec3f) -> vec3f {
@@ -101,7 +104,7 @@ fn applyFog(col: vec3f, wpos: vec3f) -> vec3f {
   let f = min(1.0 - exp(-amount), frame.fog.w);
   let mu = max(dot(V, frame.sunDir.xyz), 0.0);
   let fogCol = mix(skyRadiance(normalize(vec3f(V.x, max(V.y, 0.02), V.z)), 4.0) + frame.sunColor.rgb * 0.04 * pow(mu, 10.0), frame.fogColor.rgb, frame.fogColor.w);
-  return mix(col, fogCol, f);
+  return exposed(mix(col, fogCol, f));
 }
 
 fn viewDepth(wpos: vec3f) -> f32 { return -(frame.view * vec4f(wpos, 1.0)).z; }
@@ -328,7 +331,7 @@ fn traceSSR(wpos: vec3f, R: vec3f, V: vec3f, rough: f32) -> vec4f {
   var conf = smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.6, 1.0, hit)) * (1.0 - smoothstep(0.3, 0.6, rough));
   conf *= smoothstep(-0.1, 0.25, -dot(R, V)) + 0.0;
   let lodC = rough * frame.misc.y * 1.2;
-  let col = min(textureSampleLevel(sceneColor, skySampler, puv, lodC).rgb, vec3f(1e4));
+  let col = unexposed(min(textureSampleLevel(sceneColor, skySampler, puv, lodC).rgb, vec3f(1e4)));
   if (any(col != col) || conf != conf) { return vec4f(0.0); }
   return vec4f(col * frame.ssr.x, clamp(conf, 0.0, 1.0));
 }

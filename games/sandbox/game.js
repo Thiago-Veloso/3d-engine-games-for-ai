@@ -15,6 +15,7 @@ import { addMaterialTest } from './material-test.js';
 import { addInputTest } from './input-test.js';
 import { addSurfaceTest } from './surface-test.js';
 import { addVegetationTest } from './vegetation-test.js';
+import { addNightTest } from './night-test.js';
 
 export async function setup(scene, kit) {
   if (new URLSearchParams(location.search).get('compress') === '1') scene.rendering({ textures: { compress: true } });
@@ -48,6 +49,7 @@ export async function setup(scene, kit) {
   await addFoliageTest(scene, kit, tex);
   await addWalkTest(scene, kit, tex);
   await addLightTest(scene, kit, tex);
+  await addNightTest(scene, kit, tex);
   addParticleTest(scene, kit);
   await addShaderTest(scene, kit);
   await addAudioTest(scene, kit, tex);
