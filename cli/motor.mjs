@@ -43,6 +43,11 @@ const HELP = `motor <command> [options]
   inspect --game <g> --asset <name>        Mesh report of each part, in Node (no browser, fast): triangles, bounds,
        [--params '{json}'] [--uv2]         closed or open edges, non-manifold, degenerate faces, normals, uv stretch,
        [--resolution 1024]                 overlap, charts, texel density, and a list of issues
+  texture --game <g> --recipe <name>       One texture recipe as a sheet: albedo, normal, ao, roughness, metallic, height,
+       [--file surfaces | --module /path.js] a 3x3 tiling and the mips, plus numbers per channel (min/mean/max), seam,
+       [--params '{json}'] [--seed 1]       repetition, GPU or CPU and ms. --lit: a lit preview (floor, sphere, box) at
+       [--size 1024] [--lit] [--scale 1]    --scale meters per tile; --compare <file>: byte difference against the same
+       [--compare surfaces-cpu]             recipe in another module (a GPU port against its JS original)
   stats --game <g> [--cam ...] [--seconds 3] Performance numbers as JSON
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
@@ -103,6 +108,33 @@ const commands = {
       const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: 180000 });
       fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
       console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...r.info }, null, 2));
+    });
+  },
+  texture: async () => {
+    // one texture recipe: a sheet of its channels (albedo, normal, ao, roughness, metallic, height), a 3x3 tiling and the
+    // mips, with numbers (stats per channel, seam, repetition, GPU or CPU, ms); --lit adds a lit preview
+    const game = need('game'), recipe = need('recipe');
+    const out = outPath(args.out, `${game}-texture-${recipe}.png`);
+    const module = args.module || `/games/${game}/textures/${args.file || 'surfaces'}.js`;
+    const q = new URLSearchParams({ game, texture: recipe, module, params: args.params || '{}', seed: String(args.seed || 1), scale: String(args.scale || 1), q: args.q || 'high' });
+    if (browser() === 'safari') q.set('capture', '1');
+    await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {
+      await readyPage(page);
+      const ref = { recipe, module, params: JSON.parse(args.params || '{}'), seed: Number(args.seed || 1) };
+      const r = await page.evaluate(`window.engine.texture(${JSON.stringify(ref)}, { size: ${Number(args.size || 1024)}, sheet: true })`, { timeout: 180000 });
+      fs.writeFileSync(out, Buffer.from(r.sheet.split(',')[1], 'base64'));
+      const res = { image: path.relative(process.cwd(), out), recipe: r.recipe, kind: r.kind, size: r.size, ms: r.ms, stats: r.stats };
+      if (args.lit) {
+        const lit = out.replace(/\.png$/, '-lit.png');
+        const v = await page.evaluate(`window.viewer.sheet({ turntable: 0 })`, { timeout: 180000 });
+        fs.writeFileSync(lit, Buffer.from(v.image.split(',')[1], 'base64'));
+        res.lit = path.relative(process.cwd(), lit);
+      }
+      if (args.compare) {
+        const other = { ...ref, module: args.compare.startsWith('/') ? args.compare : `/games/${game}/textures/${args.compare}.js` };
+        res.compare = await page.evaluate(`window.engine.textureDiff(${JSON.stringify(ref)}, ${JSON.stringify(other)}, { size: ${Number(args.size || 1024)} })`, { timeout: 180000 });
+      }
+      console.log(JSON.stringify(res, null, 2));
     });
   },
   inspect: async () => {

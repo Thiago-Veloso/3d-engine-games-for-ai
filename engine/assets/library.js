@@ -8,6 +8,7 @@ import { buildLods } from '../../tools/mesh/lod.js';
 import { loadGltf, sampleChannel, withJoint } from './gltf.js';
 import { Skeleton, Clip } from '../animation/skeleton.js';
 import { checkKeys } from '../core/validate.js';
+import { isTerrainLayers } from '../render/shaders/layers.js';
 import * as sdfShapes from '../../tools/mesh/sdf.js';
 import { runOp } from '../../tools/mesh/ops.js';
 import { inspect } from '../../tools/mesh/inspect.js';
@@ -31,6 +32,15 @@ const csgOp = (op) => async (...args) => {
   if (opts.check !== false) warnOpen(`csg ${op}`, r.data, meshes);
   return asMesh(r.data);
 };
+
+/** A short hash of a mesh's bytes (vertices, indices, stride): equal meshes give equal keys. */
+function contentKey(d) {
+  const v = new Uint32Array(d.vertices.buffer, d.vertices.byteOffset, d.vertices.byteLength >> 2), x = d.indices;
+  let h = 2166136261, g = 0x9e3779b9;
+  for (let i = 0; i < v.length; i++) { h = Math.imul(h ^ v[i], 16777619); g = Math.imul(g ^ v[i], 2246822519); }
+  for (let i = 0; i < x.length; i++) { h = Math.imul(h ^ x[i], 16777619); g = Math.imul(g ^ x[i], 2246822519); }
+  return (h >>> 0).toString(36) + (g >>> 0).toString(36) + ':' + v.length + ':' + x.length + ':' + d.stride + ':';
+}
 
 /** Everything an asset author gets as `kit`. */
 export const kit = {
@@ -225,8 +235,8 @@ export class AssetLibrary {
    * render/meshlets.js). The mesh draws at full detail until its levels arrive; ready() waits for them.
    */
   buildLods(mesh, data, name, spec, info, skinned) {
-    const lodOn = spec.lod !== false && !spec.layers;
-    const wantMeshlets = !!spec.meshlets && !skinned && !spec.layers && !(spec.alphaTest > 0) && (spec.opacity ?? 1) >= 1 && !(spec.transmission > 0);
+    const lodOn = spec.lod !== false && !isTerrainLayers(spec.layers);
+    const wantMeshlets = !!spec.meshlets && !skinned && !isTerrainLayers(spec.layers) && !(spec.alphaTest > 0) && (spec.opacity ?? 1) >= 1 && !(spec.transmission > 0);
     const opts = { ...(typeof spec.lod === 'object' ? spec.lod : {}), cards: (spec.alphaTest || 0) > 0 };
     const attach = (levels) => {
       mesh.lods = levels.map((l, i) => {
@@ -239,8 +249,15 @@ export class AssetLibrary {
     const pool = this.renderer.textures;
     if (!wantMeshlets && (opts.cards || opts.method === 'cluster' || !pool?.run)) return attach(buildLods(data, opts));
     if (wantMeshlets) { opts.meshlets = true; if (!lodOn || opts.method === 'cluster') opts.lodOff = true; }
-    const copy = { vertices: data.vertices.slice(), indices: data.indices.slice(), triangles: data.triangles, stride: data.stride, attributes: data.attributes, bounds: data.bounds };
-    const job = pool.run({ type: 'lods', mesh: copy, opts }, [copy.vertices.buffer, copy.indices.buffer], true).then((r) => {
+    // equal meshes (one shape built for several materials or params) share one job in the page; across visits the
+    // worker's IndexedDB cache does the same
+    const key = contentKey(data) + JSON.stringify(opts);
+    this.lodShared = this.lodShared || new Map();
+    if (!this.lodShared.has(key)) {
+      const copy = { vertices: data.vertices.slice(), indices: data.indices.slice(), triangles: data.triangles, stride: data.stride, attributes: data.attributes, bounds: data.bounds };
+      this.lodShared.set(key, pool.run({ type: 'lods', mesh: copy, opts }, [copy.vertices.buffer, copy.indices.buffer], true));
+    }
+    const job = this.lodShared.get(key).then((r) => {
       attach(r.levels);
       if (r.meshlets) {
         mesh.meshletGPU = this.renderer.createMeshlets([{ data, meshlets: r.meshlets, error: 0 }, ...r.levels], name);

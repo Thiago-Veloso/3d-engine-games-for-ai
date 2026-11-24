@@ -47,7 +47,7 @@ export const MATERIAL_FIELDS = [
   { name: 'color', vec4s: 1, doc: 'rgb tint (linear), a: alpha test threshold', pack: (s) => [...linearColor(s.color || '#ffffff'), s.alphaTest || 0] },
   { name: 'pbr', vec4s: 1, doc: 'x roughness multiplier, y metallic, z normal strength, w uv scale (tiles per meter)', pack: (s) => [s.roughness ?? 1, s.metallic || 0, s.normalScale ?? 1, 1 / (s.scale || 1)] },
   { name: 'extra', vec4s: 1, doc: 'x triplanar, y wind, z translucency, w max draw distance (0 = unlimited)', pack: (s) => [s.triplanar ? 1 : 0, s.wind || 0, s.translucency || 0, s.maxDistance || 0] },
-  { name: 'emissive', vec4s: 1, doc: 'rgb emissive, w: has texture', pack: (s, m) => [...(s.emissive ? linearColor(s.emissive).map((x) => x * (s.emissiveStrength ?? 1)) : [0, 0, 0]), m.hasTexture ? 1 : 0] },
+  { name: 'emissive', vec4s: 1, doc: 'rgb emissive, w: has texture', pack: (s, m) => [...(s.emissive ? linearColor(s.emissive).map((x) => x * (s.emissiveStrength ?? 1)) : [0, 0, 0]), m.hasTexture && m.baseTexture !== false ? 1 : 0] },
   { name: 'layers', vec4s: 1, doc: 'terrain: tiles per meter of each layer', pack: (s) => (s.layerScales || [1, 1, 1, 1]).map((x) => 1 / x) },
   { name: 'terrain', vec4s: 1, doc: 'terrain: x, y brightness variation range (equal = off), z its frequency (1/m), w anti-tiling mix', pack: (s) => {
     const v = s.variation || [1, 1];
@@ -73,6 +73,8 @@ export function packMaterial(spec, mat) {
 export const MATERIAL_MAPS = 4;
 /** Binding of the emissive texture (material.emissiveMap; white when absent), after the user slots. */
 export const EMISSIVE_BINDING = 5 + MATERIAL_MAPS;
+/** Binding of the layer uniform (layered materials, shaders/layers.js; a shared empty buffer for the others). */
+export const LAYER_BINDING = EMISSIVE_BINDING + 1;
 /** WGSL of the material bind group (group 1). */
 export function materialWGSL() {
   const fields = MATERIAL_FIELDS.map((f) => `  ${f.name}: ${f.vec4s > 1 ? `array<vec4f, ${f.vec4s}>` : 'vec4f'}, // ${f.doc}`).join('\n');

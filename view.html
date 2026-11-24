@@ -22,12 +22,15 @@ import { Engine } from './engine/engine.js';
 import { inspect } from './tools/mesh/inspect.js';
 const p = new URLSearchParams(location.search);
 const game = p.get('game'), name = p.get('asset');
+// texture mode (motor texture): no asset; a lit preview of one recipe on a floor, a sphere (triplanar) and a rounded box
+const texture = p.get('texture') ? { recipe: p.get('texture'), module: p.get('module') || `/games/${game}/textures/${p.get('file') || 'surfaces'}.js`, seed: Number(p.get('seed') || 1) } : null;
 let params = {};
 try { params = JSON.parse(p.get('params') || '{}'); } catch (e) { window.viewerError = 'bad params JSON: ' + e.message; }
 let overlayBuilds = 0, info = {}, assetRef = null, assetId = null, center = [0, 0, 0], radius = 1, fit = 1;
 
 const studio = async (scene, kit) => {
   scene.environment({ time: p.get('time') ? Number(p.get('time')) : 14, clouds: 0.25, fog: { density: 0.0005 } });
+  if (texture) return textureStudio(scene, kit);
   const asset = await scene.asset(name, params);
   const [min, max] = [asset.bounds.min, asset.bounds.max];
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
@@ -154,7 +157,7 @@ window.viewer = {
       ];
     }
     const cols = insp ? 3 : 2, W = 640, H = 400;
-    const tris = info.triangles, title = `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m`;
+    const tris = info.triangles, title = texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m`;
     let image = await E.contactSheet(views, { cols, width: W, height: H, title });
     if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) { // uv layout panels appended as more cells
       const base = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = image; });
@@ -173,6 +176,22 @@ window.viewer = {
   },
 };
 
+async function textureStudio(scene, kit) {
+  const tex = kit.tex(texture.recipe, params, { module: texture.module, seed: texture.seed }), sc = Number(p.get('scale') || 1);
+  const mat = (name, extra) => ({ name, texture: tex, scale: sc, ...extra });
+  const floor = await scene.build((pp, k) => ({ mesh: k.plane(6, 6), material: mat('texture floor', {}) }));
+  const ball = await scene.build((pp, k) => ({ mesh: k.sphere(0.7, { widthSegments: 64, heightSegments: 32 }).translate(0, 0.7, 0), material: mat('texture ball', { triplanar: true }) }));
+  const box = await scene.build((pp, k) => ({ mesh: k.box(1, 1, 1, { radius: 0.06, base: true }), material: mat('texture box', {}) }));
+  scene.add(floor, { position: [0, 0, 0] }); scene.add(ball, { position: [-0.9, 0, 0.2] }); scene.add(box, { position: [0.9, 0, 0], rotation: [0, 30, 0] });
+  center = [0, 0.5, 0]; radius = 2.2; fit = 1.4;
+  info = { texture: texture.recipe, module: texture.module, params, seed: texture.seed, scale: sc };
+  window.viewer.views = [
+    { label: 'near: grazing light and detail', position: [1.6, 1.1, 2.2], target: [0, 0.45, 0] },
+    { label: 'far: tiling of the floor', position: [0, 3.2, 5.2], target: [0, 0, -0.5] },
+  ];
+  scene.camera(window.viewer.views[0]);
+  scene.player({ mode: 'fly' });
+}
 // register the studio as an inline game
 const e = await Engine.start({ canvas: document.getElementById('view'), game: null, quality: p.get('q') || 'high', params: p });
 e.assets.game = game;

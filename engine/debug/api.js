@@ -2,6 +2,7 @@
 // Runtime.evaluate (returns plain JSON-able values or data URLs).
 import { DEG } from '../core/math.js';
 import { issues, checkKeys, ENV_SCHEMA } from '../core/validate.js';
+import { readTexture, textureStats, diffOutputs, textureSheet } from './textures.js';
 
 export function installDebugApi(e) {
   const api = {
@@ -157,6 +158,43 @@ export function installDebugApi(e) {
     assets() { return e.assets.info; },
     /** Image textures loaded from files (PNG, JPEG, WebP, KTX2, composed orm): url, source, size, GPU format, mip levels, bytes, load ms. */
     images() { return (e.renderer?.images?.list || []).map((m) => ({ ...m })); },
+    /**
+     * Procedural texture layers made so far: { gpu: { jobs, ms }, cpu: { jobs, cacheHits }, list: [{ recipe, module, kind
+     * ('gpu' | 'cpu'), size, seed, ms, passes }] } (ms: from submit to GPU done, per layer).
+     */
+    textures() {
+      const g = e.renderer.texgen, p = e.textures;
+      return { gpu: { jobs: g.gpuJobs, ms: +g.gpuMs.toFixed(1) }, cpu: { jobs: g.list.filter((x) => x.kind === 'cpu').length, cacheHits: p.cacheHits }, pending: p.pending, list: g.list.map((x) => ({ ...x })) };
+    },
+    /**
+     * A recipe's texture set read back from the GPU (kit.tex ref: { recipe, params, module, seed }): kind (gpu | cpu),
+     * ms to make it, stats per output (albedo r g b alpha luminance, normal x y z, orm ao rough metal height: min / mean /
+     * max in 0..1, seam: about 1 when it tiles) and repetition (0 none .. 1 an exact grid of copies). sheet: true adds a
+     * PNG of every channel, a 3x3 tiling and the mips (motor texture).
+     */
+    async texture(ref, { size = 512, sheet = false } = {}) {
+      const g = e.renderer.texgen, d = e.renderer.device, kind = (await g.resolve(ref)).kind, t0 = performance.now();
+      const t = await g.build([ref], size, { label: 'inspect ' + ref.recipe });
+      const ms = performance.now() - t0;
+      const out = { albedo: await readTexture(d, t.albedo, size), normal: await readTexture(d, t.normal, size), orm: await readTexture(d, t.orm, size) };
+      const r = { recipe: ref.recipe, module: ref.module || 'engine', kind, size, ms: +ms.toFixed(1), stats: textureStats(out) };
+      if (sheet) {
+        out.mips = [];
+        for (let m = 1; size >> m >= 1 && m < 9; m++) out.mips.push(await readTexture(d, t.albedo, size, { mip: m }));
+        const st = r.stats, f = (o) => `${o.min}..${o.max} (mean ${o.mean})`;
+        const note = [`albedo luminance ${st.albedo.luminance}`, `roughness ${f(st.orm.rough)}`, `metallic ${f(st.orm.metal)}`, `ao ${f(st.orm.ao)}`,
+          `height ${f(st.orm.height)}`, `alpha ${f(st.albedo.alpha)}`, `seam ${st.albedo.seam} (about 1 or less: tiles)`, `repetition ${st.repetition} (0 none, 1 grid)`].join('\n');
+        r.sheet = await textureSheet(out, `${ref.recipe} ${JSON.stringify(ref.params || {})} seed ${ref.seed ?? 1}  ${kind.toUpperCase()} ${size}px ${ms.toFixed(0)} ms`, { note });
+      }
+      for (const x of [t.albedo, t.normal, t.orm]) x.destroy();
+      return r;
+    },
+    /** Compares two recipe refs byte by byte (a GPU port against its JS original): per output mean / max difference and changed pixels. */
+    async textureDiff(a, b, { size = 512 } = {}) {
+      const g = e.renderer.texgen, d = e.renderer.device;
+      const read = async (ref) => { const t = await g.build([ref], size, { label: 'diff' }); const o = { albedo: await readTexture(d, t.albedo, size), normal: await readTexture(d, t.normal, size), orm: await readTexture(d, t.orm, size) }; for (const x of [t.albedo, t.normal, t.orm]) x.destroy(); return o; };
+      return { size, kinds: [(await g.resolve(a)).kind, (await g.resolve(b)).kind], diff: diffOutputs(await read(a), await read(b)) };
+    },
     /** Imported glTF/GLB models: nodes, meshes, primitives, materials, images, skins, animations (name, duration, channels), lights. */
     async models() { return Promise.all([...(e.assets?.models?.values() || [])].map((p) => p.then((m) => m.summary(), (err) => ({ error: String(err.message || err) })))); },
     /** Ground height at x,z (terrain), or null. */

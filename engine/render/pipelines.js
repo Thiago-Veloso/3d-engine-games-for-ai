@@ -27,7 +27,7 @@ export const pipelines = {
     if (kind === 'shadow') layout = L.skin ? 'joints,weights+skin' : '';
     const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (pre ? (vel ? 'preV' : 'pre') : '') + (meshlet ? '|ml' : '') + '|' + (mat?.shaderKey || '');
     if (!this.pipelines.has(key)) {
-      const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel, meshlet };
+      const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? (mat.layered ? { ...(mat.spec.shader || {}), layers: mat.layered } : mat.spec.shader) : undefined, opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel, meshlet };
       const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h, { skin }) : meshWGSL(h, opts);
       const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (pre ? (vel ? ' prepass+motion' : ' prepass') : '') + (clip ? ' clip' : '') + (alpha ? ' alpha ' + alpha : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '') + (meshlet ? ' meshlets' : '');
       this.pipelines.set(key, this.compile(code, label));

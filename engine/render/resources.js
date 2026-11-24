@@ -1,7 +1,9 @@
 // Renderer resources: bind group layouts, built-in shader modules, default textures and samplers, meshes, materials and
 // render targets. Methods installed on Renderer (renderer.js); `this` is the renderer.
-import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS, EMISSIVE_BINDING } from './layouts.js';
+import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS, EMISSIVE_BINDING, LAYER_BINDING } from './layouts.js';
+import { layerPlan, packLayers, isTerrainLayers, LAYER_FLOATS } from './shaders/layers.js';
 import { ImageLoader } from '../assets/images.js';
+import { TextureGen } from '../assets/texgen.js';
 import { checkKeys, reportError, warn, MATERIAL_SCHEMA } from '../core/validate.js';
 import { SHADOW_WGSL } from './shaders/mesh.js';
 import { SKY_DRAW_WGSL } from './shaders/sky.js';
@@ -44,7 +46,8 @@ export const resources = {
       { binding: 3, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 4, visibility: F, sampler: { type: 'filtering' } },
       ...Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, visibility: F, texture: { sampleType: 'float' } })),
-      { binding: EMISSIVE_BINDING, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } }] });
+      { binding: EMISSIVE_BINDING, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: LAYER_BINDING, visibility: F, buffer: { type: 'uniform' } }] }); // layered materials (shaders/layers.js)
     this.shadowLayout = d.createBindGroupLayout({ label: 'shadow view', entries: [
       { binding: 0, visibility: V, buffer: { type: 'uniform' } },
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
@@ -95,6 +98,7 @@ export const resources = {
     this.flatHeight = this.device.createTexture({ size: [1, 1], format: 'r16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.device.queue.writeTexture({ texture: this.flatHeight }, new Uint16Array([0xd640]), { bytesPerRow: 2 }, [1, 1]);
     this.images = new ImageLoader(this); // image files (PNG, JPEG, WebP, KTX2) for material slots
+    this.texgen = new TextureGen(this, this.textures); // texture sets from GPU recipes (and JS recipes from the worker pool)
   },
 
   /** Placeholder resources for frame bindings whose feature is off (1x1 textures, a small storage buffer). */
@@ -130,7 +134,14 @@ export const resources = {
     if ((spec.maps?.length || 0) > MATERIAL_MAPS) warn(`material "${spec.name || 'unnamed'}" has ${spec.maps.length} maps: only the first ${MATERIAL_MAPS} are bound`);
     const mat = { id: this.matId++, spec, buffer: g.uniform(MATERIAL_BYTES, 'material ' + (spec.name || '')), hasTexture: false, layouts: new Set(), images: {} };
     if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
-    mat.kind = spec.layers ? 'terrain' : 'std';
+    mat.kind = isTerrainLayers(spec.layers) ? 'terrain' : 'std';
+    if (spec.layers?.length && mat.kind === 'std') {
+      // layered material: its own surface under coats placed by masks; the structure compiles into its shader
+      mat.layered = layerPlan(spec);
+      mat.shaderKey = (mat.shaderKey || '') + '|layers ' + mat.layered.key;
+      mat.layerBuffer = g.uniform(LAYER_FLOATS * 4, 'layers ' + (spec.name || ''));
+      mat.baseTexture = !!spec.texture;
+    }
     // transparent: opacity below 1 or transmission (glass, liquids): sorted, blended, no shadow unless castShadow: true
     mat.transparent = (spec.opacity ?? 1) < 1 || (spec.transmission || 0) > 0;
     mat.alpha = (spec.alphaTest || 0) > 0 && !mat.transparent;
@@ -141,27 +152,31 @@ export const resources = {
     this.loadMaps(mat);
     const imagesReady = this.loadImages(mat);
     const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
-    const sets = spec.layers || (spec.texture ? [spec.texture] : null);
+    const sets = mat.layered ? (mat.layered.textures.length ? mat.layered.textures : null) : spec.layers || (spec.texture ? [spec.texture] : null);
     if (sets) {
-      const apply = (baked) => {
-        const s = baked[0].size, n = baked.length;
-        const mk = (fmt, key) => { const t = g.textureFromMips(baked[0][key], s, fmt, (spec.name || '') + key, n); baked.forEach((b, i) => g.uploadMips(t, b[key], s, i)); return t; };
+      const apply = (t) => {
         const old = mat.textures;
-        mat.textures = [mk('rgba8unorm-srgb', 'albedo'), mk('rgba8unorm', 'normal'), mk('rgba8unorm', 'orm')];
+        mat.textures = [t.albedo, t.normal, t.orm];
+        mat.textureSet = t;
         this.bindMaterial(mat, ...mat.textures);
         mat.hasTexture = true; this.writeMaterial(mat);
-        if (old) setTimeout(() => old.forEach((t) => t.destroy()), 1000);
+        if (old && !old.shared) setTimeout(() => old.forEach((x) => x.destroy()), 1000);
       };
       const fail = (e) => console.error('texture failed for material', spec.name, e);
-      // a small preview first so the scene is visible in seconds, then the full resolution
-      const preview = Math.min(256, size);
-      if (preview < size) Promise.all(sets.map((s) => this.textures.get(s, preview, { preview: true }))).then((b) => { if (!mat.fullReady) apply(b); }).catch(fail);
-      mat.ready = Promise.all([imagesReady, Promise.all(sets.map((s) => this.textures.get(s, size, { preview: preview >= size }))).then((b) => { mat.fullReady = true; apply(b); }).catch(fail)]);
+      const label = spec.name || '';
+      // GPU recipes: the full set at once, shared by materials with equal sets. With a JS recipe in the set: a small
+      // preview first so the scene is visible in seconds, then the full resolution (the worker pool is slower)
+      mat.ready = Promise.all([imagesReady, this.texgen.allGpu(sets).then((gpu) => {
+        if (gpu) return this.texgen.set(sets, size, { share: true, label }).then((t) => { mat.fullReady = true; apply(t); });
+        const preview = Math.min(256, size);
+        if (preview < size) this.texgen.set(sets, preview, { label, preview: true }).then((t) => { if (!mat.fullReady) apply(t); else t.albedo && [t.albedo, t.normal, t.orm].forEach((x) => x.destroy()); }).catch(fail);
+        return this.texgen.set(sets, size, { label, preview: preview >= size }).then((t) => { mat.fullReady = true; apply(t); });
+      }).catch(fail)]);
     } else mat.ready = imagesReady;
     return mat;
   },
   /** Writes the material uniform from its spec (layouts.js MATERIAL_FIELDS). Call after changing spec fields at runtime. */
-  writeMaterial(mat) { this.gpu.write(mat.buffer, packMaterial(mat.spec, mat)); },
+  writeMaterial(mat) { this.gpu.write(mat.buffer, packMaterial(mat.spec, mat)); if (mat.layerBuffer) this.gpu.write(mat.layerBuffer, packLayers(mat.spec)); },
   /** Binds the material's textures: the procedural set (or defaults), with image slots (albedoMap...) taking precedence. */
   bindMaterial(mat, albedo, normal, orm) {
     // images carry the view format their slot needs (a KTX2 stored linear and used as color is viewed as sRGB)
@@ -172,7 +187,8 @@ export const resources = {
     mat.bindGroup = this.device.createBindGroup({ layout: this.matLayout, entries: [
       { binding: 0, resource: { buffer: mat.buffer } }, { binding: 1, resource: view(im.albedo || albedo) }, { binding: 2, resource: view(im.normal || normal) },
       { binding: 3, resource: view(im.orm || orm) }, { binding: 4, resource: this.samplerRepeat }, ...maps,
-      { binding: EMISSIVE_BINDING, resource: view(im.emissive || this.defaults.albedo) }] });
+      { binding: EMISSIVE_BINDING, resource: view(im.emissive || this.defaults.albedo) },
+      { binding: LAYER_BINDING, resource: { buffer: mat.layerBuffer || (this.noLayers = this.noLayers || this.gpu.uniform(LAYER_FLOATS * 4, 'no layers')) } }] });
   },
   /** Largest side of image textures for this material: its textureSize, else the quality's imageSize. */
   imageCap(spec) { return Math.min(spec.textureSize || this.q.imageSize, this.device.limits.maxTextureDimension2D); },
@@ -198,12 +214,10 @@ export const resources = {
   slotTexture(ref, mode, spec) {
     if (ref.image || ref.orm || typeof ref === 'string') return this.images.texture(ref, mode, this.imageCap(spec));
     const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
-    return this.textures.get(ref, size).then((b) => {
-      const key = ref.map || ({ albedo: 'albedo', color: 'albedo', normal: 'normal', data: 'orm' })[mode];
-      const t = this.gpu.textureFromMips(b[key], b.size, mode === 'albedo' || mode === 'color' || ref.srgb ? 'rgba8unorm-srgb' : 'rgba8unorm', (spec.name || '') + ' ' + key);
-      this.gpu.uploadMips(t, b[key], b.size);
-      return t;
-    });
+    const key = ref.map || ({ albedo: 'albedo', color: 'albedo', normal: 'normal', data: 'orm' })[mode];
+    const linearAlbedo = key === 'albedo' && !(mode === 'albedo' || mode === 'color' || ref.srgb);
+    const { map, srgb, ...recipe } = ref;
+    return this.texgen.set([recipe], size, { share: true, linearAlbedo, label: (spec.name || '') + ' ' + key }).then((t) => t[key]);
   },
   /**
    * Extra texture slots for custom shaders: spec.maps = [texture ref, ...] (up to 4), each a recipe reference (kit.tex)
@@ -211,8 +225,9 @@ export const resources = {
    * Sampled in WGSL as userTex0..3; white until generated.
    */
   loadMaps(mat) {
-    const list = mat.spec.maps;
-    if (!list?.length) return;
+    // the material's own maps, then the mask maps of its layers (layerPlan numbered their slots in this order)
+    const list = [...(mat.spec.maps || []).slice(0, MATERIAL_MAPS), ...(mat.layered?.maskMaps || [])];
+    if (!list.length) return;
     mat.maps = [];
     list.slice(0, MATERIAL_MAPS).forEach((ref, i) => {
       // recipe refs: `map` picks the output (default albedo) and `srgb` the encoding; image refs: `srgb` (default linear data)

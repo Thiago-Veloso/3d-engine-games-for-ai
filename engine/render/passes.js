@@ -216,7 +216,7 @@ export const passes = {
     }
   },
   /** Debug views that replace the shading (shown untone-mapped, without water, sky, particles, bloom or effects). */
-  debugRaw() { return ['normals', 'uv', 'lod', 'overdraw'].includes(this.debug); },
+  debugRaw() { return ['normals', 'uv', 'lod', 'overdraw', 'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers'].includes(this.debug); },
   /** Debug views drawn from screen buffers instead of the tone-mapped image (screen.js screenDebug). */
   debugScreen() { return ['ao', 'velocity', 'atlas', 'gbuffer', 'scenecolor'].includes(this.debug); },
 
@@ -298,9 +298,7 @@ export const passes = {
         area = [-hm.size / 2, -hm.size / 2, hm.size, 1];
       }
       water.gpu.height = height; water.gpu.area = area;
-      water.gpu.wave = this.textures.get({ recipe: 'waterNormal', seed: 3 }, 512).then((b) => {
-        const t = g.textureFromMips(b.normal, b.size, 'rgba8unorm', 'water waves'); g.uploadMips(t, b.normal, b.size); water.gpu.waveTex = t; water.gpu.bg = null;
-      });
+      water.gpu.wave = this.texgen.set([{ recipe: 'waterNormal', seed: 3 }], 512, { share: true, label: 'water waves' }).then((t) => { water.gpu.waveTex = t.normal; water.gpu.bg = null; });
     }
     const wg = water.gpu;
     const deep = linearColor(water.deep || '#0e2a33'), shallow = linearColor(water.shallow || '#2f6f6a');

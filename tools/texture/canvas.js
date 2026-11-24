@@ -70,7 +70,7 @@ export class TexCanvas {
     return this;
   }
 
-  /** Bakes maps: albedo (sRGB RGBA8, alpha in A), normal (RGBA8), orm (R=ao G=rough B=metal). With CPU mip chains. */
+  /** Bakes maps: albedo (sRGB RGBA8, alpha in A), normal (RGBA8), orm (R=ao G=rough B=metal A=height). With CPU mip chains. */
   bake({ mips = true } = {}) {
     const S = this.size, n = S * S, h = this.height, k = this.normalStrength * S / 256;
     const albedo = new Uint8Array(n * 4), normal = new Uint8Array(n * 4), orm = new Uint8Array(n * 4);
@@ -80,7 +80,7 @@ export class TexCanvas {
       let nx = (l - r) * k, ny = (u - d) * k, nz = 1; const len = Math.hypot(nx, ny, nz); nx /= len; ny /= len; nz /= len;
       normal.set([(nx * 0.5 + 0.5) * 255, (ny * 0.5 + 0.5) * 255, (nz * 0.5 + 0.5) * 255, 255], i * 4);
       albedo.set([linToSrgb(clamp01(this.albedo[i * 3])) * 255, linToSrgb(clamp01(this.albedo[i * 3 + 1])) * 255, linToSrgb(clamp01(this.albedo[i * 3 + 2])) * 255, clamp01(this.alpha[i]) * 255], i * 4);
-      orm.set([clamp01(this.ao[i]) * 255, clamp01(this.rough[i]) * 255, clamp01(this.metal[i]) * 255, 255], i * 4);
+      orm.set([clamp01(this.ao[i]) * 255, clamp01(this.rough[i]) * 255, clamp01(this.metal[i]) * 255, clamp01(h[i]) * 255], i * 4); // a: height (layered materials blend by it)
     }
     return {
       size: S,

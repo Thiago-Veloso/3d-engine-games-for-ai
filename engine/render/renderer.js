@@ -19,7 +19,8 @@ import { probes } from './probes.js';
 import { meshlets } from './meshlets.js';
 import { warn } from '../core/validate.js';
 
-export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor'];
+export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
+  'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers'];
 export { matrixOf } from './batching.js';
 
 // Rendering features per quality (docs/rendering.md): maxLights (nearest kept), lightsPerCluster, lightShadows (spot and

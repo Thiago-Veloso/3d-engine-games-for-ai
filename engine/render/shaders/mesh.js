@@ -3,6 +3,8 @@
 import { FRAME } from './common.js';
 import { materialWGSL, vertexInputs } from '../layouts.js';
 import { meshletPullWGSL } from './meshlets.js';
+import { layersWGSL } from './layers.js';
+import { LAYER_BINDING } from '../layouts.js';
 
 export const MATERIAL = materialWGSL();
 
@@ -187,13 +189,14 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
 const meshBody = (o) => o.pre ? preBody(o, false) : /* wgsl */ `
 @vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug === 'wire' ? 'o.clip.z *= 1.0005; /* reversed Z: slightly nearer than the surface */' : ''} return o; }
 
-struct Tri { albedo: vec4f, normal: vec3f, orm: vec3f };
+struct Tri { albedo: vec4f, normal: vec3f, orm: vec3f, h: f32 };
 fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   var w = pow(abs(n), vec3f(4.0)); w /= (w.x + w.y + w.z);
   let ux = p.zy * scale; let uy = p.xz * scale; let uz = p.xy * scale;
   var t: Tri;
   t.albedo = textureSample(albedoTex, matSampler, ux, 0) * w.x + textureSample(albedoTex, matSampler, uy, 0) * w.y + textureSample(albedoTex, matSampler, uz, 0) * w.z;
-  t.orm = (textureSample(ormTex, matSampler, ux, 0) * w.x + textureSample(ormTex, matSampler, uy, 0) * w.y + textureSample(ormTex, matSampler, uz, 0) * w.z).xyz;
+  let o4 = textureSample(ormTex, matSampler, ux, 0) * w.x + textureSample(ormTex, matSampler, uy, 0) * w.y + textureSample(ormTex, matSampler, uz, 0) * w.z;
+  t.orm = o4.xyz; t.h = o4.w;
   // whiteout blend of the three tangent-space normals into world space
   let s = mat.pbr.z;
   let nx = unpackN(textureSample(normalTex, matSampler, ux, 0), s);
@@ -215,28 +218,40 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   if (!front && mat.extra.z <= 0.0) { geoN = -geoN; }
   var albedo = vec4f(1.0);
   var orm = vec3f(1.0, 1.0, 0.0);
+  var hgt = 0.5;
   var N = geoN;
   if (mat.emissive.w > 0.5) {
     if (mat.extra.x > 0.5) {
       var ln = normalize(in.lnrm);
       let t = sampleTriplanar(in.lpos, ln, geoN, mat.pbr.w);
-      albedo = t.albedo; orm = t.orm;
+      albedo = t.albedo; orm = t.orm; hgt = t.h;
       N = normalize(mix(geoN, t.normal, 0.85));
     } else {
       let uv = in.uv * mat.pbr.w;
       albedo = textureSample(albedoTex, matSampler, uv, 0);
-      orm = textureSample(ormTex, matSampler, uv, 0).xyz;
+      let o4 = textureSample(ormTex, matSampler, uv, 0);
+      orm = o4.xyz; hgt = o4.w;
       let tn = unpackN(textureSample(normalTex, matSampler, uv, 0), mat.pbr.z);
       N = ${has(o, 'tangent') ? 'tbn(in.nrm * sign(dot(in.nrm, geoN)), in.tan, tn)' : 'perturb(geoN, in.wpos, uv, tn)'};
     }
-  }
+  }${o.layers ? `
+  { // layered material: the base (tinted, with its roughness and metallic) under the material's layers (layers.js)
+    let lb = applyLayers(Layered(albedo.rgb * mat.color.rgb, vec4f(orm.x, orm.y * mat.pbr.x, clamp(orm.z + mat.pbr.y, 0.0, 1.0), hgt), N), in, geoN);
+    albedo = vec4f(lb.albedo, albedo.a); orm = lb.orm.xyz; hgt = lb.orm.w; N = lb.N;
+  }` : ''}
+  ${debugPrep(o, 'select(in.uv * mat.pbr.w, triProj(in.lpos * mat.pbr.w, in.lnrm), mat.extra.x > 0.5)', 'mat.emissive.w')}
   ${alphaTest(o.alpha)}
   ${debugSurface(o, 'N', 'in.uv * mat.pbr.w')}
-  var s: Surface;
+  ${debugChannels(o, o.layers ? `albedo.rgb${o.layers.vertexMask ? '' : ' * in.col.rgb'}` : 'albedo.rgb * mat.color.rgb * in.col.rgb', o.layers ? 'orm.y' : 'orm.y * mat.pbr.x', o.layers ? 'orm.z' : 'orm.z + mat.pbr.y', 'orm.x', 'hgt')}
+  var s: Surface;${o.layers ? `
+  s.albedo = albedo.rgb${o.layers.vertexMask ? '' : ' * in.col.rgb'};
+  s.N = N;
+  s.rough = clamp(orm.y, 0.02, 1.0);
+  s.metal = clamp(orm.z, 0.0, 1.0);` : `
   s.albedo = albedo.rgb * mat.color.rgb * in.col.rgb;
   s.N = N;
   s.rough = clamp(orm.y * mat.pbr.x, 0.02, 1.0);
-  s.metal = clamp(orm.z + mat.pbr.y, 0.0, 1.0);
+  s.metal = clamp(orm.z + mat.pbr.y, 0.0, 1.0);`}
   s.ao = orm.x;
   s.translucency = mat.extra.z;
   s.emissive = mat.emissive.rgb;
@@ -320,6 +335,48 @@ const debugSurface = (o, N, uv) => {
   if (o.debug?.startsWith('lod')) return `return vec4f(${LOD_COLORS[Math.min(8, +o.debug.slice(3) || 0)]} * (0.3 + 0.7 * max(dot(${N}, frame.sunDir.xyz), 0.0)), 1.0);`;
   return '';
 };
+// texture inspection views: the surface's channels as the shading gets them (after layers), and how its texture is
+// mapped: mip level, texel density, tiles. Derivatives are taken before any alpha test (debugPrep), shown after it.
+export const TEXTURE_VIEWS = ['albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers'];
+const debugPrep = (o, uv, textured) => !TEXTURE_VIEWS.includes(o.debug) ? '' : `
+  let dbgUV = ${uv};
+  let dbgTex = ${textured} > 0.5;
+  let dbgSize = f32(textureDimensions(albedoTex).x);
+  let dbgD = max(length(dpdx(dbgUV)), length(dpdy(dbgUV)));
+  let dbgM = max(length(dpdx(in.wpos)), length(dpdy(in.wpos)));
+  let dbgW = fwidth(dbgUV);`;
+const debugChannels = (o, albedo, rough, metal, ao, height) => {
+  const g = (x) => `return vec4f(vec3f(clamp(${x}, 0.0, 1.0)), 1.0);`;
+  switch (o.debug) {
+    case 'albedo': return `return vec4f(dbgSrgb(${albedo}), 1.0);`;
+    case 'roughness': return g(rough);
+    case 'metallic': return g(metal);
+    case 'occlusion': return g(ao);
+    case 'height': return g(height);
+    // mip level the GPU reads: blue below 0 (texels larger than pixels: blurry up close), green 0, yellow 1, orange 2, red 3, magenta 4+
+    case 'mip': return `if (!dbgTex) { return vec4f(0.12, 0.12, 0.12, 1.0); }
+  let lvl = log2(max(dbgD * dbgSize, 1e-6));
+  return vec4f(dbgRamp(lvl, array<vec3f, 7>(vec3f(0.05, 0.1, 0.6), vec3f(0.2, 0.45, 1.0), vec3f(0.2, 0.85, 0.3), vec3f(0.95, 0.9, 0.2), vec3f(0.95, 0.5, 0.1), vec3f(0.9, 0.15, 0.1), vec3f(0.85, 0.2, 0.85)), -2.0) * (0.45 + 0.55 * dbgLum(${albedo})), 1.0);`;
+    // texels per meter on the surface: dark blue 64, blue 128, cyan 256, green 512, yellow 1024, orange 2048, red 4096+
+    case 'texel': return `if (!dbgTex) { return vec4f(0.12, 0.12, 0.12, 1.0); }
+  let tpm = log2(max(dbgD * dbgSize / max(dbgM, 1e-6), 1.0));
+  return vec4f(dbgRamp(tpm, array<vec3f, 7>(vec3f(0.05, 0.1, 0.6), vec3f(0.2, 0.45, 1.0), vec3f(0.2, 0.85, 0.9), vec3f(0.2, 0.85, 0.3), vec3f(0.95, 0.9, 0.2), vec3f(0.95, 0.5, 0.1), vec3f(0.9, 0.15, 0.1)), 6.0) * (0.45 + 0.55 * dbgLum(${albedo})), 1.0);`;
+    // tiles: each repeat of the texture tinted its own color, with its borders drawn: how often a texture repeats in view
+    case 'tiling': return `if (!dbgTex) { return vec4f(0.12, 0.12, 0.12, 1.0); }
+  let tile = vec2i(floor(dbgUV)); let hsh = fract(sin(vec3f(f32(tile.x) * 12.9898 + f32(tile.y) * 78.233) * vec3f(43758.5, 22578.1, 19642.3)));
+  let edge = 1.0 - min(min(fract(dbgUV).x, 1.0 - fract(dbgUV).x) / max(dbgW.x, 1e-6), min(fract(dbgUV).y, 1.0 - fract(dbgUV).y) / max(dbgW.y, 1e-6)) / 1.5;
+  return vec4f(mix(dbgSrgb(${albedo}) * mix(vec3f(1.0), 0.45 + hsh * 0.9, 0.6), vec3f(1.0, 0.95, 0.2), clamp(edge, 0.0, 1.0)), 1.0);`;
+    case 'layers': return o.layers ? `return vec4f(layersTint() * (0.5 + 0.5 * dbgLum(${albedo})), 1.0);` : `return vec4f(vec3f(0.35) * (0.5 + 0.5 * dbgLum(${albedo})), 1.0);`;
+    default: return '';
+  }
+};
+const DEBUG_CHANNEL_WGSL = /* wgsl */ `
+fn dbgSrgb(c: vec3f) -> vec3f { let x = clamp(c, vec3f(0.0), vec3f(1.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
+fn dbgLum(c: vec3f) -> f32 { return dot(dbgSrgb(c), vec3f(0.2126, 0.7152, 0.0722)); }
+fn dbgRamp(x: f32, C: array<vec3f, 7>, start: f32) -> vec3f { let t = clamp(x - start, 0.0, 6.0); let i = min(i32(floor(t)), 5); return mix(C[i], C[i + 1], t - f32(i)); }
+// the dominant triplanar projection of a point (for the views of triplanar materials)
+fn triProj(p: vec3f, n: vec3f) -> vec2f { let a = abs(n); if (a.x >= a.y && a.x >= a.z) { return p.zy; } if (a.y >= a.z) { return p.xz; } return p.xy; }
+`;
 // lights: lit color tinted by how many local lights the pixel's cluster holds (green few, yellow, red many; blue none)
 const LIGHTS_TINT = /* wgsl */ `
 fn lightsTint(wpos: vec3f) -> vec3f {
@@ -362,7 +419,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   let w0 = max(0.0, 1.0 - (w3.x + w3.y + w3.z));
   let wsum = w0 + w3.x + w3.y + w3.z;
   let wts = vec4f(w0, w3.x, w3.y, w3.z) / wsum;
-  var albedo = vec3f(0.0); var orm = vec3f(0.0); var tn = vec3f(0.0);
+  var albedo = vec3f(0.0); var orm = vec3f(0.0); var tn = vec3f(0.0); var hgt = 0.0;
   let xz = in.wpos.xz;
   let dx = dpdx(xz); let dy = dpdy(xz);
   // optional anti-tiling (material.antiTiling): a second, larger sample mixed in up close
@@ -373,11 +430,13 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
     if (wl < 0.03) { continue; }
     let sc = mat.layers[l];
     let s = layerPlanar(xz * sc, l, dx * sc, dy * sc, macroMix);
-    albedo += s[0].rgb * wl; tn += unpackN(s[1], mat.pbr.z) * wl; orm += s[2].xyz * wl; wUsed += wl;
+    albedo += s[0].rgb * wl; tn += unpackN(s[1], mat.pbr.z) * wl; orm += s[2].xyz * wl; hgt += s[2].w * wl; wUsed += wl;
   }
-  albedo /= wUsed; orm /= wUsed;
+  albedo /= wUsed; orm /= wUsed; hgt /= wUsed;
   var N = perturb(geoN, in.wpos, xz * mat.layers[0], normalize(tn));
+  ${debugPrep(o, 'xz * mat.layers[0]', '1.0')}
   ${debugSurface(o, 'N', 'xz * mat.layers[0]')}
+  ${debugChannels(o, 'albedo * mat.color.rgb', 'orm.y * mat.pbr.x', '0.0', 'orm.x', 'hgt')}
   // optional large-scale brightness variation (material.variation: [darkest, brightest] multipliers)
   if (mat.terrain.x != mat.terrain.y) { albedo *= mix(mat.terrain.x, mat.terrain.y, fbmN(xz * mat.terrain.z, 4)); }
   var s: Surface;
@@ -453,9 +512,13 @@ fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32, uv2: vec2f
 // { debug } a debug view variant ('normals', 'uv', 'lod0'..'lod8', 'overdraw', 'wire', 'cascades').
 // { meshlet } the vertex comes from the meshlet buffers (render/meshlets.js) by the index value instead of vertex buffers.
 export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => {
-  const code = FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '') + meshBody(o);
+  // layered materials (h.layers: the plan from layers.js layerPlan) add their stack; not in prepass or shadow variants
+  if (h.layers && !o.pre) o = { ...o, layers: h.layers };
+  const code = FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '')
+    + (TEXTURE_VIEWS.includes(o.debug) ? DEBUG_CHANNEL_WGSL : '') + (o.layers ? layersWGSL(o.layers, LAYER_BINDING, o) : '') + meshBody(o);
   return o.meshlet ? code.replace(/@vertex fn vs\(v: VIn\) -> VOut \{/, '@vertex fn vs(@builtin(vertex_index) vid: u32) -> VOut { let v = pullVertex(vid);') : code;
 };
-export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '') + terrainBody(o);
+export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '')
+  + (TEXTURE_VIEWS.includes(o.debug) ? DEBUG_CHANNEL_WGSL : '') + terrainBody(o);
 export const shadowWGSL = (h = DEFAULT_HOOKS, o = {}) => MATERIAL + vertexHook(h) + shadowBody(o);
 export const SHADOW_WGSL = shadowWGSL();
