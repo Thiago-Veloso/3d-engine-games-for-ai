@@ -1,10 +1,8 @@
-// Small math library. Matrices are column-major Float32Array(16), vectors are plain arrays.
 export const DEG = Math.PI / 180;
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// ---------- vec3 ----------
 export const v3 = {
   add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
   sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
@@ -18,11 +16,9 @@ export const v3 = {
   dist: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]),
 };
 
-// ---------- quaternion [x,y,z,w] ----------
 export const quat = {
   identity: () => [0, 0, 0, 1],
   axisAngle(axis, angle) { const s = Math.sin(angle / 2), n = v3.norm(axis); return [n[0] * s, n[1] * s, n[2] * s, Math.cos(angle / 2)]; },
-  /** Euler angles in radians, applied Y (yaw), then X (pitch), then Z (roll). */
   euler(x = 0, y = 0, z = 0) { return quat.mul(quat.mul(quat.axisAngle([0, 1, 0], y), quat.axisAngle([1, 0, 0], x)), quat.axisAngle([0, 0, 1], z)); },
   mul(a, b) {
     return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -34,7 +30,6 @@ export const quat = {
   },
 };
 
-// ---------- mat4 ----------
 export const m4 = {
   identity: () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
   mul(a, b, out = new Float32Array(16)) {
@@ -43,7 +38,6 @@ export const m4 = {
     }
     return out;
   },
-  /** Translation, rotation quaternion, scale (number or [x,y,z]). */
   trs(t = [0, 0, 0], q = [0, 0, 0, 1], s = 1, out = new Float32Array(16)) {
     const [sx, sy, sz] = typeof s === 'number' ? [s, s, s] : s;
     const [x, y, z, w] = q, x2 = x + x, y2 = y + y, z2 = z + z;
@@ -62,17 +56,14 @@ export const m4 = {
     const y = v3.cross(z, x);
     return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -v3.dot(x, eye), -v3.dot(y, eye), -v3.dot(z, eye), 1]);
   },
-  /** Reversed-Z infinite perspective for WebGPU (depth 1 at near, 0 at infinity). */
   perspectiveRevInf(fovy, aspect, near) {
     const f = 1 / Math.tan(fovy / 2);
     return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, 0, -1, 0, 0, near, 0]);
   },
-  /** Standard finite perspective with depth 0..1 (used for culling). */
   perspective(fovy, aspect, near, far) {
     const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
     return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, far * nf, -1, 0, 0, far * near * nf, 0]);
   },
-  /** Orthographic projection with depth 0..1. */
   ortho(l, r, b, t, n, f) {
     return new Float32Array([2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, 1 / (n - f), 0, (l + r) / (l - r), (t + b) / (b - t), n / (n - f), 1]);
   },
@@ -99,12 +90,9 @@ export const m4 = {
     const w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15] || 1;
     return [(m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w, (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w, (m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]) / w];
   },
-  /** Reflection across the horizontal plane y = h. */
   reflectY(h) { return new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * h, 0, 1]); },
 };
 
-// ---------- frustum ----------
-/** Extracts 6 normalized planes [a,b,c,d] from a view-projection matrix with depth 0..1. */
 export function frustumPlanes(m) {
   const row = (i) => [m[i], m[4 + i], m[8 + i], m[12 + i]];
   const r0 = row(0), r1 = row(1), r2 = row(2), r3 = row(3);
@@ -119,8 +107,6 @@ export function sphereInFrustum(planes, c, r) {
   return true;
 }
 
-// ---------- color ----------
-/** '#rrggbb' or [r,g,b] in sRGB 0..1 -> linear [r,g,b]. */
 export function linearColor(c) {
   if (typeof c === 'string') {
     const n = parseInt(c.replace('#', ''), 16);

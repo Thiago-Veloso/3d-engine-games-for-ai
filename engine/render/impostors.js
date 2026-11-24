@@ -1,9 +1,3 @@
-// Renderer impostors (docs/rendering.md "Impostors"): an asset's far copies drawn as one camera-facing quad textured from an
-// octahedral atlas baked from the asset itself (albedo with coverage, object-space normals, depth; full mips), crossfaded
-// with the real parts over a distance band by a screen-door dither (complementary on both sides). The bake renders the
-// asset's parts with the engine's own albedo and normal debug variants from N x N directions (shaders/impostor.js has the
-// shared mapping), once its materials are ready, after a frame (the frame bindings must exist). Static copies only.
-// Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { FRAME_FLOATS } from './shaders/common.js';
 import { HDR, DEPTH } from './resources.js';
 import { mipCount } from '../assets/texgen.js';
@@ -12,13 +6,11 @@ import { warn } from '../core/validate.js';
 
 export const IMPOSTOR_DEFAULTS = { distance: 60, fade: 0.2, frames: 8, size: 1024, hemisphere: true, roughness: 0.8, translucency: null, translucencyColor: null, specular: 0.4 };
 
-// the bake's last pass: atlas texels from the views (albedo stored as its sRGB bytes, coverage in alpha; normal; depth in the
-// orm's alpha), with empty texels filled from the nearest covered one in the same view so filtering and mips never bleed dark
-const CONVERT_WGSL = /* wgsl */ `
+const CONVERT_WGSL = `
 @group(0) @binding(0) var colA: texture_2d<f32>;
 @group(0) @binding(1) var colN: texture_2d<f32>;
 @group(0) @binding(2) var colD: texture_2d<f32>;
-@group(0) @binding(3) var<uniform> P: vec4f; // x view size (px)
+@group(0) @binding(3) var<uniform> P: vec4f;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return vec4f(p * 2.0 - 1.0, 0.0, 1.0); }
 struct Out { @location(0) a: vec4f, @location(1) n: vec4f, @location(2) o: vec4f };
 @fragment fn fs(@builtin(position) pos: vec4f) -> Out {
@@ -39,12 +31,11 @@ struct Out { @location(0) a: vec4f, @location(1) n: vec4f, @location(2) o: vec4f
   o.o = vec4f(1.0, 1.0, 0.0, select(0.5, textureLoad(colD, q, 0).r, found));
   return o;
 }`;
-const DEPTH_WGSL = /* wgsl */ `
+const DEPTH_WGSL = `
 @group(0) @binding(0) var dep: texture_depth_2d;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return vec4f(p * 2.0 - 1.0, 0.0, 1.0); }
 @fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f { return vec4f(textureLoad(dep, vec2i(pos.xy), 0), 0.0, 0.0, 1.0); }`;
 
-// JS mirror of shaders/impostor.js octDir / viewRight
 function octDir(u, v, hemi) {
   const ex = u * 2 - 1, ey = v * 2 - 1;
   let n;
@@ -63,22 +54,17 @@ const viewRight = (d) => norm(cross(Math.abs(d[1]) > 0.999 ? [0, 0, 1] : [0, 1, 
 export const impostors = {
   initImpostors() { this.impostorQueue = []; this.impostorList = []; this.impostorBaking = false; },
 
-  /**
-   * Gives an asset an impostor (scene.impostor): its static copies beyond `distance` are drawn as the impostor. The bake
-   * runs after a frame, once the asset's materials are ready; returns a promise of the impostor record.
-   */
   addImpostor(asset, opts = {}) {
     const o = { ...IMPOSTOR_DEFAULTS, ...opts };
     o.frames = Math.max(2, Math.min(32, Math.round(o.frames)));
     const rec = { asset, opts: o };
     rec.ready = new Promise((res, rej) => { rec.resolve = res; rec.reject = rej; });
-    rec.ready.catch(() => {}); // a failed bake warns; games need not await it
+    rec.ready.catch(() => {});
     this.impostorQueue.push(rec);
     return rec;
   },
   impostorStats() { return { assets: this.impostorList.length, pending: this.impostorQueue.length + (this.impostorBaking ? 1 : 0), list: this.impostorList.map((r) => ({ asset: r.asset.name, distance: r.opts.distance, frames: r.opts.frames, size: r.size })) }; },
 
-  /** After a frame: bakes the first queued impostor whose materials are ready. */
   updateImpostors() {
     if (this.impostorBaking || !this.impostorQueue.length || !this.frameBindGroups) return;
     const rec = this.impostorQueue.shift();
@@ -92,7 +78,6 @@ export const impostors = {
   async bakeImpostor(rec, parts) {
     const d = this.device, o = rec.opts, U = GPUTextureUsage, N = o.frames, hemi = o.hemisphere !== false;
     const T = Math.max(16, Math.floor(Math.min(o.size, 4096) / N)), S = T * N;
-    // bounds of the parts (object space): the sphere around their boxes
     const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
     for (const p of parts) { const b = p.mesh.bounds; for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], b.center[k] - b.radius); mx[k] = Math.max(mx[k], b.center[k] + b.radius); } }
     const c = [0, 1, 2].map((k) => (mn[k] + mx[k]) / 2);
@@ -140,7 +125,6 @@ export const impostors = {
       dp.setPipeline(depthPipe); dp.setBindGroup(0, depthBG); dp.draw(3); dp.end();
       d.queue.submit([enc.finish()]);
     }
-    // atlas level 0 from the views, then mips (texgen's arithmetic: albedo coverage grows with distance, normals renormalized)
     const convert = this.impostorPipe('convert', CONVERT_WGSL, [{ format: 'rgba8unorm' }, { format: 'rgba8unorm' }, { format: 'rgba8unorm' }]);
     const pbuf = this.gpu.uniform(16, 'impostor convert'); this.gpu.write(pbuf, new Float32Array([T, 0, 0, 0]));
     const cbg = d.createBindGroup({ layout: convert.getBindGroupLayout(0), entries: [{ binding: 0, resource: colA.createView() }, { binding: 1, resource: colN.createView() },
@@ -154,7 +138,6 @@ export const impostors = {
     await d.queue.onSubmittedWorkDone();
     for (const t of [colA, colN, colD, depth]) t.destroy();
     ident.destroy(); ubuf.destroy(); pbuf.destroy();
-    // the quad and its material: the impostor kind, the atlas as its texture set; parameters in its user floats
     const leaf = parts.find((p) => (p.material.spec.translucency || 0) > 0)?.material.spec;
     const spec = { name: (rec.asset.name || 'asset') + ' impostor', alphaTest: 0.5, doubleSided: true, castShadow: false, lod: false,
       roughness: o.roughness, specular: o.specular, translucency: o.translucency ?? leaf?.translucency ?? 0, translucencyColor: o.translucencyColor ?? leaf?.translucencyColor,
@@ -169,7 +152,7 @@ export const impostors = {
     rec.size = S;
     rec.asset.impostor = { distance: o.distance, fade: o.fade, part: { mesh, material: mat }, encoded: Math.round(o.distance) + Math.min(0.99, Math.max(0.01, o.fade)) };
     if (this.prewarmList) this.prewarm([mat]);
-    this.rebuildPending = true; // the asset's static copies regroup with the impostor part
+    this.rebuildPending = true;
   },
   impostorPipe(name, code, targets) {
     const key = 'impostor bake|' + name;

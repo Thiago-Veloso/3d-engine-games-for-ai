@@ -1,7 +1,3 @@
-// Renderer local lights: upload (nearest first, up to the quality's maxLights), clustered assignment on the GPU (a 16x9x24
-// froxel grid; each pixel loops only the lights that reach its cluster), and shadows of spot and point lights in one depth
-// atlas (tiles sized by on-screen importance, packed in powers of two, cached while nothing in range moves, a budget of
-// tile renders per frame). Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { m4, v3, linearColor, DEG, sphereInFrustum, frustumPlanes } from '../core/math.js';
 import { CLUSTER_WGSL } from './shaders/clusters.js';
 import { DEPTH } from './resources.js';
@@ -9,8 +5,8 @@ import { castsShadow } from './visibility.js';
 
 export const CLUSTER_GRID = [16, 9, 24];
 export const CLUSTER_NEAR = 0.5, CLUSTER_FAR = 300;
-export const LIGHT_FLOATS = 16, LSHADOW_FLOATS = 24; // Light and LShadow structs (shaders/common.js)
-const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]; // point light faces (shader order)
+export const LIGHT_FLOATS = 16, LSHADOW_FLOATS = 24;
+const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const FACE_UP = [[0, -1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, -1, 0]];
 
 export const lighting = {
@@ -37,7 +33,6 @@ export const lighting = {
     this.lightBuffer = this.device.createBuffer({ size: this.lightCapacity * LIGHT_FLOATS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'lights' });
     this.clusterBG = null; this.frameBindGroups = null;
   },
-  /** Cluster index buffer: per cluster, a count then up to `perCluster` light indices. */
   ensureClusters() {
     const per = this.q.lightsPerCluster || 64, n = CLUSTER_GRID[0] * CLUSTER_GRID[1] * CLUSTER_GRID[2];
     if (this.clusterBuffer && this.clusterPer === per) return;
@@ -47,16 +42,12 @@ export const lighting = {
     this.clusterBG = null; this.frameBindGroups = null;
   },
 
-  /**
-   * Local lights and ambient volumes from the world: `light` + `transform`, `ambientVolume`. Nearest lights win over the
-   * quality's maxLights. Lights with `shadow: true` get atlas tiles (localShadows).
-   */
   uploadLights(world, camPos, planes, viewProj) {
     const list = [];
     for (const [id, t, l] of world.query('transform', 'light')) {
       if (l.enabled === false) continue;
       const p = t.position || [0, 0, 0], off = l.offset || [0, 0, 0], O = this.origin;
-      const pos = [p[0] + off[0] - O[0], p[1] + off[1] - O[1], p[2] + off[2] - O[2]]; // render space
+      const pos = [p[0] + off[0] - O[0], p[1] + off[1] - O[1], p[2] + off[2] - O[2]];
       list.push({ id, l, pos, d: v3.dist(pos, camPos) - (l.range || 8) });
     }
     list.sort((a, b) => a.d - b.d);
@@ -87,9 +78,7 @@ export const lighting = {
     this.volumeCount = vols.length;
   },
 
-  /** Whether the main view assigns lights per cluster (off: every pixel loops the nearest 64; renderer.skip 'clusters'). */
   clustersOn() { return this.lightCount > 0 && !this.skip.has('clusters') && this.q.clusters !== false; },
-  /** GPU light assignment for the main view (compute pass before the frame's render passes). */
   clusterPass(enc, f) {
     this.lightStats.clustered = this.clustersOn();
     if (!this.lightStats.clustered) return;
@@ -108,17 +97,11 @@ export const lighting = {
     pass.dispatchWorkgroups(Math.ceil(gx * gy * gz / 64));
     pass.end();
   },
-  /** Frame uniform values for the clusters: grid and depth slicing. */
   clusterParams() {
     const [gx, gy, gz] = CLUSTER_GRID;
     return { grid: [gx, gy, gz, this.clusterPer || 64], z: [CLUSTER_NEAR, CLUSTER_FAR, gz / Math.log(CLUSTER_FAR / CLUSTER_NEAR), 0] };
   },
 
-  // ---------------- local light shadows ----------------
-  /**
-   * Picks the shadowed lights of this frame (light.shadow, in view, most important first, up to the quality's count), gives
-   * each a tile size by its on-screen size and packs the tiles in the atlas. Returns Map(light entity -> { first entry }).
-   */
   planLightShadows(lights, camPos, planes) {
     const Q = this.q.lightShadows, out = new Map(), pxPerRad = (this.h / 2) / Math.tan((this.fov || 1.1) / 2);
     const cand = [];
@@ -134,30 +117,26 @@ export const lighting = {
     if (!chosen.length) { this.lightStats.shadowed = 0; this.lightStats.tiles = 0; return out; }
     this.ensureAtlas(Q.atlas);
     const area = Q.atlas * Q.atlas;
-    // tile size: power of two near the light's on-screen radius, kept while within 2x (no flicker of resolution)
     for (const c of chosen) {
       const prev = this.shadowed.get(c.id)?.size;
       let s = Math.min(Q.maxTile, Math.max(64, 2 ** Math.round(Math.log2(Math.max(1, c.screen)))));
       if (prev && s <= prev * 2 && s >= prev / 2) s = Math.min(prev, Q.maxTile);
       c.faces = c.l.type === 'spot' ? 1 : 6; c.size = s;
     }
-    // fit: halve the least important lights' tiles until everything fits
     let used = chosen.reduce((s, c) => s + c.faces * c.size * c.size, 0);
     for (let k = chosen.length - 1; used > area && k >= -64; k--) {
       const c = chosen[(k % chosen.length + chosen.length) % chosen.length];
       if (c.size > 32) { used -= c.faces * c.size * c.size * 0.75; c.size /= 2; }
     }
-    // pack in Morton order, largest first (power-of-two tiles in a power-of-two atlas always fit when the area does)
     const tiles = [];
     for (const c of chosen) for (let f = 0; f < c.faces; f++) tiles.push({ c, f, size: c.size });
     tiles.sort((a, b) => b.size - a.size);
     const unit = 32; let at = 0;
     for (const t of tiles) {
-      const k = at / (unit * unit); // Morton index in units
+      const k = at / (unit * unit);
       let x = 0, y = 0; for (let b = 0; b < 16; b++) { x |= ((k >> (2 * b)) & 1) << b; y |= ((k >> (2 * b + 1)) & 1) << b; }
       t.x = x * unit; t.y = y * unit; at += t.size * t.size;
     }
-    // entries: one per tile, in the order the shader expects (spot: 1, point: +x -x +y -y +z -z)
     const next = new Map(); let first = 0;
     const data = new Float32Array(Math.max(1, tiles.length) * LSHADOW_FLOATS);
     for (const c of chosen) {
@@ -188,7 +167,6 @@ export const lighting = {
     this.lightStats.shadowed = chosen.length; this.lightStats.tiles = tiles.length;
     return out;
   },
-  /** View-projection of one shadow tile: a spot's cone, or one cube face of a point light (fov widened by the filter border). */
   tileMatrix(c, face) {
     const near = Math.max(0.02, c.r * 0.004), size = c.size;
     if (c.l.type === 'spot') {
@@ -196,7 +174,7 @@ export const lighting = {
       const fov = Math.min(170 * DEG, (c.l.angle ?? 45) * DEG + 4 * DEG), tanHalf = Math.tan(fov / 2) * (1 + 4 / size);
       return { vp: m4.mul(m4.perspective(2 * Math.atan(tanHalf), 1, near, c.r), m4.lookAt(c.pos, v3.add(c.pos, dir), up)), tanHalf };
     }
-    const tanHalf = 1 + 4 / size; // 90 degrees plus a few texels for the filter
+    const tanHalf = 1 + 4 / size;
     return { vp: m4.mul(m4.perspective(2 * Math.atan(tanHalf), 1, near, c.r), m4.lookAt(c.pos, v3.add(c.pos, FACES[face]), FACE_UP[face])), tanHalf };
   },
   ensureAtlas(size) {
@@ -207,7 +185,6 @@ export const lighting = {
     this.atlasView = this.atlas.createView();
     this.atlasFresh = true; this.shadowed = new Map(); this.frameBindGroups = null;
   },
-  /** Bind group of tile k (its view uniform with the instance and palette buffers), recreated with the frame bind groups. */
   tileView(k) {
     let t = this.tileViews[k];
     if (!t) t = this.tileViews[k] = { buf: this.gpu.uniform(112, 'light shadow view ' + k) };
@@ -218,11 +195,6 @@ export const lighting = {
     }
     return t;
   },
-  /**
-   * Renders the atlas tiles that need it, most important light first, up to the quality's tile budget per frame: a light
-   * whose tiles moved or that has moving things in range (dynamic models) is redrawn; a still light with only static
-   * casters keeps its tiles.
-   */
   lightShadowPass(enc, f, stats) {
     this.lightStats.tilesRendered = 0;
     if (!this.shadowed.size || this.skip.has('lightShadows')) return;
@@ -238,7 +210,6 @@ export const lighting = {
     const pass = enc.beginRenderPass({ label: 'light shadows', colorAttachments: [], timestampWrites: this.tsw('lightShadows'),
       depthStencilAttachment: { view: this.atlasView, depthClearValue: 1, depthLoadOp: this.atlasFresh ? 'clear' : 'load', depthStoreOp: 'store' } });
     this.atlasFresh = false;
-    // fairness: lights that waited longest go first among equals (round-robin when over budget)
     work.sort((a, b) => (a.rendered - b.rendered) || ((a.waited || 0) < (b.waited || 0) ? 1 : -1));
     for (const rec of work) {
       if (used + rec.tiles.length > budget && used > 0) { rec.waited = (rec.waited || 0) + 1; continue; }
@@ -257,13 +228,11 @@ export const lighting = {
     }
     pass.end();
   },
-  /** Batched groups whose bounds touch a sphere (static batches, or this frame's dynamic models). */
   groupsNear(c, r, dynamic) {
     const out = [], list = dynamic ? this.dynamicGroups : this.staticGroups;
     for (const g of list) if (v3.dist(g.center, c) < g.radius + r) out.push(g);
     return out;
   },
-  /** Writes depth 1 over the viewport (clears one atlas tile inside a pass that keeps the others). */
   clearDepthPipeline() {
     if (this._clearDepth) return this._clearDepth;
     const mod = this.compile(`@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {

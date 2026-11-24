@@ -1,12 +1,8 @@
-// Procedural sound synthesis toolkit: pure DSP functions that render sounds into Float32Arrays. No Web Audio needed (they
-// also run in Node and workers), deterministic for the same params. A sound recipe is the sound equivalent of a texture
-// recipe; games write their own (scene.audio.define) with these helpers. The engine ships no game sounds.
 import { rng as makeRng } from '../../tools/noise.js';
 
-export const SR = 32000; // sample rate of every generated sound (Web Audio resamples to the device rate)
+export const SR = 32000;
 const TAU = Math.PI * 2;
 
-/** RBJ biquad filter as a per-sample function. type 'lowpass' | 'highpass' | 'bandpass' (0 dB peak). f.set(freq, q). */
 export function biquad(type, freq, q = 0.707) {
   let b0, b1, b2, a1, a2, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
   const set = (fr, Q = q) => {
@@ -22,7 +18,6 @@ export function biquad(type, freq, q = 0.707) {
   return run;
 }
 
-/** Noise sources (per-sample functions) from a seeded rng: white, pink (-3 dB/oct), brown (-6 dB/oct). */
 export const white = (r) => () => r() * 2 - 1;
 export function pink(r) {
   let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
@@ -35,7 +30,6 @@ export function pink(r) {
   };
 }
 export function brown(r) { let y = 0; return () => { y = (y + 0.02 * (r() * 2 - 1)) / 1.02; return y * 3.5; }; }
-/** Smooth random control signal 0..1 changing about `hz` times per second: fn(tSeconds). */
 export function slow(r, hz) {
   const k = [];
   return (t) => {
@@ -45,7 +39,6 @@ export function slow(r, hz) {
     return k[i] * (1 - s) + k[i + 1] * s;
   };
 }
-/** Makes a seamless loop of n samples from a buffer of n + x samples (equal-power crossfade of the tail into the head). */
 export function loopify(buf, n, x) {
   const out = buf.slice(0, n);
   for (let i = 0; i < x; i++) { const u = (i / x) * Math.PI / 2; out[i] = buf[i] * Math.sin(u) + buf[n + i] * Math.cos(u); }
@@ -53,7 +46,6 @@ export function loopify(buf, n, x) {
 }
 export function peakOf(chs) { let p = 0; for (const c of chs) for (let i = 0; i < c.length; i++) p = Math.max(p, Math.abs(c[i])); return p; }
 export function rmsOf(chs) { let s = 0, n = 0; for (const c of chs) { for (let i = 0; i < c.length; i++) s += c[i] * c[i]; n += c.length; } return Math.sqrt(s / Math.max(1, n)); }
-/** Scales all channels together to a peak (0..1) or an RMS level (never above peak 0.95). */
 export function normalize(chs, { peak, rms } = {}) {
   const p = peakOf(chs); if (p === 0) return chs;
   let k = peak ? peak / p : rms / rmsOf(chs);
@@ -63,7 +55,6 @@ export function normalize(chs, { peak, rms } = {}) {
 }
 const sec = (s) => Math.round(s * SR);
 
-/** Rising-pitch decaying sine: the "plip" of a small air bubble in water. */
 export function bubble(out, i0, f, decay, amp) {
   let ph = 0; const m = sec(decay * 6);
   for (let j = 0; j < m && i0 + j < out.length; j++) {
@@ -71,7 +62,6 @@ export function bubble(out, i0, f, decay, amp) {
     out[i0 + j] += Math.sin(ph) * amp * Math.exp(-t / decay) * Math.min(1, j / 24);
   }
 }
-/** Sine tone gliding from f0 to f1 (exponential) with a soft envelope, a little second harmonic and vibrato. */
 export function tone(out, i0, dur, f0, f1, amp, vib = 0, vibHz = 6) {
   let ph = 0; const m = sec(dur);
   for (let j = 0; j < m && i0 + j < out.length; j++) {
@@ -80,7 +70,6 @@ export function tone(out, i0, dur, f0, f1, amp, vib = 0, vibHz = 6) {
     out[i0 + j] += (Math.sin(ph) + 0.15 * Math.sin(2 * ph)) * amp * Math.pow(Math.sin(Math.PI * u), 0.7);
   }
 }
-/** Sum of resonant band-pass modes [freq, q, gain] driven by an excitation signal. */
 export function resonate(exc, modes) {
   const out = new Float32Array(exc.length), fs = modes.map(([f, q, g]) => [biquad('bandpass', f, q), g]);
   for (let i = 0; i < exc.length; i++) { let y = 0; for (const [fl, g] of fs) y += fl(exc[i]) * g; out[i] = y; }
@@ -88,15 +77,13 @@ export function resonate(exc, modes) {
 }
 export function mixInto(out, src, at = 0, gain = 1) { for (let i = 0; i < src.length && at + i < out.length; i++) out[at + i] += src[i] * gain; }
 
-/** DSP helpers handed to custom recipes as their third argument. */
 export const dsp = { SR, biquad, white, pink, brown, slow, loopify, bubble, tone, resonate, mixInto, normalize, sec };
 
-/** Renders a recipe: { channels: Float32Array[], loop, sampleRate, seconds, ms }. */
 export function renderRecipe(recipe, params = {}) {
   const t0 = performance.now(), p = { seed: 1, variant: 0, stereo: false, ...recipe.defaults, ...params };
   const channels = [];
   for (let c = 0; c < (p.stereo ? 2 : 1); c++) {
-    if (c === 1 && recipe.loop) { // a loop's second channel is the same loop half a cycle later: decorrelated and free
+    if (c === 1 && recipe.loop) {
       const a = channels[0], h = a.length >> 1, b = new Float32Array(a.length);
       b.set(a.subarray(h)); b.set(a.subarray(0, h), a.length - h); channels.push(b); continue;
     }

@@ -1,7 +1,3 @@
-// Animation tool: animates any numeric property (or array of numbers, or '#rrggbb' color) of any component of any entity,
-// with easing, keyframes, delay, loop, ping-pong, speed, events and promises. One system updates every animation.
-// Examples of paths: 'transform.rotation', 'transform.position', 'transform.scale', 'light.intensity', 'light.color',
-// 'particles.opacity', 'myComponent.openness'. Games build their own motion (doors, lifts, cutscenes) on top of it.
 export const EASE = {
   linear: (t) => t,
   smooth: (t) => t * t * (3 - 2 * t),
@@ -30,13 +26,6 @@ export class Animator {
     this.engine = engine; this.list = new Set();
     engine.world.addSystem((world, dt) => this.update(dt), -10);
   }
-  /**
-   * Animates properties of an entity. props: { 'component.path': target | [[time, value], ...] (keyframes, seconds) }.
-   * opts: duration, delay, ease (name or fn, per animation or per key [time, value, ease]), loop (true | count),
-   * yoyo (ping-pong), speed, from ({ path: value }, default: current), onUpdate(t), onDone, events: [[time, fn]].
-   * Returns a handle: { promise (then-able), pause(), resume(), stop(), reverse(), seek(t), speed, done }.
-   * Animating `transform` paths of a static model makes it dynamic (static: false) first, so it follows the animation.
-   */
   animate(entity, props, opts = {}) {
     const w = this.engine.world;
     const model = w.get(entity, 'model');
@@ -66,14 +55,13 @@ export class Animator {
     if (a.time >= 0) this.apply(a);
     return a;
   }
-  /** Stops every animation of an entity (optionally only those touching a path). */
   stopAll(entity, path) { for (const a of [...this.list]) if (a.entity === entity && (!path || a.tracks.some((t) => path.endsWith(t.field)))) this.finish(a); }
   update(dt) {
     for (const a of [...this.list]) {
       if (a.paused) continue;
       if (!this.engine.world.alive.has(a.entity)) { this.finish(a); continue; }
       a.time += dt * a.speed * a.dir;
-      if (a.time < 0 && a.dir > 0) continue; // still in its delay
+      if (a.time < 0 && a.dir > 0) continue;
       let end = false;
       if (a.dir > 0 && a.time >= a.length) {
         if (a.loop === true || a.loops + 1 < (a.loop || 0)) { a.loops++; if (a.yoyo) { a.dir = -1; a.time = a.length; } else a.time -= a.length; a.events.forEach((e) => (e.fired = false)); }

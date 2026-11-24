@@ -1,15 +1,9 @@
-// Image textures from files: PNG, JPEG, WebP (and anything createImageBitmap decodes) and KTX2 (BC, ETC2, ASTC, RGBA8),
-// uploaded to the GPU with mip levels made on the GPU in the right color space, cached per file and use. Also composes an
-// ao/rough/metal texture from separate images (kit.orm). Used by every material texture slot (albedoMap, normalMap,
-// ormMap, emissiveMap, maps) and by the glTF loader, which registers the images embedded in a GLB as in-memory sources.
 import { parseKtx2, srgbPair } from './ktx2.js';
 import { warn } from '../core/validate.js';
 
-// mode: what the texture is used for. albedo: sRGB color, mips keep cutout coverage (alpha grows a little per level);
-// color: sRGB color (emissive, custom sRGB maps); normal: tangent-space normal (mips renormalized); data: linear values.
 const SRGB = { albedo: true, color: true, normal: false, data: false };
 
-const BLIT_WGSL = /* wgsl */ `
+const BLIT_WGSL = `
 struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> V {
   let x = f32((i << 1u) & 2u); let y = f32(i & 2u);
@@ -17,8 +11,6 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 }
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var smp: sampler;
-// downsample by one level: the bilinear tap at a destination texel's center averages the 2x2 source texels
-// (filtering of sRGB views happens on linear values, and writing to an sRGB target encodes again)
 @fragment fn albedo(in: V) -> @location(0) vec4f { let c = textureSampleLevel(src, smp, in.uv, 0.0); return vec4f(c.rgb, min(1.0, c.a * 1.15)); }
 @fragment fn color(in: V) -> @location(0) vec4f { return textureSampleLevel(src, smp, in.uv, 0.0); }
 @fragment fn normal(in: V) -> @location(0) vec4f {
@@ -28,8 +20,7 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 }
 @fragment fn data(in: V) -> @location(0) vec4f { return textureSampleLevel(src, smp, in.uv, 0.0); }
 
-// ao/rough/metal from up to three sources, each read through a channel mask, with glTF-style factors
-struct Pack { ao: vec4f, rough: vec4f, metal: vec4f, k: vec4f }; // k: ao strength, roughness, metallic
+struct Pack { ao: vec4f, rough: vec4f, metal: vec4f, k: vec4f };
 @group(0) @binding(2) var aoTex: texture_2d<f32>;
 @group(0) @binding(3) var roughTex: texture_2d<f32>;
 @group(0) @binding(4) var metalTex: texture_2d<f32>;
@@ -46,19 +37,14 @@ const CHANNEL = { r: [1, 0, 0, 0], g: [0, 1, 0, 0], b: [0, 0, 1, 0], a: [0, 0, 0
 export class ImageLoader {
   constructor(renderer) {
     this.r = renderer; this.device = renderer.device;
-    this.cache = new Map();   // key -> { job: Promise<GPUTexture>, refs } (each texture() call is one use until release())
-    this.sources = new Map(); // in-memory sources (GLB images): key -> Blob | Promise<Blob>
-    this.list = [];           // loaded textures, for the debug API
+    this.cache = new Map();
+    this.sources = new Map();
+    this.list = [];
     this.pending = 0;
-    this.resolve = (u) => u;  // relative path -> URL (set by the asset library: relative to the game folder)
+    this.resolve = (u) => u;
   }
-  /** An in-memory image (a Blob, a promise of one, or raw RGBA8 pixels { width, height, data }) that refs can name as { image: key }. */
   register(key, blob) { this.sources.set(key, blob); return key; }
 
-  /**
-   * GPU texture for a ref, in a mode (albedo | color | normal | data), at most `cap` pixels on its longest side.
-   * ref: { image: path, fallback?, channel? } | { orm: { ao, roughness, metallic, aoStrength, ... } } | a URL string.
-   */
   texture(ref, mode = 'color', cap = 4096) {
     if (typeof ref === 'string') ref = { image: ref };
     const key = JSON.stringify([ref, mode, cap]);
@@ -73,13 +59,12 @@ export class ImageLoader {
         return tex;
       });
       job.finally(() => this.pending--).catch(() => {});
-      job.catch(() => { if (this.cache.get(key)?.job === job) this.cache.delete(key); }); // a missing file is fetched again next time
+      job.catch(() => { if (this.cache.get(key)?.job === job) this.cache.delete(key); });
       this.cache.set(key, e = { job, refs: 0 });
     }
     e.refs++;
     return e.job;
   }
-  /** Gives back one use of a texture from texture(); the last use destroys it (asking again loads it again). */
   release(tex) {
     const key = tex?.motor?.key, e = this.cache.get(key);
     if (!e || --e.refs > 0) return;
@@ -110,11 +95,10 @@ export class ImageLoader {
     return res.blob();
   }
 
-  /** PNG / JPEG / WebP...: decoded by the browser (off the main thread), copied to the GPU, mips rendered on the GPU. */
   async loadRaster(url, mode, cap) {
     const blob = await this.blob(url);
     if (blob && blob.data && blob.width) return this.loadPixels(url, blob, mode);
-    const opts = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }; // raw values: normal and data maps stay exact
+    const opts = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
     let bmp = await createImageBitmap(blob, opts);
     const original = [bmp.width, bmp.height], max = Math.min(cap, this.device.limits.maxTextureDimension2D);
     if (Math.max(bmp.width, bmp.height) > max) {
@@ -132,7 +116,6 @@ export class ImageLoader {
     return tex;
   }
 
-  /** Raw RGBA8 pixels (kit.pixels, kit.bake, terrain masks): written as they are, mips rendered on the GPU. */
   loadPixels(url, px, mode) {
     const { width: w, height: h } = px, format = SRGB[mode] ? 'rgba8unorm-srgb' : 'rgba8unorm';
     const levels = Math.floor(Math.log2(Math.max(w, h))) + 1;
@@ -144,18 +127,16 @@ export class ImageLoader {
     return tex;
   }
 
-  /** KTX2: the file's own mip levels in its GPU format (levels above the cap are skipped). */
   async loadKtx2(url, mode, cap) {
     const k = await parseKtx2(await (await this.blob(url)).arrayBuffer(), url);
     if (k.feature && !this.device.features.has(k.feature)) throw new Error(`${url}: ${k.format} needs ${k.feature}, which this device does not have`);
-    let first = 0; // skip levels larger than the cap while the new base stays a whole number of blocks
+    let first = 0;
     while (first + 1 < k.levels.length && Math.max(k.levels[first].width, k.levels[first].height) > cap
       && k.levels[first + 1].width % k.bw === 0 && k.levels[first + 1].height % k.bh === 0) first++;
     const levels = k.levels.slice(first), base = levels[0];
-    // the slot decides the color encoding: a linear file in an albedo slot is viewed as sRGB (and back) when the format allows
     const want = SRGB[mode], has = k.format.endsWith('-srgb'), pair = want !== has ? srgbPair(k.format) : null;
     if (want !== has && !pair) warn(`${url}: ${k.format} has no ${want ? 'sRGB' : 'linear'} view; used as it is in a ${mode} slot`);
-    const generate = levels.length === 1 && k.bw === 1 && Math.max(base.width, base.height) > 1; // RGBA8 without mips: make them
+    const generate = levels.length === 1 && k.bw === 1 && Math.max(base.width, base.height) > 1;
     const count = generate ? Math.floor(Math.log2(Math.max(base.width, base.height))) + 1 : levels.length;
     const tex = this.device.createTexture({ size: [base.width, base.height, 1], format: k.format, mipLevelCount: count, label: url,
       viewFormats: pair ? [pair] : [], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | (generate ? GPUTextureUsage.RENDER_ATTACHMENT : 0) });
@@ -170,7 +151,6 @@ export class ImageLoader {
     return tex;
   }
 
-  /** One ao/rough/metal texture from separate sources (each { image, channel }); factors baked in. */
   async compose(o, cap) {
     const srcs = await Promise.all(['ao', 'roughness', 'metallic'].map((k) => (o[k] ? this.texture(typeof o[k] === 'string' ? { image: o[k] } : o[k], 'data', cap) : null)));
     const w = Math.max(1, ...srcs.map((t) => t?.width || 1)), h = Math.max(1, ...srcs.map((t) => t?.height || 1));
@@ -186,14 +166,13 @@ export class ImageLoader {
     this.draw(tex, 0, 'orm', format, [{ binding: 1, resource: this.sampler() }, { binding: 2, resource: view(srcs[0]) },
       { binding: 3, resource: view(srcs[1]) }, { binding: 4, resource: view(srcs[2]) }, { binding: 5, resource: { buffer: buf } }]);
     this.mips(tex, format, 'data', levels);
-    for (const t of srcs) if (t) this.release(t); // baked into this texture (the submitted passes keep them alive until done)
+    for (const t of srcs) if (t) this.release(t);
     buf.destroy();
     tex.motor = { url: 'orm(' + ['ao', 'roughness', 'metallic'].filter((k, i) => srcs[i]).map((k) => k + ':' + (o[k].image || o[k])).join(', ') + ')',
       source: 'compose', width: w, height: h, format, levels, bytes: Math.round(w * h * 4 * 4 / 3) };
     return tex;
   }
 
-  // ---------------- GPU passes ----------------
   sampler() { return this.r.gpu.sampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }); }
   pipeline(entry, format) {
     this.pipes = this.pipes || new Map();
@@ -212,7 +191,6 @@ export class ImageLoader {
     }
     return this.pipes.get(key);
   }
-  /** Renders one level of `tex` with a fragment entry point and its bind group entries. */
   draw(tex, level, entry, format, entries, enc) {
     const own = !enc; enc = enc || this.device.createCommandEncoder({ label: 'image ' + entry });
     const pipe = this.pipeline(entry, format);
@@ -221,7 +199,6 @@ export class ImageLoader {
     pass.setPipeline(pipe); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     if (own) this.device.queue.submit([enc.finish()]);
   }
-  /** Fills mip levels 1..n-1 from level 0 (each from the one above), filtered for the mode. */
   mips(tex, format, mode, levels) {
     if (levels < 2) return;
     const enc = this.device.createCommandEncoder({ label: 'mips' });

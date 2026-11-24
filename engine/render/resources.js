@@ -1,5 +1,3 @@
-// Renderer resources: bind group layouts, built-in shader modules, default textures and samplers, meshes, materials and
-// render targets. Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS, EMISSIVE_BINDING, LAYER_BINDING } from './layouts.js';
 import { layerPlan, packLayers, isTerrainLayers, hasSurfaceFeatures, LAYER_FLOATS } from './shaders/layers.js';
 import { ImageLoader } from '../assets/images.js';
@@ -11,9 +9,8 @@ import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
 
-// prepass targets: world normal (rgb = n * 0.5 + 0.5, a = 1 on geometry), linear view depth (65000 where nothing is), motion
 export const HDR = 'rgba16float', DEPTH = 'depth32float', GBUF = 'rgba8unorm', LINDEPTH = 'r32float', VELOCITY = 'rg16float';
-export const VERTEX_LAYOUT = vertexLayout([]); // the base vertex (water, meshes without optional attributes)
+export const VERTEX_LAYOUT = vertexLayout([]);
 
 export const resources = {
   initLayouts() {
@@ -28,18 +25,17 @@ export const resources = {
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
       { binding: 7, visibility: F, buffer: { type: 'read-only-storage' } },
       { binding: 8, visibility: F, buffer: { type: 'read-only-storage' } },
-      { binding: 9, visibility: V, buffer: { type: 'read-only-storage' } }, // joint palette (skinning.js)
-      { binding: 10, visibility: F, texture: { sampleType: 'depth' } }, // local light shadow atlas (lighting.js)
-      { binding: 11, visibility: F, buffer: { type: 'read-only-storage' } }, // its tiles
-      { binding: 12, visibility: F, buffer: { type: 'read-only-storage' } }, // cluster light lists
-      { binding: 13, visibility: F, texture: { sampleType: 'float' } }, // ambient occlusion (screen.js)
-      { binding: 14, visibility: F, texture: { sampleType: 'unfilterable-float' } }, // prepass linear depth (SSR)
-      { binding: 15, visibility: F, texture: { sampleType: 'float' } }, // scene color with mips (refraction, SSR)
-      { binding: 16, visibility: F, buffer: { type: 'read-only-storage' } }, // reflection probes (probes.js)
+      { binding: 9, visibility: V, buffer: { type: 'read-only-storage' } },
+      { binding: 10, visibility: F, texture: { sampleType: 'depth' } },
+      { binding: 11, visibility: F, buffer: { type: 'read-only-storage' } },
+      { binding: 12, visibility: F, buffer: { type: 'read-only-storage' } },
+      { binding: 13, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 14, visibility: F, texture: { sampleType: 'unfilterable-float' } },
+      { binding: 15, visibility: F, texture: { sampleType: 'float' } },
+      { binding: 16, visibility: F, buffer: { type: 'read-only-storage' } },
       { binding: 17, visibility: F, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
-      { binding: 18, visibility: V, buffer: { type: 'read-only-storage' } }, // last frame's dynamic instances (motion vectors)
-      { binding: 19, visibility: V, buffer: { type: 'read-only-storage' } }, // last frame's joint palette
-      // the frame extension (shaders/decals.js): grass tint map and decals, when the device has room for 4 more textures
+      { binding: 18, visibility: V, buffer: { type: 'read-only-storage' } },
+      { binding: 19, visibility: V, buffer: { type: 'read-only-storage' } },
       ...((this.frameExt = d.limits.maxSampledTexturesPerShaderStage >= 20 && d.limits.maxStorageBuffersPerShaderStage >= 8) ? [
         { binding: 20, visibility: F, texture: { sampleType: 'float' } }, { binding: 21, visibility: F, buffer: { type: 'read-only-storage' } },
         { binding: 22, visibility: F, buffer: { type: 'read-only-storage' } },
@@ -53,7 +49,7 @@ export const resources = {
       { binding: 4, visibility: F, sampler: { type: 'filtering' } },
       ...Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, visibility: F, texture: { sampleType: 'float' } })),
       { binding: EMISSIVE_BINDING, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
-      { binding: LAYER_BINDING, visibility: F, buffer: { type: 'uniform' } }] }); // layered materials (shaders/layers.js)
+      { binding: LAYER_BINDING, visibility: F, buffer: { type: 'uniform' } }] });
     this.shadowLayout = d.createBindGroupLayout({ label: 'shadow view', entries: [
       { binding: 0, visibility: V, buffer: { type: 'uniform' } },
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
@@ -78,8 +74,8 @@ export const resources = {
     this.shadowPL = d.createPipelineLayout({ bindGroupLayouts: [this.shadowLayout, this.matLayout] });
     this.waterPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.waterLayout] });
     this.skyLayout = d.createBindGroupLayout({ label: 'sky', entries: [
-      { binding: 0, visibility: F, buffer: { type: 'uniform' } }, // the game's sky params (renderer.setSky)
-      { binding: 1, visibility: F, texture: { sampleType: 'float' } }] }); // the atmosphere's transmittance table
+      { binding: 0, visibility: F, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: F, texture: { sampleType: 'float' } }] });
     this.skyPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.skyLayout] });
     this.skyUser = this.gpu.uniform(304, 'sky user');
     this.skyBG = d.createBindGroup({ layout: this.skyLayout, entries: [{ binding: 0, resource: { buffer: this.skyUser } }, { binding: 1, resource: this.sky.transmittance.createView() }] });
@@ -91,7 +87,6 @@ export const resources = {
       particles: this.compile(PARTICLES_WGSL, 'particles'),
     };
   },
-  /** Throws a readable error when bind group layouts used together exceed the device's per-stage limits (instead of a pipeline layout failure far from the cause). */
   checkStageLimits(label, entryLists) {
     const L = this.device.limits, count = {};
     for (const entries of entryLists) for (const e of entries) for (const [stage, bit] of [['vertex', GPUShaderStage.VERTEX], ['fragment', GPUShaderStage.FRAGMENT], ['compute', GPUShaderStage.COMPUTE]]) {
@@ -102,13 +97,12 @@ export const resources = {
     for (const [k, n] of Object.entries(count)) { const lim = L[k.split(' ')[1]]; if (n > lim) throw new Error(`${label}: ${n} bindings of ${k} but this device allows ${lim}; move rarely used bindings to their own bind group`); }
     return count;
   },
-  /** Shader module whose compilation errors (with the offending source line) go to the issue log (info().errors). */
   compile(code, label) {
     const mod = this.device.createShaderModule({ code, label });
     mod.getCompilationInfo().then((info) => {
       const lines = code.split('\n');
       for (const m of info.messages) if (m.type === 'error') reportError(`shader "${label}" ${m.lineNum}:${m.linePos} ${m.message} | ${(lines[m.lineNum - 1] || '').trim().slice(0, 160)}`);
-    }).catch(() => {}); // a lost device rejects; the loss itself is reported
+    }).catch(() => {});
     return mod;
   },
   initDefaults() {
@@ -120,11 +114,10 @@ export const resources = {
     this.samplerShadow = g.sampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
     this.flatHeight = this.device.createTexture({ size: [1, 1], format: 'r16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.device.queue.writeTexture({ texture: this.flatHeight }, new Uint16Array([0xd640]), { bytesPerRow: 2 }, [1, 1]);
-    this.images = new ImageLoader(this); // image files (PNG, JPEG, WebP, KTX2) for material slots
-    this.texgen = new TextureGen(this, this.textures); // texture sets from GPU recipes (and JS recipes from the worker pool)
+    this.images = new ImageLoader(this);
+    this.texgen = new TextureGen(this, this.textures);
   },
 
-  /** Placeholder resources for frame bindings whose feature is off (1x1 textures, a small storage buffer). */
   dummies() {
     if (this._dummies) return this._dummies;
     const d = this.device, U = GPUTextureUsage;
@@ -139,7 +132,6 @@ export const resources = {
     return this._dummies;
   },
 
-  /** Mesh data (tools/mesh toData(): vertices, indices, bounds, triangles, attributes) -> GPU mesh. */
   createMesh(data, label) {
     const g = this.gpu, attributes = data.attributes || [];
     if (this.memory) { this.memory.meshes++; this.memory.meshBytes += data.vertices.byteLength + data.indices.byteLength; }
@@ -148,11 +140,10 @@ export const resources = {
       id: this.meshId++, label,
       vb: g.buffer(data.vertices, GPUBufferUsage.VERTEX, label), ib: g.buffer(data.indices, GPUBufferUsage.INDEX, label),
       indexCount: data.indices.length, triangles: data.triangles, bounds: data.bounds,
-      attributes, layout: attributes.join(','), // optional vertex attributes: pipelines are built per layout
+      attributes, layout: attributes.join(','),
     };
   },
 
-  /** Frees a GPU mesh and everything made for it (levels of detail, meshlets, wire lines). Never call it while a batch still draws it: AssetLibrary.release queues it (batching.js flushReleases). */
   destroyMesh(mesh) {
     if (!mesh || mesh.destroyed) return;
     mesh.destroyed = true;
@@ -162,9 +153,6 @@ export const resources = {
     for (const l of mesh.lods || []) this.destroyMesh(l.mesh);
   },
 
-  /** Material spec -> GPU material. Textures are generated asynchronously; the material renders untextured meanwhile. */
-  // Everything a material takes (its texture set, image and recipe slots, maps) is held in `holds` and given back by
-  // destroyMaterial; the asset library calls it (through the release queue) when the last asset using the spec is released.
   createMaterial(spec = {}) {
     const g = this.gpu;
     checkKeys(spec, MATERIAL_SCHEMA, `material "${spec.name || 'unnamed'}"`);
@@ -175,15 +163,12 @@ export const resources = {
     if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
     mat.kind = isTerrainLayers(spec.layers) ? 'terrain' : 'std';
     if ((spec.layers?.length || hasSurfaceFeatures(spec)) && mat.kind === 'std') {
-      // layered material (or one with surface features: anti-tiling, detail, parallax, baked maps, world mapping): its own
-      // surface under coats placed by masks; the structure compiles into its shader
       mat.layered = layerPlan(spec);
       mat.shaderKey = (mat.shaderKey || '') + '|layers ' + mat.layered.key;
       mat.layerBuffer = g.uniform(LAYER_FLOATS * 4, 'layers ' + (spec.name || ''));
       mat.baseTexture = !!spec.texture;
     }
     if (mat.shaderKey) this.shaderRefs.set(mat.shaderKey, (this.shaderRefs.get(mat.shaderKey) || 0) + 1);
-    // transparent: opacity below 1 or transmission (glass, liquids): sorted, blended, no shadow unless castShadow: true
     mat.transparent = (spec.opacity ?? 1) < 1 || (spec.transmission || 0) > 0;
     mat.alpha = (spec.alphaTest || 0) > 0 && !mat.transparent;
     mat.doubleSided = !!spec.doubleSided || mat.alpha;
@@ -197,12 +182,11 @@ export const resources = {
     const size = this.fitTextureBudget(Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2), sets?.length || 0, compress, spec.name);
     if (sets) {
       const own = (t) => () => [t.albedo, t.normal, t.orm].forEach((x) => x.destroy()), shared = (t) => () => this.texgen.unref(t);
-      // `release` gives the set back: a set made for this material is destroyed, a shared one loses one use
       const apply = (t, release) => {
-        if (mat.destroyed) return release(); // released while its textures were being made
+        if (mat.destroyed) return release();
         const old = mat.textureHold;
         mat.textures = [t.albedo, t.normal, t.orm];
-        mat.normalFormat = t.normal.format; // a two-channel (BC5) normal: the shaders rebuild z (layouts.js flags.z)
+        mat.normalFormat = t.normal.format;
         mat.textureSet = t; mat.textureHold = release;
         this.bindMaterial(mat, ...mat.textures);
         mat.hasTexture = true; this.writeMaterial(mat);
@@ -210,8 +194,6 @@ export const resources = {
       };
       const fail = (e) => console.error('texture failed for material', spec.name, e);
       const label = spec.name || '';
-      // GPU recipes: the full set at once, shared by materials with equal sets. With a JS recipe in the set: a small
-      // preview first so the scene is visible in seconds, then the full resolution (the worker pool is slower)
       mat.ready = Promise.all([imagesReady, this.texgen.allGpu(sets).then((gpu) => {
         if (gpu) return this.texgen.set(sets, size, { share: true, label, compress }).then((t) => { mat.fullReady = true; apply(t, shared(t)); });
         const preview = Math.min(256, size);
@@ -221,11 +203,6 @@ export const resources = {
     } else mat.ready = imagesReady;
     return mat;
   },
-  /**
-   * Frees a material: its uniforms, the textures only it used (shared sets and images lose one use; the last use frees
-   * them) and, with the last material of a custom shader, that shader's modules and pipelines. Never call it while a
-   * batch still draws it: AssetLibrary.release queues it (batching.js flushReleases).
-   */
   destroyMaterial(mat) {
     if (!mat || mat.destroyed) return;
     mat.destroyed = true;
@@ -238,15 +215,9 @@ export const resources = {
     if (k) {
       const n = (this.shaderRefs.get(k) || 1) - 1;
       if (n > 0) this.shaderRefs.set(k, n);
-      else { this.shaderRefs.delete(k); for (const key of [...this.pipelines.keys()]) if (key.endsWith('|' + k)) this.pipelines.delete(key); } // every pipeline key ends with its material's shader key
+      else { this.shaderRefs.delete(k); for (const key of [...this.pipelines.keys()]) if (key.endsWith('|' + k)) this.pipelines.delete(key); }
     }
   },
-  /**
-   * The size a new texture set may have under the texture budget (rendering({ textures: { budgetMB } }), else the
-   * quality's textureBudgetMB): halved while the textures alive plus this set would pass it, never under 256, with a
-   * warning, so a scene asking more than the machine should hold degrades instead of failing. Compressed sets count a
-   * quarter.
-   */
   fitTextureBudget(size, layers, compress, name) {
     if (!layers || !this.memory) return size;
     const budget = (this.features?.textures?.budgetMB ?? this.q.textureBudgetMB ?? Infinity) * 1048576, bpp = compress && this.device.features.has('texture-compression-bc') ? 1 : 4;
@@ -256,19 +227,15 @@ export const resources = {
     if (s < size) warn(`material "${name || 'unnamed'}": textures at ${s} instead of ${size}: the texture budget (${Math.round(budget / 1048576)} MB) is full (${Math.round(this.memory.textureBytes / 1048576)} MB in use); raise rendering({ textures: { budgetMB } }), compress, or share sets`);
     return s;
   },
-  /** Counts a texture in memory().textureMB until it is destroyed (any path that destroys it). */
   trackTexture(tex, bytes) {
     const m = this.memory, destroy = tex.destroy.bind(tex);
     m.textures++; m.textureBytes += bytes;
     tex.destroy = () => { if (!tex.freed) { tex.freed = true; m.textures--; m.textureBytes -= bytes; } destroy(); };
     return tex;
   },
-  /** Writes the material uniform from its spec (layouts.js MATERIAL_FIELDS). Call after changing spec fields at runtime. */
   writeMaterial(mat) { if (mat.destroyed) return; this.gpu.write(mat.buffer, packMaterial(mat.spec, mat)); if (mat.layerBuffer) this.gpu.write(mat.layerBuffer, packLayers(mat.spec)); },
-  /** Binds the material's textures: the procedural set (or defaults), with image slots (albedoMap...) taking precedence. */
   bindMaterial(mat, albedo, normal, orm) {
     if (mat.destroyed) return;
-    // images carry the view format their slot needs (a KTX2 stored linear and used as color is viewed as sRGB)
     const view = (t, dimension = '2d-array') => t.createView({ dimension, ...(t.viewFormat ? { format: t.viewFormat } : {}) });
     mat.base = [albedo, normal, orm];
     const im = mat.images || {};
@@ -279,15 +246,8 @@ export const resources = {
       { binding: EMISSIVE_BINDING, resource: view(im.emissive || this.defaults.albedo) },
       { binding: LAYER_BINDING, resource: { buffer: mat.layerBuffer || (this.noLayers = this.noLayers || this.gpu.uniform(LAYER_FLOATS * 4, 'no layers')) } }] });
   },
-  /** Keeps what a slot took (release() gives it back) while the material lives; gives it back now when it is already freed. */
   hold(mat, release) { if (mat.destroyed) { release(); return false; } mat.holds.push(release); return true; },
-  /** Largest side of image textures for this material: its textureSize, else the quality's imageSize. */
   imageCap(spec) { return Math.min(spec.textureSize || this.q.imageSize, this.device.limits.maxTextureDimension2D); },
-  /**
-   * Image slots: albedoMap, normalMap, ormMap (R ao, G roughness, B metallic: glTF packing), emissiveMap. Each is an image
-   * ref (kit.image, kit.orm) or a recipe ref (kit.tex, with `map` naming its output). Resolves when all are loaded; a
-   * slot that fails warns and keeps its default.
-   */
   loadImages(mat) {
     const SLOTS = { albedo: 'albedo', normal: 'normal', orm: 'data', emissive: 'color' };
     const jobs = Object.entries(SLOTS).filter(([slot]) => mat.spec[slot + 'Map']).map(([slot, mode]) => {
@@ -302,10 +262,6 @@ export const resources = {
     });
     return Promise.all(jobs);
   },
-  /**
-   * GPU texture for one slot from an image ref, a composed orm ref, or a recipe ref (one output of its set). Resolves to
-   * { tex, release }: release() gives this use back (an image or shared set is freed with its last use).
-   */
   slotTexture(ref, mode, spec) {
     if (ref.image || ref.orm || typeof ref === 'string') return this.images.texture(ref, mode, this.imageCap(spec)).then((tex) => ({ tex, release: () => this.images.release(tex) }));
     const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
@@ -314,18 +270,11 @@ export const resources = {
     const { map, srgb, ...recipe } = ref;
     return this.texgen.set([recipe], size, { share: true, linearAlbedo, label: (spec.name || '') + ' ' + key }).then((t) => ({ tex: t[key], release: () => this.texgen.unref(t) }));
   },
-  /**
-   * Extra texture slots for custom shaders: spec.maps = [texture ref, ...] (up to 4), each a recipe reference (kit.tex)
-   * plus optional `map` ('albedo' default, 'normal', 'orm': which output of the recipe) and `srgb` (decode as color).
-   * Sampled in WGSL as userTex0..3; white until generated.
-   */
   loadMaps(mat) {
-    // the material's own maps, then the mask maps of its layers (layerPlan numbered their slots in this order)
     const list = [...(mat.spec.maps || []).slice(0, MATERIAL_MAPS), ...(mat.layered?.maskMaps || [])];
     if (!list.length) return;
     mat.maps = [];
     list.slice(0, MATERIAL_MAPS).forEach((ref, i) => {
-      // recipe refs: `map` picks the output (default albedo) and `srgb` the encoding; image refs: `srgb` (default linear data)
       const mode = ref.as || (ref.srgb ? 'color' : (ref.image || ref.orm) ? 'data' : ({ normal: 'normal', orm: 'data' })[ref.map] || 'data');
       this.slotTexture((ref.image || ref.orm) ? ref : { ...ref, map: ref.map || 'albedo' }, mode, mat.spec)
         .then(({ tex, release }) => { if (!this.hold(mat, release)) return; mat.maps[i] = tex; this.bindMaterial(mat, ...mat.base); })
@@ -333,20 +282,18 @@ export const resources = {
     });
   },
 
-  /** Size-dependent targets: MSAA color, resolved color, depth, reflection, shadow array, bloom chain. */
   ensureTargets(canvas) {
     const dpr = Math.min(window.devicePixelRatio || 1, this.q.maxDpr);
     const scale = this.q.renderScale * (this.dynScale || 1);
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr * scale)), h = Math.max(1, Math.round(canvas.clientHeight * dpr * scale));
     if (this.fixedSize) [this.w, this.h] = this.fixedSize; else [this.w, this.h] = [w, h];
     if (canvas.width !== this.w || canvas.height !== this.h) { canvas.width = this.w; canvas.height = this.h; }
-    const layers = Math.max(1, this.q.cascades) * (1 + Math.min(2, this.dirShadowWanted || 0)), S = this.mainSamples(); // the sun's cascades, then two shadowed directional lights at most
+    const layers = Math.max(1, this.q.cascades) * (1 + Math.min(2, this.dirShadowWanted || 0)), S = this.mainSamples();
     if (this.size[0] === this.w && this.size[1] === this.h && this.shadowTex && this.shadowLayers.length === layers && this.samples === S) return;
     this.size = [this.w, this.h]; this.samples = S;
     const d = this.device, U = GPUTextureUsage;
     const tex = (w2, h2, format, usage, samples = 1, label) => d.createTexture({ size: [w2, h2], format, usage, sampleCount: samples, label });
     for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth, this.shadowTex, ...(this.bloom || []).flatMap((b) => [b.tex, b.buf])]) t?.destroy();
-    // MSAA color only in 'msaa' mode; with one sample the main pass draws straight into `resolved`
     this.color = S > 1 ? tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, S, 'color msaa') : null;
     this.colorView = this.color?.createView();
     this.resolved = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC, 1, 'color');
@@ -360,12 +307,10 @@ export const resources = {
       this.reflDepth = tex(rw, rh, DEPTH, U.RENDER_ATTACHMENT, 1, 'reflection depth');
     } else { this.refl = tex(1, 1, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1); this.reflDepth = null; }
     this.reflView = this.refl.createView(); this.reflDepthView = this.reflDepth?.createView();
-    // one layer per cascade in use (the frame bind group sees a 2d-array either way)
     const ss = this.q.shadowSize;
     this.shadowTex = d.createTexture({ size: [ss, ss, layers], format: DEPTH, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, label: 'shadows' });
     this.shadowLayers = Array.from({ length: layers }, (_, i) => this.shadowTex.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
     this.cascadeCache = null;
-    // bloom chain
     this.bloom = [];
     let bw = this.w, bh = this.h;
     for (let i = 0; i < 6; i++) {
@@ -377,7 +322,6 @@ export const resources = {
     this.toneBuf = this.toneBuf || this.gpu.uniform(32, 'tone');
     this.frameBindGroups = null; this.screenKey = null; this.screen = {};
   },
-  /** Frame bindings 20-26 (grass tint, decals) with placeholders for what is off. */
   frameExtEntries(dm) {
     const ds = this.decalSet, arr = (t, f) => t ? t.createView({ dimension: '2d-array', ...(f ? { format: f } : {}) }) : dm.array;
     return [
@@ -387,13 +331,11 @@ export const resources = {
   },
   makeFrameBindGroups() {
     const d = this.device, dm = this.dummies();
-    // `own`: views a pass writes must not be bound in it (the prepass writes the gbuffer, a probe bake its cube)
     const mk = (buf, own = {}) => this.frameBindGroup(buf, own);
     this.frameBindGroups = { main: mk(this.frameMain), pre: mk(this.frameMain, { pre: true }), refl: mk(this.frameRefl), probe: mk(this.frameProbe, { probe: true }) };
     this.shadowBindGroups = this.shadowViews.map((buf) => d.createBindGroup({ layout: this.shadowLayout, entries: [
       { binding: 0, resource: { buffer: buf } }, { binding: 6, resource: { buffer: this.instanceBuffer } }, { binding: 9, resource: { buffer: this.paletteBuffer } }] }));
   },
-  /** One frame bind group: `buf` the frame uniform; `own` the views its pass writes (left out); `instances` another instance buffer (impostor bakes). */
   frameBindGroup(buf, own = {}, instances = this.instanceBuffer) {
     const d = this.device, dm = this.dummies();
     return d.createBindGroup({ layout: this.frameLayout, entries: [

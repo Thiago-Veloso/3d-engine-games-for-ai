@@ -1,36 +1,25 @@
-// GPU texture generation: runs the game's GPU recipes (tools/texture/wgsl.js) as fragment passes straight into the
-// material's textures, and assembles texture sets (one layer per recipe) from GPU and JS recipes alike. JS recipes keep
-// running in the worker pool (engine/assets/textures.js) with its IndexedDB cache and progressive previews; GPU recipes
-// are made at full size in a few milliseconds each, so they skip both (reading a cached 1024 set back from IndexedDB
-// takes longer than generating it).
-//
-// A set: albedo (rgba8unorm-srgb), normal (rgba8unorm), orm (rgba8unorm: ao, rough, metal, height), each a 2d array with
-// one layer per recipe and a full mip chain. The bytes match what TexCanvas.bake() and mipChain() make on the CPU.
 import { TEXGEN_WGSL, paramLayout, rngSeed, isGpuRecipe } from '../../tools/texture/wgsl.js';
 import { checkKeys, reportError } from '../core/validate.js';
 import { GPU_RECIPES } from '../../tools/texture/recipes.js';
 import { TextureCompressor } from './texcompress.js';
 
-const VS = /* wgsl */ `
+const VS = `
 struct V { @builtin(position) pos: vec4f };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> V {
   let x = f32((i << 1u) & 2u); let y = f32(i & 2u);
   var o: V; o.pos = vec4f(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0); return o;
 }`;
 
-// recipe pass: Texel -> two float targets (color + alpha, height + rough + ao + metal); later passes read the previous one
-const recipeWGSL = (layout, functions, code, first) => /* wgsl */ `${TEXGEN_WGSL}
+const recipeWGSL = (layout, functions, code, first) => `${TEXGEN_WGSL}
 ${layout.struct}
 @group(0) @binding(1) var<uniform> p: Params;
 @group(0) @binding(2) var srcA: texture_2d<f32>;
 @group(0) @binding(3) var srcB: texture_2d<f32>;
-/** The previous pass's texel at integer pixel q (wraps around: textures tile). */
 fn src(q: vec2i) -> Texel {
   let n = i32(tex.size); let w = vec2i(imod(q.x, n), imod(q.y, n));
   let a = textureLoad(srcA, w, 0); let b = textureLoad(srcB, w, 0);
   return Texel(a.rgb, b.x, b.y, b.z, b.w, a.a);
 }
-/** The previous pass's texel at uv, bilinear (wraps around). */
 fn srcUV(uv: vec2f) -> Texel {
   let f = uv * tex.size - 0.5; let i = vec2i(floor(f)); let t = f - floor(f);
   let a = src(i); let b = src(i + vec2i(1, 0)); let c = src(i + vec2i(0, 1)); let d = src(i + vec2i(1, 1));
@@ -43,25 +32,21 @@ ${functions || ''}
 ${VS}
 struct O { @location(0) a: vec4f, @location(1) b: vec4f };
 @fragment fn fs(in: V) -> O {
-  let px = vec2i(i32(floor(in.pos.x)), imod(i32(floor(in.pos.y)) + tex.rowOffset, i32(tex.size))); // bands start at rowOffset
+  let px = vec2i(i32(floor(in.pos.x)), imod(i32(floor(in.pos.y)) + tex.rowOffset, i32(tex.size)));
   let uv = (vec2f(px) + 0.5) / tex.size;
   var out = ${first ? 'texel()' : 'src(px)'};
   {
-// --- recipe ---
 ${code}
   }
   return O(vec4f(out.color, out.alpha), vec4f(out.height, out.rough, out.ao, out.metal));
 }`;
 
-// bake: the float texel -> albedo (sRGB bytes), normal from height, orm with cavity AO and height; truncated to bytes like
-// TexCanvas.bake() (Uint8Array stores), so CPU and GPU recipes give the same bytes
-const BAKE_WGSL = /* wgsl */ `
-struct Bake { size: f32, k: f32, ao: f32, radius: f32, row: f32 }; // row: the band's first row in the scratch targets (-1: whole set)
+const BAKE_WGSL = `
+struct Bake { size: f32, k: f32, ao: f32, radius: f32, row: f32 };
 @group(0) @binding(0) var<uniform> bk: Bake;
 @group(0) @binding(1) var A: texture_2d<f32>;
 @group(0) @binding(2) var B: texture_2d<f32>;
 fn imod(a: i32, n: i32) -> i32 { return ((a % n) + n) % n; }
-// a texel of the scratch targets: wrapped on the whole set, or inside a band (made with its neighbour rows around it)
 fn at(q: vec2i) -> vec2i { let n = i32(bk.size); if (bk.row < 0.0) { return vec2i(imod(q.x, n), imod(q.y, n)); } return vec2i(imod(q.x, n), q.y - i32(bk.row)); }
 fn h(q: vec2i) -> f32 { return textureLoad(B, at(q), 0).x; }
 fn srgb(x: f32) -> f32 { return select(1.055 * pow(x, 1.0 / 2.4) - 0.055, x * 12.92, x <= 0.0031308); }
@@ -87,10 +72,7 @@ struct O { @location(0) albedo: vec4f, @location(1) normal: vec4f, @location(2) 
   return o;
 }`;
 
-// mips: each level from the 2x2 bytes above it with mipChain()'s arithmetic and rounding (tools/texture/canvas.js), so a
-// GPU-made set has the same bytes as a CPU-made one at every level; albedo averages in linear light and lets alpha grow
-// 15% per level (cutouts keep their coverage at distance), normals are renormalized
-const MIPS_WGSL = /* wgsl */ `
+const MIPS_WGSL = `
 @group(0) @binding(0) var src: texture_2d<f32>;
 fn lin(b: f32) -> f32 { let x = b / 255.0; return select(pow((x + 0.055) / 1.055, 2.4), x / 12.92, x <= 0.04045); }
 fn srgb(x: f32) -> f32 { return select(1.055 * pow(x, 1.0 / 2.4) - 0.055, x * 12.92, x <= 0.0031308); }
@@ -115,22 +97,20 @@ ${VS}
 
 const U = () => GPUTextureUsage;
 export const mipCount = (size) => Math.floor(Math.log2(size)) + 1;
-const BAND_ROWS = 512; // rows per band of a large single-pass set
+const BAND_ROWS = 512;
 
 export class TextureGen {
-  /** renderer: the Renderer (device, compile, images for the mip passes); pool: the worker TexturePool (JS recipes). */
   constructor(renderer, pool) {
     this.r = renderer; this.device = renderer.device; this.pool = pool;
-    this.modules = new Map();   // module URL -> Promise<module namespace>
-    this.pipes = new Map();     // recipe key + pass -> Promise<GPURenderPipeline>
-    this.shared = new Map();    // set key -> { job: Promise<{ albedo, normal, orm }>, refs } (sets made only of GPU recipes, counted per use)
-    this.list = [];             // generated layers, for the debug API: { recipe, module, kind, size, ms, seed }
+    this.modules = new Map();
+    this.pipes = new Map();
+    this.shared = new Map();
+    this.list = [];
     this.gpuMs = 0; this.gpuJobs = 0;
   }
 
-  /** What a texture ref is: { kind: 'gpu', recipe } for a GPU recipe, { kind: 'cpu' } for a JS one (worker pool). */
   async resolve(spec) {
-    if (!spec.module) return GPU_RECIPES[spec.recipe] ? { kind: 'gpu', recipe: GPU_RECIPES[spec.recipe], url: 'engine' } : { kind: 'cpu' }; // the engine's own (solid, waterNormal)
+    if (!spec.module) return GPU_RECIPES[spec.recipe] ? { kind: 'gpu', recipe: GPU_RECIPES[spec.recipe], url: 'engine' } : { kind: 'cpu' };
     const url = new URL(spec.module, location.origin + '/').href;
     if (!this.modules.has(url)) this.modules.set(url, import(url));
     const lib = await this.modules.get(url), r = lib[spec.recipe];
@@ -138,39 +118,31 @@ export class TextureGen {
     if (typeof r === 'function' || (!r && typeof lib.default === 'function')) return { kind: 'cpu' };
     throw new Error(`texture recipe "${spec.recipe}" not found in ${spec.module} (a JS recipe is a function, a GPU recipe an object with wgsl)`);
   }
-  /** True when every ref of a set is a GPU recipe (made at full size at once, shared between materials). */
   async allGpu(sets) { return (await Promise.all(sets.map((s) => this.resolve(s)))).every((k) => k.kind === 'gpu'); }
 
-  /**
-   * GPU textures for a set of recipe refs (one layer each) at `size`. opts.share: reuse the textures of an equal set
-   * (counted: give each use back with unref(set); the last one frees them); opts.linearAlbedo: the albedo is read as data
-   * (a mask map), not as color. Without share the caller owns the textures and destroys them.
-   */
   set(sets, size, opts = {}) {
     if (!opts.share) return this.build(sets, size, opts);
     const key = JSON.stringify([sets.map((s) => [s.recipe, s.module || '', s.params || {}, s.seed ?? 1]), size, !!opts.linearAlbedo, !!opts.compress]);
     let e = this.shared.get(key);
     if (!e) {
       const job = this.build(sets, size, opts).then((t) => { t.shared = true; t.key = key; return t; });
-      job.catch(() => { if (this.shared.get(key)?.job === job) this.shared.delete(key); }); // a failed set (a WGSL typo) is rebuilt once fixed
+      job.catch(() => { if (this.shared.get(key)?.job === job) this.shared.delete(key); });
       this.shared.set(key, e = { job, refs: 0 });
     }
     e.refs++;
     return e.job;
   }
-  /** Gives back one use of a shared set (from set(..., { share: true })); the last use destroys its textures. */
   unref(t) {
     const e = this.shared.get(t?.key);
     if (!e || --e.refs > 0) return;
     this.shared.delete(t.key);
     for (const x of [t.albedo, t.normal, t.orm]) x.destroy();
   }
-  /** Shared sets alive and their uses (debug API). */
   sharedSets() { return [...this.shared.values()].reduce((o, e) => ({ sets: o.sets + 1, uses: o.uses + e.refs }), { sets: 0, uses: 0 }); }
 
   async build(sets, size, { label = '', linearAlbedo = false, preview = false, compress = false } = {}) {
     const d = this.device, n = sets.length, levels = mipCount(size);
-    const bytes = Math.round(size * size * 4 * n * 4 / 3); // with its mips
+    const bytes = Math.round(size * size * 4 * n * 4 / 3);
     const mk = (format, key, viewFormats) => this.r.trackTexture(d.createTexture({ size: [size, size, n], format, mipLevelCount: levels, label: label + ' ' + key, viewFormats,
       usage: U().TEXTURE_BINDING | U().RENDER_ATTACHMENT | U().COPY_DST | U().COPY_SRC }), bytes);
     const t = { albedo: mk('rgba8unorm-srgb', 'albedo', ['rgba8unorm']), normal: mk('rgba8unorm', 'normal'), orm: mk('rgba8unorm', 'orm'), size, layers: n };
@@ -184,7 +156,6 @@ export class TextureGen {
         this.note({ recipe: spec.recipe, module: spec.module || 'engine', kind: 'cpu', size, seed: spec.seed ?? 1 });
       }));
     } catch (err) { t.albedo.destroy(); t.normal.destroy(); t.orm.destroy(); throw err; }
-    // block compression (opt-in, BC where the device has it): a quarter of the memory
     if (compress && !linearAlbedo && !preview && size >= 16) {
       this.compressor = this.compressor || new TextureCompressor(this.r);
       if (this.compressor.supported) return this.compressor.compress(t, label);
@@ -192,7 +163,6 @@ export class TextureGen {
     return t;
   }
 
-  /** Runs one GPU recipe into layer `layer` of the set `t`, then fills its mips. Resolves when the GPU has finished. */
   async render({ recipe, url }, spec, size, t, layer, label) {
     const pool = this.pool, t0 = performance.now();
     pool.pending++;
@@ -205,8 +175,6 @@ export class TextureGen {
       const value = (v, dflt) => (typeof v === 'function' ? v(merged) : v ?? dflt);
       const d = this.device, seed = spec.seed ?? 1;
       const aoRadius = value(recipe.aoRadius, 3), pad = Math.ceil(Math.max(aoRadius, 1)) + 1;
-      // sets larger than 2048 made of one pass render in bands of rows (each with its neighbour rows for the normal and
-      // cavity AO), so the float scratch targets stay small (a whole 4096 pair is 512 MB); same bytes as one piece
       const band = passes.length === 1 && size > 2048 ? BAND_ROWS : size, bands = Math.ceil(size / band);
       const info = (row) => { const b = new ArrayBuffer(16); new Float32Array(b, 0, 1)[0] = size; new Int32Array(b, 4, 1)[0] = Math.trunc(seed); new Uint32Array(b, 8, 1)[0] = rngSeed(seed); new Int32Array(b, 12, 1)[0] = row; return b; };
       const paramBuf = this.buffer(layout.pack(merged)), bufs = [paramBuf];
@@ -247,7 +215,6 @@ export class TextureGen {
     } finally { pool.pending--; pool.done++; }
   }
 
-  /** Mip levels 1..n of one layer of each texture, each from the level above (MIPS_WGSL: the CPU's arithmetic). */
   mips(enc, t, layer, size) {
     const levels = mipCount(size);
     for (const [tx, mode] of [[t.albedo, 'albedo'], [t.normal, 'normal'], [t.orm, 'data']]) {
@@ -270,10 +237,8 @@ export class TextureGen {
     return this._mips[mode];
   }
 
-  /** Records a generated layer for the debug API (the most recent 2000: a streamed world makes them all along). */
   note(x) { this.list.push(x); if (this.list.length > 2400) this.list.splice(0, this.list.length - 2000); }
 
-  // ---------------- resources ----------------
   buffer(data) {
     const b = this.device.createBuffer({ size: Math.max(16, data.byteLength), usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.device.queue.writeBuffer(b, 0, data); return b;
@@ -294,7 +259,6 @@ export class TextureGen {
     if (!this.pipes.has(k)) {
       const src = recipeWGSL(layout, functions, code, i === 0), name = key.split('#').pop();
       const module = this.r.compile(src, 'texture recipe ' + key.split('/').pop() + (i ? ' pass ' + i : ''));
-      // errors also named by the line of the recipe's own code (the generated shader wraps it in the toolkit)
       const start = src.split('\n').indexOf('// --- recipe ---') + 2;
       module.getCompilationInfo().then((info) => { for (const m of info.messages) if (m.type === 'error' && start > 1 && m.lineNum >= start)
         reportError(`texture recipe "${name}"${i ? ' pass ' + i : ''} wgsl line ${m.lineNum - start + 1}: ${m.message}`); }).catch(() => {});
@@ -303,13 +267,11 @@ export class TextureGen {
     }
     return this.pipes.get(k);
   }
-  /** A pipeline promise that leaves the cache when it fails, so a fixed recipe compiles again. */
   newPipe(k, make) {
     const p = make();
     p.catch(() => { if (this.pipes.get(k) === p) this.pipes.delete(k); });
     return p;
   }
-  /** 1x1 float texture bound as the previous pass of the first pass (which reads none). */
   dummy() { return (this._dummy = this._dummy || this.device.createTexture({ size: [1, 1], format: 'rgba32float', usage: U().TEXTURE_BINDING, label: 'texture recipe no source' })); }
   bakePipe() {
     if (!this._bake) {
@@ -319,7 +281,6 @@ export class TextureGen {
     }
     return this._bake;
   }
-  /** Float scratch targets (one pair, two with extra passes) for the largest size asked; freed when generation stops. */
   temps(size, two) {
     const need = two ? 2 : 1;
     if (!this._temps || this._temps.size < size || this._temps.list.length < need) {
@@ -328,14 +289,12 @@ export class TextureGen {
       this._temps = { size: s, list: Array.from({ length: Math.max(need, this._temps?.list.length || 0) }, () => ({ a: mk(), b: mk() })) };
     }
     if (this._temps.size === size) return this._temps.list;
-    // a smaller texture: views of the corner would change the size the shader sees, so use its own pair
     this._small = this._small || new Map();
     const k = size + ':' + need;
     if (!this._small.has(k)) this._small.set(k, Array.from({ length: need }, () => ({ a: this.device.createTexture({ size: [size, size], format: 'rgba32float', usage: U().RENDER_ATTACHMENT | U().TEXTURE_BINDING }),
       b: this.device.createTexture({ size: [size, size], format: 'rgba32float', usage: U().RENDER_ATTACHMENT | U().TEXTURE_BINDING }) })));
     return this._small.get(k);
   }
-  /** Float scratch pair for bands of rows (size x rows), kept like temps() until generation stops. */
   bandTemps(size, rows) {
     const k = size + 'x' + rows;
     this._bands = this._bands || new Map();

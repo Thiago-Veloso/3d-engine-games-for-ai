@@ -1,8 +1,3 @@
-// Skeletal animation runtime: a `skeleton` component (SkeletonAnimator) on every entity placed from an asset with a
-// skeleton, and the system that updates them all (world order 50, after the game's systems). Per entity: layers of
-// playing clips with cross-fades, 1D blend states with phase sync, additive layers and joint masks, root motion, a pose
-// hook, IK goals (two-bone, look-at, ground adaptation), attachments, events; then the skin palette goes to the GPU.
-// Update rate drops with on-screen size (animation LOD). docs/animation.md, "Skeletal animation".
 import { m4, v3, sphereInFrustum } from '../core/math.js';
 import { PS, Clip, blendPose, addPose, modelSpace, skinRows, qmul, qrot, sampleTrack } from './skeleton.js';
 import { twoBone, lookAt, ground, toModel, toWorld } from './ik.js';
@@ -19,12 +14,12 @@ export class SkeletonAnimator {
     this.pose = s.rest.slice(); this.model = s.restModel.slice();
     this.scratch = new Float32Array(n); this.scratch2 = new Float32Array(n); this.layerPose = new Float32Array(n);
     this.layers = {}; this.order = [];
-    this.params = {};            // free values (blend parameters); scene.animate can tween 'skeleton.params.x'
-    this.goals = {};             // IK goals by name (ik(), lookAt(), ground()); each has .weight
+    this.params = {};
+    this.goals = {};
     this.speed = 1; this.paused = false;
-    this.rootMotion = false;     // false | true ('xz') | 'xz' | 'xyz'; rootRotation: also apply yaw
+    this.rootMotion = false;
     this.rootRotation = false; this.rootJoint = null; this.rootDelta = [0, 0, 0]; this.onRootMotion = null;
-    this.onPose = null;          // fn(pose, animator, dt): edit local joint transforms after blending, before IK
+    this.onPose = null;
     this.lod = true; this.rate = 1; this.acc = 0; this.updates = 0;
     this.handlers = new Map(); this.attachments = [];
     this.toWorld = new Float32Array(16); this.fromWorld = new Float32Array(16);
@@ -34,8 +29,6 @@ export class SkeletonAnimator {
     this.layer('base');
   }
 
-  // ---------------- clips and layers ----------------
-  /** A clip by name (the asset's clips) or a Clip object; a code spec ({ tracks }) is turned into a Clip. */
   clip(c) {
     if (c instanceof Clip) return c;
     if (c && typeof c === 'object' && c.tracks) return Clip.from(c);
@@ -43,13 +36,7 @@ export class SkeletonAnimator {
     if (!k) throw new Error(`no clip "${c}" on ${this.asset.name} (clips: ${[...this.clips.keys()].join(', ') || 'none'})`);
     return k;
   }
-  /** Adds clips to this character (Clip objects or code specs). */
   addClips(...list) { this.clips = new Map(this.clips); for (const c of list.flat()) { const k = this.clip(c); this.clips.set(k.name, k); } return this; }
-  /**
-   * Gets or creates a layer. opts: weight (0..1), mask (joint name(s) whose subtrees it affects, a Float32Array, or
-   * { joints, exclude, falloff }), additive (adds the difference from each clip's first frame on top of the layers below).
-   * Layers apply in creation order; 'base' is first.
-   */
   layer(name, opts = {}) {
     let L = this.layers[name];
     if (!L) { L = this.layers[name] = { name, weight: 1, mask: null, additive: false, states: [] }; this.order.push(L); }
@@ -59,19 +46,11 @@ export class SkeletonAnimator {
     this.pending = true;
     return L;
   }
-  /** Joint weights for a mask: names (subtrees), a Float32Array, null, or { joints, exclude, falloff, weight }. */
   mask(m) {
     if (m == null || m instanceof Float32Array) return m;
     if (typeof m === 'string' || Array.isArray(m)) return this.skeleton.mask(m);
     return this.skeleton.mask(m.joints, m);
   }
-  /**
-   * Plays a clip (name, Clip or code spec) on a layer, cross-fading from what plays there. opts: layer ('base'), fade
-   * (s, default 0.25 when something already plays there), loop (default: the clip's), speed, time (start, s), sync
-   * (start at the current state's normalized time: keeps feet in step between walk and run), weight (target, default 1),
-   * restart (replay a clip that is already playing), onEnd(state) for clips that do not loop. Returns the state
-   * { clip, time, speed, weight, done } (then-able when it ends).
-   */
   play(c, opts = {}) {
     const L = this.layer(opts.layer || 'base'), clip = this.clip(c);
     const cur = L.states.find((s) => s.target > 0 && !s.blend);
@@ -80,10 +59,6 @@ export class SkeletonAnimator {
     if (opts.sync && cur) st.time = (this.phase(cur) % 1) * clip.duration;
     return this.enter(L, st, opts);
   }
-  /**
-   * A 1D blend state: clips placed along a parameter (e.g. [['idle', 0], ['walk', 1.4], ['run', 4]]) mixed by
-   * `params[param]` (or opts.value), with their cycles in phase (durations blended). opts as play (layer, fade, speed).
-   */
   blend(points, opts = {}) {
     const L = this.layer(opts.layer || 'base');
     const pts = points.map(([c, at]) => ({ clip: this.clip(c), at })).sort((a, b) => a.at - b.at);
@@ -105,40 +80,24 @@ export class SkeletonAnimator {
     this.pending = true;
     return st;
   }
-  /** Fades a layer's clips out (default layer 'base'). */
   stop(layer = 'base', fade = 0.25) {
     const L = this.layers[layer]; if (!L) return;
     for (const s of L.states) { s.target = 0; s.rate = fade > 0 ? Math.max(s.weight, 1e-3) / fade : Infinity; }
     this.pending = true;
   }
-  /** Normalized time (cycles) of a state. */
   phase(s) { if (s.blend) return s.phase; const d = s.clip.duration || 1; return s.time / d; }
-  /** What plays: { layer: { weight, states: [{ clip, time, weight }] } }. */
   playing() {
     const o = {};
     for (const L of this.order) o[L.name] = { weight: L.weight, additive: L.additive, states: L.states.map((s) => ({ clip: s.blend ? 'blend(' + s.blend.map((b) => b.clip.name).join(',') + ')' : s.clip.name, time: +(s.blend ? s.phase : s.time).toFixed(3), weight: +s.weight.toFixed(3) })) };
     return o;
   }
-  /** Calls fn(name, { clip, time, data, animator }) when a clip event fires ('*' for all). Returns an off() function. */
   on(name, fn) { if (!this.handlers.has(name)) this.handlers.set(name, new Set()); this.handlers.get(name).add(fn); return () => this.handlers.get(name).delete(fn); }
   emit(ev, clip, st) {
     for (const k of [ev.name, '*']) for (const fn of this.handlers.get(k) || []) fn(ev.name, { clip: clip.name, time: ev.time, data: ev.data, animator: this, state: st });
   }
 
-  // ---------------- IK goals and attachments ----------------
-  /**
-   * Two-bone IK goal (name it to update or remove it): { chain: [root, mid, end] joint names, target: [x,y,z] world,
-   * pole: [x,y,z] world (where the middle joint points), weight, keepEnd (default true) }. Returns the goal object (edit
-   * target / weight live; scene.animate can tween 'skeleton.goals.<name>.weight').
-   */
   ik(name, g) { return this.goal(name, { type: 'twoBone', weight: 1, ...g }); }
-  /** Look-at goal: { joints: name or [names] (a chain sharing the turn, last one aims), target, axis (local forward, default [0,0,1]), limit (deg, 75), shares, weight }. */
   lookAt(name, g) { return this.goal(name, { type: 'lookAt', weight: 1, ...g }); }
-  /**
-   * Ground adaptation goal: { legs: [[root, mid, end] or { chain, pole }], pelvis, heightAt(x, z, aboveY) (default: the
-   * engine floor: terrain and walkable colliders), maxDrop (0.4 m), maxRaise (0), align (1: feet follow the slope), smooth (0.08 s),
-   * footHeight (0.05 m: feet lower than this above the origin are planted), weight }.
-   */
   ground(name, g) {
     const e = this.engine;
     return this.goal(name, { type: 'ground', weight: 1, smooth: 0.08, heightAt: (x, z, y) => e.player.groundAt(x, z, y), ...g });
@@ -152,7 +111,6 @@ export class SkeletonAnimator {
     return g;
   }
   removeGoal(name) { delete this.goals[name]; this.pending = true; }
-  /** Keeps another entity on a joint: its transform follows joint * offset ({ position, rotation (deg or quat), scale }). */
   attach(entity, joint, offset = {}) {
     const w = this.engine.world, m = w.get(entity, 'model');
     if (m && m.static !== false) { m.static = false; w.touchRender(entity); }
@@ -164,16 +122,10 @@ export class SkeletonAnimator {
   }
   detach(entity) { this.attachments = this.attachments.filter((a) => a.entity !== entity); }
 
-  // ---------------- queries ----------------
-  /** World position of a joint (current pose). */
   jointPosition(name) { const o = this.skeleton.joint(name) * PS; return toWorld(this, [this.model[o], this.model[o + 1], this.model[o + 2]]); }
-  /** World matrix of a joint. */
   jointMatrix(name) { const o = this.skeleton.joint(name) * PS, M = m4.trs([this.model[o], this.model[o + 1], this.model[o + 2]], [this.model[o + 3], this.model[o + 4], this.model[o + 5], this.model[o + 6]], [this.model[o + 7], this.model[o + 8], this.model[o + 9]]); return m4.mul(this.toWorld, M); }
-  /** Local rotation (quaternion) of a joint in the current pose. */
   jointRotation(name) { const o = this.skeleton.joint(name) * PS; return Array.from(this.pose.subarray(o + 3, o + 7)); }
 
-  // ---------------- update ----------------
-  /** Advances time by dt (s) and recomputes the pose, IK, palette, bounds and attachments. */
   update(dt) {
     const w = this.engine.world, t = w.get(this.entity, 'transform');
     if (!t) return;
@@ -182,7 +134,6 @@ export class SkeletonAnimator {
     this.rootDelta[0] = this.rootDelta[1] = this.rootDelta[2] = 0;
     let yaw = 0;
     const rj = this.rootMotion ? this.rootJointIndex() : -1;
-    // 1. advance states (time, fades, events, root motion)
     for (const L of this.order) {
       for (const st of L.states) {
         if (st.rate === Infinity) st.weight = st.target;
@@ -200,7 +151,6 @@ export class SkeletonAnimator {
       }
       L.states = L.states.filter((st) => st.target > 0 || st.weight > 0);
     }
-    // 2. blend the layers into the local pose
     const pose = this.pose; pose.set(s.rest);
     for (const L of this.order) {
       if (L.weight <= 0) continue;
@@ -221,7 +171,6 @@ export class SkeletonAnimator {
       }
       if (total > 0) blendPose(pose, this.layerPose, L.weight * Math.min(1, total), L.mask, n);
     }
-    // 3. root motion: the root's travel leaves the pose and moves the entity
     if (rj >= 0) {
       const o = rj * PS;
       pose[o] = s.rest[o]; pose[o + 2] = s.rest[o + 2];
@@ -231,18 +180,15 @@ export class SkeletonAnimator {
     }
     this.onPose?.(pose, this, dt);
     modelSpace(s, pose, this.model);
-    // 4. world transform of the skeleton: entity * asset root
     const em = matrixOf(t);
     if (s.root) m4.mul(em, s.root, this.toWorld); else this.toWorld.set(em);
     this.fromWorld.set(m4.invert(this.toWorld));
-    // 5. IK goals, in the order they were added
     for (const g of Object.values(this.goals)) {
       if (!(g.weight > 0)) continue;
       if (g.type === 'twoBone' && g.target) twoBone(this, { root: g.root, mid: g.mid, end: g.end, target: g.target, pole: g.pole, weight: g.weight, keepEnd: g.keepEnd !== false });
       else if (g.type === 'lookAt' && g.target) lookAt(this, { joints: g.ids, target: g.target, axis: g.axis, limit: g.limit, weight: g.weight, shares: g.shares });
       else if (g.type === 'ground') ground(this, { ...g, legs: g.legsResolved, pelvis: g.pelvisId, state: g.state || (g.state = { offset: 0 }) }, dt);
     }
-    // 6. palette, bounds, attachments
     const r = this.engine.renderer;
     skinRows(s, this.model, r.paletteData, this.base);
     r.markPalette(this.base, s.paletteCount);
@@ -276,7 +222,7 @@ export class SkeletonAnimator {
   sampleState(st, out) {
     out.set(this.skeleton.rest);
     if (!st.blend) return st.clip.sample(this.skeleton, st.time, out);
-    this.advanceBlend(st, 0); // the blend point follows params even while paused
+    this.advanceBlend(st, 0);
     const { a, b, u } = st.cur, f = st.phase % 1;
     a.clip.sample(this.skeleton, f * a.clip.duration, out);
     if (u > 0 && b !== a) {
@@ -286,7 +232,6 @@ export class SkeletonAnimator {
     }
     return out;
   }
-  /** The first frame of a clip (reference of additive layers), cached per skeleton. */
   refPose(clip) {
     const cache = this.system.refs, key = clip;
     let m = cache.get(key); if (!m) cache.set(key, (m = new Map()));
@@ -303,12 +248,10 @@ export class SkeletonAnimator {
   rootJointIndex() {
     if (this.rootJoint != null) return this.skeleton.joint(this.rootJoint);
     if (this._autoRoot !== undefined) return this._autoRoot;
-    // default: the first joint (depth-first) that the clips move with a translation track
     let best = -1;
     for (const c of this.clips.values()) for (let i = 0; i < c.tracks.length; i++) { const j = c.bind(this.skeleton)[i]; if (j >= 0 && c.tracks[i].p === 0 && (best < 0 || j < best)) best = j; }
     return (this._autoRoot = best < 0 ? 0 : best);
   }
-  /** Adds the root joint's travel from t0 to t1 (with whole loops) to rootDelta (local space of its parent). Returns yaw (rad). */
   rootMotionOf(clip, rj, t0, t1, loops, w) {
     const ti = clip.translationTrack(this.skeleton, rj); let yaw = 0;
     if (ti >= 0) {
@@ -331,7 +274,6 @@ export class SkeletonAnimator {
   applyRootMotion(t, rj, yaw) {
     const s = this.skeleton, p = s.parents[rj], d = this.rootDelta;
     if (this.rootMotion !== 'xyz') d[1] = 0;
-    // the root's local delta -> skeleton model space (its parent's rest rotation and scale) -> world (entity * root)
     const m = [0, 0, 0];
     if (p >= 0) { const o = p * PS; const v = [d[0] * s.restModel[o + 7], d[1] * s.restModel[o + 8], d[2] * s.restModel[o + 9]]; qrot(s.restModel, o + 3, v, 0, m, 0); } else m.splice(0, 3, ...d);
     const em = matrixOf(t), M = s.root ? m4.mul(em, s.root) : em;
@@ -343,7 +285,6 @@ export class SkeletonAnimator {
       else { const r = t.rotation || [0, 0, 0]; t.rotation = [r[0], r[1] + yaw * 180 / Math.PI, r[2]]; }
     }
   }
-  /** Bounds in entity space: the joints' box (after the asset root) grown by the skin's reach from its joints. */
   updateBounds() {
     const s = this.skeleton, M = this.model, R = s.root;
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
@@ -357,22 +298,18 @@ export class SkeletonAnimator {
     this.bounds.center = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
     this.bounds.radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + s.pad * rs;
   }
-  /** True when nothing moves the pose: no clips playing, no goals, attachments or pose hook (the update can be skipped). */
   still() {
     if (this.onPose || this.attachments.length) return false;
     for (const k in this.goals) if (this.goals[k].weight > 0) return false;
     for (const L of this.order) if (L.weight > 0 && L.states.length) return false;
     return true;
   }
-  /** Releases the palette (entity destroyed). */
   dispose() { this.engine.renderer.freePalette(this.base, this.skeleton.paletteCount); this.base = -1; }
 }
 
-/** Updates every skeleton once per frame; the update rate drops with on-screen size (animation LOD). */
 export class SkeletalSystem {
   constructor(engine) {
     this.engine = engine; this.list = new Map(); this.refs = new Map(); this.frame = 0;
-    // [minimum on-screen height in pixels, update every n frames]; off-screen characters use offscreenRate
     this.lod = true; this.rates = [[160, 1], [70, 2], [30, 4], [0, 8]]; this.offscreenRate = 8;
     this.stats = { characters: 0, updated: 0, ms: 0 };
     engine.world.addSystem((w, dt) => this.update(dt), 50);
@@ -386,7 +323,6 @@ export class SkeletalSystem {
     return a;
   }
   remove(id) { const a = this.list.get(id); if (!a) return; a.dispose(); this.list.delete(id); }
-  /** Update rate of one character from its on-screen size (1 = every frame). */
   rateOf(a) {
     if (!this.lod || !a.lod) return 1;
     const r = this.engine.renderer, t = this.engine.world.get(a.entity, 'transform');
@@ -402,19 +338,17 @@ export class SkeletalSystem {
     this.frame++;
     for (const [id, a] of this.list) {
       a.acc += dt;
-      if (!a.pending && a.still()) { a.acc = 0; continue; } // a posed character with nothing playing costs nothing
-      if (a.rate <= 1 || (this.frame + id) % 4 === 0) a.rate = this.rateOf(a); // the rate is chosen every 4th frame
+      if (!a.pending && a.still()) { a.acc = 0; continue; }
+      if (a.rate <= 1 || (this.frame + id) % 4 === 0) a.rate = this.rateOf(a);
       if (a.pending || a.rate <= 1 || (this.frame + id) % a.rate === 0) { a.update(a.acc); a.acc = 0; n++; }
     }
     this.stats = { characters: this.list.size, updated: n, ms: +(performance.now() - t0).toFixed(3) };
   }
-  /** Evaluates characters changed since the last update without advancing time (paused renders, screenshots). */
   flush() { for (const a of this.list.values()) if (a.pending) a.update(0); }
 }
 
 function quatEuler(r) { const D = Math.PI / 180, cy = Math.cos(r[1] * D / 2), sy = Math.sin(r[1] * D / 2), cx = Math.cos(r[0] * D / 2), sx = Math.sin(r[0] * D / 2), cz = Math.cos(r[2] * D / 2), sz = Math.sin(r[2] * D / 2);
   const a = [0, sy, 0, cy], b = [sx, 0, 0, cx], c = [0, 0, sz, cz], ab = [0, 0, 0, 1], out = [0, 0, 0, 1]; qmul(a, 0, b, 0, ab, 0); qmul(ab, 0, c, 0, out, 0); return out; }
-/** Rotation quaternion of a matrix (scale removed). */
 export function quatOfMatrix(m) {
   const sx = Math.hypot(m[0], m[1], m[2]) || 1, sy = Math.hypot(m[4], m[5], m[6]) || 1, sz = Math.hypot(m[8], m[9], m[10]) || 1;
   const a = m[0] / sx, b = m[4] / sy, c = m[8] / sz, d = m[1] / sx, e = m[5] / sy, f = m[9] / sz, g = m[2] / sx, h = m[6] / sy, i = m[10] / sz;

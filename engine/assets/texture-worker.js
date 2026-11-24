@@ -1,7 +1,3 @@
-// Generates procedural texture sets off the main thread. Also rebuilds mip chains for sets loaded from the cache, builds
-// meshes' levels of detail (type 'lods': tools/mesh/lod.js, cached in IndexedDB by mesh content and LOD code) and runs
-// the kit's heavy modeling operations (type 'mesh': SDF meshing, CSG, unwrap, simplification; tools/mesh/ops.js, cached
-// in IndexedDB by their inputs and the code they depend on).
 import { TexCanvas, mipChain } from '../../tools/texture/canvas.js';
 import * as builtin from '../../tools/texture/recipes.js';
 import { openCache, cacheGet, cachePut, moduleGraphHash } from './cache-db.js';
@@ -17,7 +13,7 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ id, baked: r }, transfer);
       return;
     }
-    if (data.type === 'call') { // a game's pure function run off the main thread (world streaming builds: engine/world/streaming.js)
+    if (data.type === 'call') {
       const r = await callJob(data);
       const transfer = [];
       const out = pack(r, transfer, new Set());
@@ -48,8 +44,6 @@ self.onmessage = async ({ data }) => {
   }
 };
 
-// levels of detail: persistent cache keyed by the mesh's bytes, the options and a hash of the LOD source code (and its imports)
-// (opts.meshlets: also the meshlets of the mesh and of every level, tools/mesh/meshlets.js). Returns { levels, meshlets, ms }.
 const LOD_SOURCES = ['../../tools/mesh/lod.js', '../../tools/mesh/meshlets.js'];
 let lodLib, mlLib, lodVersion, lodDb;
 async function lods(mesh, opts) {
@@ -77,7 +71,6 @@ async function lods(mesh, opts) {
 }
 function hashArray(a) { let h = 2166136261, g = 0x9e3779b9; for (let i = 0; i < a.length; i++) { h = Math.imul(h ^ a[i], 16777619); g = Math.imul(g ^ a[i], 2246822519); } return (h >>> 0).toString(36) + (g >>> 0).toString(36) + a.length.toString(36); }
 
-// modeling operations: persistent cache keyed by the job's inputs and a hash of the code they run
 let meshOps, meshVersion, meshDb;
 async function meshJob(op, args) {
   meshOps = meshOps || import('../../tools/mesh/ops.js');
@@ -93,9 +86,6 @@ async function meshJob(op, args) {
   return out;
 }
 
-// game functions run here: fn(...args, kit) from the game's module (export name), with the pure part of the kit (mesh
-// toolkit, noise, math). Results are packed for the trip back: kit meshes become mesh data ({ meshData: true, vertices,
-// indices, ... }), functions are dropped, typed arrays are transferred.
 let workerKit;
 async function callJob({ module, export: name, args }) {
   workerKit = workerKit || Promise.all([import('../../tools/mesh/index.js'), import('../../tools/noise.js'), import('../core/math.js')]).then(([mesh, noise, math]) => ({ ...mesh, noise, math }));
@@ -106,7 +96,6 @@ async function callJob({ module, export: name, args }) {
 function pack(v, transfer, seen) {
   if (v === null || typeof v !== 'object') return typeof v === 'function' ? undefined : v;
   if (ArrayBuffer.isView(v)) {
-    // only a view that owns its whole buffer is transferred: a view into a buffer the module keeps (a memoized table) is copied
     if (v.byteOffset !== 0 || v.byteLength !== v.buffer.byteLength) return v.slice();
     if (!seen.has(v.buffer)) { seen.add(v.buffer); transfer.push(v.buffer); }
     return v;

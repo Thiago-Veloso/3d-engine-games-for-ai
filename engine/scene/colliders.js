@@ -1,18 +1,13 @@
-// Collider records ({ type: 'box' | 'cylinder', x, z, hx, hz | radius, yaw, bottom, top, walkable, enabled, name, surface })
-// in a uniform XZ grid, so queries touch only nearby records. Each record may belong to an entity (`owner`): destroying
-// the entity, or swapping its asset, removes its records. Iterable like the flat list it replaces (for..of, map, filter).
-// Every record is mirrored in the physics world (engine.physics) through `hooks`, so the character controller, rays and
-// rigid bodies see it; `enabled` is a live property that switches the mirror too.
 const CELL = 8, MAX_CELLS = 256;
 
 export class Colliders {
   constructor(hooks = null) {
-    this.hooks = hooks; // { add(rec), remove(rec), update(rec), enabled(rec, on) }
+    this.hooks = hooks;
     this.all = new Set();
-    this.cells = new Map();   // "ix,iz" -> Set of records
-    this.large = new Set();   // records covering more than MAX_CELLS cells: always candidates
-    this.index = new WeakMap(); // record -> cell keys it is in (or 'large')
-    this.owned = new Map();   // entity id -> Set of records
+    this.cells = new Map();
+    this.large = new Set();
+    this.index = new WeakMap();
+    this.owned = new Map();
     this.stamp = 0; this.marks = new WeakMap();
   }
   get length() { return this.all.size; }
@@ -23,10 +18,8 @@ export class Colliders {
   find(fn) { return this.toArray().find(fn); }
   some(fn) { return this.toArray().some(fn); }
   forEach(fn) { this.toArray().forEach(fn); }
-  /** Adds records (compatibility with the old array). */
   push(...recs) { for (const r of recs) this.add(r); return this.all.size; }
 
-  /** Adds a record, optionally owned by an entity. Returns the record. */
   add(rec, owner) {
     if (owner !== undefined) {
       rec.owner = owner;
@@ -43,7 +36,6 @@ export class Colliders {
     }
     return rec;
   }
-  /** Removes one record. */
   remove(rec) {
     if (!this.all.delete(rec)) return false;
     this.unindex(rec);
@@ -52,7 +44,6 @@ export class Colliders {
     if (set) { set.delete(rec); if (!set.size) this.owned.delete(rec.owner); }
     return true;
   }
-  /** Removes every record an entity owns. */
   removeOwner(owner) {
     const set = this.owned.get(owner);
     if (!set) return 0;
@@ -60,10 +51,8 @@ export class Colliders {
     return set.size;
   }
   clear() { if (this.hooks) for (const r of this.all) this.hooks.remove(r); this.all.clear(); this.cells.clear(); this.large.clear(); this.owned.clear(); this.index = new WeakMap(); }
-  /** Re-indexes a record after its x, z or extents changed (a moved door, a sliding wall). */
   update(rec) { if (this.all.has(rec)) { this.unindex(rec); this.insert(rec); this.hooks?.update(rec); } return rec; }
 
-  /** Records whose footprint may touch the circle (x, z, r). */
   near(x, z, r = 0) {
     const out = [], s = ++this.stamp;
     const visit = (rec) => { if (this.marks.get(rec) !== s) { this.marks.set(rec, s); out.push(rec); } };
@@ -75,7 +64,6 @@ export class Colliders {
     }
     return out;
   }
-  /** Records whose cells a ray crosses on XZ (origin o, unit direction d, up to maxDist), nearest cells first. */
   alongRay(o, d, maxDist) {
     const out = [], s = ++this.stamp;
     const visit = (rec) => { if (this.marks.get(rec) !== s) { this.marks.set(rec, s); out.push(rec); } };
@@ -83,8 +71,8 @@ export class Colliders {
     const h = Math.hypot(d[0], d[2]);
     let ix = Math.floor(o[0] / CELL), iz = Math.floor(o[2] / CELL);
     const cellAt = () => { const c = this.cells.get(ix + ',' + iz); if (c) for (const rec of c) visit(rec); };
-    if (h < 1e-9) { cellAt(); return out; } // vertical ray: one column
-    const len = maxDist * h; // distance travelled on XZ
+    if (h < 1e-9) { cellAt(); return out; }
+    const len = maxDist * h;
     const dx = d[0] / h, dz = d[2] / h;
     const sx = Math.sign(dx), sz = Math.sign(dz);
     const tdx = sx ? CELL / Math.abs(dx) : Infinity, tdz = sz ? CELL / Math.abs(dz) : Infinity;

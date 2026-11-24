@@ -1,18 +1,8 @@
-// Layered materials: several surfaces on one mesh, each placed by a mask (vertex color, a mask texture, facing, altitude,
-// noise, or WGSL), blended by height with correctly combined normals. The material's own surface is the bottom layer;
-// `material.layers` are coats on top, in order (docs/assets.md, Layered materials). The structure of the stack (which
-// mask terms, mappings and normal modes exist) is compiled into the material's shader; every number lives in a uniform
-// (LAYER_BINDING), so games change coverage, colors or wetness at runtime with renderer.writeMaterial(material).
-//
-// The same plan carries the surface features of the base and of each layer (docs/assets.md, Realistic surfaces):
-// anti-tiling (hex tiling with a variance-preserving blend), detail maps (a second, finer texture fading with distance),
-// parallax occlusion mapping with self-shadowing (base), baked maps on a second uv set (base) and world-planar base
-// mapping (terrain). A material that uses none of them compiles exactly as before.
 import { warn, checkKeys } from '../../core/validate.js';
 
 export const MAX_LAYERS = 8;
-export const LAYER_VEC4S = 8;                        // per layer, in the layer uniform
-export const BASE_VEC4S = 8;                         // the base's surface features, after the layers
+export const LAYER_VEC4S = 8;
+export const BASE_VEC4S = 8;
 export const LAYER_FLOATS = (MAX_LAYERS * LAYER_VEC4S + BASE_VEC4S) * 4;
 const BASE = MAX_LAYERS * LAYER_VEC4S;
 export const LAYER_SCHEMA = { texture: true, scale: true, mapping: true, color: true, roughness: true, metallic: true, normalScale: true, normal: true,
@@ -27,37 +17,28 @@ export const BAKE_SCHEMA = { normal: true, occlusion: true, uv: true, strength: 
 const MAPPINGS = ['uv', 'uv2', 'triplanar', 'world'];
 const CH = { r: 'x', g: 'y', b: 'z', a: 'w' };
 
-/** Terrain's own form: `layers` as a list of texture refs (the terrain shader, 4 layers weighted by vertex color). */
 export const isTerrainLayers = (layers) => Array.isArray(layers) && layers.length > 0 && layers.every((l) => l && (l.recipe || l.image));
-/** Whether a material spec uses any surface feature that needs the layered plan (besides layers themselves). */
 export const hasSurfaceFeatures = (spec) => !!(hexOf(spec.antiTiling) || spec.detail || spec.parallax || spec.bake || spec.mapping === 'world'
   || (Array.isArray(spec.variation) && spec.variation[0] !== spec.variation[1]));
 
 const srgbToLin = (x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
 const lin = (hex) => { const v = parseInt(String(hex || '#ffffff').replace('#', ''), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255].map((c) => srgbToLin(c / 255)); };
-/** antiTiling: true | number > 0 | { rotation, sharpness, contrast, preserve, size } -> options or null. */
 const hexOf = (v) => (v === true || (typeof v === 'number' && v > 0) ? {} : v && typeof v === 'object' ? v : null);
 const hexPack = (h) => [Math.min(180, Math.max(0, h.rotation ?? 180)) / 180, h.sharpness ?? 7, h.contrast ?? 0.6, h.preserve ?? 1];
 const detailPack = (d) => [1 / (d.scale || 0.25), d.albedo ?? 0.5, d.normal ?? 1, d.roughness ?? 0.5];
 const fadePack = (d, size) => { const r = d?.distance || [2, 10]; return [r[0], r[1], size || 1, 0]; };
 
-/**
- * The stack's structure from a material spec: the texture refs of its array (base first when it has one, then each
- * textured layer, then detail textures), the maps (bound after the material's own `maps`: mask maps, then baked maps),
- * and a key that names the compiled variant.
- */
 export function layerPlan(spec) {
   const list = (spec.layers || []).slice(0, MAX_LAYERS);
   const where0 = `material "${spec.name || 'unnamed'}"`;
   if ((spec.layers || []).length > MAX_LAYERS) warn(`${where0} has ${spec.layers.length} layers: only the first ${MAX_LAYERS} are drawn`);
   const textures = spec.texture ? [spec.texture] : [], maskMaps = [], userMaps = Math.min(4, (spec.maps || []).length);
   const slot = (ref, where) => {
-    const k = JSON.stringify(ref), same = maskMaps.findIndex((r) => JSON.stringify(r) === k); // one slot per distinct map
+    const k = JSON.stringify(ref), same = maskMaps.findIndex((r) => JSON.stringify(r) === k);
     if (same >= 0) return userMaps + same;
     if (userMaps + maskMaps.length >= 4) { warn(`${where}: no texture slot left (4 slots: material.maps, mask maps and baked maps)`); return -1; }
     maskMaps.push(ref); return userMaps + maskMaps.length - 1;
   };
-  // a detail texture shares the array: an equal ref already in it is reused
   const details = [];
   const detailTex = (ref) => { const k = JSON.stringify(ref), i = textures.findIndex((t) => JSON.stringify(t) === k); if (i >= 0) return i; details.push(ref); return -2 - (details.length - 1); };
   const baseMapping = spec.mapping === 'world' ? 'world' : spec.triplanar ? 'triplanar' : 'uv';
@@ -83,7 +64,6 @@ export function layerPlan(spec) {
       mapUv: m.mapUv || 'uv', facing: !!m.facing, altitude: !!m.altitude, noise: m.noise ? { octaves: Math.max(1, Math.min(8, m.noise.octaves || 4)), seed: (m.noise.seed || i * 17 + 3) >>> 0 } : null,
       object: m.space === 'object', invert: !!m.invert, wgsl: m.wgsl || '', height: (l.heightBlend || 0) > 0, hex, detail };
   });
-  // the base's surface features
   let surf = null;
   if (hasSurfaceFeatures(spec)) {
     const hexOpt = hexOf(spec.antiTiling);
@@ -105,7 +85,6 @@ export function layerPlan(spec) {
       pom: !!spec.parallax && baseMapping !== 'triplanar' && !!spec.texture, pomShadow: !!spec.parallax && (spec.parallax.shadow ?? 0.6) > 0,
       bake, variation: Array.isArray(spec.variation) && spec.variation[0] !== spec.variation[1] };
   }
-  // detail textures go after every other texture of the array
   const fix = (d) => (d <= -2 ? textures.length + (-2 - d) : d);
   for (const l of layers) l.detail = fix(l.detail);
   if (surf) surf.detail = fix(surf.detail);
@@ -116,7 +95,6 @@ export function layerPlan(spec) {
   return { layers, textures, maskMaps, vertexMask, key, base: !!spec.texture, surf };
 }
 
-/** The layer uniform: per layer LAYER_VEC4S vec4 (see LAYER_WGSL's comments for the order), then the base's block. */
 export function packLayers(spec) {
   const out = new Float32Array(LAYER_FLOATS);
   (spec.layers || []).slice(0, MAX_LAYERS).forEach((l, i) => {
@@ -142,9 +120,7 @@ export function packLayers(spec) {
   return out;
 }
 
-// helpers shared by every layered variant: value noise for masks, sampling a layer of the texture array by mapping with
-// explicit gradients (layers with no weight are skipped, so sampling sits in non-uniform control flow)
-const LAYER_LIB = /* wgsl */ `
+const LAYER_LIB = `
 struct LayerSample { a: vec4f, o: vec4f, n: vec3f };
 fn lhash(p: vec3i, s: u32) -> f32 {
   let h = bitcast<vec3u>(p) * vec3u(374761393u, 668265263u, 2147483647u);
@@ -164,7 +140,6 @@ fn lfbm(p: vec3f, octaves: i32, s: u32) -> f32 {
   return sum / norm;
 }
 fn lstep(a: f32, b: f32, x: f32) -> f32 { if (a == b) { return select(0.0, 1.0, x >= a); } let t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
-// planar mapping (uv, uv2, world xz): F = (T, B, N) frame for the tangent-space normal
 fn layerPlanar(i: i32, uv: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, strength: f32) -> LayerSample {
   var r: LayerSample;
   r.a = textureSampleGrad(albedoTex, matSampler, uv, i, dx, dy);
@@ -173,7 +148,6 @@ fn layerPlanar(i: i32, uv: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, strength: f3
   r.n = normalize(F[0] * tn.x + F[1] * tn.y + F[2] * tn.z);
   return r;
 }
-// triplanar in the object frame (like the base's), whiteout-blended around N
 fn layerTri(i: i32, p: vec3f, ln: vec3f, N: vec3f, dpx: vec3f, dpy: vec3f, strength: f32) -> LayerSample {
   var w = pow(abs(ln), vec3f(4.0)); w /= (w.x + w.y + w.z);
   var r: LayerSample;
@@ -186,7 +160,6 @@ fn layerTri(i: i32, p: vec3f, ln: vec3f, N: vec3f, dpx: vec3f, dpy: vec3f, stren
   r.n = normalize(ax.zyx * w.x + ay.xzy * w.y + az.xyz * w.z);
   return r;
 }
-// cotangent frame of a planar mapping from screen derivatives (perturb() in mesh.js, as a matrix)
 fn cotFrame(N: vec3f, dp1: vec3f, dp2: vec3f, du1: vec2f, du2: vec2f) -> mat3x3f {
   let dp2perp = cross(dp2, N); let dp1perp = cross(N, dp1);
   let T = dp2perp * du1.x + dp1perp * du2.x; let B = dp2perp * du1.y + dp1perp * du2.y;
@@ -194,24 +167,17 @@ fn cotFrame(N: vec3f, dp1: vec3f, dp2: vec3f, du1: vec2f, du2: vec2f) -> mat3x3f
   let inv = select(-1.0, 1.0, det >= 0.0) * inverseSqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
   return mat3x3f(T * inv, B * inv, N);
 }
-// the same frame laid over the surface below: tangents projected onto the plane of N2 (a coat that follows the bumps)
 fn overFrame(F: mat3x3f, N2: vec3f) -> mat3x3f { return mat3x3f(F[0] - N2 * dot(N2, F[0]), F[1] - N2 * dot(N2, F[1]), N2); }
 `;
 
-// Surface features (only compiled into materials that use them).
-const SURFACE_LIB = /* wgsl */ `
+const SURFACE_LIB = `
 fn rot2(v: vec2f, a: f32) -> vec2f { let c = cos(a); let s = sin(a); return vec2f(c * v.x - s * v.y, s * v.x + c * v.y); }
-// world-space gradients of a planar coordinate (its change per meter along the surface): the cotangent frame unnormalized
 fn gradFrame(N: vec3f, dp1: vec3f, dp2: vec3f, du1: vec2f, du2: vec2f) -> mat2x3f {
   let dp2perp = cross(dp2, N); let dp1perp = cross(N, dp1);
   let det = dot(dp1, dp2perp);
   let id = select(1.0 / det, 0.0, abs(det) < 1e-14);
   return mat2x3f((dp2perp * du1.x + dp1perp * du2.x) * id, (dp2perp * du1.y + dp1perp * du2.y) * id);
 }
-// anti-tiling: hex tiling (Mikkelsen, Practical Real-Time Hex-Tiling, JCGT 2022). Each point is covered by three hex
-// cells; each cell shows the texture at its own random offset and rotation; the three are blended by barycentric weights
-// sharpened by a power and by height, then pushed back to the texture's own contrast (variance-preserving blend:
-// mean + (blend - mean) / |w|, the mean from the 1x1 mip; Heitz and Neyret 2018 without the Gaussian lookup tables).
 fn hexHash(v: vec2f) -> vec3f {
   let p = bitcast<vec2u>(vec2i(v)) * vec2u(1597334673u, 3812015801u);
   var h = (p.x ^ p.y) * 1597334673u; h = h ^ (h >> 16u);
@@ -227,7 +193,6 @@ fn hexTap(v: vec2f, st: vec2f, k: f32, rot: f32) -> HexTap {
   t.uv = rot2(st - cen, t.ang) + cen + r.yz * 8.0;
   return t;
 }
-// P: x rotation (fraction of 180 degrees), y sharpness, z height contrast, w variance preservation; size: cell size
 fn hexPlanar(i: i32, st: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, strength: f32, P: vec4f, size: f32) -> LayerSample {
   let k = 3.4641016 / max(size, 0.05);
   let s = st * k;
@@ -254,14 +219,11 @@ fn hexPlanar(i: i32, st: vec2f, dx: vec2f, dy: vec2f, F: mat3x3f, strength: f32,
   let ab = a1 * W.x + a2 * W.y + a3 * W.z; let ob = o1 * W.x + o2 * W.y + o3 * W.z;
   r.a = vec4f(clamp(ma.rgb + (ab.rgb - ma.rgb) * pv, vec3f(0.0), vec3f(1.0)), ab.a);
   r.o = clamp(mo + (ob - mo) * pv, vec4f(0.0), vec4f(1.0));
-  // tangent-space normals rotate back with their cell (the texture turned by ang, so its slopes turn by -ang)
   let nxy = (rot2(n1.xy, -t1.ang) * W.x + rot2(n2.xy, -t2.ang) * W.y + rot2(n3.xy, -t3.ang) * W.z) * pv;
   let tn = normalize(vec3f(nxy, n1.z * W.x + n2.z * W.y + n3.z * W.z));
   r.n = normalize(F[0] * tn.x + F[1] * tn.y + F[2] * tn.z);
   return r;
 }
-// detail maps: a second texture at a finer scale modulating albedo (by its luminance against its mean), roughness (the
-// same) and the normal (its slopes added), faded by distance. D: x tiles per meter, y albedo, z normal, w roughness.
 fn detailMix(r0: LayerSample, d: LayerSample, mean: vec4f, meanO: vec4f, N: vec3f, D: vec4f, fade: f32) -> LayerSample {
   var r = r0;
   let L = vec3f(0.2126, 0.7152, 0.0722);
@@ -283,13 +245,8 @@ fn detailTri(r: LayerSample, i: i32, p: vec3f, ln: vec3f, dpx: vec3f, dpy: vec3f
 }
 `;
 
-const P_ = (k) => `lyr[${BASE + k}]`; // the base block
+const P_ = (k) => `lyr[${BASE + k}]`;
 
-/**
- * The base surface of a material with surface features (plan.surf): `surfBase(in, geoN)` samples the base texture by
- * its mapping, with anti-tiling, parallax occlusion (shifting the point every later sample reads: dp in world meters,
- * duv in mesh uv, and the sun's self-shadow), the detail map, the baked normal and occlusion, and macro variation.
- */
 function surfWGSL(plan, o) {
   const S = plan.surf, hasT = (o.attrs || []).includes('tangent'), hasUv2 = (o.attrs || []).includes('uv2');
   const planar = S.mapping !== 'triplanar';
@@ -302,7 +259,7 @@ function surfWGSL(plan, o) {
   lines.push(`let camD = distance(frame.camPos.xyz, in.wpos);`);
   if (S.bake) {
     lines.push(`let bUv = ${bakeUv}; let dB1 = dpdx(bUv); let dB2 = dpdy(bUv);`);
-    if (S.bake.n >= 0) lines.push(`{ // baked normal: tangent space on the bake's uv set (the frame the baker used), the base's relief rides on it
+    if (S.bake.n >= 0) lines.push(`{
       let c = textureSampleGrad(userTex${S.bake.n}, matSampler, bUv, dB1, dB2).xyz * 2.0 - 1.0;
       let Fb = cotFrame(geoN0, dP1, dP2, dB1, dB2);
       let tn = vec3f(c.xy * ${P_(6)}.x, max(c.z, 0.05));
@@ -316,7 +273,7 @@ function surfWGSL(plan, o) {
       : `let F = cotFrame(r.geo, dP1, dP2, dC1, dC2);`);
     lines.push(`var c = c0;`);
     if (S.pom) {
-      lines.push(`{ // parallax occlusion mapping: march the view ray through the height channel (1 = top), steps by angle and distance
+      lines.push(`{
       let V = normalize(frame.camPos.xyz - in.wpos);
       let NoV = dot(V, geoN0);
       let fade = (1.0 - smoothstep(${P_(4)}.z, ${P_(3)}.w, camD)) * smoothstep(0.04, 0.25, NoV);
@@ -336,7 +293,7 @@ function surfWGSL(plan, o) {
         r.dp = -Vp / max(NoV, 0.2) * (1.0 - rayH) * depth;
         r.duv = vec2f(dot(uvG[0], r.dp), dot(uvG[1], r.dp));${S.pomShadow ? `
         let L = frame.sunDir.xyz; let NoL = dot(L, geoN0);
-        if (${P_(4)}.x > 0.0 && NoL > 0.0 && rayH < 0.999) { // soft self-shadow: the highest rise above a ray toward the sun
+        if (${P_(4)}.x > 0.0 && NoL > 0.0 && rayH < 0.999) {
           let Lp = L - geoN0 * NoL;
           let sl = vec2f(dot(G[0], Lp), dot(G[1], Lp)) / max(NoL, 0.2) * depth;
           let k = i32(clamp(${P_(4)}.y, 2.0, 32.0)); var occ = 0.0;
@@ -372,18 +329,11 @@ fn surfBase(in: VOut, geoN0: vec3f) -> SurfBase {
 `;
 }
 
-/**
- * WGSL of a material's stack: `applyLayers(b, in, din, geoN)` returns the surface after every layer. `b` (Layered)
- * carries albedo (linear, tinted), orm (ao, roughness, metallic, height) and the shading normal; `in` is the point the
- * layers sample (shifted by parallax), `din` the unshifted one whose screen derivatives pick mips; `weights` records each
- * layer's final weight for the `layers` debug view. With plan.surf it also defines surfBase (surfWGSL).
- */
 export function layersWGSL(plan, binding, o = {}) {
   const hasT = (o.attrs || []).includes('tangent'), hasUv2 = (o.attrs || []).includes('uv2');
   const L = plan.layers, uses = (m) => L.some((l) => l.mapping === m || (m === 'uv2' && l.mapUv === 'uv2') || (m === 'world' && l.mapUv === 'world'));
   const uv2 = hasUv2 ? 'in.uv2' : 'vec2f(0.0)', duv2 = hasUv2 ? 'din.uv2' : 'vec2f(0.0)';
   const surfLib = plan.surf || L.some((l) => l.hex || l.detail >= 0);
-  // derivatives and frames in uniform control flow, once
   const pre = [
     uses('uv') || L.some((l) => l.mapUv === 'uv') ? `let dU1 = dpdx(din.uv); let dU2 = dpdy(din.uv);` : '',
     uses('uv2') ? `let dV1 = dpdx(${duv2}); let dV2 = dpdy(${duv2});` : '',
@@ -395,21 +345,18 @@ export function layersWGSL(plan, binding, o = {}) {
     L.some((l) => l.detail >= 0) ? `let camD = distance(frame.camPos.xyz, din.wpos);` : '',
   ].filter(Boolean).join('\n  ');
   const body = L.map((l, i) => {
-    const P = (k) => `lyr[${i * LAYER_VEC4S + k}]`, pos = l.object ? 'in.lpos' : '(in.wpos + frame.origin.xyz)'; // world masks see world positions
+    const P = (k) => `lyr[${i * LAYER_VEC4S + k}]`, pos = l.object ? 'in.lpos' : '(in.wpos + frame.origin.xyz)';
     const terms = [
       l.vertex ? `m *= in.col.${l.vertex};` : '',
-      // mask maps with explicit gradients, so pixels the cheaper terms already ruled out skip the read
       l.map >= 0 ? (() => { const c = { uv2: [uv2, 'dV1', 'dV2'], world: ['in.wpos.xz', 'dW1', 'dW2'] }[l.mapUv] || ['in.uv', 'dU1', 'dU2'], k = `${P(4)}.w`;
         const at = l.mapUv === 'world' ? `worldTile(in.wpos.xz, ${k})` : `${c[0]} * ${k}`;
         return `if (m > 0.002) { m *= textureSampleGrad(userTex${l.map}, matSampler, ${at}, ${c[1]} * ${k}, ${c[2]} * ${k}).${l.channel}; }`; })() : '',
       l.facing ? `m *= lstep(${P(2)}.x, ${P(2)}.y, dot(b.N, ${P(3)}.xyz));` : '',
       l.altitude ? `m *= lstep(${P(2)}.z, ${P(2)}.w, ${pos}.y);` : '',
-      // the noise last and only where the cheap terms left something (most pixels of a masked layer skip it)
       l.noise ? (l.invert ? `m *= lstep(${P(4)}.y, ${P(4)}.z, lfbm(${pos} * ${P(4)}.x, ${l.noise.octaves}, ${l.noise.seed}u));`
         : `if (m > 0.002) { m *= lstep(${P(4)}.y, ${P(4)}.z, lfbm(${pos} * ${P(4)}.x, ${l.noise.octaves}, ${l.noise.seed}u)); }`) : '',
       l.invert ? `m = 1.0 - m;` : '',
     ].filter(Boolean).join(' ');
-    // frames built only where the layer is sampled (uv with tangents: built once above)
     const F = { uv: hasT ? 'Fuv' : 'cotFrame(geoN, dP1, dP2, dU1, dU2)', uv2: 'cotFrame(geoN, dP1, dP2, dV1, dV2)', world: 'cotFrame(geoN, dP1, dP2, dW1, dW2)' }[l.mapping];
     const coord = { uv: 'in.uv', uv2: uv2, world: 'in.wpos.xz' }[l.mapping], d = { uv: ['dU1', 'dU2'], uv2: ['dV1', 'dV2'], world: ['dW1', 'dW2'] }[l.mapping];
     const Fl = l.over ? `overFrame(${F}, b.N)` : F;
@@ -425,10 +372,9 @@ export function layersWGSL(plan, binding, o = {}) {
         : ` t = detailPlanar(t, ${l.detail}, ${at(`${P(6)}.x`)}, ${d[0]} * ${P(6)}.x, ${d[1]} * ${P(6)}.x, ${Fl}, ${P(6)}, ${fade});`;
     }
     const surf = l.tex < 0
-      // no texture: the surface below, changed (wet: darker, smoother, flatter; dust: lighter, rougher)
       ? `let la = b.albedo * ${P(0)}.rgb; let lo = vec4f(b.orm.x, b.orm.y * ${P(1)}.x, clamp(b.orm.z + ${P(1)}.y, 0.0, 1.0), 0.5); let ln = normalize(mix(geoN, b.N, ${P(1)}.z));`
       : `${sample} let la = t.a.rgb * ${P(0)}.rgb; let lo = vec4f(t.o.x, t.o.y * ${P(1)}.x, clamp(t.o.z + ${P(1)}.y, 0.0, 1.0), t.o.w); let ln = t.n;`;
-    return `  { // layer ${i}
+    return `  {
     var m = ${P(3)}.w;
     ${terms}
     ${l.wgsl ? `{ ${l.wgsl} }` : ''}
@@ -436,7 +382,7 @@ export function layersWGSL(plan, binding, o = {}) {
     if (m > 0.002) {
       ${surf}
       var w = m;
-      ${l.height ? `{ // height blend: the layer fills the low parts of the surface below first (heights biased by the mask)
+      ${l.height ? `{
         let d = ${P(1)}.w; let ha = b.orm.w + (1.0 - m); let hl = lo.w + m; let top = max(ha, hl) - d;
         let wa = max(ha - top, 0.0); let wl = max(hl - top, 0.0); w = wl / max(wa + wl, 1e-5);
       }` : ''}
@@ -456,7 +402,7 @@ fn applyLayers(b0: Layered, in: VOut, din: VOut, geoN: vec3f) -> Layered {
 ${body}
   return b;
 }
-${o.debug === 'layers' ? `// layers debug view: each layer's weight as a color over the base (gray): red, green, blue, yellow, magenta, cyan, orange, white
+${o.debug === 'layers' ? `
 fn layersTint() -> vec3f {
   let C = array<vec3f, 8>(vec3f(0.9, 0.15, 0.1), vec3f(0.15, 0.8, 0.2), vec3f(0.15, 0.35, 0.95), vec3f(0.95, 0.85, 0.1),
     vec3f(0.85, 0.2, 0.8), vec3f(0.1, 0.85, 0.85), vec3f(0.95, 0.5, 0.1), vec3f(1.0, 1.0, 1.0));

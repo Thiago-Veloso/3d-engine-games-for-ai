@@ -1,4 +1,3 @@
-// On-screen stats, loading and error overlay.
 export class Hud {
   constructor(parent, visible = true) {
     this.el = document.createElement('div');

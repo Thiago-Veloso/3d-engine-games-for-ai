@@ -1,14 +1,5 @@
-// Block compression of texture sets on the GPU (opt-in: scene.rendering({ textures: { compress: true } }), docs/assets.md
-// "Texture resolution and memory"): a compute pass encodes every 4x4 block of every layer and mip level, then the blocks
-// are copied into BC textures, a quarter of the memory of RGBA8. albedo -> bc3-rgba-unorm-srgb (BC1 color in sRGB plus a
-// BC4 alpha for cutouts), normal -> bc5-rg-unorm (x and y; the shaders rebuild z), orm -> bc3-rgba-unorm (ao, roughness
-// with 6 bits in green, metallic; height in the BC4 alpha). BC is in every desktop browser (Chrome, Edge, Safari and
-// Firefox on Macs and PCs); without the feature (phones: ASTC/ETC2 only) sets stay RGBA8.
-//
-// Encoder: BC1 endpoints along the principal axis of the block's colors (power iteration), inset by 1/16 of the range,
-// nearest of the four palette colors; BC4 endpoints at the channel's min and max, nearest of eight levels.
-const ENCODE_WGSL = /* wgsl */ `
-struct Params { blocksX: u32, blocksY: u32, rowWords: u32, mode: u32 }; // mode 0: BC3 (rgba), 1: BC5 (rg)
+const ENCODE_WGSL = `
+struct Params { blocksX: u32, blocksY: u32, rowWords: u32, mode: u32 };
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var<storage, read_write> words: array<u32>;
 @group(0) @binding(2) var<uniform> P: Params;
@@ -91,13 +82,9 @@ export class TextureCompressor {
     }
     return this._pipe;
   }
-  /**
-   * A compressed copy of a set { albedo, normal, orm, size, layers } (RGBA8 2d arrays with full mips). Resolves to the new
-   * set (the RGBA8 one is destroyed) once the GPU has finished; the caller's sharing and counting stay the same.
-   */
   async compress(t, label = '') {
     const d = this.device, size = t.size, n = t.layers, levels = Math.floor(Math.log2(size)) + 1, pipe = this.pipeline();
-    const bytes = Math.round(size * size * n * 4 / 3); // one byte per texel (16 per 4x4 block) with mips
+    const bytes = Math.round(size * size * n * 4 / 3);
     const blocks0 = Math.ceil(size / 4), row0 = Math.ceil(blocks0 * 16 / 256) * 256;
     const scratch = d.createBuffer({ size: row0 * blocks0, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC, label: 'block scratch' });
     const out = { size, layers: n, compressed: true };

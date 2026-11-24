@@ -1,15 +1,10 @@
-// KTX2 container reader: 2D textures with their mip levels in a GPU format (BC, ETC2/EAC, ASTC, or RGBA8), no
-// supercompression or zlib (DecompressionStream). BasisLZ and Zstd need a transcoder, which this zero-dependency engine
-// does not ship: such files are refused with a clear message (export without supercompression, or give a fallback image).
-
 const ID = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 const BC = 'texture-compression-bc', ETC = 'texture-compression-etc2', ASTC = 'texture-compression-astc';
 
-/** vkFormat -> { format (WebGPU), feature (device feature it needs, or null), bw, bh (block size), bytes (per block) }. */
 export const KTX2_FORMATS = {};
 const add = (vk, format, feature, bw, bh, bytes) => { KTX2_FORMATS[vk] = { format, feature, bw, bh, bytes }; };
 add(37, 'rgba8unorm', null, 1, 1, 4); add(43, 'rgba8unorm-srgb', null, 1, 1, 4);
-add(131, 'bc1-rgba-unorm', BC, 4, 4, 8); add(132, 'bc1-rgba-unorm-srgb', BC, 4, 4, 8); // BC1 RGB: read as RGBA, alpha 1
+add(131, 'bc1-rgba-unorm', BC, 4, 4, 8); add(132, 'bc1-rgba-unorm-srgb', BC, 4, 4, 8);
 add(133, 'bc1-rgba-unorm', BC, 4, 4, 8); add(134, 'bc1-rgba-unorm-srgb', BC, 4, 4, 8);
 add(135, 'bc2-rgba-unorm', BC, 4, 4, 16); add(136, 'bc2-rgba-unorm-srgb', BC, 4, 4, 16);
 add(137, 'bc3-rgba-unorm', BC, 4, 4, 16); add(138, 'bc3-rgba-unorm-srgb', BC, 4, 4, 16);
@@ -26,16 +21,11 @@ add(155, 'eac-rg11unorm', ETC, 4, 4, 16); add(156, 'eac-rg11snorm', ETC, 4, 4, 1
   add(157 + i * 2, `astc-${w}x${h}-unorm`, ASTC, w, h, 16); add(158 + i * 2, `astc-${w}x${h}-unorm-srgb`, ASTC, w, h, 16);
 });
 
-/** The same format with the other color encoding (sRGB <-> linear), or null when it has none (BC4/5/6, EAC). */
 export function srgbPair(format) {
   if (format.endsWith('-srgb')) return format.slice(0, -5);
   return Object.values(KTX2_FORMATS).some((f) => f.format === format + '-srgb') ? format + '-srgb' : null;
 }
 
-/**
- * Parses a KTX2 file. Returns { vkFormat, format, feature, bw, bh, bytes, width, height, levels: [{ width, height, data }],
- * supercompression }. Throws with a clear message for what it cannot read.
- */
 export async function parseKtx2(buffer, name = 'ktx2') {
   const u8 = new Uint8Array(buffer), dv = new DataView(buffer);
   if (u8.length < 80 || ID.some((b, i) => u8[i] !== b)) throw new Error(`${name}: not a KTX2 file`);

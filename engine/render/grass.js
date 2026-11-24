@@ -1,8 +1,3 @@
-// Renderer grass (docs/rendering.md "Grass"): fields of GPU-generated blades around the camera. Per field and frame:
-// the ground is captured from above when needed (a depth render of terrain and `ground: true` materials, so it follows
-// any terrain, streamed tiles and ground meshes), a tint map of the far field is made from the same density, then a
-// compute pass generates the visible blades into a near and a far bucket (indirect instanced strips) drawn in the sun
-// cascades (near blades), the prepass and the main pass. Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { frustumPlanes, linearColor } from '../core/math.js';
 import { grassComputeWGSL, grassTintWGSL, grassDrawWGSL, GRASS_FLOATS, GRASS_KINDS, GRASS_BENDERS } from './shaders/grass.js';
 import { DEPTH, HDR, GBUF, LINDEPTH, VELOCITY } from './resources.js';
@@ -10,7 +5,6 @@ import { vertexLayout } from './layouts.js';
 import { warn } from '../core/validate.js';
 
 const NEAR_SEGMENTS = 5, FAR_SEGMENTS = 2;
-/** Defaults of a grass field (scene.grass); the game's values replace them. */
 export const GRASS_DEFAULTS = {
   radius: 40, density: 300, near: 6, tile: 2, minWidthPx: 0.8, widen: 0.6, nearBucket: 12, fadeStart: 0.8, seed: 1,
   clump: { size: 0.7, follow: 0.35, lean: 0.25, heightVariation: 0.3 },
@@ -43,14 +37,12 @@ export const grass = {
     this.grassShadowPL = d.createPipelineLayout({ bindGroupLayouts: [this.shadowLayout, this.grassDrawLayout] });
   },
 
-  /** Adds a grass field (scene.grass). Returns the field record; its options can change later (setGrass). */
   addGrass(opts = {}) {
     const field = { id: (this.grassId = (this.grassId || 0) + 1), opts: {}, enabled: true, benders: () => [], stats: { near: 0, far: 0 } };
     this.setGrass(field, opts);
     this.grassFields.push(field);
     return field;
   },
-  /** Changes a field's options (merged); WGSL hooks or masks recompile its generation, other values apply next frame. */
   setGrass(field, opts = {}) {
     const D = GRASS_DEFAULTS, o = field.opts, prev = JSON.stringify([o.wgsl, (o.masks || []).map((m) => m.map)]);
     for (const [k, v] of Object.entries(opts)) {
@@ -73,12 +65,10 @@ export const grass = {
     field.gpu = null;
     if (this.grassTintField === field) { this.grassTintField = null; this.frameBindGroups = null; }
   },
-  /** Grass settings of the current quality: blade density and radius multipliers, capture size, bucket capacity. */
   grassQuality() {
     return this.q.grass || { density: 0.7, radius: 0.85, capture: 1024, capacity: 160000 };
   },
 
-  /** Resources of a field (buffers sized by the quality, the capture and tint textures) and its pipelines. */
   grassResources(field) {
     const d = this.device, Q = this.grassQuality(), o = field.opts, U = GPUBufferUsage;
     const cap = Q.capacity, capRes = Q.capture, tintRes = 256;
@@ -100,9 +90,8 @@ export const grass = {
       g.drawFar = d.createBindGroup({ layout: this.grassDrawLayout, entries: [{ binding: 0, resource: { buffer: g.params } }, { binding: 1, resource: { buffer: g.far } }] });
       g.tintBG = d.createBindGroup({ layout: this.grassTintLayout, entries: [{ binding: 0, resource: g.tintView }] });
       g.genBG = null; field.captureKey = null; field.tintKey = null; field.viewKey = null;
-      this.frameBindGroups = null; // the tint map is a frame binding
+      this.frameBindGroups = null;
     }
-    // masks: images or recipe outputs mapped over world rectangles (texture refs as material maps take them)
     if (!field.masks) {
       field.masks = [null, null]; g.genBG = null;
       (o.masks || []).slice(0, 2).forEach((m, i) => {
@@ -135,7 +124,6 @@ export const grass = {
     return g;
   },
 
-  /** Grass draw pipelines, cached: mode 'main' | 'equal' | 'pre' | 'shadow', near or far segments. */
   grassPipeline(mode, segments, samples, vel = false) {
     const key = `grass|${mode}|${segments}|${samples}|${vel}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
@@ -154,7 +142,6 @@ export const grass = {
     });
     this.pipelines.set(key, p); return p;
   },
-  /** Depth-only pipeline of the ground capture (the shadow pass's vertex code, no depth bias: heights stay exact). */
   capturePipeline(mat, layout = '') {
     const key = `capture|${layout}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
@@ -168,7 +155,6 @@ export const grass = {
 
   grassActive() { return this.grassFields?.length && !this.skip.has('grass') && !this.debugRaw?.(); },
 
-  /** Per frame, before the shadow passes: captures, tints and generates every field's visible blades. */
   grassPass(enc, f) {
     if (!this.grassActive()) { this.grassTintField = this.grassTintField || null; return; }
     const Q = this.grassQuality(), O = this.origin, cam = f.camera.world?.position || f.camPos.map((v, i) => v + O[i]);
@@ -176,7 +162,6 @@ export const grass = {
       if (!field.enabled) continue;
       const o = field.opts, g = this.grassResources(field);
       const R = o.radius * Q.radius, tile = o.tile;
-      // the capture covers the blades and the tint map; recentred in steps of a sixteenth of its size
       const tintSize = Math.max(2 * R + 8, 2 * (o.tint.distance || 0));
       const E = tintSize + 16, snap = E / 16;
       const cx = Math.round(cam[0] / snap) * snap, cz = Math.round(cam[2] / snap) * snap;
@@ -185,7 +170,6 @@ export const grass = {
       const top = cam[1] + 600, range = 1600;
       const x0 = cx - E / 2 - O[0], z0 = cz - E / 2 - O[2], topR = top - O[1];
       if (field.captureKey !== capKey) { field.captureKey = capKey; this.grassCapture(enc, f, g, x0, z0, E, topR, range); field.tintKey = null; }
-      // parameters
       const P = new Float32Array(GRASS_FLOATS);
       const N = Math.ceil(2 * R / tile) + 1;
       const tx = Math.floor((cam[0] - R) / tile), tz = Math.floor((cam[2] - R) / tile);
@@ -224,7 +208,6 @@ export const grass = {
         const cp = pass(); cp.setPipeline(field.pipes.tint); cp.setBindGroup(0, g.genBG); cp.setBindGroup(1, g.tintBG);
         cp.dispatchWorkgroups(Math.ceil(g.tintRes / 8), Math.ceil(g.tintRes / 8)); cp.end();
       }
-      // generation: again only when the view or the capture changed (wind and benders move blades in the vertex shader)
       const viewKey = f.viewProj.join() + '|' + field.captureKey + '|' + Q.density;
       if (field.viewKey !== viewKey) {
         field.viewKey = viewKey;
@@ -236,13 +219,10 @@ export const grass = {
       }
       this.grassReadback(enc, field, g);
     }
-    // the terrain tint comes from the first field that has one
     const tf = this.grassFields.find((x) => x.enabled && x.gpu && x.tintArea && x.opts.tint.strength > 0) || null;
     if (tf !== this.grassTintField) { this.grassTintField = tf; this.frameBindGroups = null; }
   },
-  /** Counts of generated blades (info().grass), read back now and then. */
   grassReadback(enc, field, g) {
-    // the counts stay in the args buffer until the next generation: read them at most every 10 frames after a change
     if (g.reading || !field.countsDirty || this.frameNo - (field.stats.frame || -99) < 10) return;
     field.countsDirty = false;
     enc.copyBufferToBuffer(g.args, 0, g.read, 0, 32);
@@ -254,7 +234,6 @@ export const grass = {
       field.stats = { near: a[1], far: a[5], frame: this.frameNo, capacity: g.cap };
     }).catch(() => { g.reading = false; }));
   },
-  /** Depth of the ground seen from above (terrain and ground materials) over the capture square. */
   grassCapture(enc, f, g, x0, z0, E, top, range) {
     const vp = new Float32Array([2 / E, 0, 0, 0, 0, 0, -1 / range, 0, 0, -2 / E, 0, 0, -2 * x0 / E - 1, 1 + 2 * z0 / E, top / range, 1]);
     if (!this.captureView) this.captureView = this.gpu.uniform(112, 'grass capture view');
@@ -271,7 +250,6 @@ export const grass = {
     pass.end();
   },
 
-  /** Draws every field's blades: mode 'main' | 'equal' (after a shared-depth prepass) | 'pre'. */
   drawGrass(pass, mode, samples, stats, vel = false) {
     if (!this.grassActive()) return;
     for (const field of this.grassFields) {
@@ -282,7 +260,6 @@ export const grass = {
       if (stats && mode !== 'pre') { stats.draws += 2; stats.triangles += (field.stats.near || 0) * 2 * NEAR_SEGMENTS + (field.stats.far || 0) * 2 * FAR_SEGMENTS; }
     }
   },
-  /** Near blades into a sun cascade (bind group 0 is the cascade's shadow view). */
   drawGrassShadow(pass, cascade) {
     if (!this.grassActive()) return;
     for (const field of this.grassFields) {
@@ -291,7 +268,6 @@ export const grass = {
       pass.setPipeline(this.grassPipeline('shadow', NEAR_SEGMENTS, 1)); pass.setBindGroup(1, g.drawNear); pass.drawIndirect(g.args, 0);
     }
   },
-  /** Pipelines of the grass for the current features (prewarm). */
   prewarmGrass(S, prepass, shared, vel) {
     if (!this.grassFields?.length) return;
     for (const seg of [NEAR_SEGMENTS, FAR_SEGMENTS]) {

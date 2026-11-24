@@ -1,21 +1,11 @@
-// Meshlet culling (compute) and vertex pulling (render/meshlets.js). One batch = one (mesh, material) with its static
-// copies. cull: a workgroup per copy (frustum and tiny tests on the whole mesh, its level of detail by projected error,
-// then each cluster of that level against the frustum and its normal cone), visible clusters appended as records
-// (copy slot, cluster, first index, triangle count). finalize: indirect arguments. expand: a workgroup per record writes
-// its triangles into the index buffer as (record << 7 | local vertex), so one drawIndexedIndirect draws every visible
-// cluster of every copy, and the vertex shader finds its record, cluster, vertex and copy from the index alone.
-// Geometry buffer (u32 words): vertex data (stride floats per vertex, every level) at 0, clusters (12 words: center xyz,
-// radius, cone axis xyz, cutoff, first meshlet-vertex word, vertex count, first triangle word, triangle count),
-// meshlet vertices (mesh vertex per local vertex), triangles (3 local indices in bytes), levels (first cluster, count,
-// error bits, 0).
-export const MESHLET_CULL_WGSL = /* wgsl */ `
+export const MESHLET_CULL_WGSL = `
 struct Params {
   planes: array<vec4f, 6>,
-  cam: vec4f,      // camera position, pixels per radian
-  misc: vec4f,     // x: error limit in pixels, y: 1 = levels of detail off, z: 1 = cones off, w: tiny-object pixels
-  counts: vec4u,   // x: copies, y: first level word, z: levels, w: record capacity
-  more: vec4u,     // x: index capacity, y: first cluster word
-  bounds: vec4f,   // the mesh's bounding sphere (object space)
+  cam: vec4f,
+  misc: vec4f,
+  counts: vec4u,
+  more: vec4u,
+  bounds: vec4f,
 };
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read> instances: array<mat4x4f>;
@@ -40,20 +30,17 @@ fn inView(c: vec3f, r: f32) -> bool {
   let sc = max(length(m[0].xyz), max(length(m[1].xyz), length(m[2].xyz)));
   let wc = (m * vec4f(P.bounds.xyz, 1.0)).xyz; let wr = P.bounds.w * sc;
   let near = max(distance(wc, P.cam.xyz) - wr, 0.0);
-  if (sc == 0.0 || !inView(wc, wr) || (near > 0.0 && wr / near * P.cam.w < P.misc.w)) { return; } // removed, outside, too small
-  // the coarsest level whose error stays under the limit at the nearest point of the copy
+  if (sc == 0.0 || !inView(wc, wr) || (near > 0.0 && wr / near * P.cam.w < P.misc.w)) { return; }
   var level = 0u;
   if (near > 0.0 && P.misc.y < 0.5) {
     let pxPerUnit = P.cam.w * sc / near;
     for (var l = 1u; l < P.counts.z; l++) { if (gf(P.counts.y + l * 4u + 2u) * pxPerUnit <= P.misc.x) { level = l; } }
   }
   let cs = geo[P.counts.y + level * 4u]; let cn = geo[P.counts.y + level * 4u + 1u];
-  // the camera in the copy's own frame (which side of a plane a point lies on survives any affine map)
   let a = m[0].xyz; let b = m[1].xyz; let c = m[2].xyz;
   let r0 = cross(b, c); let r1 = cross(c, a); let r2 = cross(a, b); let det = dot(a, r0);
   let d = P.cam.xyz - m[3].xyz;
   let camL = vec3f(dot(r0, d), dot(r1, d), dot(r2, d)) / det;
-  // normal cones hold in object space only under uniform scale (a squashed copy turns its faces): skip them otherwise
   let la = length(a); let lb = length(b); let lc = length(c);
   let uniformScale = max(la, max(lb, lc)) <= min(la, min(lb, lc)) * 1.02;
   let cones = det > 0.0 && P.misc.z < 0.5 && uniformScale;
@@ -64,7 +51,7 @@ fn inView(c: vec3f, r: f32) -> bool {
     let cut = gf(k + 7u);
     if (cones && cut < 1.0) {
       let v = cc - camL;
-      if (dot(v, vec3f(gf(k + 4u), gf(k + 5u), gf(k + 6u))) >= cut * length(v) + cr) { continue; } // every triangle faces away
+      if (dot(v, vec3f(gf(k + 4u), gf(k + 5u), gf(k + 6u))) >= cut * length(v) + cr) { continue; }
     }
     let tc = geo[k + 11u];
     let r = atomicAdd(&counters[0], 1u);
@@ -95,7 +82,6 @@ fn inView(c: vec3f, r: f32) -> bool {
 }
 `;
 
-/** Vertex pulling for the mesh shader's meshlet variant (VERTEX in shaders/mesh.js): VIn from the index value alone. */
 export const meshletPullWGSL = (attrs = []) => {
   let off = 12; const lines = [];
   const SIZES = { tangent: 4, uv2: 2, joints: 4, weights: 4 };
@@ -105,10 +91,10 @@ export const meshletPullWGSL = (attrs = []) => {
     lines.push(`v.${a} = ${n === 2 ? `vec2f(${f(0)}, ${f(1)})` : `vec4f(${f(0)}, ${f(1)}, ${f(2)}, ${f(3)})`};`);
     off += n;
   }
-  return /* wgsl */ `
+  return `
 @group(2) @binding(0) var<storage, read> mlGeo: array<u32>;
 @group(2) @binding(1) var<storage, read> mlRec: array<vec4u>;
-@group(2) @binding(2) var<uniform> mlInfo: vec4u; // x: floats per vertex, y: first cluster word
+@group(2) @binding(2) var<uniform> mlInfo: vec4u;
 fn mlF(i: u32) -> f32 { return bitcast<f32>(mlGeo[i]); }
 fn pullVertex(vid: u32) -> VIn {
   let rec = mlRec[vid >> 7u];

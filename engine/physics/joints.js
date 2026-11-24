@@ -1,6 +1,3 @@
-// Joints between two bodies (or a body and the world), solved with soft constraints in the substepped solver:
-// 'point' (ball and socket), 'hinge' (point + axis, with limits, motor and spring), 'fixed' (point + orientation) and
-// 'distance' (rigid, min/max range, or a spring). Anchors and axes are given in world space at creation.
 import { add, sub, scale, dot, cross, norm, len, basis, qrot, qinvrot, qmul, qconj, m3v, m3inv, m3add, skew, m3mul } from './vec.js';
 
 export function makeSoft(hertz, zeta, h) {
@@ -9,7 +6,6 @@ export function makeSoft(hertz, zeta, h) {
   return { biasRate: omega / a1, massScale: a2 * a3, impulseScale: a3 };
 }
 
-/** Applies a linear impulse P at offset r (from the center of mass) to a solver body. */
 export function applyImpulse(b, P, r, sign) {
   if (b.invMass > 0 || b.dynamic) {
     b.v[0] += sign * P[0] * b.invMass; b.v[1] += sign * P[1] * b.invMass; b.v[2] += sign * P[2] * b.invMass;
@@ -19,7 +15,6 @@ export function applyImpulse(b, P, r, sign) {
 }
 function applyAngular(b, L, sign) { if (b.dynamic) { const dw = m3v(b.invIw, L); b.w[0] += sign * dw[0]; b.w[1] += sign * dw[1]; b.w[2] += sign * dw[2]; } }
 const velAt = (b, r) => add(b.v, cross(b.w, r));
-/** Point mass matrix K for a point constraint with offsets rA, rB. */
 function pointK(A, B, rA, rB) {
   const m = A.invMass + B.invMass, sA = skew(rA), sB = skew(rB);
   const KA = m3mul(m3mul(sA, A.invIw), sA), KB = m3mul(m3mul(sB, B.invIw), sB);
@@ -27,12 +22,6 @@ function pointK(A, B, rA, rB) {
 }
 
 export class Joint {
-  /**
-   * type 'point' | 'hinge' | 'fixed' | 'distance'. opts: a, b (bodies; b null = the world), anchor [x,y,z] (world),
-   * axis (hinge, world), limits [lo, hi] degrees (hinge) or [min, max] meters (distance), motor { speed (deg/s),
-   * maxTorque }, spring { angle (deg) | length, hertz, damping }, anchorB (distance: the second point), collide
-   * (let the two bodies collide, default false).
-   */
   constructor(world, type, opts) {
     this.world = world; this.type = type;
     this.a = opts.a; this.b = opts.b || null;
@@ -65,7 +54,6 @@ export class Joint {
     }
   }
   get bodyB() { return this.b || this.world.anchor; }
-  /** Current hinge angle in degrees (B relative to A about the axis). */
   get angle() { return this.type === 'hinge' ? (this.hingeAngle() * 180) / Math.PI : 0; }
   hingeAngle() {
     const A = this.a, B = this.bodyB, ax = qrot(A.q, this.axisA), ra = qrot(A.q, this.refA), rb = qrot(B.q, this.refB);
@@ -114,7 +102,6 @@ export class Joint {
       applyAngular(A, imp, -1); applyAngular(B, imp, 1);
     }
     if (this.type === 'distance') { this.solveDistance(A, B, rA, rB, useBias); return; }
-    // point constraint (point, hinge, fixed)
     const C = sub(add(B.c, rB), add(A.c, rA)), cdot = sub(velAt(B, rB), velAt(A, rA));
     const K = m3inv(pointK(A, B, rA, rB));
     const bias = useBias ? scale(C, s.biasRate) : [0, 0, 0], ms = useBias ? s.massScale : 1, is = useBias ? s.impulseScale : 0;
@@ -127,7 +114,6 @@ export class Joint {
     const s = this.soft, h = this.h;
     const a1 = qrot(A.q, this.axisA), a2 = qrot(B.q, this.axisB);
     const wRel = () => dot(sub(B.w, A.w), a1);
-    // spring toward a target angle
     if (this.spring && this.spring.hertz > 0) {
       const C = this.hingeAngle() - this.spring.angle, sp = this.springSoft;
       const imp = -this.axialMass * sp.massScale * (wRel() + sp.biasRate * C) - sp.impulseScale * this.springL;
@@ -151,7 +137,6 @@ export class Joint {
         applyAngular(A, scale(a1, d), -1); applyAngular(B, scale(a1, d), 1);
       }
     }
-    // keep the axes aligned: two angular constraints perpendicular to the axis
     const [b1, c1] = basis(a1);
     for (let k = 0; k < 2; k++) {
       const e = k === 0 ? b1 : c1, u = cross(e, a2), C = dot(e, a2);
@@ -198,6 +183,5 @@ export class Joint {
       apply((this[key] - old) * (side === 0 ? 1 : -1));
     }
   }
-  /** Removes the joint. */
   remove() { this.world.removeJoint(this); }
 }

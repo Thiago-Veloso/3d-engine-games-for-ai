@@ -1,6 +1,4 @@
 import { linearColor } from '../core/math.js';
-// Renderer pipelines: shader module variants and render pipelines, cached by key in `renderer.pipelines`, plus prewarm.
-// Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { skyDrawWGSL } from './shaders/sky.js';
 import { meshWGSL, terrainWGSL, shadowWGSL } from './shaders/mesh.js';
 import { impostorWGSL } from './shaders/impostor.js';
@@ -10,20 +8,12 @@ import { HDR, DEPTH, VERTEX_LAYOUT, GBUF, LINDEPTH, VELOCITY } from './resources
 import { vertexLayout } from './layouts.js';
 import { castsShadow } from './visibility.js';
 
-/** A pipeline layout key: the mesh's optional attributes ('tangent,joints,weights'), plus '+skin' when drawn skinned. */
 export function splitLayout(layout = '') {
   const [a, flag] = layout.split('+');
   return { attrs: a ? a.split(',') : [], skin: flag === 'skin' };
 }
 
 export const pipelines = {
-  /** Shader module for a material: the shared default, or one built from its custom hooks (cached by code). */
-  // Variants: `clip` (the reflection pass's clip plane) and `alpha` (alpha test) are compiled in only where needed, so
-  // opaque surfaces in the main and shadow passes have no `discard` (it disables hidden-surface removal on Apple GPUs).
-  // `layout` (the mesh's optional vertex attributes, 'tangent,uv2') changes the vertex input; shadows ignore it except
-  // '+skin' (drawn with the joint palette: positions, normals and tangents skinned in the vertex shader).
-  // `debug` compiles a debug view variant (renderer.debug; shaders/mesh.js).
-  // `pre` builds the prepass variant (gbuffer, and motion vectors with `vel`). `meshlet` pulls vertices from storage (meshlets.js).
   shaderModule(kind, mat, { clip = false, alpha = false, layout = '', debug = '', pre = false, vel = false, meshlet = false } = {}) {
     const L = splitLayout(layout);
     if (kind === 'shadow' && !mat?.shaderKey && !L.skin) return this.modules.shadow;
@@ -31,7 +21,6 @@ export const pipelines = {
     const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (pre ? (vel ? 'preV' : 'pre') : '') + (meshlet ? '|ml' : '') + '|' + (mat?.shaderKey || '');
     if (!this.pipelines.has(key)) {
       const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? (mat.layered ? { ...(mat.spec.shader || {}), layers: mat.layered } : mat.spec.shader) : undefined;
-      // frame extension (grass tint, decals) when the device has it; decals only in the main view's shaded variants
       const ext = !!this.frameExt && !pre, decals = ext && !clip && alpha !== 'blend' && !['normals', 'uv', 'wire', 'overdraw'].includes(debug) && !debug.startsWith('lod');
       const opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel, meshlet, ext, decals };
       const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h, { skin }) : kind === 'impostor' ? impostorWGSL(h, opts) : meshWGSL(h, opts);
@@ -40,16 +29,12 @@ export const pipelines = {
     }
     return this.pipelines.get(key);
   },
-  // alpha: false (opaque), true (alpha test in one pass, alpha-to-coverage with MSAA), 'depth' (the alpha prepass: coverage
-  // into depth only), 'equal' (shades with depth-equal after a prepass: no discard, no alpha-to-coverage), 'blend' and
-  // 'blendBack' (transparent, premultiplied over, no depth write; blendBack draws only back faces, before the front ones).
   meshPipeline(kind, doubleSided, alpha, samples, mirrored, mat, layout = '', debug = '') {
     const key = `mesh|${kind}|${doubleSided}|${alpha}|${samples}|${mirrored}|${layout}|${debug}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
     const pre = alpha === 'depth' || alpha === 'equal', blend = alpha === 'blend' || alpha === 'blendBack';
     const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha: pre ? 'prepass' : blend ? 'blend' : alpha, layout, debug });
     const pm = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
-    // debug views: overdraw adds every rasterized fragment (no depth test), wire draws edge lines over the shaded scene
     const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, over = debug === 'overdraw', wire = debug === 'wire';
     const p = this.device.createRenderPipeline({
       label: key, layout: this.mainPL,
@@ -61,10 +46,6 @@ export const pipelines = {
     });
     this.pipelines.set(key, p); return p;
   },
-  /**
-   * Prepass pipeline (single sample): depth, the gbuffer (world normal, linear depth) and, with `vel`, motion vectors.
-   * alphaTest: the cutout is tested here (with discard) so the main pass can shade with depth-equal.
-   */
   prePipeline(kind, doubleSided, alphaTest, vel, mat, layout = '') {
     const key = `pre|${kind}|${doubleSided}|${alphaTest}|${vel}|${layout}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
@@ -103,11 +84,6 @@ export const pipelines = {
     });
     this.pipelines.set(key, p); return p;
   },
-  /**
-   * The game's sky content (docs/scene.md, Sky hook): { name, functions (WGSL at module scope), code (WGSL statements that
-   * change `col` in direction `V`, run before the clouds), params (up to 64 floats, read as sky.user[i]; change them any
-   * frame) }. null removes it. Compiles once per code; returns the hook.
-   */
   setSky(hook) {
     if (hook && this.skyHook && ['code', 'functions', 'clouds', 'after'].every((k) => hook[k] === this.skyHook[k])) { hook.version = this.skyHook.version; hook.module = this.skyHook.module; }
     else if (hook) hook.version = (this.skyVersion = (this.skyVersion || 0) + 1);
@@ -115,7 +91,6 @@ export const pipelines = {
     if (hook) { this.skyPipeline(this.mainSamples ? this.mainSamples() : 4); if (this.q.reflection > 0) this.skyPipeline(1); }
     return hook;
   },
-  /** Uploads the sky hook's params (each frame). */
   writeSkyParams() {
     const h = this.skyHook, v = this.skyParamData || (this.skyParamData = new Float32Array(76));
     v.fill(0); if (h?.params) v.set(Array.from(h.params).slice(0, 64));
@@ -137,7 +112,6 @@ export const pipelines = {
     });
     this.pipelines.set(key, p); return p;
   },
-  /** Particle pipeline: the built-in shader, or one built from an emitter's hooks (particles.shader; cached by code). */
   particlePipeline(samples, shader) {
     const code = shader ? JSON.stringify(shader) : '';
     const key = `particles|${samples}|${code}`;
@@ -175,10 +149,6 @@ export const pipelines = {
     this.pipelines.set(key, p); return p;
   },
 
-  /**
-   * Compiles every pipeline a material can need (main, reflection, shadow) ahead of time, so nothing compiles mid-game.
-   * Shader compilation is the usual cause of hitches, especially in Safari.
-   */
   prewarm(materials) {
     const S = this.mainSamples(), F = this.features, Q = this.q;
     const prepass = (F.antialias === 'taa') || (F.ao && Q.ao) || (F.ssr && Q.ssr), shared = prepass && S === 1, vel = F.antialias === 'taa';

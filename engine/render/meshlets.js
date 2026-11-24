@@ -1,20 +1,9 @@
-// Renderer meshlets ("Nanite lite"): GPU culling of clusters for meshes whose material asks for it (`meshlets: true`).
-// Each static (mesh, material) batch gets, every frame, three compute dispatches (shaders/meshlets.js: per copy a level of
-// detail by projected error and the frustum, per cluster the frustum and the normal cone; indirect arguments; the
-// surviving triangles written to an index buffer) and one drawIndexedIndirect in the prepass and the main pass, whose
-// vertex shader pulls its vertex from storage (shaders/mesh.js `meshlet` variant). Shadows, reflections, debug views and
-// dynamic copies draw the same meshes the usual way (their levels of detail chosen per cell on the CPU).
-// Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { MESHLET_CULL_WGSL } from './shaders/meshlets.js';
 import { HDR, DEPTH, GBUF, LINDEPTH, VELOCITY } from './resources.js';
 
-const CLUSTER_WORDS = 12, PARAM_BYTES = 192, MAX_TRIS = 2_000_000; // index buffer cap per batch (24 MB)
+const CLUSTER_WORDS = 12, PARAM_BYTES = 192, MAX_TRIS = 2_000_000;
 
 export const meshlets = {
-  /**
-   * GPU geometry of a mesh's meshlets: levels [{ data, meshlets: { meshlets, vertices, triangles }, error }], level 0 the
-   * mesh itself. One storage buffer of u32 words (layout in shaders/meshlets.js).
-   */
   createMeshlets(levels, label) {
     const S = levels[0].data.stride || 12;
     let vWords = 0, clusters = 0, mv = 0, tris = 0;
@@ -42,10 +31,8 @@ export const meshlets = {
       clusterCounts: levels.map((l) => l.meshlets.meshlets.length), bytes: words.byteLength };
   },
 
-  /** Whether the GPU path draws this frame (off in debug views and with skip 'meshlets' / ?meshlets=0). */
   meshletsActive() { return !this.debug && !this.skip.has('meshlets') && this.meshletsEnabled !== false; },
 
-  /** Batches of the static copies of meshlet meshes, rebuilt with the static batches. */
   meshletBatches() {
     if (this.mlVersion === this.layoutVersion && this.mlBatches) return this.mlBatches;
     for (const b of this.mlBatches || []) for (const k of ['copies', 'params', 'counters', 'records', 'indices', 'args', 'read']) b[k]?.destroy();
@@ -78,7 +65,6 @@ export const meshlets = {
     return list;
   },
 
-  /** Compute passes of this frame (main view): culling, arguments, index expansion per batch. */
   meshletPass(enc, f) {
     const batches = this.meshletBatches();
     if (!batches.length || !this.meshletsActive()) return;
@@ -105,7 +91,6 @@ export const meshlets = {
       this.gpu.write(b.counters, new Uint32Array(4));
       if (!b.cullBG) {
         const bg = (args) => d.createBindGroup({ layout: this.mlCullLayout, entries: [b.params, this.instanceBuffer, b.ml.buffer, b.copies, b.counters, b.records, b.indices, args].map((buffer, i) => ({ binding: i, resource: { buffer } })) });
-        // expand reads its arguments as an indirect dispatch: its bind group must not also hold them writable
         this.mlDummy = this.mlDummy || d.createBuffer({ size: 48, usage: GPUBufferUsage.STORAGE, label: 'meshlet dummy' });
         b.cullBG = bg(b.args); b.expandBG = bg(this.mlDummy);
       }
@@ -116,9 +101,7 @@ export const meshlets = {
       pass.setPipeline(this.mlCull[2]); pass.dispatchWorkgroupsIndirect(b.args, 0);
     }
     pass.end();
-    // counts for info() and profile: read back now and then (a readback per frame is costly in Safari)
     this.mlFrame = (this.mlFrame || 0) + 1;
-    // batches regrouped (a static rebuild) between the copy and its read: that read never comes, start over
     if (this.mlReading && this.mlReading !== batches && !this.mlMapping) this.mlReading = null;
     if (!this.mlReading && (this.tsActive || this.mlFrame % 30 === 0)) {
       this.mlReading = batches;
@@ -132,7 +115,6 @@ export const meshlets = {
       .catch(() => {}).finally(() => { this.mlReading = null; this.mlMapping = false; });
   },
 
-  /** Draws every meshlet batch: mode 'main' (the main pass), 'equal' (after a shared-depth prepass) or 'pre' (prepass). */
   drawMeshlets(pass, mode, samples, stats) {
     if (!this.mlBatches?.length || !this.meshletsActive()) return;
     const vel = !!this.screen?.velocity;
@@ -147,10 +129,9 @@ export const meshlets = {
       pass.drawIndexedIndirect(b.args, 16);
       if (stats && mode !== 'pre') stats.draws++;
     }
-    if (stats && mode !== 'pre') stats.triangles += Math.round(this.meshletStats?.triangles || 0); // last read back
+    if (stats && mode !== 'pre') stats.triangles += Math.round(this.meshletStats?.triangles || 0);
   },
 
-  /** Meshlet render pipelines: no vertex buffers, group 2 = the batch's geometry and records. */
   meshletPipeline(m, mode, samples, layout, vel) {
     const key = `ml|${mode}|${m.doubleSided}|${samples}|${layout}|${mode === 'pre' ? vel : ''}|${m.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
@@ -164,7 +145,6 @@ export const meshlets = {
       this.mlPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.matLayout, this.mlDrawLayout] });
     }
     const pre = mode === 'pre';
-    // 'equal' shades the prepass's depth: the same @invariant positions as the prepass (the 'prepass' alpha variant)
     const mod = this.shaderModule('std', m, { layout, meshlet: true, pre, vel: pre && vel, alpha: mode === 'equal' ? 'prepass' : false });
     const p = d.createRenderPipeline({
       label: key, layout: this.mlPL,

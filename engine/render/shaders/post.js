@@ -1,5 +1,4 @@
-// Post processing: bloom (downsample/upsample chain) and final tone mapping to the screen.
-export const FULLSCREEN = /* wgsl */ `
+export const FULLSCREEN = `
 struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
   let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
@@ -7,8 +6,8 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 }
 `;
 
-export const BLOOM_DOWN_WGSL = FULLSCREEN + /* wgsl */ `
-struct P { texel: vec4f }; // xy texel of source, z threshold (first pass), w first pass
+export const BLOOM_DOWN_WGSL = FULLSCREEN + `
+struct P { texel: vec4f };
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> p: P;
@@ -28,7 +27,7 @@ struct P { texel: vec4f }; // xy texel of source, z threshold (first pass), w fi
 }
 `;
 
-export const BLOOM_UP_WGSL = FULLSCREEN + /* wgsl */ `
+export const BLOOM_UP_WGSL = FULLSCREEN + `
 struct P { texel: vec4f };
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
@@ -44,14 +43,13 @@ struct P { texel: vec4f };
 }
 `;
 
-export const TONEMAP_WGSL = FULLSCREEN + /* wgsl */ `
-struct P { a: vec4f, b: vec4f }; // a: exposure, bloom strength, vignette, saturation; b: contrast, warmth, time, raw (debug views)
+export const TONEMAP_WGSL = FULLSCREEN + `
+struct P { a: vec4f, b: vec4f };
 @group(0) @binding(0) var hdr: texture_2d<f32>;
 @group(0) @binding(1) var bloom: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var<uniform> p: P;
 fn aces(x: vec3f) -> vec3f {
-  // ACES fitted (Hill), with input/output matrices
   let m1 = mat3x3f(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
   let m2 = mat3x3f(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
   let v = m1 * x;
@@ -62,7 +60,7 @@ fn aces(x: vec3f) -> vec3f {
 fn toSrgb(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308)); }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   var c = textureSample(hdr, samp, in.uv).rgb;
-  if (p.b.w > 0.5) { return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0); } // debug views: values are already for display
+  if (p.b.w > 0.5) { return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0); }
   c += textureSample(bloom, samp, in.uv).rgb * p.a.y;
   c *= p.a.x;
   c *= vec3f(1.0 + p.b.y * 0.06, 1.0, 1.0 - p.b.y * 0.06);
@@ -73,7 +71,6 @@ fn toSrgb(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 
   let d = in.uv - 0.5;
   m *= 1.0 - p.a.z * dot(d, d) * 1.6;
   var s = toSrgb(m);
-  // dithering against banding
   let n = fract(sin(dot(in.pos.xy, vec2f(12.9898, 78.233)) + p.b.z) * 43758.5453);
   s += (n - 0.5) / 255.0;
   return vec4f(s, 1.0);

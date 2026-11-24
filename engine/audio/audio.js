@@ -1,12 +1,8 @@
-// Audio: ambient loops, one-shots and positional sources on Web Audio; the listener is the camera (position and yaw).
-// Browsers block sound until the first user gesture, so the AudioContext is only created then. Before that, sounds
-// are only recorded (and one-shots logged), which keeps headless renders and the CLI free of audio hardware and warnings.
 import { renderRecipe, SR } from './synth.js';
 import { DEG } from '../core/math.js';
 
 const GESTURES = ['pointerdown', 'keydown', 'touchend'];
 
-/** Distance gain: inverse rolloff from refDistance, smoothly faded to 0 over the last quarter before maxDistance. */
 export function attenuation(d, { refDistance: ref = 2, maxDistance: max = 40, rolloff = 1 } = {}) {
   if (d >= max) return 0;
   let g = ref / (ref + rolloff * (Math.max(d, ref) - ref));
@@ -15,11 +11,6 @@ export function attenuation(d, { refDistance: ref = 2, maxDistance: max = 40, ro
   return g;
 }
 
-/**
- * Where a source is for a listener at lp looking along yaw (radians, 0 = -Z): distance, stereo pan (-1..1, softened
- * to +-0.8 so a sound at the side still reaches the far ear, and to 0 near the head) and a gain that dips a little
- * for sounds behind (front/back cue without HRTF).
- */
 export function spatial(lp, yaw, p, width = 0.8) {
   const dx = p[0] - lp[0], dy = p[1] - lp[1], dz = p[2] - lp[2], d = Math.hypot(dx, dy, dz), h = Math.hypot(dx, dz);
   if (h < 1e-6) return { distance: d, pan: 0, behind: 1 };
@@ -32,12 +23,12 @@ export class AudioSystem {
     this.engine = engine;
     this.available = typeof window !== 'undefined' && typeof window.AudioContext === 'function';
     this.ctx = null; this.unlocked = false; this.error = null;
-    this.recipes = {}; // the game's recipes (define)
-    this.samples = new Map(); // key -> rendered sample { channels, loop, sampleRate, seconds, ms }
-    this.pending = new Map(); // key -> Promise of a sample rendered in the worker
+    this.recipes = {};
+    this.samples = new Map();
+    this.pending = new Map();
     this.failed = new Set();
     this.preloads = [];
-    this.buffers = new Map(); // key -> AudioBuffer
+    this.buffers = new Map();
     this.voices = []; this.nextId = 1;
     this._volume = 1; this._muted = false;
     this.maxOneShots = 24; this.time = 0;
@@ -46,14 +37,12 @@ export class AudioSystem {
     if (this.available) for (const g of GESTURES) addEventListener(g, this.onGesture, true);
   }
 
-  /** Master volume 0..1. */
   get volume() { return this._volume; }
   set volume(v) { this._volume = Math.max(0, Number(v) || 0); this.applyMaster(); }
   get muted() { return this._muted; }
   set muted(m) { this._muted = !!m; this.applyMaster(); }
   applyMaster() { if (this.master) this.master.gain.setTargetAtTime(this._muted ? 0 : this._volume, this.ctx.currentTime, 0.05); }
 
-  /** Creates and resumes the AudioContext (called by the first click or key press). Returns whether sound runs. */
   unlock() {
     if (!this.available || this.unlocked) return this.unlocked;
     try {
@@ -66,7 +55,6 @@ export class AudioSystem {
   createContext() {
     const ctx = this.ctx = new AudioContext({ latencyHint: 'interactive' });
     this.master = new GainNode(ctx, { gain: this._muted ? 0 : this._volume });
-    // safety limiter so many sounds at once never clip
     this.limiter = new DynamicsCompressorNode(ctx, { threshold: -6, knee: 6, ratio: 12, attack: 0.003, release: 0.25 });
     this.analyser = new AnalyserNode(ctx, { fftSize: 2048 });
     this.master.connect(this.limiter).connect(ctx.destination);
@@ -76,39 +64,25 @@ export class AudioSystem {
     if (this.unlocked) return;
     this.unlocked = true;
     for (const g of GESTURES) removeEventListener(g, this.onGesture, true);
-    // render what the scene will need now, so the first play does not stall a frame
     for (const v of this.voices) this.prepare(v.name, v.params);
     for (const [name, params] of this.preloads) this.prepare(name, params);
     this.update(0);
   }
-  /** Renders a sound ahead of its first play() (after the first gesture; in a worker for module recipes). */
   preload(name, params = {}) {
     this.recipe(name);
     if (this.unlocked) this.prepare(name, params); else this.preloads.push([name, params]);
   }
 
-  /**
-   * Adds a sound recipe: { loop, level: { peak } | { rms }, defaults, render(params, rng, dsp) => Float32Array } (or just
-   * the render function). Add module (URL of the ES module that exports the recipe, e.g. import.meta.url) and export (its
-   * export name) to render it in a worker instead of on the main thread: worth it for long loops.
-   */
   define(name, recipe) {
     this.recipes[name] = typeof recipe === 'function' ? { render: recipe } : recipe;
     return name;
   }
-  /**
-   * A sound from an audio file (WAV, MP3, AAC/M4A, Ogg, Opus, FLAC: whatever the browser decodes), decoded once with
-   * decodeAudioData (no user gesture needed). path: relative to the game folder ('media/rain.ogg') or absolute.
-   * opts: loop, level ({ peak } or { rms }: normalized like recipes; default: as recorded). Resolves to the sample summary.
-   * Then use the name like any recipe: play(name), scene.sound(name, opts).
-   */
   async load(name, path, opts = {}) {
     this.define(name, { url: path, ...opts });
     const s = await this.prepare(name, {});
     if (!s) throw new Error(`sound "${name}" (${path}) could not be decoded: ${this.error}`);
     return { name, seconds: +s.seconds.toFixed(3), channels: s.channels.length, sampleRate: s.sampleRate, ms: s.ms };
   }
-  /** Decodes an audio file into a sample (cached per file). */
   decodeFile(rec) {
     const url = this.engine.assets ? this.engine.assets.resolve(rec.url) : rec.url;
     this.files = this.files || new Map();
@@ -118,12 +92,11 @@ export class AudioSystem {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`sound file ${url}: HTTP ${res.status}`);
         const data = await res.arrayBuffer();
-        // an offline context decodes without the user gesture a live AudioContext waits for
         const ctx = new OfflineAudioContext(1, 1, this.ctx?.sampleRate || SR);
         const buf = await ctx.decodeAudioData(data);
         const channels = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i).slice());
         const lv = rec.level;
-        if (lv) { // optional normalization, as recipes do
+        if (lv) {
           let peak = 0, sq = 0, n = 0;
           for (const c of channels) for (const x of c) { peak = Math.max(peak, Math.abs(x)); sq += x * x; n++; }
           const k = lv.peak ? lv.peak / (peak || 1) : lv.rms ? lv.rms / (Math.sqrt(sq / n) || 1) : 1;
@@ -132,7 +105,7 @@ export class AudioSystem {
         return { channels, loop: !!rec.loop, sampleRate: buf.sampleRate, seconds: buf.duration, ms: Math.round(performance.now() - t0), file: url };
       })());
       const job = this.files.get(url);
-      job.catch(() => { if (this.files.get(url) === job) this.files.delete(url); }); // a 404 while the file is being written is retried later
+      job.catch(() => { if (this.files.get(url) === job) this.files.delete(url); });
     }
     return this.files.get(url);
   }
@@ -142,13 +115,12 @@ export class AudioSystem {
     return r;
   }
   keyOf(name, params) { return name + JSON.stringify(params || {}); }
-  /** Renders (or returns the cached) sample now, on this thread. */
   sample(name, params = {}) {
     const key = this.keyOf(name, params);
     let s = this.samples.get(key);
     if (!s) {
       const rec = this.recipe(name);
-      if (rec.url) { // files decode asynchronously: reuse the decoded file under any params key once it is there
+      if (rec.url) {
         s = [...this.samples.values()].find((x) => x.file && x.file === (this.engine.assets ? this.engine.assets.resolve(rec.url) : rec.url));
         if (!s) throw new Error(`sound "${name}" is a file that is not decoded yet: await scene.audio.load(name, path) first`);
       } else s = renderRecipe(rec, params);
@@ -156,7 +128,6 @@ export class AudioSystem {
     }
     return s;
   }
-  /** Renders a sample (in the worker for module recipes); resolves when it is cached. */
   prepare(name, params = {}) {
     const key = this.keyOf(name, params);
     if (this.samples.has(key)) return Promise.resolve(this.samples.get(key));
@@ -191,13 +162,6 @@ export class AudioSystem {
     return b;
   }
 
-  /**
-   * A sound that stays in the scene (ambience, a stream, a radio, a door's creak). name: recipe. opts: volume, rate,
-   * loop (default: the recipe's), playing (default: loops true), position [x,y,z] or entity (+ offset in its local space)
-   * for a positional sound, refDistance (full volume within, m), maxDistance (silent beyond, m), rolloff, params (recipe
-   * params, e.g. { seed, variant }). Returns a handle: play(), stop(fade), remove(), and live fields volume, rate,
-   * position, playing; read distance and level.
-   */
   add(name, opts = {}) {
     const rec = this.recipe(name);
     const positional = !!(opts.position || opts.entity !== undefined);
@@ -216,17 +180,15 @@ export class AudioSystem {
     this.voices.push(v);
     return v;
   }
-  /** Fires a one-shot. Same opts as add (position or entity for a positional one). Returns the voice. */
   play(name, opts = {}) {
     const v = this.add(name, { ...opts, loop: false, playing: false, transient: true });
     this.trigger(v);
     return v;
   }
-  /** Starts a non-loop voice from the beginning (restarts it if it was playing). */
   trigger(v) {
     v.playing = true;
     this.log(v.name, v.transient ? 'play' : 'trigger', v.positional ? { at: this.sourcePos(v).map((n) => +n.toFixed(2)) } : {});
-    if (!this.unlocked) { // before the first gesture nothing plays: only the log above remains
+    if (!this.unlocked) {
       v.playing = false;
       if (v.transient) { v.done = true; const i = this.voices.indexOf(v); if (i >= 0) this.voices.splice(i, 1); }
       return;
@@ -242,7 +204,6 @@ export class AudioSystem {
     if (this.events.length > 64) this.events.shift();
   }
 
-  /** World position of a positional voice (follows its entity's transform: position, yaw, uniform scale). */
   sourcePos(v) {
     if (v.entity === undefined) return v.position || [0, 0, 0];
     const t = this.engine.world.get(v.entity, 'transform');
@@ -252,7 +213,6 @@ export class AudioSystem {
     return [p[0] + (ox * Math.cos(yaw) + oz * Math.sin(yaw)) * sc, p[1] + oy * sc, p[2] + (-ox * Math.sin(yaw) + oz * Math.cos(yaw)) * sc];
   }
 
-  /** Per frame: voice gains and pans for the camera, starting and virtualizing loops. */
   update(dt) {
     this.time += dt;
     try {
@@ -266,7 +226,6 @@ export class AudioSystem {
       this.error = String(err);
     }
   }
-  /** The listener is the camera: position and yaw. */
   updateVoice(v, now, immediate = false) {
     let g = v.volume;
     if (v.positional) {
@@ -297,20 +256,18 @@ export class AudioSystem {
     const ctx = this.ctx;
     v.gain = new GainNode(ctx, { gain: 0 });
     if (v.positional) {
-      // distance goes into v.gain (attenuation()), direction into a stereo pan (spatial())
       v.panner = new StereoPannerNode(ctx, { pan: v.pan || 0 });
       v.gain.connect(v.panner).connect(this.master);
     } else v.gain.connect(this.master);
   }
   startSource(v, now) {
     const buf = this.bufferOf(v);
-    if (!buf) return; // still rendering: the next update starts it
+    if (!buf) return;
     this.nodes(v);
     const src = new AudioBufferSourceNode(this.ctx, { buffer: buf, loop: v.loop, playbackRate: v.rate });
     src.connect(v.gain);
-    if (!v.loop) v.gain.gain.setValueAtTime(v.level, now); // one-shots start at full level (no fade on the attack)
+    if (!v.loop) v.gain.gain.setValueAtTime(v.level, now);
     if (v.loop) {
-      // loops keep a virtual playhead, so a far source that was stopped resumes where it would be
       if (v.t0 === undefined) v.t0 = now - (v.phase0 * buf.duration) / v.rate;
       const off = ((((now - v.t0) * v.rate) % buf.duration) + buf.duration) % buf.duration;
       src.start(now, off);
@@ -324,12 +281,11 @@ export class AudioSystem {
     const src = v.src;
     if (!src) return;
     v.src = null; v.stopAt = undefined;
-    try { src.stop(Math.max(when, this.ctx.currentTime)); } catch { /* already stopped */ }
+    try { src.stop(Math.max(when, this.ctx.currentTime)); } catch { }
     if (v.transient) src.onended = () => { this.disconnect(v); v.done = true; };
   }
-  disconnect(v) { try { v.gain?.disconnect(); v.panner?.disconnect(); } catch { /* not connected */ } v.gain = v.panner = null; }
+  disconnect(v) { try { v.gain?.disconnect(); v.panner?.disconnect(); } catch { } v.gain = v.panner = null; }
 
-  /** Live output level of the master bus in dBFS (-120 when silent or locked). */
   outputLevel() {
     if (!this.analyser) return -120;
     const a = new Float32Array(this.analyser.fftSize);
@@ -338,7 +294,6 @@ export class AudioSystem {
     return +Math.max(-120, 10 * Math.log10(s / a.length + 1e-12)).toFixed(1);
   }
 
-  /** Levels of a recipe (for checks): duration, peak, rms, loop seam, zero-crossing rate, RMS envelope in dB per `step` s. */
   inspect(name, params = {}, step = 0.1) {
     const s = this.sample(name, params), c = s.channels[0], win = Math.max(1, Math.round(step * s.sampleRate)), env = [];
     for (let i = 0; i < c.length; i += win) { let q = 0; const e = Math.min(c.length, i + win); for (let j = i; j < e; j++) q += c[j] * c[j]; env.push(Math.round(Math.max(-120, 10 * Math.log10(q / (e - i) + 1e-12)))); }
@@ -349,10 +304,6 @@ export class AudioSystem {
       zeroCrossHz: Math.round(zc / s.seconds / 2), loopSeam: s.loop ? +(Math.abs(c[c.length - 1] - c[0]) / diff).toFixed(2) : null, envelopeDb: env };
   }
 
-  /**
-   * Renders a sound offline through the same nodes as live play (gain with attenuation, stereo panner) for a
-   * listener and a source position, and returns left/right RMS. Needs no user gesture and no audio device.
-   */
   async measure({ sound, params = {}, listener = {}, source = null, seconds, volume = 1, refDistance = 2, maxDistance = 40, rolloff = 1 } = {}) {
     if (typeof OfflineAudioContext !== 'function') return { error: 'no OfflineAudioContext' };
     const s = this.sample(sound, params), len = Math.round((seconds ?? Math.min(s.seconds, 4)) * SR);
@@ -373,7 +324,6 @@ export class AudioSystem {
     return { distance: +d.toFixed(2), gain: +gain.toFixed(4), pan: +sp.pan.toFixed(3), leftDb: db(l), rightDb: db(r), balance: +((r - l) / (r + l + 1e-12)).toFixed(3) };
   }
 
-  /** Summary for the debug API. */
   info() {
     return {
       available: this.available, unlocked: this.unlocked, state: this.ctx ? this.ctx.state : 'locked', volume: this._volume, muted: this._muted,

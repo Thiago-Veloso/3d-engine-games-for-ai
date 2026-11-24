@@ -1,22 +1,16 @@
-// Sky system: the atmosphere's tables (transmittance, multiple scattering) and the equirect sky texture with its mips and
-// irradiance, kept up to date with the sun, the directional lights that scatter in the air, haze and ground albedo.
 import { TRANSMITTANCE_WGSL, MULTISCATTER_WGSL, SKY_LUT_WGSL, SKY_MIP_WGSL, IRRADIANCE_WGSL } from './shaders/sky.js';
 import { DEG } from '../core/math.js';
 
 const W = 256, H = 128, IRR_W = 32, IRR_H = 16, TW = 256, TH = 64, MSN = 32;
-/** Light above the air that makes the sky (the sun's; its direct light on the ground is SKY_INTENSITY * SUN_SHARE). */
 export const SKY_INTENSITY = 20;
 export const SUN_SHARE = 0.33;
-/** Most directional lights (besides the sun) the atmosphere and the shading take. */
 export const MAX_DIRECTIONAL = 3;
 
-/** Direction toward elevation / azimuth in degrees (azimuth from north, clockwise; -z is north, +x east). */
 export function dirFromAngles(el, az) {
   const e = el * DEG, a = az * DEG;
   return [Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)];
 }
 
-/** Sun direction from environment settings: { sun: { elevation, azimuth } } or { time (hours), north (deg), maxElevation }. */
 export function sunDirection(env) {
   let el, az;
   if (env.sun && env.sun.elevation !== undefined) { el = env.sun.elevation; az = env.sun.azimuth ?? 180; }
@@ -28,10 +22,6 @@ export function sunDirection(env) {
   return dirFromAngles(Math.max(-90, Math.min(90, el)), az);
 }
 
-/**
- * The air as the game sets it (env.atmosphere, docs/scene.md), every field optional; the defaults are Earth's clear air.
- * haze multiplies the mie scattering (1 clear, 2 hazy).
- */
 export function atmosphereParams(env) {
   const a = env.atmosphere || {}, rgb = (v, d) => (v === undefined ? d : typeof v === 'number' ? [v, v, v] : v);
   const haze = env.haze ?? 1;
@@ -43,7 +33,6 @@ export function atmosphereParams(env) {
     absorptionHeight: a.absorptionHeight ?? 25000, absorptionWidth: a.absorptionWidth ?? 15000,
   };
 }
-/** Transmittance of the air from the ground toward a direction (rgb), same model as shaders/sky.js. */
 export function transmittanceFromGround(dir, A) {
   const PR = A.planet, o = [0, PR + 10, 0];
   const b = o[1] * dir[1], c = o[1] * o[1] - A.top * A.top, t = -b + Math.sqrt(b * b - c);
@@ -56,15 +45,12 @@ export function transmittanceFromGround(dir, A) {
   }
   return [0, 1, 2].map((k) => Math.exp(-(A.rayleigh[k] * odR + A.mie[k] * A.mieExtinction * odM + A.absorption[k] * odO)));
 }
-/** The planet's shadow on a light seen from the ground: 1 above the horizon, fading to 0 as its disk sets (about 1.2 degrees). */
 function horizonFade(dir) { return Math.min(1, Math.max(0, (dir[1] + 0.02) / 0.06)); }
 
-/** Sun light reaching the ground (atmospheric transmittance), same model as the sky shader. */
 export function sunColor(dir, A) {
   const T = transmittanceFromGround(dir, A), f = horizonFade(dir);
   return T.map((x) => SKY_INTENSITY * SUN_SHARE * x * f);
 }
-/** Light of a directional light reaching the ground: through the air (reddened, set below the horizon) when `atmosphere`. */
 export function directionalColor(dir, rgb, atmosphere, A) {
   if (!atmosphere) return rgb.slice();
   const T = transmittanceFromGround(dir, A), f = horizonFade(dir);
@@ -82,7 +68,7 @@ export class Sky {
     this.transmittance = d.createTexture({ size: [TW, TH], format: 'rgba16float', usage: U.TEXTURE_BINDING | U.STORAGE_BINDING, label: 'sky transmittance' });
     this.multiscatter = d.createTexture({ size: [MSN, MSN], format: 'rgba16float', usage: U.TEXTURE_BINDING | U.STORAGE_BINDING, label: 'sky multiple scattering' });
     this.sampler = gpu.sampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
-    this.params = gpu.uniform(56 * 4, 'atmosphere'); // struct Atmo (shaders/sky.js)
+    this.params = gpu.uniform(56 * 4, 'atmosphere');
     const make = (code, label) => d.createComputePipeline({ label, layout: 'auto', compute: { module: d.createShaderModule({ code, label }), entryPoint: 'main' } });
     this.transPipe = make(TRANSMITTANCE_WGSL, 'sky transmittance');
     this.msPipe = make(MULTISCATTER_WGSL, 'sky multiple scattering');
@@ -106,12 +92,6 @@ export class Sky {
       { binding: 1, resource: this.irradiance.createView() }] });
     this.lastKey = ''; this.tableKey = ''; this.updates = 0;
   }
-  /**
-   * Re-renders the sky when what lights it changed: the air (A: atmosphereParams), the sun (sunDir, energy above the air),
-   * other lights that scatter ([{ dir, energy: [r, g, b] }]), ground albedo. A light that turned less than `tolerance`
-   * (cosine; about 0.03 degrees) since the last render is not re-rendered, so a day cycle costs a sky render every few
-   * frames at most. Records compute passes into the encoder; returns whether it ran.
-   */
   update(encoder, sunDir, A, { energy = SKY_INTENSITY, lights = [], albedo = 0.22, tolerance = 0.99999986 } = {}) {
     const tkey = JSON.stringify(A) + albedo.toFixed(4);
     const all = [{ dir: sunDir, energy: [energy, energy, energy] }, ...lights.slice(0, MAX_DIRECTIONAL)];

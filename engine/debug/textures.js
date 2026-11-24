@@ -1,8 +1,3 @@
-// Texture inspection for the debug API (window.engine): read a recipe's set back from the GPU, measure each channel,
-// check that it tiles and whether it repeats visibly, compare two sets (a GPU port against its JS original), and draw a
-// sheet of every channel, the mips and a tiled view as one PNG (motor texture).
-
-/** Reads one layer and mip of a texture back as RGBA8 bytes (rows packed). */
 export async function readTexture(device, texture, size, { layer = 0, mip = 0 } = {}) {
   const s = Math.max(1, size >> mip), bpr = Math.ceil((s * 4) / 256) * 256;
   const buf = device.createBuffer({ size: bpr * s, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
@@ -19,12 +14,6 @@ export async function readTexture(device, texture, size, { layer = 0, mip = 0 } 
 const CHANNELS = { albedo: ['r', 'g', 'b', 'alpha'], normal: ['x', 'y', 'z'], orm: ['ao', 'rough', 'metal', 'height'] };
 const srgbToLin = (x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
 
-/**
- * Numbers that let an agent judge a texture without guessing: per channel min / mean / max (0..1; albedo also its mean
- * linear luminance), the seam (how much the left and right, top and bottom edges differ compared with neighbouring
- * pixels inside: about 1 when the texture tiles, much more when it does not), and repetition (how strongly the
- * texture's largest features repeat inside one tile: high values read as a visible pattern when tiled).
- */
 export function textureStats(outputs) {
   const stats = {};
   for (const [key, { size: S, data }] of Object.entries(outputs)) {
@@ -45,8 +34,6 @@ export function textureStats(outputs) {
   stats.repetition = repetition(outputs.albedo);
   return stats;
 }
-// the difference between the last and first column (and row) compared with the largest difference between any two
-// neighbouring columns (rows) inside: 1 or less when the wrap is no harder an edge than the texture's own features
 function seam(d, S, chans) {
   const px = (x, y, c) => d[(y * S + x) * 4 + c];
   const line = (a, b, cols) => { let s = 0; for (let i = 0; i < S; i++) for (let c = 0; c < chans; c++) s += Math.abs(cols ? px(a, i, c) - px(b, i, c) : px(i, a, c) - px(i, b, c)); return s; };
@@ -58,8 +45,6 @@ function seam(d, S, chans) {
   }
   return +worst.toFixed(2);
 }
-// autocorrelation of the luminance (64x64 downsample) at every offset except near zero: the highest normalized peak.
-// 0 = no feature repeats, 1 = a pattern that repeats exactly inside the tile (a grid of copies).
 function repetition(albedo) {
   if (!albedo) return null;
   const { size: S, data } = albedo, N = 64, f = S / N, g = new Float32Array(N * N);
@@ -74,7 +59,7 @@ function repetition(albedo) {
   let best = 0;
   for (let oy = 0; oy < N; oy++) for (let ox = 0; ox < N; ox++) {
     const dx = Math.min(ox, N - ox), dy = Math.min(oy, N - oy);
-    if (dx * dx + dy * dy < 36) continue; // near offsets only measure smoothness
+    if (dx * dx + dy * dy < 36) continue;
     let s = 0;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) s += g[y * N + x] * g[((y + oy) % N) * N + ((x + ox) % N)];
     if (s / varSum > best) best = s / varSum;
@@ -82,7 +67,6 @@ function repetition(albedo) {
   return +best.toFixed(3);
 }
 
-/** Per output: mean and largest byte difference, and the share of pixels where any channel differs by more than 1 step. */
 export function diffOutputs(a, b) {
   const out = {};
   for (const key of Object.keys(a)) {
@@ -98,10 +82,6 @@ export function diffOutputs(a, b) {
   return out;
 }
 
-/**
- * Sheet of a set: albedo (with alpha over a checker), normal, ao, roughness, metallic, height, the mip chain of the
- * albedo, and the albedo tiled 3x3 (repetition and seams show at a glance). Returns a PNG data URL.
- */
 export async function textureSheet(outputs, title, { cell = 256, note = '' } = {}) {
   const S = outputs.albedo.size;
   const tiles = [['albedo', 'albedo'], ['normal', 'normal'], ['ao', 'orm', 0], ['roughness', 'orm', 1], ['metallic', 'orm', 2], ['height', 'orm', 3]];
@@ -127,9 +107,8 @@ export async function textureSheet(outputs, title, { cell = 256, note = '' } = {
     g.drawImage(await image(key, chan), x, y + 4, cell, cell);
     label(name, x, y + cell + 18);
   }
-  // the albedo tiled 3x3 in the next cell: seams and repetition show at a glance
   const tx = 10 + 2 * (cell + 10), ty = 30 + (cell + 24), alb = await image('albedo');
-  const tiled = new OffscreenCanvas(S * 3, S * 3), tg = tiled.getContext('2d'); // copies at 1:1, then scaled once: no filtering seams
+  const tiled = new OffscreenCanvas(S * 3, S * 3), tg = tiled.getContext('2d');
   for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) tg.drawImage(alb, i * S, j * S);
   g.drawImage(tiled, tx, ty + 4, cell, cell);
   if (note) { g.fillStyle = '#c8c8c8'; note.split('\n').forEach((line, i) => g.fillText(line, tx + cell + 20, ty + 22 + i * 18)); }

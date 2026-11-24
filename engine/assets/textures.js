@@ -1,13 +1,7 @@
-// Procedural texture generation pool (web workers) with two caches:
-// - in memory, per page (the most recent sets; IndexedDB holds the rest);
-// - persistent (IndexedDB, engine/assets/cache-db.js), keyed by recipe + params + size + a hash of the recipe module and
-//   every module it imports, so a second visit loads instantly and any change to a recipe or a helper it imports
-//   regenerates only what it affects. `?cache=0` bypasses every persistent cache; `engine.clearCaches()` empties them.
 import { openCache, cacheGet, cachePut, trimCache, clearCache, moduleGraphHash, cacheEnabled } from './cache-db.js';
 const DB = 'motor-textures', STORE = 'sets', BUILTIN = ['/tools/texture/recipes.js', '/tools/texture/canvas.js', '/tools/noise.js'];
-/** Persistent caches and their size caps (bytes): least recently used entries beyond the cap are dropped at startup. */
 export const CACHES = [[DB, STORE, 512 << 20], ['motor-lods', 'lods', 256 << 20], ['motor-meshes', 'lods', 256 << 20]];
-const MEMORY_SETS = 48; // JS texture sets kept in memory (CPU mip arrays) beyond the ones in use
+const MEMORY_SETS = 48;
 
 export class TexturePool {
   constructor(workers = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1))) {
@@ -24,7 +18,6 @@ export class TexturePool {
     setTimeout(() => { for (const [name, store, cap] of CACHES) trimCache(name, store, cap); }, 3000);
     for (let i = 0; i < workers; i++) this.workers.push(this.spawn());
   }
-  /** A worker of the pool; when it dies (out of memory, a module that fails to load) its job is rejected and it is replaced. */
   spawn() {
     const w = new Worker(new URL('./texture-worker.js' + (cacheEnabled ? '' : '?cache=0'), import.meta.url), { type: 'module' });
     w.busy = false; w.jobId = 0;
@@ -41,18 +34,16 @@ export class TexturePool {
       w.terminate();
       const i = this.workers.indexOf(w);
       if (i >= 0 && (this.respawns = (this.respawns || 0) + 1) <= 16) this.workers[i] = this.spawn();
-      else if (i >= 0) this.workers.splice(i, 1); // a worker that cannot start (a broken module): stop replacing it
+      else if (i >= 0) this.workers.splice(i, 1);
       if (!this.workers.length) for (const j of this.queue.splice(0)) { const c = this.callbacks.get(j.msg.id); this.callbacks.delete(j.msg.id); c?.reject(new Error('asset workers cannot start')); }
       this.pump();
     };
     w.onerror = died; w.onmessageerror = died;
     return w;
   }
-  /** spec: { recipe, params, module, seed }. Resolves to { size, albedo[], normal[], orm[] } (mip levels). */
-  /** preview: a small, fast version used while the full one is generated (jumps the queue). */
   get(spec, size, { preview = false } = {}) {
     const key = JSON.stringify([spec.recipe, spec.module || '', spec.params || {}, spec.seed ?? 1, size]);
-    if (this.cache.has(key)) { const job = this.cache.get(key); this.cache.delete(key); this.cache.set(key, job); } // most recent last
+    if (this.cache.has(key)) { const job = this.cache.get(key); this.cache.delete(key); this.cache.set(key, job); }
     else {
       this.pending++;
       if (preview) this.previewPending = (this.previewPending || 0) + 1;
@@ -69,9 +60,9 @@ export class TexturePool {
         return baked;
       })();
       job.finally(() => { this.pending--; this.done++; if (preview) this.previewPending--; }).catch(() => {});
-      job.catch(() => { if (this.cache.get(key) === job) this.cache.delete(key); }); // a failed set is retried on the next request
+      job.catch(() => { if (this.cache.get(key) === job) this.cache.delete(key); });
       this.cache.set(key, job);
-      for (const k of this.cache.keys()) { if (this.cache.size <= MEMORY_SETS) break; this.cache.delete(k); } // oldest first; IndexedDB keeps them
+      for (const k of this.cache.keys()) { if (this.cache.size <= MEMORY_SETS) break; this.cache.delete(k); }
     }
     return this.cache.get(key);
   }
@@ -92,19 +83,16 @@ export class TexturePool {
       w.busy = true; w.jobId = msg.id; w.postMessage(msg, transfer);
     }
   }
-  /** Hash of the source code a recipe depends on: the recipe module (or the built-in recipes) and everything it imports. */
   sourceHash(module) {
     const k = module || 'builtin';
     if (!this.hashes.has(k)) this.hashes.set(k, moduleGraphHash(module ? [module, ...BUILTIN.slice(1)] : BUILTIN));
     return this.hashes.get(k);
   }
-  /** Empties every persistent cache (textures, levels of detail, modeling jobs) and this page's texture memory cache. */
   async clearCaches() {
     this.cache.clear();
     await Promise.all(CACHES.map(([name, store]) => clearCache(name, store)));
   }
   get busy() { return this.pending > 0; }
-  /** True while the first (preview) textures are still being made: the scene is not presentable yet. */
   get loading() { return (this.previewPending || 0) > 0; }
 }
 

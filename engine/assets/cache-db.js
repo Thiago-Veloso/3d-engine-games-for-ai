@@ -1,13 +1,7 @@
-// Persistent caches (IndexedDB) shared by the page and the asset workers: one object store per database plus a
-// 'meta' store (last use and size per key) so each database stays under a size cap (least recently used entries are
-// dropped); a hash of a module's source together with everything it imports, so editing any helper a recipe or job
-// imports regenerates what depends on it; and a switch that bypasses every persistent cache (`?cache=0` on the page).
-const VERSION = 2; // 2: meta store (v1 entries are cleared on upgrade: they had no size or age)
+const VERSION = 2;
 
-/** False when the page (or the worker, whose URL carries the page's flag) was opened with cache=0. */
 export const cacheEnabled = (() => { try { return new URLSearchParams(globalThis.location?.search || '').get('cache') !== '0'; } catch { return true; } })();
 
-/** Opens (or creates) database `name` with object store `store`. Resolves to null when IndexedDB is unavailable. */
 export function openCache(name, store) {
   return new Promise((resolve) => {
     try {
@@ -25,7 +19,6 @@ export function openCache(name, store) {
   });
 }
 
-/** The value stored under key, or null; marks it as used now. */
 export async function cacheGet(dbp, store, key) {
   if (!cacheEnabled) return null;
   const db = await dbp; if (!db) return null;
@@ -41,7 +34,6 @@ export async function cacheGet(dbp, store, key) {
   });
 }
 
-/** Stores value under key (typed arrays are copied by IndexedDB). Never throws: the cache is optional. */
 export async function cachePut(dbp, store, key, value) {
   if (!cacheEnabled) return;
   const db = await dbp; if (!db) return;
@@ -49,10 +41,9 @@ export async function cachePut(dbp, store, key, value) {
     const tx = db.transaction([store, 'meta'], 'readwrite');
     tx.objectStore(store).put(value, key);
     tx.objectStore('meta').put({ t: Date.now(), bytes: sizeOf(value) }, key);
-  } catch { /* storage full or blocked */ }
+  } catch { }
 }
 
-/** Drops the least recently used entries until the database holds at most capBytes. Resolves to the bytes removed. */
 export async function trimCache(name, store, capBytes) {
   const db = await openCache(name, store); if (!db) return 0;
   try {
@@ -75,7 +66,6 @@ export async function trimCache(name, store, capBytes) {
   } catch { return 0; } finally { db.close(); }
 }
 
-/** Empties database `name` (works while other pages or workers hold it open). */
 export async function clearCache(name, store) {
   const db = await openCache(name, store); if (!db) return;
   try {
@@ -85,9 +75,7 @@ export async function clearCache(name, store) {
   } finally { db.close(); }
 }
 
-const graphs = new Map(); // url -> Promise<text of the module and of every same-origin module it imports, in a stable order>
-/** Hash of the source of these modules and of every module they import (static imports, re-exports and literal dynamic
- * imports with relative or absolute paths), so an edit to any helper changes the hash. */
+const graphs = new Map();
 export async function moduleGraphHash(urls) {
   return fnv((await Promise.all(urls.map((u) => moduleGraph(new URL(u, globalThis.location?.href).href)))).join('\n'));
 }
@@ -100,7 +88,7 @@ function moduleGraph(root) {
       texts.push(url + '\n' + text);
       for (const m of text.matchAll(IMPORT_RE)) {
         const spec = m[1] || m[2];
-        if (/^(\.{1,2}\/|\/)/.test(spec)) await walk(new URL(spec, url).href); // bare names and other origins are not followed
+        if (/^(\.{1,2}\/|\/)/.test(spec)) await walk(new URL(spec, url).href);
       }
     };
     await walk(root);

@@ -1,17 +1,9 @@
-// Octahedral impostors (render/impostors.js, docs/rendering.md "Impostors"): far copies of an asset drawn as one quad that
-// faces the camera, textured from an atlas of N x N views baked from the real asset (albedo with coverage, object-space
-// normals, depth). The four views around the direction to the camera are blended; each view's texture coordinates come
-// from where the camera's ray through the quad meets that view's plane, so the parallax between views stays right. The
-// pixel is lit like any surface (sun, shadows at its baked depth, sky, local lights, fog) and fades in over a distance band
-// with a screen-door dither that the asset's own parts fade out with (complementary, so nothing doubles or holes).
-// Never use backticks in the WGSL below.
 import { FRAME } from './common.js';
 import { MATERIAL } from './mesh.js';
 import { vertexInputs } from '../layouts.js';
 import { FRAME_EXT } from './decals.js';
 
-// the octahedral mapping of view directions and each view's basis, shared with the bake (render/impostors.js mirrors them)
-export const IMPOSTOR_COMMON = /* wgsl */ `
+export const IMPOSTOR_COMMON = `
 fn octDir(uv: vec2f, hemi: bool) -> vec3f {
   let e = uv * 2.0 - 1.0;
   if (hemi) {
@@ -37,10 +29,9 @@ fn viewRight(d: vec3f) -> vec3f {
 }
 `;
 
-/** Impostor shader: same variants as the mesh shader (alpha true / 'prepass', clip, pre with vel, debug). */
 export const impostorWGSL = (h, o = {}) => {
   const pre = !!o.pre;
-  return FRAME + (o.ext ? FRAME_EXT : '') + MATERIAL + IMPOSTOR_COMMON + /* wgsl */ `
+  return FRAME + (o.ext ? FRAME_EXT : '') + MATERIAL + IMPOSTOR_COMMON + `
 override MSAA: bool = true;
 struct VIn { ${vertexInputs([])}, @builtin(instance_index) ii: u32 };
 struct VOut {
@@ -49,19 +40,15 @@ struct VOut {
   @location(4) @interpolate(flat) frames: vec4u, @location(5) fade: f32, @location(6) @interpolate(flat) rot0: vec3f,
   @location(7) @interpolate(flat) rot1: vec3f, @location(8) @interpolate(flat) rot2: vec3f, @location(11) @interpolate(flat) scale: f32,${o.vel ? ' @location(9) cur: vec4f, @location(10) prv: vec4f,' : ''}
 };
-// mat.user[0]: x views per side N, y radius R (object space), z hemisphere (1), w fade fraction of the distance
-// mat.user[1]: xyz bounds center (object space), w impostor distance (m): fully in from there, fading in over the band before
 fn quadVertex(vin: VIn, time: f32) -> VOut {
   let m = instances[vin.ii];
   let s = length(m[0].xyz);
   let Rm = mat3x3f(m[0].xyz / s, m[1].xyz / s, m[2].xyz / s);
   let origin = m[3].xyz;
   let N = mat.user[0].x; let R = mat.user[0].y; let hemi = mat.user[0].z > 0.5; let c = mat.user[1].xyz;
-  // the camera in the asset's own frame (rotation and uniform scale undone)
   let camL = transpose(Rm) * (frame.camPos.xyz - origin) / s;
   let toCam = camL - c;
   let v = normalize(toCam);
-  // billboard facing the camera, slightly larger than the bounds so blended views are not clipped
   let right = viewRight(v); let up = cross(v, right);
   let corner = vec2f(vin.pos.x, vin.pos.y);
   let local = c + (right * corner.x + up * corner.y) * R * 1.05;
@@ -70,7 +57,6 @@ fn quadVertex(vin: VIn, time: f32) -> VOut {
   o.clip = frame.viewProj * vec4f(o.wpos, 1.0);${o.vel ? `
   o.cur = frame.viewProjNJ * vec4f(o.wpos, 1.0);
   o.prv = frame.prevViewProj * vec4f(o.wpos, 1.0);` : ''}
-  // the four views around the direction to the camera, and where the camera ray through this vertex meets their planes
   let g = clamp(octUV(v, hemi), vec2f(0.0), vec2f(1.0)) * (N - 1.0);
   let i0 = min(floor(g), vec2f(N - 2.0)); let f = g - i0;
   o.w = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
@@ -97,7 +83,6 @@ fn quadVertex(vin: VIn, time: f32) -> VOut {
 struct Views { albedo: vec4f, n: vec3f, depth: f32 };
 fn atlasUV(id: u32, uv: vec2f) -> vec2f {
   let N = mat.user[0].x; let n = u32(N + 0.5);
-  // half a texel inside the view's tile: blends never read a neighbour view
   let tile = 1.0 / N; let px = 1.0 / f32(textureDimensions(albedoTex).x);
   return (vec2f(f32(id % n), f32(id / n)) + clamp(uv, vec2f(px * N), vec2f(1.0 - px * N))) * tile;
 }
@@ -118,7 +103,6 @@ fn sampleViews(in: VOut) -> Views {
   r.depth /= max(r.albedo.a * wsum, 1e-4);
   return r;
 }
-// mip level from the quad's own size on screen (the views' coordinates jump between views, so derivatives are taken once)
 var<private> mipBias: f32 = 0.0;
 fn mipOf(u: vec2f) -> f32 { return mipBias; }
 fn setMip(in: VOut) {
@@ -127,10 +111,9 @@ fn setMip(in: VOut) {
   mipBias = max(log2(max(d, 1e-6)), 0.0);
 }
 fn coverage(in: VOut, a: f32, fragPos: vec2f) -> f32 {
-  // the views' coverage, then the screen-door fade in (the asset's parts fade out with the complement)
   return select(0.0, a, screenDither(fragPos) < in.fade);
 }
-${pre ? /* wgsl */ `
+${pre ? `
 struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @location(2) vel: vec4f' : ''} };
 @fragment fn fsPre(in: VOut) -> PreOut {
   setMip(in);
@@ -142,7 +125,7 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
   o.d = vec4f(viewDepth(in.wpos), 0.0, 0.0, 0.0);${o.vel ? `
   o.vel = vec4f((in.cur.xy / in.cur.w - in.prv.xy / in.prv.w) * vec2f(0.5, -0.5), 0.0, 0.0);` : ''}
   return o;
-}` : /* wgsl */ `
+}` : `
 fn clipTest(wpos: vec3f) {${o.clip ? ' if (dot(frame.clip.xyz, frame.clip.xyz) > 0.0 && dot(frame.clip.xyz, wpos) + frame.clip.w < 0.0) { discard; }' : ''} }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   setMip(in);
@@ -155,7 +138,6 @@ fn clipTest(wpos: vec3f) {${o.clip ? ' if (dot(frame.clip.xyz, frame.clip.xyz) >
   alpha = clamp(alpha, 0.0, 1.0);` : 'let alpha = 1.0;'}
   let Rm = mat3x3f(in.rot0, in.rot1, in.rot2);
   let N = normalize(Rm * normalize(r.n + vec3f(0.0, 1e-4, 0.0)));
-  // the shaded point moved to the baked depth along the view direction (shadows and fog land where the tree really is)
   let V = normalize(frame.camPos.xyz - in.wpos);
   let wpos = in.wpos + V * (r.depth * 2.0 - 1.0) * mat.user[0].y * in.scale;
   var s = surfaceDefaults();
@@ -170,7 +152,7 @@ fn clipTest(wpos: vec3f) {${o.clip ? ' if (dot(frame.clip.xyz, frame.clip.xyz) >
   let col = applyFog(shade(s, wpos, N), wpos);
   return vec4f(col, alpha);
 }
-${o.alpha === 'prepass' ? /* wgsl */ `
+${o.alpha === 'prepass' ? `
 struct DepthOut { @builtin(sample_mask) mask: u32 };
 @fragment fn fsDepth(in: VOut) -> DepthOut {
   setMip(in);

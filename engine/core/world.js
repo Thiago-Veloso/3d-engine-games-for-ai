@@ -1,29 +1,20 @@
-// Entity-component store. Entities are integer ids; components are plain objects stored per name.
-// Systems are functions (world, dt, time) run in order on every update.
 export class World {
   constructor() {
     this.nextId = 1;
     this.stores = new Map();
     this.alive = new Set();
     this.systems = [];
-    this._version = 0; // bumped on every structural change
-    // bumped only when what the renderer batches changes (renderComponents added or removed, or the transform of an
-    // entity that has one), so lights, particles, sounds and game components never rebuild the static batches
+    this._version = 0;
     this.renderVersion = 0;
     this.renderComponents = new Set(['model', 'instances']);
-    this.destroyHooks = []; // fn(id) called before an entity's components are dropped (engine-owned data cleanup)
-    // regions: entities with a `region` component (a streamed cell) are batched per region, so adding or removing one
-    // region's content rebuilds only that region (renderDirty), never the whole static world
-    this.regions = new Map(); // region key -> Set of entity ids
-    this.renderDirty = new Set(); // regions whose renderable content changed since the renderer last batched them
+    this.destroyHooks = [];
+    this.regions = new Map();
+    this.renderDirty = new Set();
   }
-  /** Structural version. Setting it (`world.version++`) also tells the renderer to rebuild its batches. */
   get version() { return this._version; }
   set version(v) { this._version = v; this.renderVersion++; for (const r of this.regions.keys()) this.renderDirty.add(r); }
-  /** True when an entity has a component the renderer batches. */
   renderable(id) { for (const c of this.renderComponents) if (this.stores.get(c)?.has(id)) return true; return false; }
   touches(id, name) { return this.renderComponents.has(name) || (name === 'transform' && this.renderable(id)); }
-  /** Tells the renderer an entity's batched look changed (its region only, or the whole static world). */
   touchRender(id) {
     const r = this.stores.get('region')?.get(id);
     if (r === undefined) this.renderVersion++; else this.renderDirty.add(r);
@@ -31,7 +22,7 @@ export class World {
   create(components = {}) {
     const id = this.nextId++;
     this.alive.add(id);
-    if (components.region !== undefined) this.add(id, 'region', components.region); // first, so the rest marks only its region
+    if (components.region !== undefined) this.add(id, 'region', components.region);
     for (const [name, data] of Object.entries(components)) if (name !== 'region') this.add(id, name, data);
     this._version++;
     return id;
@@ -43,7 +34,7 @@ export class World {
       if (had) { this.regions.get(store.get(id))?.delete(id); if (this.renderable(id)) this.renderDirty.add(store.get(id)); }
       if (!this.regions.has(data)) this.regions.set(data, new Set());
       this.regions.get(data).add(id);
-      if (this.renderable(id)) { this.renderDirty.add(data); if (!had) this.renderVersion++; } // it leaves the base batches
+      if (this.renderable(id)) { this.renderDirty.add(data); if (!had) this.renderVersion++; }
     }
     store.set(id, data);
     if (name !== 'region' && this.touches(id, name)) this.touchRender(id);
@@ -72,9 +63,7 @@ export class World {
     this._version++;
   }
   clear() { for (const id of [...this.alive]) for (const fn of this.destroyHooks) fn(id); for (const r of this.regions.keys()) this.renderDirty.add(r); this.regions.clear(); this.stores.clear(); this.alive.clear(); this._version++; this.renderVersion++; }
-  /** Calls fn(id) whenever an entity is destroyed, before its components are dropped. */
   onDestroy(fn) { this.destroyHooks.push(fn); }
-  /** Iterates entities that have every listed component: yields [id, compA, compB, ...]. */
   *query(...names) {
     const stores = names.map((n) => this.stores.get(n));
     if (stores.some((s) => !s)) return;

@@ -1,17 +1,15 @@
-// WebGPU device and resource helpers.
 import { reportError } from '../core/validate.js';
 export class GPU {
   static async create(canvas) {
     if (!navigator.gpu) throw new Error('WebGPU is not available in this browser. Use a recent Chrome, Edge or Safari on desktop.');
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) throw new Error('No WebGPU adapter found.');
-    const want = ['timestamp-query', 'texture-compression-bc', 'texture-compression-astc', 'texture-compression-etc2']; // compressed formats: KTX2 images
+    const want = ['timestamp-query', 'texture-compression-bc', 'texture-compression-astc', 'texture-compression-etc2'];
     const features = want.filter((f) => adapter.features.has(f));
     const device = await adapter.requestDevice({
       requiredFeatures: features,
       requiredLimits: {
         maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, 512 * 1024 * 1024), maxBufferSize: Math.min(adapter.limits.maxBufferSize, 1024 * 1024 * 1024),
-        // headroom above the defaults where the adapter offers it (the main pass uses 16 sampled textures per stage, the default maximum)
         maxSampledTexturesPerShaderStage: Math.min(adapter.limits.maxSampledTexturesPerShaderStage, 32),
         maxStorageBuffersPerShaderStage: Math.min(adapter.limits.maxStorageBuffersPerShaderStage, 16),
       },
@@ -37,7 +35,6 @@ export class GPU {
   uniform(size, label) { return this.device.createBuffer({ size: Math.ceil(size / 16) * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, label }); }
   write(buf, data, offset = 0) { this.device.queue.writeBuffer(buf, offset, data.buffer, data.byteOffset, data.byteLength); }
 
-  /** Empty RGBA8 texture sized for these mip levels (levels.length mips); fill it with uploadMips. */
   textureFromMips(levels, size, format, label, layers = 1) {
     const tex = this.device.createTexture({
       size: [size, size, layers], format, mipLevelCount: levels.length, label,
@@ -52,7 +49,6 @@ export class GPU {
       s = Math.max(1, s >> 1);
     });
   }
-  /** 1x1 texture of a constant RGBA8 value. */
   solidTexture(rgba, format = 'rgba8unorm', layers = 1) {
     const tex = this.device.createTexture({ size: [1, 1, layers], format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     for (let l = 0; l < layers; l++) this.device.queue.writeTexture({ texture: tex, origin: [0, 0, l] }, new Uint8Array(rgba), { bytesPerRow: 4 }, [1, 1, 1]);
@@ -65,7 +61,6 @@ export class GPU {
   }
 }
 
-/** Float32 -> Float16 bits (for r16float textures). */
 export function toHalf(f32) {
   const out = new Uint16Array(f32.length), fv = new Float32Array(1), iv = new Uint32Array(fv.buffer);
   for (let i = 0; i < f32.length; i++) {

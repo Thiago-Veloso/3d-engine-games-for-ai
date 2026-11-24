@@ -1,6 +1,3 @@
-// Rigid body: pose, velocities, mass properties from its colliders, forces and impulses, sleeping. Created through
-// PhysicsWorld.body(); 'dynamic' (simulated), 'kinematic' (moved by code or its entity, pushes dynamic bodies) or
-// 'static' (never moves).
 import { add, sub, scale, cross, dot, len, qrot, qinvrot, m3q, m3rot, m3inv, m3v, qof, qnorm } from './vec.js';
 
 export class Body {
@@ -10,10 +7,10 @@ export class Body {
     this.dynamic = this.type === 'dynamic';
     this.entity = o.entity ?? null;
     this.name = o.name;
-    this.p = (o.position || [0, 0, 0]).slice(); // origin (the entity transform position)
+    this.p = (o.position || [0, 0, 0]).slice();
     this.q = qof(o.rotation);
     this.v = (o.velocity || [0, 0, 0]).slice();
-    this.w = (o.angularVelocity || [0, 0, 0]).map((x) => x); // rad/s
+    this.w = (o.angularVelocity || [0, 0, 0]).map((x) => x);
     this.linearDamping = o.linearDamping ?? 0.05;
     this.angularDamping = o.angularDamping ?? 0.08;
     this.gravityScale = o.gravityScale ?? 1;
@@ -32,13 +29,11 @@ export class Body {
     this.userData = o.userData;
     this.contactsCount = 0;
   }
-  /** Origin position (where the entity is). */
   get position() { return this.p; }
   get rotation() { return this.q; }
   get velocity() { return this.v; }
   get angularVelocity() { return this.w; }
 
-  /** Recomputes mass, center and inertia from the colliders (density per collider, or the body's total `mass`). */
   updateMass() {
     if (!this.dynamic) { this.invMass = 0; this.mass = 0; this.invI = [0, 0, 0, 0, 0, 0, 0, 0, 0]; this.localCenter = [0, 0, 0]; this.syncCenter(); return; }
     let m = 0; const com = [0, 0, 0], parts = [];
@@ -65,24 +60,20 @@ export class Body {
   syncCenter() { this.c = add(this.p, qrot(this.q, this.localCenter)); this.invIw = m3rot(m3q(this.q), this.invI); }
   syncOrigin() { this.p = sub(this.c, qrot(this.q, this.localCenter)); }
 
-  /** Moves the body there at once (no velocity change). rotation: Euler degrees or quaternion. */
   teleport(position, rotation) {
     if (position) this.p = position.slice();
     if (rotation) this.q = qof(rotation);
     this.syncCenter(); this.prevP = this.p.slice(); this.prevQ = this.q.slice();
     this.world.moved(this); this.wake();
   }
-  /** Kinematic bodies: reach this pose at the next physics step (velocity follows from the move). */
   moveTo(position, rotation) { this.target = { p: position.slice(), q: rotation ? qof(rotation) : this.q.slice() }; this.wake(); }
   setVelocity(v, w) { if (v) this.v = v.slice(); if (w) this.w = w.slice(); this.wake(); }
-  /** Impulse (N s) at a world point (default the center of mass). */
   applyImpulse(J, point) {
     if (!this.dynamic) return;
     this.v = add(this.v, scale(J, this.invMass));
     if (point) this.w = add(this.w, m3v(this.invIw, cross(sub(point, this.c), J)));
     this.wake();
   }
-  /** Force (N) at a world point (default the center of mass), applied over the next step. */
   applyForce(F, point) {
     if (!this.dynamic) return;
     this.force = add(this.force, F);
@@ -90,7 +81,6 @@ export class Body {
     this.wake();
   }
   applyTorque(T) { if (this.dynamic) { this.torque = add(this.torque, T); this.wake(); } }
-  /** Velocity of a world point of the body. */
   velocityAt(point) { return add(this.v, cross(this.w, sub(point, this.c))); }
   wake() {
     if (this.awake && !this.group) return;
@@ -98,11 +88,9 @@ export class Body {
     for (const b of g) { b.awake = true; b.sleepTime = 0; b.group = null; }
   }
   sleep() { this.awake = false; this.v = [0, 0, 0]; this.w = [0, 0, 0]; }
-  /** World point of a local point (relative to the origin). */
   toWorld(local) { return add(this.p, qrot(this.q, local)); }
   toLocal(world) { return qinvrot(this.q, sub(world, this.p)); }
   get speed() { return len(this.v); }
   remove() { this.world.removeBody(this); }
-  /** Interpolated pose between the last two steps (alpha 0..1). */
   normalize() { this.q = qnorm(this.q); }
 }

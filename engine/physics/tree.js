@@ -1,12 +1,9 @@
-// Dynamic AABB tree (broad phase): proxies with fat boxes, incremental insert with a surface-area cost and AVL-style
-// rotations, remove, move, box queries and ray casts. Many inserts before the first query are bulk-built top-down
-// (thousands of static colliders placed at load build one balanced tree instead of thousands of inserts).
 const NULL = -1;
 
 export class AABBTree {
   constructor(capacity = 64) {
     this.cap = 0; this.root = NULL; this.free = NULL; this.count = 0;
-    this.pending = new Set(); // proxies waiting for the next flush (bulk build)
+    this.pending = new Set();
     this.stack = new Int32Array(256);
     this.grow(capacity);
   }
@@ -17,7 +14,6 @@ export class AABBTree {
     for (let i = this.cap; i < n; i++) { parent[i] = i + 1 < n ? i + 1 : this.free; height[i] = -1; c1[i] = c2[i] = NULL; }
     const first = this.cap;
     Object.assign(this, { box, parent, c1, c2, height, data });
-    // link the new nodes into the free list
     if (n > first) { parent[n - 1] = this.free; this.free = first; }
     this.cap = n;
   }
@@ -29,7 +25,6 @@ export class AABBTree {
   }
   release(id) { this.parent[id] = this.free; this.height[id] = -1; this.data[id] = null; this.free = id; }
 
-  /** Adds a proxy with box [minx, miny, minz, maxx, maxy, maxz]. Returns its id. */
   create(aabb, data) {
     const id = this.alloc();
     this.box.set(aabb, id * 6); this.data[id] = data; this.count++;
@@ -40,12 +35,10 @@ export class AABBTree {
     if (!this.pending.delete(id)) this.removeLeaf(id);
     this.release(id); this.count--;
   }
-  /** Changes a proxy's box. */
   move(id, aabb) {
     if (this.pending.has(id)) { this.box.set(aabb, id * 6); return; }
     this.removeLeaf(id); this.box.set(aabb, id * 6); this.insertLeaf(id);
   }
-  /** Inserts pending proxies: one by one when few, otherwise rebuilds the whole tree top-down. */
   flush() {
     if (!this.pending.size) return;
     const p = [...this.pending];
@@ -53,7 +46,6 @@ export class AABBTree {
     if (p.length < 64) { for (const id of p) this.insertLeaf(id); return; }
     const leaves = p.slice();
     this.collectLeaves(this.root, leaves);
-    // free the internal nodes of the old tree
     this.freeInternal(this.root);
     this.root = this.buildTopDown(leaves, 0, leaves.length);
     this.parent[this.root] = NULL;
@@ -138,12 +130,11 @@ export class AABBTree {
       index = this.parent[index];
     }
   }
-  /** AVL rotation when one side is two levels deeper. Returns the new subtree root. */
   balance(A) {
     const { c1, c2, height, parent } = this;
     if (c1[A] === NULL || height[A] < 2) return A;
     const B = c1[A], C = c2[A], bal = height[C] - height[B];
-    const rotate = (up, down) => { // `up` (a child of A) becomes the parent of A; `down` is A's other child
+    const rotate = (up, down) => {
       const F = c1[up], G = c2[up];
       c1[up] = A; parent[up] = parent[A]; parent[A] = up;
       const pa = parent[up];
@@ -163,7 +154,6 @@ export class AABBTree {
     return A;
   }
 
-  /** Calls fn(data, id) for every proxy whose box overlaps [minx..maxz]; fn returning false stops. */
   query(a, fn) {
     this.flush();
     if (this.root === NULL) return;
@@ -177,7 +167,6 @@ export class AABBTree {
       st[sp++] = this.c1[n]; st[sp++] = this.c2[n];
     }
   }
-  /** Ray o + d t, t in [0, maxT]. fn(data, maxT) returns the new maxT (a hit shortens the ray; < 0 stops). */
   raycast(o, d, maxT, fn, pad = 0) {
     this.flush();
     if (this.root === NULL) return;
@@ -199,6 +188,5 @@ export class AABBTree {
       st[sp++] = this.c1[n]; st[sp++] = this.c2[n];
     }
   }
-  /** Height of the tree (for tests and stats). */
   depth() { this.flush(); return this.root === NULL ? 0 : this.height[this.root]; }
 }

@@ -1,19 +1,9 @@
-// Sky: a physically based atmosphere (Hillaire 2020: transmittance and multiple-scattering tables, then a ray march per
-// direction of the equirect sky texture, lit by the sun and any directional light that scatters in the air), its mips and
-// irradiance, and the sky draw (sun disk, other lights' disks, the game's sky hook, clouds).
 import { FRAME } from './common.js';
 
-// Shared constants and helpers of the atmosphere: Rayleigh, Mie (haze) and ozone, the planet and its air 60 km thick.
-// Ozone (Chappuis band) absorbs orange and green light on the long paths of a low or set sun: it is what keeps the zenith
-// blue through twilight. Distances in meters.
-const ATMOSPHERE = /* wgsl */ `
+const ATMOSPHERE = `
 const PI = 3.14159265;
 const TW = 256.0; const TH = 64.0; const MSN = 32.0;
-// every property of the air is the game's (env.atmosphere, docs/scene.md); lights: direction, energy pairs (sun first)
 struct Atmo { radius: vec4f, ray: vec4f, mie: vec4f, absorb: vec4f, absorbShape: vec4f, misc: vec4f, light: array<vec4f, 8> };
-// radius: x planet, y top of the air, z rayleigh scale height, w mie scale height; ray: rgb rayleigh scattering per m;
-// mie: rgb mie scattering per m, w anisotropy g; absorb: rgb absorption per m (ozone on Earth), w mie extinction / scattering;
-// absorbShape: x height of the absorbing layer's peak, y its half width; misc: x lights, z ground albedo
 @group(0) @binding(0) var<uniform> A: Atmo;
 fn raySphere(o: vec3f, d: vec3f, r: f32) -> vec2f {
   let b = dot(o, d); let c = dot(o, o) - r * r; let h = b * b - c;
@@ -29,7 +19,6 @@ fn medium(h: f32) -> Medium {
   m.ext = m.scatR + m.scatM * A.absorb.w + A.absorb.rgb * dO;
   return m;
 }
-// transmittance table: (view height, view zenith cosine) packed as in Bruneton and Hillaire
 fn transUv(r: f32, mu: f32) -> vec2f {
   let PR = A.radius.x; let AR = A.radius.y; let H = sqrt(AR * AR - PR * PR);
   let rho = sqrt(max(r * r - PR * PR, 0.0));
@@ -40,7 +29,6 @@ fn transUv(r: f32, mu: f32) -> vec2f {
 }
 fn phaseR(mu: f32) -> f32 { return 3.0 / (16.0 * PI) * (1.0 + mu * mu); }
 fn phaseM(mu: f32) -> f32 { let g = A.mie.w; return 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu)) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
-// soft edge of the planet's shadow (about the sun's own size): 1 lit, 0 in the Earth's shadow
 fn planetVisible(p: vec3f, L: vec3f) -> f32 {
   let r = length(p); let mu = dot(p / r, L);
   let muH = -sqrt(max(1.0 - (A.radius.x / r) * (A.radius.x / r), 0.0));
@@ -48,8 +36,7 @@ fn planetVisible(p: vec3f, L: vec3f) -> f32 {
 }
 `;
 
-/** Transmittance table (256x64): optical depth to the top of the air for each height and direction. Made when haze changes. */
-export const TRANSMITTANCE_WGSL = ATMOSPHERE + /* wgsl */ `
+export const TRANSMITTANCE_WGSL = ATMOSPHERE + `
 @group(0) @binding(1) var outTex: texture_storage_2d<rgba16float, write>;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= u32(TW) || id.y >= u32(TH)) { return; }
@@ -66,20 +53,14 @@ export const TRANSMITTANCE_WGSL = ATMOSPHERE + /* wgsl */ `
 }
 `;
 
-const TRANS_LOOKUP = /* wgsl */ `
+const TRANS_LOOKUP = `
 fn transmittance(p: vec3f, L: vec3f) -> vec3f {
   let r = length(p);
   return textureSampleLevel(transTex, lutSampler, transUv(r, dot(p / r, L)), 0.0).rgb;
 }
 `;
 
-/**
- * Multiple scattering table (32x32, Hillaire 2020): for each height and sun zenith cosine, the light scattered more than
- * once, as an isotropic source (second order over 64 directions, summed as a geometric series with the transfer factor).
- * It keeps the sky bright and blue where single scattering alone goes grey: low sun, twilight, haze. Made when haze or the
- * ground albedo change.
- */
-export const MULTISCATTER_WGSL = ATMOSPHERE + /* wgsl */ `
+export const MULTISCATTER_WGSL = ATMOSPHERE + `
 @group(0) @binding(1) var transTex: texture_2d<f32>;
 @group(0) @binding(2) var lutSampler: sampler;
 @group(0) @binding(3) var outTex: texture_storage_2d<rgba16float, write>;
@@ -94,7 +75,6 @@ ${TRANS_LOOKUP}
   var lum = vec3f(0.0); var fms = vec3f(0.0);
   let N = 8;
   for (var j = 0; j < N; j++) { for (var i = 0; i < N; i++) {
-    // uniform directions over the sphere
     let u = (f32(i) + 0.5) / f32(N); let v = (f32(j) + 0.5) / f32(N);
     let cz = 1.0 - 2.0 * v; let sz = sqrt(max(1.0 - cz * cz, 0.0)); let ph = 2.0 * PI * u;
     let dir = vec3f(sz * cos(ph), cz, sz * sin(ph));
@@ -127,13 +107,7 @@ ${TRANS_LOOKUP}
 }
 `;
 
-/**
- * The sky texture (equirect, 256x128): per direction, the light the air scatters toward the camera from the sun and from
- * every directional light marked to scatter (up to 3 more: a moon, a second sun), single scattering with the Earth's
- * shadow plus the multiple scattering table. Below the horizon the horizon's color, darkened (the ground's bounce is
- * added by the shading).
- */
-export const SKY_LUT_WGSL = ATMOSPHERE + /* wgsl */ `
+export const SKY_LUT_WGSL = ATMOSPHERE + `
 @group(0) @binding(1) var outTex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var transTex: texture_2d<f32>;
 @group(0) @binding(3) var msTex: texture_2d<f32>;
@@ -156,7 +130,6 @@ fn atmosphere(dir0: vec3f) -> vec3f {
   var tPrev = 0.0;
   let count = i32(A.misc.x);
   for (var i = 0; i < n; i++) {
-    // denser samples near the camera, where the air is thick
     let a = (f32(i) + 1.0) / f32(n); let tNext = tmax * a * a;
     let ds = tNext - tPrev; let p = o + dir * (tPrev + ds * 0.5); tPrev = tNext;
     let m = medium(length(p) - PR);
@@ -184,7 +157,7 @@ fn atmosphere(dir0: vec3f) -> vec3f {
 }
 `;
 
-export const SKY_MIP_WGSL = /* wgsl */ `
+export const SKY_MIP_WGSL = `
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var dst: texture_storage_2d<rgba16float, write>;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -192,7 +165,6 @@ export const SKY_MIP_WGSL = /* wgsl */ `
   if (id.x >= size.x || id.y >= size.y) { return; }
   let s = textureDimensions(src);
   var c = vec4f(0.0);
-  // 4x4 tent-ish gather so rough reflections look soft
   for (var y = -1; y <= 2; y++) { for (var x = -1; x <= 2; x++) {
     let p = vec2i(i32(id.x) * 2 + x, clamp(i32(id.y) * 2 + y, 0, i32(s.y) - 1));
     let px = vec2i((p.x + i32(s.x)) % i32(s.x), p.y);
@@ -203,7 +175,7 @@ export const SKY_MIP_WGSL = /* wgsl */ `
 }
 `;
 
-export const IRRADIANCE_WGSL = /* wgsl */ `
+export const IRRADIANCE_WGSL = `
 const PI = 3.14159265;
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var dst: texture_storage_2d<rgba16float, write>;
@@ -225,21 +197,11 @@ fn dirOf(uv: vec2f) -> vec3f { let phi = (uv.x - 0.5) * 2.0 * PI; let th = uv.y 
 }
 `;
 
-/**
- * The sky draw. `hook` is the game's sky code (renderer.setSky), WGSL that changes `col` (the sky's radiance in direction V):
- * `code` before the clouds (stars, moons, aurora), `clouds` in place of the engine's cloud layer, `after` last (grade or
- * replace the whole sky), `functions` at module scope. Inputs: V (world view direction), px (angular size of a pixel,
- * radians), t (time, s), sky.user[0..15] (the game's params), skyTransmittance(V) (how much light from beyond the air
- * reaches the camera along V), skyDisk(V, D, cosOuter, cosInner), clouds(V, col) (the engine's layer), frame.dirs[i]
- * (directional lights), frame.sunDir and frame.sunColor.
- */
 export function skyDrawWGSL(hook = {}) {
-  return FRAME + /* wgsl */ `
+  return FRAME + `
 struct SkyUser { user: array<vec4f, 16>, planet: vec4f, cloud: vec4f, cloudTint: vec4f };
-// planet: x planet radius, y top of the air (m); cloud: x height (m), y scale (1/m), z opacity, w sky light share; cloudTint: rgb, w silver lining
 @group(1) @binding(0) var<uniform> sky: SkyUser;
 @group(1) @binding(1) var transTex: texture_2d<f32>;
-/** Transmittance of the air from the camera to space along V (0 below the horizon): stars, moons and planets fade and redden by it. */
 fn skyTransmittance(V: vec3f) -> vec3f {
   let SKY_PR = sky.planet.x; let SKY_AR = sky.planet.y;
   let r = SKY_PR + 10.0 + max(frame.camPos.y + frame.origin.y, 0.0);
@@ -252,7 +214,6 @@ fn skyTransmittance(V: vec3f) -> vec3f {
   let ground = mu < -sqrt(max(1.0 - (SKY_PR / r) * (SKY_PR / r), 0.0));
   return select(textureSampleLevel(transTex, skySampler, uv, 0.0).rgb, vec3f(0.0), ground);
 }
-/** A soft disk of angular radius given by cosines (outer, inner) around direction D, with limb darkening. */
 fn skyDisk(V: vec3f, D: vec3f, cosOuter: f32, cosInner: f32) -> f32 {
   let mu = dot(V, D);
   let rim = smoothstep(cosOuter, cosInner, mu);
@@ -267,7 +228,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
 override CLOUD_OCT: i32 = 6;
 fn clouds(V: vec3f, base: vec3f) -> vec3f {
   if (V.y <= 0.0 || frame.sky.x <= 0.0 || sky.cloud.z <= 0.0) { return base; }
-  let cam = frame.camPos.xyz + frame.origin.xyz; // clouds sit at a world height over world positions
+  let cam = frame.camPos.xyz + frame.origin.xyz;
   let t = (sky.cloud.x - cam.y) / V.y;
   if (t <= 0.0) { return base; }
   let p = cam.xz + V.xz * t;
@@ -292,7 +253,6 @@ fn clouds(V: vec3f, base: vec3f) -> vec3f {
   var col = skyRadiance(V, 0.0);
   let t = frame.camPos.w;
   let px = 2.0 / (frame.proj.y * frame.res.y);
-  // sun disk (size, edge and brightness: env.sunDisk), then the disks of other directional lights that have one
   if (V.y > -0.01 && frame.dirInfo.w > 0.0) { col += frame.sunColor.rgb * 3000.0 * frame.dirInfo.w * skyDisk(V, frame.sunDir.xyz, frame.dirInfo.y, frame.dirInfo.z); }
   for (var i = 0u; i < u32(frame.dirInfo.x); i++) {
     let dl = frame.dirs[i];

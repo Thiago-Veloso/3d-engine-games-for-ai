@@ -1,7 +1,3 @@
-// The physics world: static colliders and bodies in two AABB trees (broad phase), contact pairs with persistent
-// manifolds (narrow phase in collide.js), a substepped soft-constraint solver with warm starting, relax and
-// restitution (Box2D v3 style, in 3D), joints, islands and sleeping, triggers as overlap events, layers and masks,
-// queries (ray, shape cast, overlap, contacts), a fixed timestep with interpolation, and character controllers.
 import { AABBTree } from './tree.js';
 import { contacts as narrow, overlaps } from './collide.js';
 import { cast as gjkCast } from './gjk.js';
@@ -16,11 +12,11 @@ const RANK = { core: 0, poly: 0, plane: 1, tris: 1 };
 export class Collider {
   constructor(world, o) {
     this.world = world; this.id = ++world.nextId;
-    this._shape = o.shape || null; this.make = o.make || null; // lazy shape (thousands of static records)
+    this._shape = o.shape || null; this.make = o.make || null;
     this.spec = o.spec || null;
     this.body = o.body || null;
     this.localP = o.localPosition || [0, 0, 0]; this.localQ = o.localRotation || qid();
-    this.p = o.position || [0, 0, 0]; this.q = o.rotation || qid(); // world pose (statics; bodies update it)
+    this.p = o.position || [0, 0, 0]; this.q = o.rotation || qid();
     this.layer = o.layer ?? 1; this.mask = o.mask ?? ALL;
     this.friction = o.friction ?? 0.6; this.restitution = o.restitution ?? 0; this.density = o.density ?? 1000;
     this.trigger = !!o.trigger;
@@ -28,22 +24,20 @@ export class Collider {
     this.name = o.name; this.surface = o.surface; this.walkable = o.walkable;
     this.entity = o.entity ?? null; this.record = o.record || null; this.userData = o.userData;
     this.onEnter = o.onEnter || null; this.onExit = o.onExit || null;
-    this.boxOf = o.aabb || null; // a cheap box before the shape exists
+    this.boxOf = o.aabb || null;
     this.proxyId = -1; this.tree = null; this.fat = null;
     this.version = -1; this._proxy = null; this._mass = null;
-    this.contacts = new Set(); // pairs this collider is in
+    this.contacts = new Set();
   }
   get shape() { if (!this._shape) { this._shape = this.make(); this.make = null; } return this._shape; }
   get type() { return this.spec?.type || this.shape.type; }
   get enabled() { return this._enabled; }
   set enabled(v) { this.world.setEnabled(this, !!v); }
   massProps() { return this._mass || (this._mass = massOf(this.shape)); }
-  /** World pose of the shape. */
   pose() {
     if (!this.body) return [this.p, this.q];
     return [add(this.body.p, qrot(this.body.q, this.localP)), qmul(this.body.q, this.localQ)];
   }
-  /** World-space proxy (cached per pose). */
   proxy() {
     const v = this.body ? this.body.version : this.staticVersion || 0;
     if (this._proxy && this.version === v) return this._proxy;
@@ -53,7 +47,6 @@ export class Collider {
     return this._proxy;
   }
   aabb() { return !this._shape && this.boxOf && !this.body ? this.boxOf : this.proxy().aabb; }
-  /** Changes a static collider's pose. */
   setPose(position, rotation) { this.p = position.slice(); if (rotation) this.q = qof(rotation); this.staticVersion = (this.staticVersion || 0) + 1; this.boxOf = null; this.world.refit(this); }
   remove() { this.world.removeCollider(this); }
 }
@@ -77,26 +70,17 @@ export class PhysicsWorld {
     this.nextId = 0; this.acc = 0; this.alpha = 0; this.time = 0; this.steps = 0;
     this.listeners = [];
     this.stats = { steps: 0, ms: 0, bodies: 0, awake: 0, contacts: 0, points: 0, pairs: 0 };
-    // the world as a body: joints to it, contacts with statics (the world as a body)
     this.anchor = { dynamic: false, invMass: 0, invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], c: [0, 0, 0], q: [0, 0, 0, 1], p: [0, 0, 0], awake: false, version: 0 };
-    this.ecs = null; // the engine's entity world (set by the engine)
+    this.ecs = null;
   }
 
-  // ---------- layers ----------
-  /** Bit of a named layer (allocated on first use, 32 at most). */
   layer(name) {
     if (typeof name === 'number') return name;
     if (!(name in this.layers)) { if (this.nextBit === 0) throw new Error('physics: more than 32 layers'); this.layers[name] = this.nextBit; this.nextBit = (this.nextBit << 1) >>> 0; }
     return this.layers[name];
   }
-  /** Mask from a list of layer names or bits (or a number). */
   maskOf(m) { if (m === undefined || m === null) return ALL; if (typeof m === 'number') return m >>> 0; return [].concat(m).reduce((b, n) => (b | this.layer(n)) >>> 0, 0); }
 
-  // ---------- colliders ----------
-  /**
-   * A static collider in world space. spec: shape spec (shapes.js makeShape) plus friction, restitution, layer, mask,
-   * trigger, name, surface, walkable, onEnter, onExit, userData. pose: { position, rotation (deg or quat) }.
-   */
   collider(spec, pose = {}) {
     const c = new Collider(this, { ...this.common(spec), shape: makeShape(spec), spec, position: (pose.position || [0, 0, 0]).slice(), rotation: qof(pose.rotation), entity: pose.entity });
     this.insert(c);
@@ -129,10 +113,9 @@ export class PhysicsWorld {
     if (!v) this.dropAll(c);
     if (c.body) c.body.wake(); else this.wakeIn(c.fat);
   }
-  /** A static collider changed pose or size: move it in the tree and wake what was resting on it. */
   refit(c) {
     if (c.proxyId < 0) return;
-    this.dropAll(c); // its manifolds are stale
+    this.dropAll(c);
     this.wakeIn(c.fat);
     const box = c.aabb();
     c.fat = box.slice(); c.tree.move(c.proxyId, c.fat);
@@ -142,12 +125,6 @@ export class PhysicsWorld {
   dropAll(c) { for (const ct of [...c.contacts]) this.dropPair(ct); }
   wakeIn(box) { if (!box) return; this.dynamic.query(box, (o) => { if (o.body && o.body.dynamic) o.body.wake(); }); }
 
-  // ---------- bodies ----------
-  /**
-   * A body. o: type 'dynamic' | 'kinematic' | 'static', position, rotation, velocity, angularVelocity (rad/s), mass
-   * (total; otherwise from densities), shapes: [spec + { position, rotation } local to the body, friction, ...],
-   * linearDamping, angularDamping, gravityScale, sleep (false: never sleeps), lockRotation, entity, name.
-   */
   body(o = {}) {
     const b = new Body(this, o);
     b.version = 0;
@@ -156,7 +133,6 @@ export class PhysicsWorld {
     this.bodies.add(b);
     return b;
   }
-  /** Adds a collider to a body. spec: shape spec + local position, rotation, material and filter fields. */
   attach(b, spec) {
     const c = new Collider(this, { ...this.common(spec), shape: spec.shape || makeShape(spec), spec, body: b, localPosition: (spec.position || [0, 0, 0]).slice(), localRotation: qof(spec.rotation), entity: b.entity });
     b.colliders.push(c);
@@ -175,8 +151,6 @@ export class PhysicsWorld {
   }
   moved(b) { b.version++; }
 
-  // ---------- joints ----------
-  /** A joint: type 'point' | 'hinge' | 'fixed' | 'distance', opts { a, b, anchor, axis, limits, motor, spring, ... } (joints.js). */
   joint(type, opts) {
     for (const bb of [opts.a, opts.b]) if (bb) { bb.syncCenter(); bb.wake(); }
     const j = new Joint(this, type, opts);
@@ -187,8 +161,6 @@ export class PhysicsWorld {
   removeJoint(j) { if (this.joints.delete(j)) { j.a.wake(); if (j.b) j.b.wake(); } }
   jointed(a, b) { if (!a || !b) return false; for (const j of this.joints) if (!j.collide && ((j.a === a && j.b === b) || (j.a === b && j.b === a))) return true; return false; }
 
-  // ---------- events ----------
-  /** Calls fn({ type: 'enter' | 'exit', trigger, other }) for every trigger event. Returns a function that unsubscribes. */
   onTrigger(fn) { this.listeners.push(fn); return () => { this.listeners = this.listeners.filter((f) => f !== fn); }; }
   endPair(ct) { if (ct.trigger && ct.inside) { ct.inside = false; this.fire('exit', ct); } }
   fire(type, ct) {
@@ -197,27 +169,23 @@ export class PhysicsWorld {
     try { (type === 'enter' ? T.onEnter : T.onExit)?.(O, T); for (const f of this.listeners) f(ev); } catch (err) { console.error(err); }
   }
 
-  // ---------- time ----------
-  /** Advances by dt seconds in fixed steps of 1/rate (at most maxSteps per call), then interpolates entity poses. */
   update(dt) {
     if (!this.bodies.size) return 0;
     const h = 1 / this.rate;
     this.acc += dt;
     let n = 0;
     while (this.acc >= h - 1e-9 && n < this.maxSteps) { this.step(h); this.acc -= h; n++; }
-    if (this.acc > h) this.acc = h; // dropped time (too slow a frame)
+    if (this.acc > h) this.acc = h;
     if (this.acc < 0) this.acc = 0;
     this.alpha = this.interpolate ? this.acc / h : 1;
     this.syncEntities();
     return n;
   }
 
-  /** One fixed step of h seconds. */
   step(h) {
     const t0 = performance.now();
     this.steps++; this.time += h;
     const bodies = [...this.bodies];
-    // kinematic targets: from code (moveTo) or from the entity the body follows
     for (const b of bodies) {
       b.prevP = b.p.slice(); b.prevQ = b.q.slice();
       if (b.type !== 'kinematic') continue;
@@ -235,7 +203,6 @@ export class PhysicsWorld {
       } else if (b.kinTarget) { b.v = [0, 0, 0]; b.w = [0, 0, 0]; b.kinTarget = null; }
       b.moving = len(b.v) > 1e-6 || len(b.w) > 1e-6;
     }
-    // broad phase: refit moving colliders, find new pairs
     for (const b of bodies) {
       if (!b.awake && !b.moving) continue;
       for (const c of b.colliders) {
@@ -256,7 +223,6 @@ export class PhysicsWorld {
         this.dynamic.query(c.fat, visit);
       }
     }
-    // narrow phase
     let points = 0;
     for (const ct of [...this.pairs.values()]) {
       const A = ct.a, B = ct.b, ba = A.body, bb = B.body;
@@ -268,15 +234,12 @@ export class PhysicsWorld {
         if (inside !== ct.inside) { ct.inside = inside; this.fire(inside ? 'enter' : 'exit', ct); }
         continue;
       }
-      // a pair whose bodies have not moved (1 mm, ~0.1 deg) since its manifold was made keeps it: the solver measures the
-      // separation from the current poses anyway (resting piles cost a fraction)
       if (ct.snap && still(ba, ct.snap[0]) && still(bb, ct.snap[1])) { points += ct.points.length; continue; }
       ct.snap = [ba ? [...ba.p, ...ba.q] : null, bb ? [...bb.p, ...bb.q] : null];
       const old = ct.points, cs = narrow(A.proxy(), B.proxy(), this.margin);
       ct.points = cs.map((c) => {
         const mid = scale(add(c.pA, c.pB), 0.5);
         const p = { mid, n: c.n, sep: c.sep, ni: 0, t1i: 0, t2i: 0 };
-        // warm start from the old point nearest to this one with a similar normal
         let best = null, bd = 0.05 * 0.05;
         for (const o of old) { const dd = dist2(o.mid, mid); if (dd < bd && dot(o.n, c.n) > 0.9) { bd = dd; best = o; } }
         if (best) { p.ni = best.ni; p.t1i = best.t1i; p.t2i = best.t2i; }
@@ -286,13 +249,11 @@ export class PhysicsWorld {
       const touching = ct.points.some((p) => p.sep < 0.01);
       ct.touching = touching;
       if (touching && ba && bb) {
-        // an awake body touching a sleeping one wakes it
         const aLive = ba.awake && (ba.dynamic || ba.moving), bLive = bb.awake && (bb.dynamic || bb.moving);
         if (aLive && !bb.awake && bb.dynamic) bb.wake();
         if (bLive && !ba.awake && ba.dynamic) ba.wake();
       }
     }
-    // the bodies and constraints that move this step
     const dyn = bodies.filter((b) => b.dynamic && b.awake);
     const kin = bodies.filter((b) => b.type === 'kinematic' && b.moving);
     const cts = [];
@@ -331,10 +292,10 @@ export class PhysicsWorld {
     if (!(c.layer & o.mask) || !(o.layer & c.mask)) return;
     if (c.trigger && o.trigger) return;
     if (!c.body && !o.body) return;
-    if (!c.trigger && !o.trigger && !c.body?.dynamic && !o.body?.dynamic) return; // nothing to solve
+    if (!c.trigger && !o.trigger && !c.body?.dynamic && !o.body?.dynamic) return;
     let a = c, b = o;
     const ra = RANK[c.proxyKind || (c.proxyKind = kindOf(c))], rb = RANK[o.proxyKind || (o.proxyKind = kindOf(o))];
-    if (ra === 1 && rb === 1) return; // plane, mesh, heightfield never touch each other
+    if (ra === 1 && rb === 1) return;
     if (ra > rb || (ra === rb && c.id > o.id)) { a = o; b = c; }
     const key = a.id * 4194304 + b.id;
     if (this.pairs.has(key)) return;
@@ -344,7 +305,6 @@ export class PhysicsWorld {
     this.pairs.set(key, ct); a.contacts.add(ct); b.contacts.add(ct);
   }
 
-  // ---------- solver ----------
   prepareContacts(cts, soft, hard, h) {
     const out = [];
     for (const ct of cts) {
@@ -352,7 +312,6 @@ export class PhysicsWorld {
       if (A !== this.anchor) A.R = m3q(A.q); if (B !== this.anchor) B.R = m3q(B.q);
       const friction = Math.sqrt(ct.a.friction * ct.b.friction), rest = Math.max(ct.a.restitution, ct.b.restitution);
       const sf = !A.dynamic || !B.dynamic ? hard : soft;
-      // a body with maxPush (a character's capsule) pushes with at most that force: things resting on it or shoved by it
       const maxN = Math.min(A.maxPush ?? Infinity, B.maxPush ?? Infinity) * h;
       for (const p of ct.points) {
         const rA = sub(p.mid, A.c), rB = sub(p.mid, B.c), n = p.n, [t1, t2] = basis(n);
@@ -375,7 +334,6 @@ export class PhysicsWorld {
     }
     return out;
   }
-  /** Relative normal velocity at a prepared contact. */
   vn(c) {
     const A = c.A, B = c.B, va = A.v, wa = A.w, vb = B.v, wb = B.w;
     const dx = vb[0] + wb[1] * c.rbz - wb[2] * c.rby - va[0] - wa[1] * c.raz + wa[2] * c.ray;
@@ -394,7 +352,6 @@ export class PhysicsWorld {
     const inv = 1 / h, maxPush = this.pushMax;
     for (const c of P) {
       const A = c.A, B = c.B, pp = c.p;
-      // current separation from the bodies' poses (anchors fixed in each body; R: rotation matrix of the substep)
       const Ra = A.R || I3, Rb = B.R || I3, lax = c.lax, lay = c.lay, laz = c.laz, lbx = c.lbx, lby = c.lby, lbz = c.lbz;
       const pax = A.c[0] + Ra[0] * lax + Ra[1] * lay + Ra[2] * laz, pay = A.c[1] + Ra[3] * lax + Ra[4] * lay + Ra[5] * laz, paz = A.c[2] + Ra[6] * lax + Ra[7] * lay + Ra[8] * laz;
       const pbx = B.c[0] + Rb[0] * lbx + Rb[1] * lby + Rb[2] * lbz, pby = B.c[1] + Rb[3] * lbx + Rb[4] * lby + Rb[5] * lbz, pbz = B.c[2] + Rb[6] * lbx + Rb[7] * lby + Rb[8] * lbz;
@@ -410,7 +367,6 @@ export class PhysicsWorld {
       let imp = -c.nm * ms * (vn + bias) - is * pp.ni;
       const ni = Math.min(Math.max(pp.ni + imp, 0), c.maxN); imp = ni - pp.ni; pp.ni = ni; if (imp > c.maxNi) c.maxNi = imp;
       if (imp !== 0) { kick(A, c.nx * imp, c.ny * imp, c.nz * imp, c.rax, c.ray, c.raz, -1); kick(B, c.nx * imp, c.ny * imp, c.nz * imp, c.rbx, c.rby, c.rbz, 1); }
-      // friction: a circle of radius friction x normal impulse
       dx = vb[0] + wb[1] * c.rbz - wb[2] * c.rby - va[0] - wa[1] * c.raz + wa[2] * c.ray;
       dy = vb[1] + wb[2] * c.rbx - wb[0] * c.rbz - va[1] - wa[2] * c.rax + wa[0] * c.raz;
       dz = vb[2] + wb[0] * c.rby - wb[1] * c.rbx - va[2] - wa[0] * c.ray + wa[1] * c.rax;
@@ -481,7 +437,6 @@ export class PhysicsWorld {
     }
   }
 
-  /** Writes body poses (interpolated between the last two steps) into the transforms of their entities. */
   syncEntities() {
     if (!this.ecs) return;
     const a = this.alpha;
@@ -498,23 +453,17 @@ export class PhysicsWorld {
     }
   }
 
-  // ---------- queries ----------
   filterOf(o = {}) {
     const mask = this.maskOf(o.mask), triggers = !!o.triggers, f = o.filter;
     const ex = new Set();
     for (const x of [].concat(o.exclude ?? [])) {
       if (x instanceof Collider) ex.add(x);
       else if (x instanceof Body) for (const c of x.colliders) ex.add(c);
-      else if (x && x.body instanceof Body) for (const c of x.body.colliders) ex.add(c); // a character
+      else if (x && x.body instanceof Body) for (const c of x.body.colliders) ex.add(c);
       else if (typeof x === 'number') for (const c of this.colliders) if (c.entity === x) ex.add(c);
     }
     return (c) => c._enabled && (c.layer & mask) && (triggers || !c.trigger) && !ex.has(c) && (!f || f(c));
   }
-  /**
-   * Nearest hit of a ray: { collider, body, entity, point, normal, distance, surface, name } or null. dir need not be
-   * unit. o: mask (layers the ray hits), exclude (colliders, bodies, characters or entity ids), triggers, filter(c), all
-   * (every hit, nearest first, instead of the nearest).
-   */
   raycast(origin, dir, maxDist = 1e4, o = {}) {
     const d = norm(dir), ok = this.filterOf(o), hits = [];
     let maxT = maxDist;
@@ -532,11 +481,6 @@ export class PhysicsWorld {
     if (o.all) return hits.sort((a, b) => a.distance - b.distance);
     return hits[0] || null;
   }
-  /**
-   * Sweeps a shape from a pose along `delta`: first hit { collider, body, entity, point, normal (from the obstacle
-   * toward the shape), fraction (0..1), distance, initial (started overlapping) } or null. shape: a spec or a shape;
-   * pose { position, rotation }. o: as raycast, plus target (stop this far from the surface).
-   */
   castShape(shape, pose, delta, o = {}) {
     const S = shape.isShape ? shape : makeShape(shape);
     return this.castProxy(worldProxy(S, pose.position, qof(pose.rotation)), delta, o);
@@ -562,7 +506,6 @@ export class PhysicsWorld {
     const c = best.collider;
     return { collider: c, body: c.body, entity: c.entity, record: c.record, point: best.point, normal: best.normal, fraction: best.t, distance: best.t * dl, initial: !!best.initial, surface: c.surface, name: c.name };
   }
-  /** Colliders overlapping a shape at a pose. o: mask, exclude, triggers, filter. */
   overlap(shape, pose, o = {}) {
     const S = shape.isShape ? shape : makeShape(shape);
     const P = worldProxy(S, pose.position, qof(pose.rotation)), ok = this.filterOf(o), out = [];
@@ -570,7 +513,6 @@ export class PhysicsWorld {
     this.static.query(P.aabb, visit); this.dynamic.query(P.aabb, visit);
     return out;
   }
-  /** Contacts of a world proxy with the world (n from the proxy toward the obstacle, sep < 0 when penetrating). */
   contactsProxy(P, o = {}) {
     const ok = this.filterOf(o), out = [], margin = o.margin ?? 0;
     const visit = (c) => { if (!ok(c)) return; for (const k of narrow(P, c.proxy(), margin)) out.push({ ...k, collider: c }); };
@@ -578,13 +520,11 @@ export class PhysicsWorld {
     this.static.query(box, visit); this.dynamic.query(box, visit);
     return out;
   }
-  /** Highest point of anything in the world (0 when empty). */
   topY() {
     let y = -Infinity;
     for (const t of [this.static, this.dynamic]) { t.flush(); if (t.root >= 0) y = Math.max(y, t.box[t.root * 6 + 4]); }
     return Number.isFinite(y) && y < 1e6 ? y : 0;
   }
-  /** Bodies and colliders in a list for the debug API. */
   summary() {
     return {
       ...this.stats, rate: this.rate, substeps: this.substeps, gravity: this.gravity, staticColliders: this.static.count, bodyColliders: this.dynamic.count,
@@ -602,7 +542,6 @@ function still(b, s) {
 const dot4 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
 const boxOverlap = (a, b) => !(a[0] > b[3] || a[3] < b[0] || a[1] > b[4] || a[4] < b[1] || a[2] > b[5] || a[5] < b[2]);
-/** Applies impulse (jx, jy, jz) at offset r to a body (sign -1 for A, 1 for B); static and kinematic bodies ignore it. */
 function kick(b, jx, jy, jz, rx, ry, rz, s) {
   if (!b.dynamic) return;
   const im = b.invMass * s, v = b.v, w = b.w, I = b.invIw;

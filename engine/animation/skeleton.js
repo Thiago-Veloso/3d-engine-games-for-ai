@@ -1,26 +1,18 @@
-// Skeletal animation data, pure JS (no DOM, no GPU): Skeleton (joint hierarchy in depth-first order, rest pose, skin
-// palette with inverse bind matrices), poses (Float32Array, 10 floats per joint: translation 3, rotation quaternion 4,
-// scale 3), pose math (blend, additive, model space, skin matrix rows) and Clip (keyed tracks per joint, sampled into a
-// pose; from glTF or from code). Used by engine/animation/skeletal.js and the kit (kit.skeleton, kit.clip).
 import { m4, quat, DEG } from '../core/math.js';
 import { EASE } from './animation.js';
 
-export const PS = 10; // pose stride: t xyz, r xyzw, s xyz
+export const PS = 10;
 
-// ---------------- quaternion helpers on flat arrays (no allocation) ----------------
-/** out[o..o+3] = a[ia..] * b[ib..] */
 export function qmul(a, ia, b, ib, out, o) {
   const ax = a[ia], ay = a[ia + 1], az = a[ia + 2], aw = a[ia + 3], bx = b[ib], by = b[ib + 1], bz = b[ib + 2], bw = b[ib + 3];
   out[o] = aw * bx + ax * bw + ay * bz - az * by; out[o + 1] = aw * by - ax * bz + ay * bw + az * bx;
   out[o + 2] = aw * bz + ax * by - ay * bx + az * bw; out[o + 3] = aw * bw - ax * bx - ay * by - az * bz;
 }
-/** Rotates v (array at iv) by q (at iq) into out at o. */
 export function qrot(q, iq, v, iv, out, o) {
   const x = q[iq], y = q[iq + 1], z = q[iq + 2], w = q[iq + 3], vx = v[iv], vy = v[iv + 1], vz = v[iv + 2];
   const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
   out[o] = vx + w * tx + (y * tz - z * ty); out[o + 1] = vy + w * ty + (z * tx - x * tz); out[o + 2] = vz + w * tz + (x * ty - y * tx);
 }
-/** Spherical interpolation of a (at ia) toward b (at ib) by u into out at o (shortest path). */
 export function qslerp(a, ia, b, ib, u, out, o) {
   let bx = b[ib], by = b[ib + 1], bz = b[ib + 2], bw = b[ib + 3];
   let d = a[ia] * bx + a[ia + 1] * by + a[ia + 2] * bz + a[ia + 3] * bw;
@@ -30,29 +22,19 @@ export function qslerp(a, ia, b, ib, u, out, o) {
   const x = ka * a[ia] + kb * bx, y = ka * a[ia + 1] + kb * by, z = ka * a[ia + 2] + kb * bz, w = ka * a[ia + 3] + kb * bw, l = Math.hypot(x, y, z, w) || 1;
   out[o] = x / l; out[o + 1] = y / l; out[o + 2] = z / l; out[o + 3] = w / l;
 }
-/** Rotation taking unit vector a to unit vector b (array of 4). */
 export function qfromTo(a, b, out = [0, 0, 0, 1]) {
   const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  if (d < -0.999999) { // opposite: any perpendicular axis
+  if (d < -0.999999) {
     let ax = [0, -a[2], a[1]]; if (Math.hypot(...ax) < 1e-6) ax = [-a[2], 0, a[0]];
     const l = Math.hypot(...ax); out[0] = ax[0] / l; out[1] = ax[1] / l; out[2] = ax[2] / l; out[3] = 0; return out;
   }
   const cx = a[1] * b[2] - a[2] * b[1], cy = a[2] * b[0] - a[0] * b[2], cz = a[0] * b[1] - a[1] * b[0], w = 1 + d, l = Math.hypot(cx, cy, cz, w);
   out[0] = cx / l; out[1] = cy / l; out[2] = cz / l; out[3] = w / l; return out;
 }
-/** Quaternion from [x, y, z] degrees (engine order: Y, then X, then Z) or a quaternion. */
 export function toQuat(r) { return !r ? [0, 0, 0, 1] : r.length === 4 ? r : quat.euler(r[0] * DEG, r[1] * DEG, r[2] * DEG); }
 
-// ---------------- skeleton ----------------
 export class Skeleton {
-  /**
-   * joints: [{ name, parent (index into this list, -1 for a root), t: [x,y,z], r: [x,y,z,w], s: [x,y,z], tail? }] (any
-   * order with valid parents; stored depth-first so every joint's subtree is contiguous). opts.palette: skin entries
-   * { joints: [joint index per entry (input indices)], ibm: Float32Array(16 per entry) }; default: one entry per joint with
-   * the inverse of its rest model matrix. opts.root: matrix applied to the whole skeleton (asset scale, offset).
-   */
   constructor(joints, { palette, root = null } = {}) {
-    // depth-first order
     const kids = joints.map(() => []), roots = [];
     joints.forEach((j, i) => (j.parent >= 0 ? kids[j.parent].push(i) : roots.push(i)));
     const order = [], visit = (i) => { order.push(i); kids[i].forEach(visit); };
@@ -65,7 +47,7 @@ export class Skeleton {
     this.tails = order.map((i) => joints[i].tail || null);
     this.index = new Map();
     this.names.forEach((nm, i) => { if (!this.index.has(nm)) this.index.set(nm, i); });
-    this.end = new Int32Array(n); // subtree of joint i: [i, end[i])
+    this.end = new Int32Array(n);
     for (let i = n - 1; i >= 0; i--) { if (this.end[i] === 0) this.end[i] = i + 1; const p = this.parents[i]; if (p >= 0) this.end[p] = Math.max(this.end[p], this.end[i]); }
     this.rest = new Float32Array(n * PS);
     order.forEach((old, i) => {
@@ -83,17 +65,12 @@ export class Skeleton {
       for (let i = 0; i < n; i++) this.ibm.set(m4.invert(trsOf(this.restModel, i * PS)), i * 16);
     }
     this.paletteCount = this.paletteJoints.length;
-    this.pad = 0; // largest distance of a skinned vertex from its main joint (bounds); set by the asset library
+    this.pad = 0;
   }
 
-  /**
-   * Skeleton from code: [{ name, parent: name | null, at: [x,y,z] (model-space position) | position: [x,y,z] (local, from
-   * the parent), rotation: [x,y,z] degrees | quaternion (local rest rotation), scale, tail: [x,y,z] (model-space end of the
-   * bone, for automatic weights) }]. The rest pose is the bind pose.
-   */
   static from(list, opts = {}) {
     const idx = new Map(list.map((j, i) => [j.name, i]));
-    const model = []; // model-space position and rotation of each entry, resolved parent-first
+    const model = [];
     const resolve = (i) => {
       if (model[i]) return model[i];
       const j = list[i];
@@ -101,7 +78,7 @@ export class Skeleton {
       const p = j.parent != null ? resolve(idx.get(j.parent)) : { t: [0, 0, 0], r: [0, 0, 0, 1] };
       const r = toQuat(j.rotation);
       let t;
-      if (j.at) { // model-space position -> local translation (inverse of the parent's rotation)
+      if (j.at) {
         const d = [j.at[0] - p.t[0], j.at[1] - p.t[1], j.at[2] - p.t[2]], inv = [-p.r[0], -p.r[1], -p.r[2], p.r[3]], out = [0, 0, 0];
         qrot(inv, 0, d, 0, out, 0); t = out;
       } else t = j.position || [0, 0, 0];
@@ -114,17 +91,12 @@ export class Skeleton {
       s: j.scale, tail: j.tail })), opts);
   }
 
-  /** Joint index by name (or index); throws with the closest names when unknown. */
   joint(name) {
     if (typeof name === 'number') return name;
     const i = this.index.get(name);
     if (i === undefined) throw new Error(`skeleton has no joint "${name}" (joints: ${this.names.slice(0, 40).join(', ')}${this.count > 40 ? '...' : ''})`);
     return i;
   }
-  /**
-   * Per-joint weights for a layer: names (or one name) select their subtrees with weight 1; opts.exclude removes
-   * subtrees; opts.weight scales; opts.falloff: { joint: weight } overrides single joints (e.g. a spine blended in at 0.5).
-   */
   mask(names, { exclude = [], weight = 1, falloff = {} } = {}) {
     const m = new Float32Array(this.count);
     for (const n of [].concat(names)) { const i = this.joint(n); m.fill(weight, i, this.end[i]); }
@@ -132,20 +104,15 @@ export class Skeleton {
     for (const [n, w] of Object.entries(falloff)) m[this.joint(n)] = w;
     return m;
   }
-  /** Rest model-space position of joint i (or of a palette entry's bind pose). */
   restPosition(i) { const o = this.joint(i) * PS; return [this.restModel[o], this.restModel[o + 1], this.restModel[o + 2]]; }
-  /** Bind-pose position of palette entry k (from its inverse bind matrix). */
   bindPosition(k) { const m = m4.invert(this.ibm.subarray(k * 16, k * 16 + 16)); return [m[12], m[13], m[14]]; }
 }
 
-/** Matrix of the TRS at pose[o..]. */
 export function trsOf(pose, o, out = new Float32Array(16)) {
   return m4.trs([pose[o], pose[o + 1], pose[o + 2]], [pose[o + 3], pose[o + 4], pose[o + 5], pose[o + 6]], [pose[o + 7], pose[o + 8], pose[o + 9]], out);
 }
 
-// ---------------- pose math ----------------
 export function copyPose(src, dst) { dst.set(src); return dst; }
-/** dst = mix(dst, src, w * mask[j]) per joint (translation and scale linear, rotation spherical). */
 export function blendPose(dst, src, w, mask, n) {
   if (w <= 0) return dst;
   for (let j = 0; j < n; j++) {
@@ -158,7 +125,6 @@ export function blendPose(dst, src, w, mask, n) {
   return dst;
 }
 const QI = new Float32Array([0, 0, 0, 1]), TMP = new Float32Array(8);
-/** Additive: dst += w * mask * (src - ref): translation offset, rotation delta inv(ref) * src applied after dst, scale ratio. */
 export function addPose(dst, src, ref, w, mask, n) {
   if (w <= 0) return dst;
   for (let j = 0; j < n; j++) {
@@ -166,7 +132,7 @@ export function addPose(dst, src, ref, w, mask, n) {
     const o = j * PS;
     for (let c = 0; c < 3; c++) { dst[o + c] += (src[o + c] - ref[o + c]) * k; dst[o + 7 + c] *= 1 + (src[o + 7 + c] / (ref[o + 7 + c] || 1) - 1) * k; }
     TMP[0] = -ref[o + 3]; TMP[1] = -ref[o + 4]; TMP[2] = -ref[o + 5]; TMP[3] = ref[o + 6];
-    qmul(TMP, 0, src, o + 3, TMP, 4);                  // delta = inv(ref) * src
+    qmul(TMP, 0, src, o + 3, TMP, 4);
     if (k < 1) qslerp(QI, 0, TMP, 4, k, TMP, 4);
     qmul(dst, o + 3, TMP, 4, TMP, 0);
     const l = Math.hypot(TMP[0], TMP[1], TMP[2], TMP[3]) || 1;
@@ -175,7 +141,6 @@ export function addPose(dst, src, ref, w, mask, n) {
   return dst;
 }
 const V3 = new Float32Array(3);
-/** Model-space TRS of every joint from local poses (parents first), into out. from: recompute only joints >= from. */
 export function modelSpace(skel, pose, out, from = 0, to = skel.count) {
   const P = skel.parents;
   for (let j = from; j < to; j++) {
@@ -191,20 +156,14 @@ export function modelSpace(skel, pose, out, from = 0, to = skel.count) {
   return out;
 }
 const MA = new Float32Array(12);
-/**
- * Skin matrices of every palette entry as 3 rows of 4 floats (affine), into out at entry offset `base`:
- * root * model[joint] * inverseBind. Allocation-free (it runs for every joint of every character each update).
- */
 export function skinRows(skel, model, out, base = 0) {
   const pj = skel.paletteJoints, I = skel.ibm, R = skel.root;
   for (let k = 0; k < skel.paletteCount; k++) {
-    // A = trs(model joint) as rows (3x4)
     const p = pj[k] * PS, x = model[p + 3], y = model[p + 4], z = model[p + 5], w = model[p + 6], sx = model[p + 7], sy = model[p + 8], sz = model[p + 9];
     const x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
     const a00 = (1 - (yy + zz)) * sx, a01 = (xy - wz) * sy, a02 = (xz + wy) * sz, a03 = model[p];
     const a10 = (xy + wz) * sx, a11 = (1 - (xx + zz)) * sy, a12 = (yz - wx) * sz, a13 = model[p + 1];
     const a20 = (xz - wy) * sx, a21 = (yz + wx) * sy, a22 = (1 - (xx + yy)) * sz, a23 = model[p + 2];
-    // rows of A * ibm (ibm column-major: element (r, c) = I[i + c * 4 + r])
     const i = k * 16;
     for (let r = 0; r < 3; r++) {
       const b0 = r === 0 ? a00 : r === 1 ? a10 : a20, b1 = r === 0 ? a01 : r === 1 ? a11 : a21, b2 = r === 0 ? a02 : r === 1 ? a12 : a22, b3 = r === 0 ? a03 : r === 1 ? a13 : a23;
@@ -220,18 +179,10 @@ export function skinRows(skel, model, out, base = 0) {
   return out;
 }
 
-// ---------------- clips ----------------
 const PATH = { translation: 0, position: 0, rotation: 1, scale: 2 };
 const PATH_OFF = [0, 3, 7], PATH_SIZE = [3, 4, 3];
 const S4 = new Float32Array(16);
 
-/**
- * An animation clip: keyed tracks per joint name. Track: { joint (name), path ('translation' | 'rotation' | 'scale'),
- * times (Float32Array, s), values (Float32Array: 3 or 4 per key; CUBICSPLINE: in-tangent, value, out-tangent per key),
- * interpolation ('LINEAR' | 'STEP' | 'CUBICSPLINE' | 'SMOOTH' (Catmull-Rom through the keys)), eases (per key, optional) }.
- * relative: values apply on top of the rest pose (rotation rest * key, translation rest + key, scale rest * key).
- * events: [{ time, name, data }].
- */
 export class Clip {
   constructor({ name = 'clip', duration, loop = true, tracks = [], events = [], relative = false }) {
     this.name = name; this.loop = loop; this.relative = relative;
@@ -240,7 +191,6 @@ export class Clip {
     this.events = events.map((e) => (Array.isArray(e) ? { time: e[0], name: e[1], data: e[2] } : e)).sort((a, b) => a.time - b.time);
     this.bound = new WeakMap();
   }
-  /** Joint index per track for a skeleton (-1: no such joint), cached. */
   bind(skel) {
     let b = this.bound.get(skel);
     if (!b) {
@@ -251,7 +201,6 @@ export class Clip {
     }
     return b;
   }
-  /** Writes the clip at time t (s, clamped; looped clips wrap) into pose (which should start as the rest pose or a base). */
   sample(skel, t, pose) {
     const b = this.bind(skel), d = this.duration;
     if (this.loop && d > 0) { t %= d; if (t < 0) t += d; } else t = Math.max(0, Math.min(d, t));
@@ -268,7 +217,6 @@ export class Clip {
     }
     return pose;
   }
-  /** Translation track index of a joint (for root motion), or -1. */
   translationTrack(skel, joint) {
     const b = this.bind(skel);
     for (let i = 0; i < this.tracks.length; i++) if (b[i] === joint && this.tracks[i].p === 0) return i;
@@ -279,17 +227,11 @@ export class Clip {
     for (let i = 0; i < this.tracks.length; i++) if (b[i] === joint && this.tracks[i].p === 1) return i;
     return -1;
   }
-  /** Value of track i at time t (wrapped for looped clips) into out. */
   trackAt(i, t, out) {
     const d = this.duration;
     if (this.loop && d > 0) { t %= d; if (t < 0) t += d; } else t = Math.max(0, Math.min(d, t));
     return sampleTrack(this.tracks[i], t, this.loop ? d : 0, out, 0);
   }
-  /**
-   * Clip from code. spec: { name, duration, loop, relative, interpolation ('smooth' default, 'linear', 'step'),
-   * tracks: { jointName: { rotation: [[t, [x,y,z] deg | quat, ease?], ...], position: [[t, [x,y,z]]], scale: [[t, s | [x,y,z]]] } },
-   * events: [[t, name, data?]] }. Rotations in degrees use the engine order (Y, then X, then Z).
-   */
   static from(spec) {
     const interp = { smooth: 'SMOOTH', linear: 'LINEAR', step: 'STEP' }[spec.interpolation || 'smooth'] || 'SMOOTH';
     const tracks = [];
@@ -302,7 +244,7 @@ export class Clip {
           const v = p === 1 ? toQuat(k[1]) : p === 2 && typeof k[1] === 'number' ? [k[1], k[1], k[1]] : k[1];
           values.set(v, i * size);
         });
-        if (p === 1) for (let i = 1; i < sorted.length; i++) { // keep consecutive keys on the same hemisphere
+        if (p === 1) for (let i = 1; i < sorted.length; i++) {
           const a = (i - 1) * 4, b = i * 4;
           if (values[a] * values[b] + values[a + 1] * values[b + 1] + values[a + 2] * values[b + 2] + values[a + 3] * values[b + 3] < 0) for (let c = 0; c < 4; c++) values[b + c] = -values[b + c];
         }
@@ -314,10 +256,6 @@ export class Clip {
   }
 }
 
-/**
- * One track at time t into out[o..]. period > 0: a looped clip whose keys wrap (SMOOTH uses neighbours across the seam
- * when the first key is at 0 and the last at the period).
- */
 export function sampleTrack(tr, t, period, out, o) {
   const T = tr.times, V = tr.values, last = T.length - 1, s = tr.p === undefined ? (V.length / T.length) : PATH_SIZE[tr.p];
   const cubic = tr.interpolation === 'CUBICSPLINE', at = (k, part = 1) => (cubic ? (k * 3 + part) * s : k * s);
@@ -334,13 +272,12 @@ export function sampleTrack(tr, t, period, out, o) {
     const u2 = u * u, u3 = u2 * u, h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
     for (let i = 0; i < s; i++) out[o + i] = h00 * V[at(lo) + i] + h10 * dt * V[at(lo, 2) + i] + h01 * V[at(hi) + i] + h11 * dt * V[at(hi, 0) + i];
   } else if (tr.interpolation === 'SMOOTH' && last >= 2) {
-    // Catmull-Rom (uniform in time per segment) through the keys; looped tracks take neighbours across the seam
     const wrap = period > 0 && T[0] === 0 && Math.abs(T[last] - period) < 1e-5;
     const prev = lo > 0 ? lo - 1 : wrap ? last - 1 : lo, next = hi < last ? hi + 1 : wrap ? 1 : hi;
     for (let i = 0; i < s; i++) {
       const p0 = V[prev * s + i], p1 = V[lo * s + i], p2 = V[hi * s + i], p3 = V[next * s + i];
       let a = p0, d = p3;
-      if (rot) { // neighbours on the same hemisphere as p1 / p2
+      if (rot) {
         const d01 = V[prev * s] * V[lo * s] + V[prev * s + 1] * V[lo * s + 1] + V[prev * s + 2] * V[lo * s + 2] + V[prev * s + 3] * V[lo * s + 3];
         const d23 = V[next * s] * V[hi * s] + V[next * s + 1] * V[hi * s + 1] + V[next * s + 2] * V[hi * s + 2] + V[next * s + 3] * V[hi * s + 3];
         if (d01 < 0) a = -a; if (d23 < 0) d = -d;

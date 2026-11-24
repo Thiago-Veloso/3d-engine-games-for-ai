@@ -1,14 +1,10 @@
-// Input helpers and screen picking for the game's own controllers. The engine runs one active controller: the built-in
-// first-person walker / fly camera (player.js) or the game's object with update(dt, input, engine) (scene.controller).
 import { m4, v3 } from '../core/math.js';
 
-/** Mouse wheel accumulator (positive = scroll down / away). */
 export class Wheel {
   constructor(el) { this.v = 0; el.addEventListener('wheel', (e) => { this.v += e.deltaY; e.preventDefault(); }, { passive: false }); }
   take() { const v = this.v; this.v = 0; return v; }
 }
 
-/** Mouse buttons, cursor position and drag deltas while a button is held. */
 export class Pointer {
   constructor(el) {
     this.buttons = 0; this.dx = 0; this.dy = 0; this.x = 0; this.y = 0;
@@ -20,18 +16,15 @@ export class Pointer {
   take() { const r = [this.dx, this.dy]; this.dx = 0; this.dy = 0; return r; }
 }
 
-/** Ray from the camera through a screen point (client pixels). Returns { origin, dir }. */
 export function screenRay(e, clientX, clientY) {
   const r = e.canvas.getBoundingClientRect();
   const nx = ((clientX - r.left) / r.width) * 2 - 1, ny = 1 - ((clientY - r.top) / r.height) * 2;
   const c = e.camera, aspect = r.width / r.height;
-  // built around the camera (float32 matrices at kilometers from the center would round), then moved there in doubles
   const view = m4.lookAt([0, 0, 0], c.forward());
   const inv = m4.invert(m4.mul(m4.perspective(c.fov, aspect, c.near, 5000), view));
   const near = m4.point(inv, [nx, ny, 0]), far = m4.point(inv, [nx, ny, 1]);
   return { origin: v3.add(c.position, near), dir: v3.norm(v3.sub(far, near)) };
 }
-/** Point where a screen ray hits the terrain (or the plane y = 0 without terrain). null if it misses within maxDist. */
 export function pickGround(e, clientX, clientY, maxDist = 2000) {
   const { origin, dir } = screenRay(e, clientX, clientY);
   const h = (x, z) => (e.heightAt ? e.heightAt(x, z) : 0);
@@ -47,11 +40,6 @@ export function pickGround(e, clientX, clientY, maxDist = 2000) {
   }
   return null;
 }
-/**
- * Nearest collider hit by a screen ray (placed assets' colliders, physics colliders and bodies; the terrain and the
- * built-in walker's capsule are skipped): { collider (the record of a placed asset, or the physics collider), point,
- * distance, normal, body, entity } or null.
- */
 export function pickCollider(e, clientX, clientY, maxDist = 1000) {
   const { origin, dir } = screenRay(e, clientX, clientY);
   const own = e.player?.ctrl?.collider;

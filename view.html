@@ -13,16 +13,10 @@
 <canvas id="view"></canvas>
 <script src="engine/debug/capture.js"></script>
 <script type="module">
-// Asset viewer: /view.html?game=<g>&asset=<name>&params={json}   (name may be an imported model: media/x.glb)
-// Shows one asset on a neutral ground under daylight. window.viewer.sheet({ turntable, inspect, uv }) renders a contact
-// sheet: 4 views by default, `turntable: N` views around it, `inspect: true` adds the wire, normals and uv checker views,
-// the mesh problems drawn over it (open edges red, non-manifold edges magenta, degenerate triangles yellow, faces against
-// their normals orange), a uv stretch heat map and the uv layout of each part, plus the inspection report (docs/tools.md).
 import { Engine } from './engine/engine.js';
 import { inspect } from './tools/mesh/inspect.js';
 const p = new URLSearchParams(location.search);
 const game = p.get('game'), name = p.get('asset');
-// texture mode (motor texture): no asset; a lit preview of one recipe on a floor, a sphere (triplanar) and a rounded box
 const texture = p.get('texture') ? { recipe: p.get('texture'), module: p.get('module') || `/games/${game}/textures/${p.get('file') || 'surfaces'}.js`, seed: Number(p.get('seed') || 1) } : null;
 let params = {};
 try { params = JSON.parse(p.get('params') || '{}'); } catch (e) { window.viewerError = 'bad params JSON: ' + e.message; }
@@ -39,7 +33,7 @@ const studio = async (scene, kit) => {
   scene.add(ground, { position: [0, min[1] - 0.001, 0] });
   assetRef = asset; assetId = scene.add(asset);
   const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-  center = c; radius = r; fit = Math.max(0.05, Math.hypot(...size) / 2); // fit: the asset's own radius (close views)
+  center = c; radius = r; fit = Math.max(0.05, Math.hypot(...size) / 2);
   info = { asset: name, params, triangles: asset.triangles, parts: asset.parts.length, size: size.map((v) => +v.toFixed(2)), buildMs: Math.round(asset.buildMs), materials: asset.parts.map((pt) => pt.material.spec.name || 'unnamed'), ...(asset.model ? { model: asset.model.summary() } : {}) };
   const d = r * 2.6;
   window.viewer.views = [
@@ -53,21 +47,19 @@ const studio = async (scene, kit) => {
   scene.camera(window.viewer.views[0]);
 };
 
-/** All parts' mesh data as one (positions, normals, uvs, colors): the asset as a whole for the topology checks. */
 function mergeData(list) {
   const n = list.reduce((s, d) => s + d.vertices.length / d.stride, 0), V = new Float32Array(n * 12), I = [];
   let base = 0;
   for (const d of list) { const S = d.stride, m = d.vertices.length / S; for (let i = 0; i < m; i++) V.set(d.vertices.subarray(i * S, i * S + 12), (base + i) * 12); for (const x of d.indices) I.push(x + base); base += m; }
   return { vertices: V, indices: Uint32Array.from(I), stride: 12, attributes: [] };
 }
-// ---------- inspection overlays (built from the asset's own mesh data) ----------
 const HEAT = [[0, [0.15, 0.35, 1]], [0.25, [0.1, 0.8, 0.9]], [0.5, [0.2, 0.85, 0.2]], [0.75, [1, 0.85, 0.1]], [1, [1, 0.15, 0.1]]];
-function heat(x) { // 0..1 -> blue, cyan, green, yellow, red
+function heat(x) {
   x = Math.min(1, Math.max(0, x));
   for (let i = 1; i < HEAT.length; i++) if (x <= HEAT[i][0]) { const [a, ca] = HEAT[i - 1], [b, cb] = HEAT[i], t = (x - a) / (b - a); return ca.map((v, k) => v + (cb[k] - v) * t); }
   return HEAT[HEAT.length - 1][1];
 }
-const stretchHeat = (s) => heat(Math.log2(Math.max(1, s)) / Math.log2(2.5)); // 1x blue .. 2.5x and more red
+const stretchHeat = (s) => heat(Math.log2(Math.max(1, s)) / Math.log2(2.5));
 function issueParts(kit, reports) {
   const r = radius * 0.006, parts = [];
   const tubes = (seg, color, name) => {
@@ -111,7 +103,6 @@ function heatParts(kit, reports) {
     return { mesh: m, material: { name: 'inspect heat', color: '#ffffff', roughness: 1, lod: false, shader: { color: 'col = s.albedo;' } } };
   });
 }
-/** The uv layout of a part drawn flat: triangles colored by stretch, overlaps brighter (additive). */
 function uvPanel({ rep, data, label }, w, h) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const g = cv.getContext('2d'); g.fillStyle = '#16191c'; g.fillRect(0, 0, w, h);
@@ -136,7 +127,6 @@ function uvPanel({ rep, data, label }, w, h) {
 }
 
 window.viewer = {
-  /** opts: turntable (N views around), inspect (debug views, problems, stretch, uv layout), uv (just the uv layout panels). */
   async sheet({ turntable = 0, inspect: insp = false, uv = false } = {}) {
     await window.viewer.loaded;
     if (window.viewerError) throw new Error(window.viewerError);
@@ -148,7 +138,7 @@ window.viewer = {
     const whole = reports.length > 1 ? { data: mergeData(reports.map((r) => r.data)), rep: null } : reports[0];
     if (whole && !whole.rep) whole.rep = inspect(whole.data, { detail: true });
     if (insp) {
-      const dn = fit * 1.5, v0 = { position: [c[0] + dn * 0.7, c[1] + dn * 0.45, c[2] + dn * 0.7], target: c }; // closer than the lit views
+      const dn = fit * 1.5, v0 = { position: [c[0] + dn * 0.7, c[1] + dn * 0.45, c[2] + dn * 0.7], target: c };
       const dv = (nm) => ({ ...v0, label: nm, before: async () => { E.debugView(nm); await E.idle(4); }, after: () => E.debugView('') });
       let overlay = null, heatId = null;
       views = [...views.slice(0, turntable > 0 ? views.length : 2), dv('wire'), dv('normals'), dv('uv'),
@@ -159,7 +149,7 @@ window.viewer = {
     const cols = insp ? 3 : 2, W = 640, H = 400;
     const tris = info.triangles, title = texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m`;
     let image = await E.contactSheet(views, { cols, width: W, height: H, title });
-    if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) { // uv layout panels appended as more cells
+    if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) {
       const base = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = image; });
       const cells = views.length, extra = reports.length, rows = Math.ceil((cells + extra) / cols), pad = 28;
       const sheet = document.createElement('canvas'); sheet.width = cols * W; sheet.height = rows * H + pad;
@@ -192,7 +182,6 @@ async function textureStudio(scene, kit) {
   scene.camera(window.viewer.views[0]);
   scene.player({ mode: 'fly' });
 }
-// register the studio as an inline game
 const e = await Engine.start({ canvas: document.getElementById('view'), game: null, quality: p.get('q') || 'high', params: p });
 e.assets.game = game;
 e.assets.keepData = p.get('inspect') === '1';

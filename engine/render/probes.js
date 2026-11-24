@@ -1,7 +1,3 @@
-// Renderer reflection probes: cube maps baked from a point (the scene's opaque surfaces, sky and lights; no transparent
-// surfaces, water or particles), prefiltered by roughness into their mips (GGX), and looked up by surfaces inside the
-// probe's box with parallax correction (the box stands for the room's walls). Baked once textures are ready, one probe per
-// frame, again on bake(). Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { m4, v3, frustumPlanes } from '../core/math.js';
 import { HDR, DEPTH } from './resources.js';
 import { FULLSCREEN } from './shaders/post.js';
@@ -10,11 +6,10 @@ import { warn } from '../core/validate.js';
 export const MAX_PROBES = 16;
 const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const UPS = [[0, 1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [0, 1, 0], [0, 1, 0]];
-// cube faces are rendered with x mirrored (cube map texel layout); the mirrored pipelines draw them (front faces clockwise)
 const FLIP_X = new Float32Array([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
-const PREFILTER_WGSL = FULLSCREEN + /* wgsl */ `
-struct P { face: vec4f }; // x face, y roughness, z source size
+const PREFILTER_WGSL = FULLSCREEN + `
+struct P { face: vec4f };
 @group(0) @binding(0) var src: texture_cube<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> U: P;
@@ -47,7 +42,6 @@ fn hammersley(i: u32, n: u32) -> vec2f { var b = i; b = (b << 16u) | (b >> 16u);
     let L = 2.0 * dot(N, H) * H - N;
     let nl = dot(N, L);
     if (nl > 0.0) {
-      // filtered importance sampling: a coarser level for less likely directions (no fireflies from few samples)
       let d = (a * a - 1.0) * ct * ct + 1.0; let pdf = a * a / (3.14159 * d * d) * 0.25;
       let lod = 0.5 * log2(max(1.0 / (f32(n) * pdf) / (4.0 * 3.14159 / (6.0 * U.face.z * U.face.z)), 1.0));
       sum += textureSampleLevel(src, samp, L, lod).rgb * nl; w += nl;
@@ -67,12 +61,6 @@ export const probes = {
       { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }] });
     this.prefilterBuf = this.gpu.uniform(16, 'probe prefilter');
   },
-  /**
-   * Adds a probe: { position, size: [w, h, d] (box centered on `center`, default the position) | min / max (the box: surfaces in it use
-   * the probe with full weight and parallax against its walls), blend (m of fade outside the box, default 0.5), intensity
-   * (default 1) }. Returns { bake() } (bake again after the scene or
-   * the light changed).
-   */
   addProbe(o) {
     if (this.probes.length >= MAX_PROBES) { warn(`reflectionProbe: at most ${MAX_PROBES} probes; this one is ignored`); return { bake() {} }; }
     const c = o.center || o.position, sz = o.size || [10, 4, 10];
@@ -82,7 +70,6 @@ export const probes = {
     p.bake = () => { p.baked = false; };
     return p;
   },
-  /** Marks every probe for baking again (after a change of time of day, quality or the scene). */
   bakeProbes() { for (const p of this.probes) p.baked = false; },
   probeStats() { return { count: this.probes.length, baked: this.probes.filter((p) => p.baked).length, size: this.probeSize || 0 }; },
 
@@ -99,7 +86,6 @@ export const probes = {
     for (const p of this.probes) p.baked = false;
     this.frameBindGroups = null;
   },
-  /** Bakes the next probe that needs it (one per frame), once textures and images have loaded. Called after a frame. */
   updateProbes(world) {
     if (!this.probes?.length || this.skip.has('probes')) { this.probeCount = this.skip.has('probes') ? 0 : this.probeCount; return; }
     const p = this.probes.find((x) => !x.baked);
@@ -113,7 +99,7 @@ export const probes = {
   },
   writeProbes() {
     const baked = this.probes.filter((p) => p.baked), d = new Float32Array(Math.max(1, baked.length) * 16);
-    baked.forEach((p, i) => d.set([...this.toRender(p.min), p.intensity, ...this.toRender(p.max), p.blend, ...this.toRender(p.position), p.layer, 0, 0, 0, 0], i * 16)); // render space
+    baked.forEach((p, i) => d.set([...this.toRender(p.min), p.intensity, ...this.toRender(p.max), p.blend, ...this.toRender(p.position), p.layer, 0, 0, 0, 0], i * 16));
     this.gpu.write(this.probeBuffer, d);
     this.probeCount = baked.length;
   },
@@ -135,7 +121,6 @@ export const probes = {
       pass.end();
       this.device.queue.submit([enc.finish()]);
     }
-    // prefilter: each mip from the one above, for the roughness that mip stands for
     const enc = this.device.createCommandEncoder();
     if (!this.prefilterPipe) {
       const mod = this.compile(PREFILTER_WGSL, 'probe prefilter');

@@ -1,11 +1,7 @@
-// Environment animation: smooth transitions between environment settings, and keyframes over game time.
-// Works on any numeric field and on '#rrggbb' colors, at any depth (fog.density, wind.strength, sky.ambient...).
-
 const isHex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 const rgbToHex = (c) => '#' + c.map((x) => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('');
 
-/** Blends two environment objects. Fields only in `b` are taken from `b` when t >= 0.5. */
 export function lerpEnv(a = {}, b = {}, t) {
   const out = { ...a };
   for (const [k, vb] of Object.entries(b)) {
@@ -23,7 +19,6 @@ const pick = (src, shape) => { const o = {}; for (const k of Object.keys(shape))
 
 export class EnvAnimator {
   constructor(engine) { this.engine = engine; this.transitions = []; this.keys = null; }
-  /** Moves the current environment towards `target` over `seconds` (real time). Resolves when done. ease: 'smooth' | 'linear'. */
   transition(target, seconds = 3, { ease = 'smooth' } = {}) {
     return new Promise((resolve) => {
       const from = structuredClone(pick(this.engine.env, target));
@@ -31,10 +26,6 @@ export class EnvAnimator {
       this.transitions.push({ from, target, t: 0, seconds: Math.max(1e-3, seconds), ease, resolve });
     });
   }
-  /**
-   * Keyframes over game time: [{ day, hour, env }] (day defaults to any day: then it repeats daily). The environment between
-   * two keys is blended. The current time is env.time (hour) and env.day (default 1); a game's own clock sets them.
-   */
   keyframes(list) { this.keys = list.slice().map((k) => ({ ...k, at: (k.day ?? 0) * 24 + k.hour })).sort((a, b) => a.at - b.at); this.daily = list.every((k) => k.day === undefined); }
   update(dt) {
     const env = this.engine.env;

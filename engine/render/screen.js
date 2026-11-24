@@ -1,8 +1,3 @@
-// Renderer screen-space features (docs/rendering.md): the game's choices (renderer.features: antialias 'msaa' | 'taa' |
-// 'none', ao, ssr) applied at the quality's level. A prepass writes depth, a gbuffer (world normal + linear depth) and
-// motion vectors when TAA, AO or SSR need them; GTAO runs on it (scaled buffer, bilateral blur, temporal); TAA resolves the
-// jittered frame against its reprojected history; a copy of the scene color with mips serves refraction (this frame) and
-// SSR (next frame). Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { m4, v3 } from '../core/math.js';
 import { TAA_WGSL, GTAO_WGSL, AO_BLUR_WGSL, MIP_WGSL, SCREEN_DEBUG_WGSL } from './shaders/screen.js';
 import { HDR, DEPTH, GBUF, LINDEPTH, VELOCITY } from './resources.js';
@@ -11,7 +6,6 @@ import { warn } from '../core/validate.js';
 const HALTON = Array.from({ length: 8 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
 export const AA_MODES = ['msaa', 'taa', 'none'];
-/** Defaults of the game's rendering choices (scene.rendering). */
 export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false };
 const AO_DEFAULTS = { intensity: 1, radius: 1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 };
 
@@ -34,7 +28,6 @@ export const screen = {
     this.samplerPoint = this.gpu.sampler({ magFilter: 'nearest', minFilter: 'nearest' });
   },
 
-  /** The game's rendering choices (scene.rendering): merged, validated; pipelines for them compile now (prewarm). */
   setFeatures(opts = {}) {
     const f = this.features;
     if (opts.antialias !== undefined) {
@@ -42,31 +35,24 @@ export const screen = {
       else f.antialias = opts.antialias;
     }
     if (opts.taa) f.taa = { ...f.taa, ...opts.taa };
-    if (opts.textures) f.textures = { ...(f.textures || {}), ...opts.textures }; // compress, budgetMB: sets made from now on
+    if (opts.textures) f.textures = { ...(f.textures || {}), ...opts.textures };
     for (const k of ['ao', 'ssr']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...(k === 'ao' ? AO_DEFAULTS : SSR_DEFAULTS), ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
-    this.size = [0, 0]; // targets follow the antialias mode
+    this.size = [0, 0];
     if (this.prewarmList) this.prewarm(this.prewarmList);
     return f;
   },
-  /** Samples of the main pass: the quality's MSAA in 'msaa' mode, else 1 (TAA resolves edges over time instead). */
   mainSamples() { return this.features.antialias === 'msaa' ? this.q.msaa : 1; },
 
-  /**
-   * Per-frame state of the screen features (this.screen): which run this frame (the game's choice, the quality's level,
-   * renderer.skip for profiling, debug views off), the camera jitter and last frame's matrices for motion vectors.
-   */
   screenState(env, viewProjNJ, camPos) {
     const F = this.features, Q = this.q, raw = this.debugRaw?.(), prev = this.screen || {};
     const taa = F.antialias === 'taa' && !this.skip.has('taa') && !raw;
     const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw);
     const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw);
     const s = { taa, ao, ssr, prepass: taa || ao || ssr, velocity: taa, singleSample: this.mainSamples() === 1 };
-    // the prepass shares the main depth when the main pass is single-sample (then the main pass shades with depth-equal)
     s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
     s.jitter = [0, 0];
     if (taa) { const h = HALTON[(this.frameNo || 0) % 8]; s.jitter = [(2 * h[0]) / this.w, (2 * h[1]) / this.h]; }
     s.viewProjNJ = viewProjNJ;
-    // history is reset on the first frame, after a cut (the camera jumped) and when the targets were recreated
     const cut = !prev.camPos || v3.dist(prev.camPos, camPos) > 4 || prev.size !== this.w + 'x' + this.h || prev.taa !== taa;
     s.reset = cut; s.camPos = [...camPos]; s.size = this.w + 'x' + this.h;
     s.prevViewProj = cut || !prev.viewProjNJ ? viewProjNJ : prev.viewProjNJ;
@@ -78,7 +64,6 @@ export const screen = {
     return s;
   },
 
-  /** Size-dependent targets of the screen features (created when a feature first needs them). */
   ensureScreenTargets() {
     const s = this.screen, d = this.device, U = GPUTextureUsage, w = this.w, h = this.h;
     const key = w + 'x' + h + '|' + s.prepass + s.velocity + s.taa + s.ao + (s.ao ? this.q.ao.scale : 0) + s.sharedDepth + !!this.needSceneColor;
@@ -108,7 +93,6 @@ export const screen = {
     this.taaBG = this.gtaoBG = this.aoBlurBG = null;
     this.frameBindGroups = null;
   },
-  /** Scene color copy with mips (refraction of transparent surfaces, SSR), created on first need. */
   ensureSceneColor() {
     const w = this.w, h = this.h;
     if (this.sceneColorTex && this.sceneColorTex.width === w && this.sceneColorTex.height === h) return;
@@ -122,7 +106,6 @@ export const screen = {
     this.mipBGs = null;
     this.frameBindGroups = null;
   },
-  /** Copies the resolved color into the scene color texture and builds its mips (outside any render pass). */
   copySceneColor(enc) {
     this.ensureSceneColor();
     if (!this.frameBindGroups) this.makeFrameBindGroups();
@@ -143,7 +126,6 @@ export const screen = {
     this.pipelines.set(key, p); return p;
   },
 
-  /** Prepass: opaque and alpha-tested surfaces (not transparent ones) into depth, the gbuffer and motion vectors. */
   prepass(enc, f, stats) {
     const s = this.screen;
     if (!s.prepass) return;
@@ -159,7 +141,6 @@ export const screen = {
     pass.end();
   },
 
-  /** GTAO on the gbuffer, then the bilateral blur with temporal accumulation into the AO texture the shading reads. */
   aoPasses(enc, f) {
     const s = this.screen;
     if (!s.ao) return;
@@ -182,7 +163,6 @@ export const screen = {
     enc.copyTextureToTexture({ texture: this.aoOut }, { texture: this.aoHist }, [aw, ah]);
   },
 
-  /** TAA resolve into taaOut (what bloom and tone mapping read), then kept as next frame's history. */
   taaPass(enc, f) {
     const s = this.screen;
     if (!s.taa) return this.resolvedView;
@@ -201,11 +181,8 @@ export const screen = {
     enc.copyTextureToTexture({ texture: this.taaOut }, { texture: this.taaHist }, [this.w, this.h]);
     return this.taaOutView;
   },
-  /** Frames to render for a converged picture (screenshots): temporal features accumulate over the jitter cycle. */
-  // (not with the velocity view: still frames have no motion to show)
   settleFrames() { const s = this.screen || {}; return (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? 12 : 1; },
 
-  /** Debug views of screen buffers ('ao', 'velocity', 'atlas', 'gbuffer'), drawn instead of the tone-mapped image. */
   screenDebug(enc, view) {
     const dbg = this.debug, mode = { ao: 0, velocity: 1, atlas: 2, gbuffer: 3, scenecolor: 4 }[dbg];
     if (mode === undefined) return false;

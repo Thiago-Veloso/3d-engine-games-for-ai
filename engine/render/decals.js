@@ -1,14 +1,9 @@
-// Renderer decals (docs/rendering.md "Decals"): boxes that project a texture set (the game's recipes or images) onto
-// whatever opaque surface they enclose, terrain and meshes alike, changing albedo, normal, roughness, metallic and
-// occlusion before the lighting. Uploaded sorted by order, assigned to the light clusters' froxels by a compute pass,
-// applied in the main view's mesh and terrain shaders (shaders/decals.js). Methods installed on Renderer; `this` is it.
 import { linearColor } from '../core/math.js';
 import { matrixOf } from './batching.js';
 import { DECAL_CLUSTER_WGSL, DECAL_FLOATS } from './shaders/decals.js';
 import { CLUSTER_GRID, CLUSTER_NEAR, CLUSTER_FAR } from './lighting.js';
 import { warn } from '../core/validate.js';
 
-/** Defaults of a decal (scene.decal). */
 export const DECAL_DEFAULTS = {
   position: [0, 0, 0], rotation: [0, 0, 0], size: [1, 0.5, 1], color: '#ffffff', opacity: 1,
   albedo: 1, normal: 1, roughness: 1, metallic: 0, occlusion: 0, angleFade: 0.25, edgeFade: 0.3, order: 0,
@@ -28,7 +23,6 @@ export const decals = {
     this.decalSampler = this.gpu.sampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 8 });
   },
 
-  /** Adds a decal; returns its record (setDecal changes it, removeDecal takes it away). */
   addDecal(opts) {
     if (!this.frameExt) { if (!this.decalWarned) { this.decalWarned = true; warn('decals need more than 16 sampled textures per shader stage; this device has ' + this.device.limits.maxSampledTexturesPerShaderStage + ': decals are off'); } }
     const rec = { id: ++this.decalId, opts: { ...DECAL_DEFAULTS } };
@@ -49,7 +43,6 @@ export const decals = {
   },
   removeDecal(rec) { const i = this.decalList.indexOf(rec); if (i >= 0) { this.decalList.splice(i, 1); this.decalDirty = true; } },
 
-  /** The texture set holding every decal texture (one layer each), rebuilt when a new texture appears (the old one stays meanwhile). */
   decalTextures() {
     if (!this.decalSetPending || this.decalSetBusy) return;
     this.decalSetPending = false; this.decalSetBusy = true;
@@ -63,7 +56,6 @@ export const decals = {
     }).catch((e) => { this.decalSetBusy = false; warn('decal textures: ' + (e.message || e)); });
   },
 
-  /** Uploads the decals (sorted by order, then age) when they changed: render-space boxes, their textures' layers. */
   uploadDecals() {
     this.decalTextures();
     const O = this.origin, okey = O.join();
@@ -75,7 +67,6 @@ export const decals = {
     const n = list.length, data = new Float32Array(Math.max(1, n) * DECAL_FLOATS);
     list.forEach((r, i) => {
       const o = r.opts, p = o.position, [sx, sy, sz] = o.size;
-      // world -> unit box: the inverse of translate * rotate * scale, in render space
       const rot = matrixOf({ position: [0, 0, 0], rotation: o.rotation, scale: 1 });
       const c = [p[0] - O[0], p[1] - O[1], p[2] - O[2]];
       const ax = [rot[0], rot[1], rot[2]], ay = [rot[4], rot[5], rot[6]], az = [rot[8], rot[9], rot[10]];
@@ -96,7 +87,6 @@ export const decals = {
   },
   decalsOn() { return this.frameExt && this.decalCount > 0 && !this.skip.has('decals') && !!this.decalSet; },
   decalsPerCluster() { return this.q.decalsPerCluster || 24; },
-  /** Decal lists per froxel of the main view (compute, on the lights' cluster grid). */
   decalPass(enc, f) {
     if (!this.frameExt) return;
     this.uploadDecals();

@@ -1,7 +1,3 @@
-// Physics debug overlay: wireframes of the colliders near the camera, colored by what they are (static grey, terrain
-// green, dynamic orange, sleeping blue, kinematic teal, character cyan, trigger yellow), joints (magenta) and contact
-// points with normals (red), drawn on a 2D canvas over the game. On with window.engine.physicsDebug(true), ?physics=debug
-// or `shot --query physics=debug`; screenshots, filmstrips and contact sheets include it.
 import { m4 } from '../core/math.js';
 import { add, sub, scale, norm, qrot, basis } from './vec.js';
 
@@ -19,7 +15,6 @@ export class PhysicsDebug {
     if (this.canvas) this.canvas.style.display = this.on ? 'block' : 'none';
     return this.on;
   }
-  /** Redraws the screen overlay (called after each rendered frame while on). */
   frame() {
     if (!this.on || !this.canvas) return;
     const src = this.e.canvas, r = src.getBoundingClientRect(), c = this.canvas;
@@ -29,10 +24,8 @@ export class PhysicsDebug {
     g.clearRect(0, 0, c.width, c.height);
     this.draw(g, 0, 0, c.width, c.height);
   }
-  /** Draws the overlay into a 2D context, in the rectangle (x, y, w, h) the game image occupies. */
   draw(g, x0, y0, w, h) {
     const e = this.e, cam = e.camera, ph = e.physics;
-    // camera-relative (exact kilometers away): points are moved by the camera position in doubles before the float32 matrix
     const view = m4.lookAt([0, 0, 0], cam.forward()), C = cam.position;
     const M = m4.mul(m4.perspective(cam.fov, w / h, cam.near, 5000), view);
     const clip = (q) => { const p = [q[0] - C[0], q[1] - C[1], q[2] - C[2]]; return [M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12], M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13], M[3] * p[0] + M[7] * p[1] + M[11] * p[2] + M[15]]; };
@@ -81,7 +74,6 @@ export class PhysicsDebug {
       g.beginPath(); for (const c of list) shape(c); g.stroke();
     }
     g.setLineDash([]); g.globalAlpha = 1;
-    // joints
     g.strokeStyle = '#ff4fd8'; g.beginPath();
     for (const j of ph.joints) {
       const A = j.a, B = j.bodyB, pa = add(A.c, qrot(A.q, j.localA)), pb = add(B.c, qrot(B.q, j.localB));
@@ -89,7 +81,6 @@ export class PhysicsDebug {
       if (j.type === 'hinge') { const ax = qrot(A.q, j.axisA); line(sub(pa, scale(ax, 0.4)), add(pa, scale(ax, 0.4))); }
     }
     g.stroke();
-    // contact points and normals
     g.strokeStyle = '#ff3b30'; g.fillStyle = '#ff3b30'; g.beginPath();
     for (const ct of ph.pairs.values()) for (const p of ct.points) { if (p.sep > 0.01) continue; line(p.mid, add(p.mid, scale(p.n, -0.25))); }
     g.stroke();

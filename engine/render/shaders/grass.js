@@ -1,34 +1,27 @@
-// GPU grass (render/grass.js, docs/rendering.md "Grass"): a compute pass generates blades around the camera every frame
-// the view changes, in world-anchored tiles (one workgroup per tile), from the ground captured from above, the game's
-// density (masks and WGSL hooks), clumps and kinds; blades are culled, thinned with distance (a stable low-discrepancy
-// prefix, widened to keep coverage) and appended to a near and a far bucket drawn with indirect instanced strips. The
-// vertex shader bends each blade (quadratic Bezier) by its lean, the wind and the benders; the fragment shader shades it
-// with the engine's PBR (translucent sheet, sun shadows, sky, local lights). Never use backticks in the WGSL below.
 import { FRAME } from './common.js';
 
 export const GRASS_KINDS = 4, GRASS_BENDERS = 16;
-// uniform floats: 13 vec4 + 6 planes + 16 benders + 4 kinds x 5 vec4
 export const GRASS_FLOATS = (13 + 6 + GRASS_BENDERS + GRASS_KINDS * 5) * 4;
 
-const PARAMS = /* wgsl */ `
+const PARAMS = `
 struct Kind { size: vec4f, shape: vec4f, base: vec4f, tip: vec4f, extra: vec4f };
 struct GrassParams {
-  cam: vec4f,        // xyz camera (render space), w time
-  grid: vec4f,       // x tile size (m), y tiles per side, z radius (m), w full-density distance (m)
-  gridStart: vec4f,  // xy render-space xz of tile (0, 0); zw its world tile index (whole numbers)
-  dens: vec4f,       // x blades per m2, y least blade width in pixels, z pixels per radian, w unused
-  capture: vec4f,    // xy render-space xz of the capture's corner, z its size (m), w resolution
-  captureY: vec4f,   // x top (render y of depth 0), y depth range (m)
-  clump: vec4f,      // x size (m), y follow (facing along the clump), z lean apart, w height variation
-  wind: vec4f,       // x strength, y wave scale (1/m), z wave speed, w flutter
-  lod: vec4f,        // x widening exponent, y near bucket distance (m), z bend strength of benders, w bender count
-  origin: vec4f,     // xyz render origin (world = render + origin), w bucket capacity
-  tint: vec4f,       // xy render-space xz of the tint map corner, z its size (m), w resolution
-  misc: vec4f,       // x unused, y unused, z far fade start (fraction of radius), w seed
-  windDir: vec4f,    // xy wind direction (xz), z engine wind strength, w gust
+  cam: vec4f,
+  grid: vec4f,
+  gridStart: vec4f,
+  dens: vec4f,
+  capture: vec4f,
+  captureY: vec4f,
+  clump: vec4f,
+  wind: vec4f,
+  lod: vec4f,
+  origin: vec4f,
+  tint: vec4f,
+  misc: vec4f,
+  windDir: vec4f,
   planes: array<vec4f, 6>,
-  benders: array<vec4f, ${GRASS_BENDERS}>, // xyz position (render space), w radius
-  kinds: array<Kind, ${GRASS_KINDS}>,      // size: height min, max, width min, max; shape: bend, lean, translucency, roughness; base rgb + weight; tip rgb + specular; extra: x sheen, w (kinds[0] only) kind count
+  benders: array<vec4f, ${GRASS_BENDERS}>,
+  kinds: array<Kind, ${GRASS_KINDS}>,
 };
 struct Blade { p: vec4f, q: vec4u };
 fn ghash(p: vec3u) -> vec4f {
@@ -48,14 +41,7 @@ fn gnoise(p: vec2f) -> f32 {
 }
 `;
 
-/**
- * Generation (compute). hooks: { density, blade, functions } WGSL statement lists from the game:
- *   density: edit d (f32, 0..1, starts at mask 0's red channel or 1) from p (world xz), h (ground height), n (ground normal), mask(i, p) (vec4f).
- *   blade: edit b (GrassBlade: height, width, lean, bend, base, tip, kind) from p, h, n, clump (world xz of the clump's
- *          center), crnd (vec4f random per clump), rnd (vec4f random per blade), dist (m from the camera).
- * masks: how many mask textures are bound (0..2), each mapped over a world rectangle.
- */
-export const grassComputeWGSL = (hooks = {}, masks = 0) => /* wgsl */ `${PARAMS}
+export const grassComputeWGSL = (hooks = {}, masks = 0) => `${PARAMS}
 struct GrassBlade { height: f32, width: f32, lean: f32, bend: f32, base: vec3f, tip: vec3f, kind: u32 };
 @group(0) @binding(0) var<uniform> g: GrassParams;
 @group(0) @binding(1) var<storage, read_write> nearOut: array<Blade>;
@@ -65,8 +51,7 @@ struct GrassBlade { height: f32, width: f32, lean: f32, bend: f32, base: vec3f, 
 @group(0) @binding(5) var maskSampler: sampler;
 @group(0) @binding(6) var mask0: texture_2d<f32>;
 @group(0) @binding(7) var mask1: texture_2d<f32>;
-@group(0) @binding(8) var<uniform> maskArea: array<vec4f, 2>; // per mask: world x0, z0, 1 / width, 1 / depth
-/** A mask's value at a world xz (zero outside its rectangle). */
+@group(0) @binding(8) var<uniform> maskArea: array<vec4f, 2>;
 fn mask(i: u32, p: vec2f) -> vec4f {
   let a = maskArea[min(i, 1u)];
   let uv = (p - a.xy) * a.zw;
@@ -74,7 +59,6 @@ fn mask(i: u32, p: vec2f) -> vec4f {
   ${masks > 1 ? 'if (i == 1u) { return textureSampleLevel(mask1, maskSampler, uv, 0.0); }' : ''}
   return textureSampleLevel(mask0, maskSampler, uv, 0.0);
 }
-/** Ground height (render space) at a render-space xz from the capture, or -1e9 where nothing was captured. */
 fn groundAt(p: vec2f) -> f32 {
   let res = g.capture.w;
   let f = (p - g.capture.xy) / g.capture.z * res - 0.5;
@@ -109,7 +93,6 @@ var<workgroup> tileGround: f32;
   let center = corner + tile * 0.5;
   let cam = g.cam.xyz;
   let dTile = max(distance(center, cam.xz) - tile * 0.7072, 0.0);
-  // one ground sample per tile for its culling sphere (the same for every invocation: uniform control flow)
   if (li == 0u) { tileGround = groundAt(center); }
   workgroupBarrier();
   let tg = workgroupUniformLoad(&tileGround);
@@ -134,10 +117,9 @@ var<workgroup> tileGround: f32;
     let hx = groundAt(p + vec2f(e, 0.0)); let hz = groundAt(p + vec2f(0.0, e));
     var gn = vec3f(0.0, 1.0, 0.0);
     if (hx > -1e8 && hz > -1e8) { gn = normalize(vec3f(h - hx, e, h - hz)); }
-    let wp = vec2f(tileIdx) * tile + r2 * tile; // world xz (exact enough for hashing and noise far from the center)
+    let wp = vec2f(tileIdx) * tile + r2 * tile;
     let rnd = ghash(vec3u(vec2u(tileIdx), i + 1000u));
     if (rnd.x >= userDensity(wp, h + g.origin.y, gn)) { continue; }
-    // clumps: the nearest of jittered points on a grid of clump.x meters
     let cs = g.clump.x;
     let cg = floor(wp / cs);
     var best = 1e9; var cpos = wp; var cid = vec2i(0);
@@ -148,9 +130,8 @@ var<workgroup> tileGround: f32;
       if (dd < best) { best = dd; cpos = q; cid = c; }
     } }
     let crnd = ghash(vec3u(vec2u(cid), 57u));
-    // kind: picked per clump by the kinds' weights
     var kind = 0u; var acc = 0.0; var wsum = 0.0;
-    let kc = u32(g.kinds[0].extra.w); // kind count in kinds[0].extra.w
+    let kc = u32(g.kinds[0].extra.w);
     for (var k = 0u; k < ${GRASS_KINDS}u; k++) { if (k < kc) { wsum += g.kinds[k].base.w; } }
     let pick = crnd.x * wsum;
     for (var k = 0u; k < ${GRASS_KINDS}u; k++) { if (k < kc) { acc += g.kinds[k].base.w; if (pick >= acc) { kind = min(k + 1u, kc - 1u); } } }
@@ -167,15 +148,12 @@ var<workgroup> tileGround: f32;
     b.tip = K.tip.rgb * (1.0 + cvar * 1.5 + (rnd.y - 0.5) * 0.16);
     b = userBlade(b, wp, h + g.origin.y, gn, cpos, crnd, rnd, dist);
     if (b.height <= 0.005 || b.width <= 0.0) { continue; }
-    // facing: random, turned toward the clump's direction (blades of a clump lean together, away from its center)
     let away = wp - cpos;
     let aAway = atan2(away.y, away.x);
     let aClump = crnd.w * 6.2831853;
     var ang = rnd.x * 6.2831853 * 7.0 + rnd.y * 3.0;
     ang = mix(ang, mix(aClump, aAway, 0.5), g.clump.y);
     b.lean += g.clump.z * min(length(away) / cs, 1.0);
-    // distance: thinning keeps the first blades of the sequence and widens them; blades narrower than the least pixel
-    // width are widened too and kept with the matching probability (coverage stays), the last one grows in smoothly
     var width = b.width * pow(1.0 / max(kd, 1e-3), g.lod.x);
     let px = width / max(dist, 0.1) * g.dens.z;
     var keep = 1.0;
@@ -200,18 +178,13 @@ var<workgroup> tileGround: f32;
     }
   }
 }
-// keeps the instance counts within the buckets (blades past the capacity were not written)
 @compute @workgroup_size(1) fn clampCounts() {
   let cap = u32(g.origin.w);
   atomicMin(&args[1], cap); atomicMin(&args[5], cap);
 }
 `;
 
-/**
- * Ground tint (compute): what the grass looks like from afar, per texel of the tint map (coverage-weighted color of the
- * blades a texel would hold), for the terrain shading beyond the blades (frame binding 20).
- */
-export const grassTintWGSL = (hooks = {}, masks = 0) => grassComputeWGSL(hooks, masks).replace(/var<workgroup> tileGround[\s\S]*$/, '') + /* wgsl */ `
+export const grassTintWGSL = (hooks = {}, masks = 0) => grassComputeWGSL(hooks, masks).replace(/var<workgroup> tileGround[\s\S]*$/, '') + `
 @group(1) @binding(0) var tintOut: texture_storage_2d<rgba8unorm, write>;
 @compute @workgroup_size(8, 8) fn tint(@builtin(global_invocation_id) id: vec3u) {
   let res = u32(g.tint.w);
@@ -225,7 +198,6 @@ export const grassTintWGSL = (hooks = {}, masks = 0) => grassComputeWGSL(hooks, 
     if (h < -1e8) { h = 0.0; }
     let wp = p + g.origin.xz;
     let d = clamp(userDensity(wp, h + g.origin.y, vec3f(0.0, 1.0, 0.0)), 0.0, 1.0);
-    // the kinds by weight; each seen mostly by its upper half from afar
     var kc = 0.0; var ksum = vec3f(0.0); var wsum = 0.0;
     for (var k = 0u; k < ${GRASS_KINDS}u; k++) {
       if (f32(k) < g.kinds[0].extra.w) { let K = g.kinds[k]; ksum += mix(K.base.rgb, K.tip.rgb, 0.65) * K.base.w; wsum += K.base.w; }
@@ -236,27 +208,22 @@ export const grassTintWGSL = (hooks = {}, masks = 0) => grassComputeWGSL(hooks, 
 }
 `;
 
-/**
- * Drawing: o.mode 'main' (shaded), 'pre' (prepass: gbuffer, linear depth, motion vectors with o.vel) or 'shadow' (depth
- * of a sun cascade); o.segments per blade (the near bucket has more).
- */
 export const grassDrawWGSL = (o) => {
   const shadow = o.mode === 'shadow', S = o.segments;
-  const head = shadow ? /* wgsl */ `
+  const head = shadow ? `
 struct ShadowView { viewProj: mat4x4f, camPos: vec4f, wind: vec4f, misc: vec4f };
 @group(0) @binding(0) var<uniform> sv: ShadowView;
 ` : FRAME;
-  return /* wgsl */ `${head}${PARAMS}
+  return `${head}${PARAMS}
 @group(1) @binding(0) var<uniform> g: GrassParams;
 @group(1) @binding(1) var<storage, read> blades: array<Blade>;
 struct VOut {
   @builtin(position) ${shadow ? '' : '@invariant '}clip: vec4f,
   @location(0) wpos: vec3f, @location(1) nrm: vec3f, @location(2) base: vec3f, @location(3) tip: vec3f,
-  @location(4) t: vec4f, // x height along the blade, y ao, z kind, w distance
+  @location(4) t: vec4f,
   @location(5) gn: vec3f,${o.vel ? ' @location(6) cur: vec4f, @location(7) prv: vec4f,' : ''}
 };
 struct Shape { pos: vec3f, nrm: vec3f };
-/** One vertex of a blade at a time: the curve bent by lean, wind and benders. */
 fn bladeShape(b: Blade, vi: u32, time: f32) -> Shape {
   let hw = unpack2x16float(b.q.x);
   let lb = unpack4x8unorm(b.q.y);
@@ -265,15 +232,12 @@ fn bladeShape(b: Blade, vi: u32, time: f32) -> Shape {
   let fdir = vec3f(cos(b.p.w), 0.0, sin(b.p.w));
   let side = vec3f(-fdir.z, 0.0, fdir.x);
   var horiz = fdir.xz * h * lb.x * 0.8;
-  // wind: gusts that travel across the field (a scrolling noise along the wind) plus a little flutter per blade
   let wd = g.windDir.xy;
   let wroot = root.xz + g.origin.xz;
   let wave = gnoise(wroot * g.wind.y - wd * time * g.wind.z) * 0.75 + gnoise(wroot * g.wind.y * 2.7 - wd * time * g.wind.z * 1.9) * 0.35;
-  // a breeze bends the tips by about a tenth to a third of the blade's height (engine wind strength 0.25 = 1 here)
   let ws = g.windDir.z * g.wind.x * (0.25 + wave + g.windDir.w * 0.5);
   horiz += wd * ws * h * 0.28;
   horiz += side.xz * sin(time * 6.0 * g.wind.w + b.p.w * 13.0) * 0.06 * h * g.wind.x * g.windDir.z;
-  // benders (feet, wheels, bodies): blades within their radius are pushed away and flattened
   var flat = 0.0;
   for (var k = 0u; k < u32(g.lod.w); k++) {
     let bd = g.benders[k];
@@ -299,7 +263,6 @@ fn bladeShape(b: Blade, vi: u32, time: f32) -> Shape {
   let wt = w * (1.0 - pow(t, 1.6));
   var sh: Shape;
   sh.pos = pos + side * wt * s;
-  // the blade's normal, tilted to each edge so a flat blade shades as a slightly folded one
   let n = normalize(cross(side, tng));
   sh.nrm = normalize(n + side * s * 0.7);
   return sh;
@@ -320,7 +283,7 @@ fn bladeShape(b: Blade, vi: u32, time: f32) -> Shape {
   o.t = vec4f(f32(vi / 2u) / ${S}.0, lb.z, lb.w * 255.0, distance(b.p.xyz, g.cam.xyz));
   return o;
 }
-${shadow ? '' : o.mode === 'pre' ? /* wgsl */ `
+${shadow ? '' : o.mode === 'pre' ? `
 struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @location(2) vel: vec4f' : ''} };
 @fragment fn fsPre(in: VOut, @builtin(front_facing) front: bool) -> PreOut {
   var n = normalize(in.nrm);
@@ -330,13 +293,12 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
   o.d = vec4f(viewDepth(in.wpos), 0.0, 0.0, 0.0);${o.vel ? `
   o.vel = vec4f((in.cur.xy / in.cur.w - in.prv.xy / in.prv.w) * vec2f(0.5, -0.5), 0.0, 0.0);` : ''}
   return o;
-}` : /* wgsl */ `
+}` : `
 @fragment fn fs(in: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   fragXY = in.clip.xy;
   var n = normalize(in.nrm);
   if (!front) { n = -n; }
   let K = g.kinds[u32(in.t.z + 0.5)];
-  // far blades take more of the ground's normal: the field shades as one soft surface instead of noise
   let farN = smoothstep(g.grid.w, g.grid.z, in.t.w) * 0.6;
   let N = normalize(mix(n, in.gn, farN));
   var s = surfaceDefaults();

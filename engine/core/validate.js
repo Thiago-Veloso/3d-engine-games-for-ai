@@ -1,17 +1,12 @@
-// Strict validation of authoring options and the engine's issue log. Unknown keys (usually typos) are warned once with
-// the closest known name; warnings and errors (WebGPU validation, shader compilation) are kept for window.engine.info()
-// so agents and the CLI see them without reading the console.
 export const issues = { warnings: [], errors: [] };
 const seen = new Set();
 
-/** Logs a warning once (console + issues.warnings). */
 export function warn(msg) {
   if (seen.has(msg)) return;
   seen.add(msg); issues.warnings.push(msg);
   if (issues.warnings.length > 200) issues.warnings.shift();
   console.warn('[motor] ' + msg);
 }
-/** Logs an engine error once (console + issues.errors): WebGPU validation, shader compilation. */
 export function reportError(msg) {
   if (seen.has('E' + msg)) return;
   seen.add('E' + msg); issues.errors.push(msg);
@@ -19,10 +14,6 @@ export function reportError(msg) {
   console.error('[motor] ' + msg);
 }
 
-/**
- * Warns about keys of `obj` that are not in `schema`. schema: { key: true | nestedSchema }; a nested schema checks the
- * value when it is a plain object. Keys starting with '_' are engine-private and allowed. `where` names the object.
- */
 export function checkKeys(obj, schema, where) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
   for (const k of Object.keys(obj)) {
@@ -48,12 +39,11 @@ function distance(a, b) {
   return d[b.length];
 }
 
-// ---------------- schemas (keep in step with docs/scene.md and docs/assets.md) ----------------
 export const MATERIAL_SCHEMA = {
   ...keys('name', 'texture', 'layers', 'layerScales', 'color', 'roughness', 'metallic', 'normalScale', 'scale', 'triplanar', 'alphaTest',
     'doubleSided', 'translucency', 'wind', 'emissive', 'emissiveStrength', 'maxDistance', 'castShadow', 'reflect', 'textureSize', 'lod', 'meshlets', 'params', 'maps',
     'variation', 'variationScale', 'antiTiling', 'mapping', 'detail', 'parallax', 'bake', 'albedoMap', 'normalMap', 'ormMap', 'emissiveMap', 'opacity', 'transmission', 'ior', 'thickness'),
-  ...keys('specular', 'sheen', 'sheenColor', 'sheenRoughness', 'translucencyColor', 'decals', 'ground'), // foliage and surface shading, decal receiving
+  ...keys('specular', 'sheen', 'sheenColor', 'sheenRoughness', 'translucencyColor', 'decals', 'ground'),
   shader: keys('vertex', 'surface', 'color', 'functions'),
 };
 export const ENV_SCHEMA = {
@@ -62,7 +52,7 @@ export const ENV_SCHEMA = {
   sun: keys('elevation', 'azimuth'),
   sunDisk: keys('size', 'edge', 'intensity'),
   atmosphere: keys('planetRadius', 'height', 'rayleigh', 'rayleighHeight', 'mie', 'mieHeight', 'mieAnisotropy', 'mieExtinction', 'absorption', 'absorptionHeight', 'absorptionWidth'),
-  directional: true, // [{ direction | elevation + azimuth, color, intensity, atmosphere, shadow, disk, enabled }] (docs/scene.md)
+  directional: true,
   autoExposure: keys('enabled', 'min', 'max', 'compensation', 'speedUp', 'speedDown', 'metering', 'centerWeight', 'low', 'high'),
   fog: keys('density', 'heightFalloff', 'height', 'max', 'color'),
   cloud: keys('height', 'scale', 'opacity', 'skyLight', 'color', 'silver'),

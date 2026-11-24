@@ -1,11 +1,5 @@
-// Frame extension (bindings 20-26 of the frame bind group, when the device has room for them: resources.js frameExt):
-// the grass tint map of the far field (render/grass.js) and projected decals (render/decals.js), clustered like the local
-// lights so each pixel visits only the decals whose boxes reach its froxel. Decals change the surface before lighting
-// (albedo, normal, roughness, metallic, occlusion), so they are lit, shadowed and fogged like the surface they lie on.
-// Never use backticks in the WGSL below.
-
-export const DECAL_FLOATS = 28; // 7 vec4 per decal
-export const FRAME_EXT = /* wgsl */ `
+export const DECAL_FLOATS = 28;
+export const FRAME_EXT = `
 struct Decal { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, amt: vec4f, info: vec4f, sphere: vec4f };
 @group(0) @binding(20) var grassTintTex: texture_2d<f32>;
 @group(0) @binding(21) var<storage, read> decals: array<Decal>;
@@ -15,10 +9,6 @@ struct Decal { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, amt: vec4f, info: v
 @group(0) @binding(25) var decalOrm: texture_2d_array<f32>;
 @group(0) @binding(26) var decalSampler: sampler;
 
-/**
- * The far grass field on the ground (terrain and ground materials): beyond the blades the ground takes the blades' color
- * by coverage; under them it is shaded (the thatch between their roots).
- */
 fn grassTint(albedo: vec3f, wpos: vec3f) -> vec3f {
   if (frame.grassTint2.z < 0.5) { return albedo; }
   let uv = (wpos.xz - frame.grassTint.xy) / frame.grassTint.z;
@@ -30,11 +20,6 @@ fn grassTint(albedo: vec3f, wpos: vec3f) -> vec3f {
   return mix(albedo * mix(1.0, frame.grassTint2.w, w * (1.0 - far)), t.rgb, w * far);
 }
 
-/**
- * Projected decals over a surface (main view only): each decal is a box; inside it the surface takes the decal's
- * texture by the box's top-down projection, faded where the surface turns away from the projection and near the box's
- * top and bottom. dpx, dpy: screen derivatives of the position (taken in uniform control flow by the caller).
- */
 fn applyDecals(s0: Surface, wpos: vec3f, geoN: vec3f, dpx: vec3f, dpy: vec3f) -> Surface {
   var s = s0;
   if (frame.decal.z < 0.5) { return s; }
@@ -56,7 +41,6 @@ fn applyDecals(s0: Surface, wpos: vec3f, geoN: vec3f, dpx: vec3f, dpy: vec3f) ->
     s.albedo = mix(s.albedo, a.rgb * d.tint.rgb, alpha * d.amt.x);
     if (d.amt.y > 0.0) {
       let tn = textureSampleGrad(decalNormal, decalSampler, uv, layer, gx, gy).xyz * 2.0 - 1.0;
-      // the decal's u and v axes laid on the surface (v points to the box's -z, like the texture's rows)
       let T = normalize(d.r0.xyz - s.N * dot(d.r0.xyz, s.N));
       let B = normalize(-d.r2.xyz + s.N * dot(d.r2.xyz, s.N));
       let nd = normalize(T * tn.x + B * tn.y + s.N * max(tn.z, 0.05));
@@ -73,11 +57,9 @@ fn applyDecals(s0: Surface, wpos: vec3f, geoN: vec3f, dpx: vec3f, dpy: vec3f) ->
 }
 `;
 
-// Clustered decal assignment (compute), on the light clusters' grid: per froxel, the decals whose bounding spheres reach
-// its view-space box, in upload order (sorted by the game's order), so overlapping decals stack the same way everywhere.
-export const DECAL_CLUSTER_WGSL = /* wgsl */ `
+export const DECAL_CLUSTER_WGSL = `
 struct Decal { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, amt: vec4f, info: vec4f, sphere: vec4f };
-struct CF { view: mat4x4f, p: vec4f, grid: vec4f, z: vec4f }; // as the light clusters; grid.w: decals per cluster, z.z: decal count
+struct CF { view: mat4x4f, p: vec4f, grid: vec4f, z: vec4f };
 @group(0) @binding(0) var<uniform> cf: CF;
 @group(0) @binding(1) var<storage, read> decals: array<Decal>;
 @group(0) @binding(2) var<storage, read_write> outList: array<u32>;

@@ -1,8 +1,3 @@
-// GJK distance between two convex proxies (world-space core vertices plus a radius: a sphere is one point, a capsule a
-// segment, a box or hull its corners, a triangle its three corners), and a shape cast by conservative advancement.
-// gjk() returns the closest points of the cores; callers subtract the radii.
-
-/** Proxy: { v: [[x,y,z], ...], r }. */
 function support(P, d, off) {
   const v = P.v; let best = 0, bd = -Infinity;
   for (let i = 0; i < v.length; i++) { const s = v[i][0] * d[0] + v[i][1] * d[1] + v[i][2] * d[2]; if (s > bd) { bd = s; best = i; } }
@@ -11,12 +6,7 @@ function support(P, d, off) {
 
 const out = { dist: 0, pA: [0, 0, 0], pB: [0, 0, 0], overlap: false, iterations: 0 };
 
-/**
- * Closest points between the cores of A (translated by offA, optional) and B. Returns a shared result object
- * { dist, pA, pB, overlap } (copy what you keep): dist is between the cores, overlap true when they intersect.
- */
 export function gjk(A, B, offA = null) {
-  // simplex: points w = a - b with their a and b
   const W = [], SA = [], SB = [];
   let a0 = support(A, [1, 0, 0], offA), b0 = support(B, [-1, 0, 0], null);
   W.push([a0[0] - b0[0], a0[1] - b0[1], a0[2] - b0[2]]); SA.push(a0); SB.push(b0);
@@ -30,7 +20,7 @@ export function gjk(A, B, offA = null) {
     const d = [-v[0], -v[1], -v[2]];
     const a = support(A, d, offA), b = support(B, v, null);
     const w = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    if (vv - (v[0] * w[0] + v[1] * w[1] + v[2] * w[2]) <= 1e-9 * Math.max(vv, 1e-6)) break; // no progress: converged
+    if (vv - (v[0] * w[0] + v[1] * w[1] + v[2] * w[2]) <= 1e-9 * Math.max(vv, 1e-6)) break;
     let dup = false;
     for (let i = 0; i < W.length; i++) if (Math.abs(W[i][0] - w[0]) + Math.abs(W[i][1] - w[1]) + Math.abs(W[i][2] - w[2]) < 1e-12) dup = true;
     if (dup) break;
@@ -39,7 +29,7 @@ export function gjk(A, B, offA = null) {
     if (r === 'inside') { out.overlap = true; lam = null; break; }
     lam = r; v = [0, 0, 0];
     for (let i = 0; i < W.length; i++) { v[0] += W[i][0] * lam[i]; v[1] += W[i][1] * lam[i]; v[2] += W[i][2] * lam[i]; }
-    if (W.length === 4) { out.overlap = true; break; } // closest() keeps 4 only when the origin is inside
+    if (W.length === 4) { out.overlap = true; break; }
   }
   out.iterations = it;
   if (out.overlap || !lam) { out.dist = 0; const p = SA[SA.length - 1]; out.pA = p.slice(); out.pB = p.slice(); return out; }
@@ -50,7 +40,6 @@ export function gjk(A, B, offA = null) {
   return out;
 }
 
-/** Reduces the simplex (in place) to the feature closest to the origin; returns its barycentric weights, or 'inside'. */
 function closest(W, SA, SB) {
   const keep = (idx, l) => {
     const n = idx.length, w0 = W[idx[0]], w1 = W[idx[1]], w2 = W[idx[2]], a0 = SA[idx[0]], a1 = SA[idx[1]], a2 = SA[idx[2]], b0 = SB[idx[0]], b1 = SB[idx[1]], b2 = SB[idx[2]];
@@ -62,7 +51,6 @@ function closest(W, SA, SB) {
   };
   if (W.length === 2) return seg(W[0], W[1], 0, 1, keep);
   if (W.length === 3) return tri(W[0], W[1], W[2], 0, 1, 2, keep);
-  // tetrahedron: the origin is inside unless it lies outside some face
   const [p0, p1, p2, p3] = W;
   const faces = [[0, 1, 2, 3], [0, 3, 1, 2], [0, 2, 3, 1], [1, 3, 2, 0]];
   let best = null, bestD = Infinity, any = false;
@@ -71,7 +59,6 @@ function closest(W, SA, SB) {
     const n = crs(sub3(B, A), sub3(C, A)), sp = -dot3(A, n), sd = dot3(sub3(D, A), n);
     if (sp * sd < 0 || Math.abs(sd) < 1e-14) {
       any = true;
-      // closest point on this face (without changing the simplex yet)
       const tmp = { W: [A, B, C] };
       const l = tri(A, B, C, 0, 1, 2, (idx, lw) => { tmp.idx = idx; return lw; });
       const q = [0, 0, 0]; tmp.idx.forEach((t, m) => { const P = [A, B, C][t]; q[0] += P[0] * l[m]; q[1] += P[1] * l[m]; q[2] += P[2] * l[m]; });
@@ -109,12 +96,6 @@ const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-/**
- * Sweeps proxy A along `delta` against proxy B (conservative advancement). Stops when the surfaces are `target` apart.
- * Returns { t (0..1 fraction of delta), normal (unit, from B toward A), point (on B) } or null when A never comes
- * that close, or moves away. A start already within target and closing returns t = 0 (initial: true when the cores
- * overlap).
- */
 export function cast(A, delta, B, target = 0) {
   let t = 0;
   const off = [0, 0, 0], rad = A.r + B.r;
@@ -124,11 +105,11 @@ export function cast(A, delta, B, target = 0) {
     off[0] = delta[0] * t; off[1] = delta[1] * t; off[2] = delta[2] * t;
     const g = gjk(A, B, off);
     if (g.overlap) return i === 0 ? { t: 0, normal: [-delta[0] / dl, -delta[1] / dl, -delta[2] / dl], point: g.pB.slice(), initial: true } : null;
-    const n = [(g.pA[0] - g.pB[0]) / g.dist, (g.pA[1] - g.pB[1]) / g.dist, (g.pA[2] - g.pB[2]) / g.dist]; // B -> A
+    const n = [(g.pA[0] - g.pB[0]) / g.dist, (g.pA[1] - g.pB[1]) / g.dist, (g.pA[2] - g.pB[2]) / g.dist];
     const d = g.dist - rad - target;
-    const closing = -(delta[0] * n[0] + delta[1] * n[1] + delta[2] * n[2]); // distance lost per unit t
+    const closing = -(delta[0] * n[0] + delta[1] * n[1] + delta[2] * n[2]);
     if (d <= 1e-4) {
-      if (closing <= 1e-4 * dl) return null; // touching but moving apart or along it
+      if (closing <= 1e-4 * dl) return null;
       return { t, normal: n, point: [g.pB[0] + n[0] * B.r, g.pB[1] + n[1] * B.r, g.pB[2] + n[2] * B.r], initial: i === 0 && d < -1e-4 };
     }
     if (closing <= 1e-9 * dl) return null;

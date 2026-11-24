@@ -1,6 +1,3 @@
-// The physics world as the engine uses it (scene.physics): wired to the entity world (bodies on entities, poses written
-// back with interpolation, kinematic bodies following their entity), the collider records of placed assets mirrored as
-// static colliders, the terrain as a heightfield, a default ground plane, character controllers, cleanup on destroy.
 import { PhysicsWorld, Collider } from './world.js';
 import { CharacterController } from './character.js';
 import { makeShape } from './shapes.js';
@@ -10,11 +7,10 @@ export class EnginePhysics extends PhysicsWorld {
   constructor(engine) {
     super();
     this.engine = engine; this.ecs = engine.world;
-    this.owned = new Map(); // entity -> Set of bodies, colliders and characters made for it
+    this.owned = new Map();
     this.groundPlane(0);
   }
 
-  /** Infinite ground plane at height y (the floor of games without a terrain, default 0), or false for none. */
   groundPlane(y) {
     if (this.groundCollider) { this.removeCollider(this.groundCollider); this.groundCollider = null; }
     if (y === false || y === null) return null;
@@ -22,7 +18,6 @@ export class EnginePhysics extends PhysicsWorld {
     this.groundCollider.terrain = true;
     return this.groundCollider;
   }
-  /** The terrain as an exact heightfield (kit.terrain's grid, or its heightmap); replaces the ground plane. */
   terrain(t) {
     this.groundPlane(false);
     if (this.terrainCollider) this.removeCollider(this.terrainCollider);
@@ -39,15 +34,9 @@ export class EnginePhysics extends PhysicsWorld {
     return this.terrainCollider;
   }
 
-  /**
-   * One tile of a larger terrain (kit.terrain with a center: a streamed cell) as an exact heightfield of its own; the
-   * ground plane goes away. With `owner` (an entity id) it is removed with that entity.
-   */
   terrainTile(t, owner) {
     if (this.groundCollider) this.groundPlane(false);
     const g = t.grid, per = g.chunkCells;
-    // a safety floor 50 m under the lowest tile so far: a body or character over a cell that is not loaded yet (a teleport,
-    // a fast flight, past the stream's bounds) stops there instead of falling forever (hold the player until whenReady())
     let low = Infinity; for (let i = 0; i < g.heights.length; i++) if (g.heights[i] < low) low = g.heights[i];
     if (Number.isFinite(low) && !(this.safetyY <= low - 50)) {
       if (this.safetyCollider) this.removeCollider(this.safetyCollider);
@@ -62,10 +51,6 @@ export class EnginePhysics extends PhysicsWorld {
     return c;
   }
 
-  /**
-   * body(entity, opts) puts a body on a placed entity (shapes from opts.shapes, else the asset's colliders, else its
-   * bounds; the entity's static colliders are replaced by the body's). body(opts) makes a free body. See docs/physics.md.
-   */
   body(a, b) {
     if (typeof a !== 'number') return super.body(a);
     const id = a, o = b || {}, ecs = this.ecs, t = ecs.get(id, 'transform');
@@ -79,7 +64,7 @@ export class EnginePhysics extends PhysicsWorld {
     if (old) this.engine.scene.removeCollider(old);
     const body = super.body({ ...o, type, shapes: specs.map((s) => bodyShape(s, t.scale ?? 1)), position: t.position, rotation: t.rotation, entity: id });
     body.follow = type === 'kinematic' && o.follow !== false;
-    body.opts = { ...o }; // what made it (setAsset rebuilds the body from the new asset with them)
+    body.opts = { ...o };
     for (const c of body.colliders) c.entity = id;
     ecs.add(id, 'colliders', body.colliders);
     ecs.add(id, 'body', body);
@@ -87,15 +72,12 @@ export class EnginePhysics extends PhysicsWorld {
     this.own(id, body);
     return body;
   }
-  /** The body on an entity (or undefined). */
   bodyOf(entity) { return this.ecs.get(entity, 'body'); }
-  /** A character controller (character.js). With `entity`, its transform follows the feet and it goes with the entity. */
   character(o = {}) {
     const ch = new CharacterController(this, o);
     if (o.entity != null) this.own(o.entity, ch);
     return ch;
   }
-  /** Static collider from an asset-style spec placed by a transform { position, rotation, scale } (sphere, capsule, hull, mesh, ...). */
   placeCollider(spec, t = {}, owner) {
     const local = bodyShape(spec, t.scale ?? 1), qt = qof(t.rotation);
     const p = add(t.position || [0, 0, 0], qrot(qt, local.position || [0, 0, 0]));
@@ -104,7 +86,6 @@ export class EnginePhysics extends PhysicsWorld {
     return c;
   }
   own(id, thing) { if (!this.owned.has(id)) this.owned.set(id, new Set()); this.owned.get(id).add(thing); }
-  /** Removes what was made for a destroyed entity. */
   entityDestroyed(id) {
     const set = this.owned.get(id);
     if (!set) return;
@@ -115,10 +96,8 @@ export class EnginePhysics extends PhysicsWorld {
       else this.removeBody(x);
     }
   }
-  /** Removes anything made by this world (a body, collider or character). */
   remove(x) { if (x instanceof CharacterController) x.remove(); else if (x instanceof Collider) this.removeCollider(x); else if (x) this.removeBody(x); }
 
-  /** Hooks for engine.colliders: each box or cylinder record becomes a static collider (its shape built on first use). */
   recordHooks() {
     return {
       add: (rec) => this.mirror(rec),
@@ -145,11 +124,6 @@ export class EnginePhysics extends PhysicsWorld {
   }
 }
 
-/**
- * A collider spec in an asset's or a body's local space -> a shape spec with its local position and rotation, scaled.
- * box and cylinder stand on center[1] (their base, like asset colliders always did); sphere, capsule, hull and mesh are
- * centered on `center` (or their own coordinates). rotation: degrees [x, y, z] (box also takes yaw).
- */
 export function bodyShape(spec, scale = 1) {
   const s = typeof scale === 'number' ? [scale, scale, scale] : scale, mx = Math.max(s[0], s[2]), m = Math.max(s[0], s[1], s[2]);
   const c = spec.center || [0, 0, 0], rotation = spec.rotation || (spec.yaw ? [0, spec.yaw, 0] : undefined);

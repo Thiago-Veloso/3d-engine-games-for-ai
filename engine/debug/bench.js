@@ -1,9 +1,5 @@
-// In-game benchmark (?bench=1): flies a fixed camera path, measures frame times (average, p95, p99, hitches), GPU time
-// when the browser reports it, and the cost of each feature (A/B/A). Shows the result and sends it to the dev server
-// (POST /__bench, saved under out/bench/) so results from any browser (Safari, Firefox, Chrome) can be compared.
 const sleepFrames = (n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 
-/** Diagnosis (?bench=diag): changes engine configuration instead of game features, to find browser-specific costs. */
 export async function runDiagnosis(e) {
   const panel = document.createElement('div');
   panel.style.cssText = 'position:fixed;right:12px;top:12px;z-index:9;background:rgba(10,12,14,.85);color:#e8ecef;font:12px/1.5 ui-monospace,Menlo,monospace;padding:12px 14px;border-radius:8px;white-space:pre;max-width:46vw';
@@ -47,7 +43,6 @@ export async function runBench(e, { seconds = 12 } = {}) {
   while (e.textures.busy) await new Promise((r) => setTimeout(r, 200));
   await sleepFrames(30);
 
-  // camera path: around the start point, looking at the scene
   const c = e.camera, start = c.position.slice(), yaw0 = c.yaw;
   e.player.mode = 'fly'; e.player.enabled = false;
   const path = (u) => {
@@ -69,7 +64,6 @@ export async function runBench(e, { seconds = 12 } = {}) {
   say('Benchmark: flying the path (' + seconds + ' s)...');
   frames.length = 0; last = performance.now();
   await run(seconds);
-  // GPU time, measured after the flight so the timers do not weigh on the frame times above
   const timing0 = e.renderer.timing; e.renderer.timing = true; await sleepFrames(60); const gpuMs = e.renderer.stats.gpuMs; e.renderer.timing = timing0;
   const sorted = frames.slice(1).sort((a, b) => a - b), pct = (p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
   const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
@@ -80,7 +74,6 @@ export async function runBench(e, { seconds = 12 } = {}) {
     hitches: sorted.filter((x) => x > 33.4).length, gpuMs: +gpuMs.toFixed(2), cpuMs: +e.renderer.stats.cpuMs.toFixed(2),
     draws: e.renderer.stats.draws, triangles: e.renderer.stats.triangles, cost: {},
   };
-  // feature cost by frame time (works without GPU timing): A/B/A on a fixed view
   path(0.1);
   const measure = async (skip) => {
     e.renderer.skip = new Set(skip ? [skip] : []);

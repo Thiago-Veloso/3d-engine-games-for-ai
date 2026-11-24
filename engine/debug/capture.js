@@ -1,5 +1,3 @@
-// Console capture for browsers without a log API over automation (Safari WebDriver): with ?capture=1, console errors,
-// warnings and logs and uncaught errors are also kept in window.__motorLogs (last 300) for the CLI to read.
 if (new URLSearchParams(location.search).get('capture') === '1') {
   const logs = (window.__motorLogs = []);
   const push = (line) => { logs.push(line); if (logs.length > 300) logs.shift(); };

@@ -1,15 +1,10 @@
-// Renderer passes: frame setup (sky, camera, lights, shadow cascades, frame uniforms), then the shadow, reflection and
-// main passes that encode the visible lists (visibility.js), plus water and particles in the main pass.
-// Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { m4, v3, frustumPlanes, linearColor, DEG } from '../core/math.js';
 import { FRAME_FLOATS } from './shaders/common.js';
 import { sunDirection, sunColor, directionalColor, atmosphereParams, dirFromAngles, SKY_INTENSITY, SUN_SHARE, MAX_DIRECTIONAL } from './sky.js';
 import { toHalf } from '../gpu/gpu.js';
 
-/** What pipelines read of a mesh drawn skinned: its layout key with '+skin' (cached on the mesh). */
 const skinKey = (mesh) => mesh.skinKey || (mesh.skinKey = { layout: mesh.layout + '+skin', lodLevel: mesh.lodLevel });
 
-/** Screen rectangle [x0, y0, x1, y1] (NDC) of a sphere, or the whole screen when it reaches behind the camera. */
 function screenRect(vp, p, r) {
   const w = vp[3] * p[0] + vp[7] * p[1] + vp[11] * p[2] + vp[15];
   if (w <= r) return [-1, -1, 1, 1];
@@ -20,7 +15,6 @@ function screenRect(vp, p, r) {
 const overlaps = (a, b) => !a || !b || (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]);
 
 export const passes = {
-  /** Per-frame state shared by every pass: sun, camera matrices and planes, water, cascades, reflection view. */
   setupFrame(enc, world, camera, env) {
     const sunDir = sunDirection(env);
     const A = this.atmosphere = atmosphereParams(env), skyI = env.sky?.intensity ?? 1;
@@ -29,28 +23,22 @@ export const passes = {
     this.sky.update(enc, sunDir, A, { energy: env.sun === false ? 0 : SKY_INTENSITY * skyI, albedo: env.groundAlbedo ?? 0.22,
       lights: dirs.filter((d) => d.atmosphere).map((d) => ({ dir: d.dir, energy: d.rgb.map((v) => (v * skyI) / SUN_SHARE) })) });
 
-    // camera
     const aspect = this.w / this.h, fov = camera.fov || 60 * DEG, near = camera.near || 0.1;
     this.fov = fov; this.frameNo = (this.frameNo || 0) + 1;
     const fwd = camera.forward();
     const view = m4.lookAt(camera.position, v3.add(camera.position, fwd));
     const proj = m4.perspectiveRevInf(fov, aspect, near);
     const viewProjNJ = m4.mul(proj, view);
-    // TAA: the projection is shifted by a sub-pixel jitter each frame (Halton 2,3); motion vectors and culling use the unjittered one
     const sc = this.screenState(env, viewProjNJ, camera.position);
     const viewProj = sc.taa ? m4.mul(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, sc.jitter[0], sc.jitter[1], 0, 1]), viewProjNJ) : viewProjNJ;
     this.ensureScreenTargets();
     const cullVP = m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), view);
     const planes = frustumPlanes(cullVP);
-    this.framePlanes = planes; // animation LOD reads last frame's view
+    this.framePlanes = planes;
     const water = [...world.query('water')][0]?.[1];
 
     this.uploadLights(world, camera.position, planes);
 
-    // shadows: the sun's cascades, then those of shadowed directional lights (slots after the sun's layers). Each cascade
-    // is re-rendered on its own interval and keeps the matrix (and light direction) it was rendered with, so a light that
-    // moves slowly (a day cycle) costs nothing more than a still one; a cascade whose light turned more than half a degree
-    // since its render, or a new quality or size, renders at once.
     const nC = this.q.cascades, slots = Math.max(0, Math.floor(this.shadowLayers.length / nC) - 1);
     const shadowOn = !this.skip.has('shadows');
     const cacheKey = this.qualityName + this.w;
@@ -61,7 +49,7 @@ export const passes = {
       const cache = this.cascadeCache.lights[li] || (this.cascadeCache.lights[li] = []);
       cascades.list.forEach((c, i) => {
         const every = this.q.shadowInterval?.[i] || 1, old = cache[i];
-        const turned = old && old.dir[0] * dir[0] + old.dir[1] * dir[1] + old.dir[2] * dir[2] < 0.99996; // 0.5 degrees
+        const turned = old && old.dir[0] * dir[0] + old.dir[1] * dir[1] + old.dir[2] * dir[2] < 0.99996;
         const due = lit && shadowOn && (!old || turned || (this.frameNo + i) % every === 0);
         if (due) { cache[i] = { ...c, dir: dir.slice() }; jobs.push({ layer: li * nC + i, cascade: i, viewProj: c.viewProj }); }
         else if (old) cascades.list[i] = old;
@@ -75,7 +63,7 @@ export const passes = {
       if (!d.shadow || slot >= slots || Math.max(...d.rgb) <= 1e-6) continue;
       d.slot = slot++; d.cascades = plan(1 + d.slot, d.dir, true);
     }
-    this.dirShadowWanted = dirs.filter((d) => d.shadow && Math.max(...d.rgb) > 1e-6).length; // layers for next frame (ensureTargets)
+    this.dirShadowWanted = dirs.filter((d) => d.shadow && Math.max(...d.rgb) > 1e-6).length;
     this.dirFrame = this.packDirectional(env, dirs);
     this.lastEnv = env; this.writeSkyParams();
     this.gpu.write(this.frameMain, this.frameData(env, viewProj, view, camera.position, sunDir, sunCol, cascades, null, { main: true, proj }));
@@ -83,19 +71,15 @@ export const passes = {
     const f = { env, camera, camPos: camera.position, sunDir, sunCol, dirs, fov, aspect, near, view, proj, viewProj, planes, water, cascades, shadowJobs: shadowOn ? jobs : [], shadowCount };
     this.lastFrame = f;
 
-    // water: drawn and reflected only while some of it is in view (wet tiles in the frustum, not behind hills)
     f.waterRect = water ? this.waterRect(water, viewProj, planes, camera.position) : null;
     f.waterOn = !!f.waterRect;
-    // planar reflection view
     f.reflOn = !!(f.waterOn && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection'));
-    f.waterLevel = water ? water.level - this.origin[1] : 0; // in render space
+    f.waterLevel = water ? water.level - this.origin[1] : 0;
     if (f.reflOn) {
       const R = m4.reflectY(f.waterLevel);
       f.rView = m4.mul(view, R);
       f.rVP = m4.mul(proj, f.rView);
       f.rPos = [camera.position[0], 2 * f.waterLevel - camera.position[1], camera.position[2]];
-      // the reflection is sampled only where water is on screen (same screen position in both views): cull and scissor
-      // it to that rectangle, widened for the waves' distortion of the lookup
       const pad = 0.08, r = f.waterRect, rx0 = Math.max(-1, r[0] - pad), ry0 = Math.max(-1, r[1] - pad), rx1 = Math.min(1, r[2] + pad), ry1 = Math.min(1, r[3] + pad);
       const sx = 2 / (rx1 - rx0), sy = 2 / (ry1 - ry0), cx = (rx0 + rx1) / 2, cy = (ry0 + ry1) / 2;
       const crop = new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, -sx * cx, -sy * cy, 0, 1]);
@@ -118,7 +102,6 @@ export const passes = {
     }
   },
 
-  /** Directional lights besides the sun from env.directional: [{ dir, rgb (light on the ground), atmosphere, shadow, disk }]. */
   directionalLights(env, A) {
     const list = Array.isArray(env.directional) ? env.directional : [];
     if (list.length > MAX_DIRECTIONAL && !this.warnedDirectional) { this.warnedDirectional = true; console.warn(`[motor] env.directional: only the first ${MAX_DIRECTIONAL} lights are used`); }
@@ -128,12 +111,11 @@ export const passes = {
       const dir = l.direction ? v3.norm(l.direction) : dirFromAngles(l.elevation ?? 45, l.azimuth ?? 180);
       const c = typeof l.color === 'string' ? linearColor(l.color) : (l.color || [1, 1, 1]), k = l.intensity ?? 1;
       const atmosphere = l.atmosphere !== false;
-      const rgb = c.map((v) => v * k); // above the air (or as given, without atmosphere)
+      const rgb = c.map((v) => v * k);
       out.push({ dir, rgb, ground: directionalColor(dir, rgb, atmosphere, A), atmosphere, shadow: l.shadow === true, disk: l.disk });
     }
     return out;
   },
-  /** Frame floats 240..419: directional lights, sun disk, their shadow cascades (shaders/common.js Frame). */
   packDirectional(env, dirs) {
     const f = new Float32Array(180);
     const disk = (d, dflt) => {
@@ -168,14 +150,6 @@ export const passes = {
     pass.end();
   },
 
-  /**
-   * Main pass: HDR (MSAA, or one sample with TAA / no AA), opaque and alpha groups, water, sky (where depth is still clear),
-   * transparent surfaces sorted back to front, particles. After a prepass with shared depth (TAA, AO, SSR without MSAA)
-   * every surface shades once with depth-equal. Refractive transparents split the pass: the opaque image is copied with
-   * mips (scene color) first, and again before a glass that overlaps an earlier one (within the quality's budget).
-   * Debug views (renderer.debug): normals, uv, lod and overdraw replace the shading and leave out water, sky and particles;
-   * cascades and lights tint the lit scene; wire draws edge lines over it.
-   */
   mainPass(enc, f, world, stats) {
     const S = this.mainSamples(), env = f.env, dbg = this.debug || '', raw = this.debugRaw(), sc = this.screen;
     const clear = raw ? [0.08, 0.08, 0.08, 1] : env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1];
@@ -184,7 +158,6 @@ export const passes = {
     const tItems = trans.length && !raw && !this.skip.has('transparent') ? this.sortTransparent(trans, f.camPos) : [];
     const refract = this.q.refractionCopies > 0 && tItems.some((t) => t.refract);
     this.transparentDrawn = tItems.length; this.refractionCopiesUsed = 0;
-    // frame.misc.z: this frame's scene color is there for refraction
     this.gpu.write(this.frameMain, new Float32Array([refract ? 1 : 0]), 222 * 4);
     const begin = (first, keep, label) => enc.beginRenderPass({ label,
       colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: keep ? 'store' : 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: first ? 'clear' : 'load', clearValue: clear }],
@@ -194,12 +167,9 @@ export const passes = {
     main.setBindGroup(0, this.frameBindGroups.main);
     const shade = dbg === 'lod' ? (mesh) => 'lod' + (mesh.lodLevel || 0) : dbg === 'wire' ? () => '' : () => dbg;
     if (sc.sharedDepth) {
-      // the prepass wrote the depth of everything opaque and cut out: shade each visible pixel once
       this.drawList(main, opaque.concat(cut), (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, mesh.layout), stats, 'main');
       this.drawMeshlets(main, 'equal', S, stats);
     } else if (this.alphaPrepass && !dbg) {
-      // opaque first; then alpha-tested surfaces twice: their coverage into depth (cheap, the only shader with a cutout),
-      // then shaded with depth-equal, once per visible pixel and with no discard (keeps Apple GPUs' hidden-surface removal)
       this.drawList(main, opaque, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, false, S, false, m, mesh.layout), stats, 'main');
       this.drawMeshlets(main, 'main', S, stats);
       if (cut.length) {
@@ -218,7 +188,6 @@ export const passes = {
         const restart = () => { main.end(); this.copySceneColor(enc); copies++; this.refractionCopiesUsed = copies; main = begin(false, true, 'transparent'); main.setBindGroup(0, this.frameBindGroups.main); };
         if (refract) restart();
         for (const t of tItems) {
-          // a glass over an earlier one: refresh the scene color so the earlier one shows through (budgeted)
           if (t.refract && copies < 1 + this.q.refractionCopies && done.some((r) => overlaps(r, t.rect))) { restart(); done.length = 0; }
           this.drawTransparent(main, [t], S, false, stats, 'main');
           if (t.refract) done.push(t.rect);
@@ -227,13 +196,9 @@ export const passes = {
       if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
     }
     main.end();
-    if (sc.ssr && !refract) this.copySceneColor(enc); // SSR reads it next frame
+    if (sc.ssr && !refract) this.copySceneColor(enc);
   },
 
-  /**
-   * Transparent items one copy each, far to near from `eye`: [{ material, mesh, first (instance slot), dist, refract, rect }].
-   * Static copies take their position from the batch matrices, dynamic ones from their group.
-   */
   sortTransparent(list, eye) {
     const out = [], vp = this.lastFrame?.viewProj;
     for (const it of list) {
@@ -246,13 +211,12 @@ export const passes = {
           p = [M[0] * c[0] + M[4] * c[1] + M[8] * c[2] + M[12], M[1] * c[0] + M[5] * c[1] + M[9] * c[2] + M[13], M[2] * c[0] + M[6] * c[1] + M[10] * c[2] + M[14]];
           r = it.mesh.bounds.radius * Math.hypot(M[0], M[1], M[2]);
         } else { p = it.group.center; r = it.group.radius; }
-        if (r === 0) continue; // a removed copy
+        if (r === 0) continue;
         out.push({ material: m, mesh: it.mesh, group: it.group, skin: it.skin, first: slot, count: 1, dist: v3.dist(p, eye), refract: (m.spec.transmission || 0) > 0, rect: vp ? screenRect(vp, p, r) : null });
       }
     }
     return out.sort((a, b) => b.dist - a.dist);
   },
-  /** Draws sorted transparent items: double-sided ones back faces first, then front faces. */
   drawTransparent(pass, items, samples, mirrored, stats, passName) {
     for (const t of items) {
       const m = t.material, mesh = t.mesh, layout = t.skin ? mesh.layout + '+skin' : mesh.layout;
@@ -270,12 +234,9 @@ export const passes = {
       }
     }
   },
-  /** Debug views that replace the shading (shown untone-mapped, without water, sky, particles, bloom or effects). */
   debugRaw() { return ['normals', 'uv', 'lod', 'overdraw', 'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers'].includes(this.debug); },
-  /** Debug views drawn from screen buffers instead of the tone-mapped image (screen.js screenDebug). */
   debugScreen() { return ['ao', 'velocity', 'atlas', 'gbuffer', 'scenecolor'].includes(this.debug); },
 
-  /** Wireframe overlay: each visible mesh's edges as lines (edge lists are read back from the index buffers once, on demand). */
   drawWire(pass, list, samples) {
     let lastPipe = null, lastMat = null, lastMesh = null;
     for (const it of list) {
@@ -290,7 +251,7 @@ export const passes = {
   },
   wireOf(mesh) {
     if (mesh.wire !== undefined) return mesh.wire;
-    mesh.wire = null; // pending
+    mesh.wire = null;
     const d = this.device, size = mesh.indexCount * 4, read = d.createBuffer({ size: Math.ceil(size / 4) * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const enc = d.createCommandEncoder(); enc.copyBufferToBuffer(mesh.ib, 0, read, 0, Math.ceil(size / 4) * 4); d.queue.submit([enc.finish()]);
     read.mapAsync(GPUMapMode.READ).then(() => {
@@ -305,8 +266,6 @@ export const passes = {
     return null;
   },
 
-  /** Encodes a visible list: consecutive items with the same pipeline, material and mesh that are contiguous in the instance buffer become one draw. */
-  // prepass: a second encoding of the same items (alpha depth prepass) counts its draws but not triangles or instances again
   drawList(pass, list, pipelineFor, stats, passName, prepass = false) {
     let lastPipe = null, lastMat = null, lastMesh = null, pend = null;
     const flush = () => {
@@ -318,7 +277,7 @@ export const passes = {
     };
     for (const it of list) {
       const m = it.material, mesh = it.mesh;
-      const pipe = pipelineFor(m, it.skin ? skinKey(mesh) : mesh); // skinned copies: the '+skin' pipeline variants
+      const pipe = pipelineFor(m, it.skin ? skinKey(mesh) : mesh);
       if (pend && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
       else {
         flush();
@@ -359,7 +318,7 @@ export const passes = {
     const wg = water.gpu;
     const deep = linearColor(water.deep || '#0e2a33'), shallow = linearColor(water.shallow || '#2f6f6a');
     this.gpu.write(wg.buf, new Float32Array([...deep, water.level, ...shallow, water.clarity ?? 1.2, ...wg.area, water.waveScale ?? 1, water.waveStrength ?? 0.35, reflOn ? 1 : 0, water.foam ?? 0.6]));
-    const reflKey = this.reflView; // the texture is recreated with the targets: rebind
+    const reflKey = this.reflView;
     if (!wg.bg || wg.bgRefl !== reflKey || wg.bgSize !== this.size.join()) {
       wg.bg = this.device.createBindGroup({ layout: this.waterLayout, entries: [
         { binding: 0, resource: { buffer: wg.buf } }, { binding: 1, resource: (wg.waveTex || this.defaults.normal).createView() },
@@ -374,7 +333,6 @@ export const passes = {
   },
   samplerRepeatClampless() { return this.gpu.sampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 4 }); },
 
-  /** Particle emitters from the world (`particles` component). Finished bursts are removed. */
   drawParticles(pass, world, samples, stats) {
     let bound = null;
     for (const [id, pe] of world.query('particles')) {
@@ -416,7 +374,7 @@ export const passes = {
     for (let i = 1; i <= n; i++) { const t = i / n; splits.push(0.6 * near * Math.pow(far / near, t) + 0.4 * (near + (far - near) * t)); }
     const up = Math.abs(sunDir[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
     const lightView = m4.lookAt(sunDir, [0, 0, 0], up);
-    const O = this.origin, RO = [lightView[0] * O[0] + lightView[4] * O[1] + lightView[8] * O[2], lightView[1] * O[0] + lightView[5] * O[1] + lightView[9] * O[2]]; // the origin in light space
+    const O = this.origin, RO = [lightView[0] * O[0] + lightView[4] * O[1] + lightView[8] * O[2], lightView[1] * O[0] + lightView[5] * O[1] + lightView[9] * O[2]];
     const right = v3.norm(v3.cross(fwd, [0, 1, 0])), camUp = v3.cross(right, fwd);
     const th = Math.tan(fov / 2);
     const list = [];
@@ -432,7 +390,6 @@ export const passes = {
       r = Math.ceil(r * 16) / 16;
       const lc = m4.point(lightView, center);
       const texel = (2 * r) / size;
-      // snapped to texels on a world-aligned grid (the render origin's share added in doubles), so moving the origin does not shift shadow edges
       const ox = RO[0] % texel, oy = RO[1] % texel;
       const sx = Math.floor((lc[0] + ox) / texel) * texel - ox, sy = Math.floor((lc[1] + oy) / texel) * texel - oy;
       const proj = m4.ortho(sx - r, sx + r, sy - r, sy + r, -lc[2] - r - 400, -lc[2] + r);
@@ -442,7 +399,6 @@ export const passes = {
     return { list, splits };
   },
 
-  // opts.main: the main view (clusters, screen-space features, motion vectors); other views (reflection, probes) loop lights
   frameData(env, viewProj, view, camPos, sunDir, sunCol, cascades, clip, opts = {}) {
     const f = new Float32Array(FRAME_FLOATS);
     f.set(viewProj, 0); f.set(view, 16); f.set(m4.invert(viewProj), 32);
@@ -451,7 +407,7 @@ export const passes = {
     f.set([...sunDir, env.groundAlbedo ?? 0.22], 116);
     f.set([...sunCol, 0], 120);
     const fog = env.fog || {};
-    f.set([fog.density ?? 0.0025, fog.heightFalloff ?? 0.05, (fog.height ?? 0) - this.origin[1], fog.max ?? 0.92], 124); // fog height in render space
+    f.set([fog.density ?? 0.0025, fog.heightFalloff ?? 0.05, (fog.height ?? 0) - this.origin[1], fog.max ?? 0.92], 124);
     const sp = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (sp[i] = c.split));
     f.set(sp, 128);
     f.set([1 / this.q.shadowSize, 0.0004, 1.5, this.q.cascades], 132);
@@ -476,7 +432,6 @@ export const passes = {
     f.set(sc.aoParams || [0, 0, 0, 0], 216);
     f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, 0], 220);
     f.set([...this.origin, 0], 224);
-    // grass tint of the far field (grass.js) and decals (decals.js, main view only: their lists follow its clusters)
     const gt = this.grassTintField;
     if (gt && this.frameExt) {
       const o = gt.opts, R = o.radius * this.grassQuality().radius;
@@ -485,7 +440,7 @@ export const passes = {
     f.set([this.decalCount || 0, this.decalsPerCluster?.() || 24, opts.main && this.decalsOn?.() ? 1 : 0, 0], 236);
     if (opts.dirs !== false && this.dirFrame) f.set(this.dirFrame, 240);
     else f.set([0, 0.99995, 0.99998, 0], 240);
-    if (fog.color) f.set([...(typeof fog.color === 'string' ? linearColor(fog.color) : fog.color), 1], 420); // the game's fog color (a cave, smoke, under water)
+    if (fog.color) f.set([...(typeof fog.color === 'string' ? linearColor(fog.color) : fog.color), 1], 420);
     return f;
   },
 };
