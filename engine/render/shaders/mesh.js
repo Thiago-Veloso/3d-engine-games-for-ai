@@ -51,11 +51,18 @@ fn transformVertex(v: VIn) -> VOut {
   var o: VOut;
   o.wpos = wp;
   o.clip = frame.viewProj * vec4f(wp, 1.0);
-  o.nrm = normalize((m * vec4f(v.nrm, 0.0)).xyz);
+  // normals: inverse-transpose of the model matrix, as its cofactor matrix (det * inverse-transpose; the sign of det keeps
+  // mirrored instances facing out), so non-uniform scale lights correctly
+  let c0 = cross(m[1].xyz, m[2].xyz);
+  let nm = mat3x3f(c0, cross(m[2].xyz, m[0].xyz), cross(m[0].xyz, m[1].xyz));
+  o.nrm = normalize(nm * v.nrm) * select(1.0, -1.0, dot(m[0].xyz, c0) < 0.0);
   o.uv = v.uv;
   o.col = v.col;
-  o.lpos = v.pos * length(m[0].xyz);
-  o.lnrm = v.nrm;
+  // triplanar works in the object's own frame, in meters along each local axis (per-axis scale), with the normal of
+  // that scaled frame, so textures keep their size on stretched objects
+  let sc = vec3f(length(m[0].xyz), length(m[1].xyz), length(m[2].xyz));
+  o.lpos = v.pos * sc;
+  o.lnrm = v.nrm / max(sc, vec3f(1e-6));
   return o;
 }
 `;

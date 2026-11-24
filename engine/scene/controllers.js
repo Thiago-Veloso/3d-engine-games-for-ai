@@ -50,7 +50,7 @@ export function pickGround(e, clientX, clientY, maxDist = 2000) {
 export function pickCollider(e, clientX, clientY, maxDist = 1000) {
   const { origin: o, dir: d } = screenRay(e, clientX, clientY);
   let best = null, bestT = maxDist;
-  for (const c of e.colliders) {
+  for (const c of e.colliders.alongRay(o, d, maxDist)) {
     if (c.enabled === false) continue;
     let t = null;
     if (c.type === 'cylinder') {

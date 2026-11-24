@@ -9,6 +9,7 @@ import { Camera, Input, Player } from './scene/player.js';
 import { EnvAnimator } from './scene/environment.js';
 import { Animator } from './animation/animation.js';
 import { Wheel, Pointer, screenRay, pickGround, pickCollider } from './scene/controllers.js';
+import { Colliders } from './scene/colliders.js';
 import { AudioSystem } from './audio/audio.js';
 import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
@@ -49,7 +50,12 @@ export class Engine {
     this.debugKeys = { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', quality: true };
     this.audio = new AudioSystem(this); // silent until the first click or key press
     if (params.get('mute') === '1') this.audio.muted = true;
-    this.colliders = [];
+    this.colliders = new Colliders();
+    // destroying an entity removes what the engine made for it: its colliders and the lights its asset declared
+    this.world.onDestroy((id) => {
+      this.colliders.removeOwner(id);
+      for (const lid of this.world.get(id, 'lightIds') || []) this.world.destroy(lid);
+    });
     this.heightAt = null;
     this.env = { time: 15, clouds: 0.45, fog: { density: 0.0025, heightFalloff: 0.05, height: 0 } };
     this.assets = new AssetLibrary(this.renderer, game);
@@ -149,7 +155,7 @@ export class SceneAPI {
   add(asset, { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true } = {}) {
     const id = this.engine.world.create({ transform: { position, rotation, scale }, model: { asset, static: isStatic }, name: name || asset.name });
     if (collider && asset.collider) {
-      const cols = this.addCollider(asset.collider, { position, rotation, scale });
+      const cols = this.addCollider(asset.collider, { position, rotation, scale }, id);
       this.engine.world.add(id, 'colliders', cols);
     }
     if (asset.lights) this.engine.world.add(id, 'lightIds', this.placeLights(asset.lights, { position, rotation, scale }));
@@ -175,8 +181,10 @@ export class SceneAPI {
   }
   /** Places many copies of one asset efficiently. list: [{ position, rotation, scale }]. Returns the entity id. */
   instances(asset, list, { collider = true, name } = {}) {
-    const cols = collider && asset.collider ? list.map((t) => this.addCollider(asset.collider, t)) : null;
-    return this.engine.world.create({ instances: { asset, list, colliders: cols }, name: name || asset.name + ' x' + list.length });
+    const inst = { asset, list, colliders: null };
+    const id = this.engine.world.create({ instances: inst, name: name || asset.name + ' x' + list.length });
+    if (collider && asset.collider) inst.colliders = list.map((t) => this.addCollider(asset.collider, t, id));
+    return id;
   }
   /** Hides one copy placed with instances() (and switches off its colliders). */
   removeInstance(entity, index) {
@@ -207,10 +215,11 @@ export class SceneAPI {
   /**
    * Adds collider(s) in world space for a transform. c: one collider or an array:
    * { type: 'box', size: [w, h, d], center: [x, baseY, z], walkable, name } or { type: 'cylinder', radius, height, base, walkable, name }.
-   * Returns the live world records (set .enabled = false to switch one off).
+   * owner: optional entity id; its colliders are removed when it is destroyed. Returns the live world records
+   * (set .enabled = false to switch one off; after changing x, z or extents call scene.engine.colliders.update(rec)).
    */
-  addCollider(c, t = {}) {
-    if (Array.isArray(c)) return c.flatMap((one) => this.addCollider(one, t));
+  addCollider(c, t = {}, owner) {
+    if (Array.isArray(c)) return c.flatMap((one) => this.addCollider(one, t, owner));
     const s = typeof t.scale === 'number' ? t.scale : t.scale ? Math.max(t.scale[0], t.scale[2]) : 1;
     const sy = typeof t.scale === 'number' ? t.scale : t.scale ? t.scale[1] : 1;
     const p = t.position || [0, 0, 0], yaw = ((t.rotation && t.rotation[1]) || 0) * DEG;
@@ -229,9 +238,11 @@ export class SceneAPI {
     if (c.name) rec.name = c.name;
     if (c.surface) rec.surface = c.surface;
     rec.enabled = true;
-    this.engine.colliders.push(rec);
+    this.engine.colliders.add(rec, owner);
     return [rec];
   }
+  /** Removes collider records (one or a list) from the world for good. */
+  removeCollider(recs) { for (const r of [].concat(recs)) this.engine.colliders.remove(r); }
   /** World collider records of an entity placed with add() (optionally only the one with that name). */
   colliders(entity, name) {
     const list = this.engine.world.get(entity, 'colliders') || [];
@@ -322,10 +333,10 @@ export class SceneAPI {
     const w = this.engine.world, asset = typeof assetOrName === 'string' ? await this.asset(assetOrName, params) : assetOrName;
     const model = w.get(entity, 'model'), t = w.get(entity, 'transform');
     if (!model || !t) throw new Error('setAsset: entity has no model');
-    for (const c of w.get(entity, 'colliders') || []) c.enabled = false;
+    this.removeCollider(w.get(entity, 'colliders') || []);
     for (const lid of w.get(entity, 'lightIds') || []) w.destroy(lid);
     model.asset = asset;
-    if (asset.collider) w.add(entity, 'colliders', this.addCollider(asset.collider, t)); else w.remove(entity, 'colliders');
+    if (asset.collider) w.add(entity, 'colliders', this.addCollider(asset.collider, t, entity)); else w.remove(entity, 'colliders');
     if (asset.lights) w.add(entity, 'lightIds', this.placeLights(asset.lights, t)); else w.remove(entity, 'lightIds');
     w.version++;
     return asset;

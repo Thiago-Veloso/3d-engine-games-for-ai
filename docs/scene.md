@@ -18,8 +18,9 @@ export async function setup(scene, kit) {
 | `environment(env)` | Merges sky, sun, fog, wind and grading settings (see below). |
 | `await asset(name, params)` | Loads and builds `assets/<name>.js`. Cached by name + params. |
 | `await build(fn, params)` | Builds an inline asset from `fn(params, kit)`. |
-| `add(asset, { position, rotation, scale, static, name, collider })` | Places one copy. `static: false` for things that move (their transform is uploaded every frame). Adds the asset's collider(s) unless `collider: false`. Returns the entity id. |
+| `add(asset, { position, rotation, scale, static, name, collider })` | Places one copy. `scale` is a number or `[x, y, z]` (non-uniform scale lights and triplanar-textures correctly). `static: false` for things that move (their transform is uploaded every frame). Adds the asset's collider(s) unless `collider: false`. Returns the entity id. `scene.world.destroy(id)` removes it with its colliders and the lights its asset declared. |
 | `colliders(id, name?)` | The live world colliders of an entity placed with `add` (all, or the ones with that name). Set `.enabled = false` to switch one off (an open door). |
+| `addCollider(c, transform, owner?)` / `removeCollider(recs)` | A collider not tied to an asset (an invisible wall, a trigger shape the game tests itself); with `owner` (an entity id) it goes away when that entity is destroyed. Returns the live records. After moving a record (`x`, `z`, extents), call `scene.engine.colliders.update(rec)`. |
 | `instances(asset, list, { collider })` | Places many copies cheaply. `list` = `[{ position, rotation, scale }]` (what `kit.scatter` returns). Use this for vegetation, rocks, props in numbers. |
 | `await terrain(t, material)` | Adds a terrain from `kit.terrain(...)`. Enables walking on it and water depth. |
 | `water({ level, size, center, deep, shallow, clarity, waveScale, waveStrength, foam })` | Water plane. Depth color, transparency and foam come from the terrain heightmap. |

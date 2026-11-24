@@ -8,7 +8,7 @@ The engine gives general tools; each game writes its own rules, controls, interf
 - **Input:** `scene.engine.input.down('KeyE')`, `input.consumeMouse()`, any `addEventListener('keydown', ...)`; `scene.engine.wheel.take()` and `scene.engine.pointer` (buttons, x, y, drag `take()`) for mouse-driven games; `scene.pick.ray/ground/collider(clientX, clientY)` for screen picking.
 - **Camera and character:** the built-in first-person walker and fly camera, or your own controller object (scene.md, Cameras and controllers).
 - **Motion:** `scene.animate` for tweens and keyframes (animation.md); systems for everything procedural.
-- **Queries on the world:** `scene.engine.colliders` (box and cylinder records), `scene.engine.player.floorAt(x, z)`, `scene.engine.heightAt(x, z)`, `scene.pick.*`.
+- **Queries on the world:** `scene.engine.colliders` (box and cylinder records in a spatial grid: iterate it, or ask `near(x, z, radius)` and `alongRay(origin, dir, maxDist)` for the candidates nearby), `scene.engine.player.floorAt(x, z)`, `scene.engine.heightAt(x, z)`, `scene.pick.*`.
 - **Look and feel:** custom material shaders and post effects (assets.md, scene.md), environment transitions, particles from explicit fields, sound recipes written with the DSP (scene.md, Sound).
 - **Interface:** plain DOM over the canvas (`document.body.append(el)`), styled however the game wants. Images and fonts go in `games/<g>/media/`. The engine's own debug overlay is separate (`scene.debugHud(false)` hides it; `scene.debugKeys(false)` turns off the dev keys).
 - **Saving:** whatever fits the game (`localStorage`, IndexedDB), written by the game.

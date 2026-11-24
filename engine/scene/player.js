@@ -48,7 +48,7 @@ export class Player {
   groundAt(x, z, maxY = Infinity, pad = 0) { return this.floorAt(x, z, maxY, pad).y; }
   floorAt(x, z, maxY = Infinity, pad = 0) {
     let y = this.terrainAt(x, z), hit = null;
-    for (const col of this.engine.colliders) {
+    for (const col of this.engine.colliders.near(x, z, pad)) {
       if (!col.walkable || col.enabled === false || col.top > maxY || col.top <= y) continue;
       if (inside(col, x, z, pad)) { y = col.top; hit = col; }
     }
@@ -116,7 +116,7 @@ export class Player {
   }
   /** Pushes the player out of cylinder and box colliders on the XZ plane. Ledges up to stepHeight are walked onto. */
   collide(x, z, feet) {
-    for (const col of this.engine.colliders) {
+    for (const col of this.engine.colliders.near(x, z, this.radius + 0.5)) {
       if (col.enabled === false || feet > col.top - this.stepHeight || feet + this.eye < col.bottom) continue;
       if (col.type === 'cylinder') {
         const dx = x - col.x, dz = z - col.z, d = Math.hypot(dx, dz), r = col.radius + this.radius;
