@@ -67,11 +67,13 @@ Primitives (return a `Mesh`):
 | `extrude(polygon[[x, y]...], depth)` | Polygon in XY, extruded along +Z. Gables, signs, trims. |
 | `sweep(path[[x, y, z]...], { profile, radius, segments, caps })` | Tube or any closed 2D profile along a path. Branches, ropes, rails, pipes, beams. `radius` can be `t => scale`. |
 
-Mesh methods (chainable, in place): `transform({ position, rotation, scale })`, `translate`, `rotate(xDeg, yDeg, zDeg)`, `scale`, `merge(...meshes)` / `Mesh.merge(...)`, `clone()`, `computeNormals({ flat })`, `weld(eps)`, `displace(fn)`, `noiseDisplace({ amount, frequency, octaves, seed })`, `deform(fn)`, `taper(fn)`, `bend(radPerMeter)`, `twist(radPerMeter)`, `colorize(fn)` (vertex tint, multiplies the texture), `wind(...)` (sway weight in vertex alpha), `uvBox(scale)`, `uvScale`, `flattenBelow(y)`, `bounds()`.
+Mesh methods (chainable, in place): `computeTangents()` (tangents from the uv layout, for normal maps that follow the uvs exactly; without them the engine derives a frame per pixel), `transform({ position, rotation, scale })`, `translate`, `rotate(xDeg, yDeg, zDeg)`, `scale`, `merge(...meshes)` / `Mesh.merge(...)`, `clone()`, `computeNormals({ flat })`, `weld(eps)`, `displace(fn)`, `noiseDisplace({ amount, frequency, octaves, seed })`, `deform(fn)`, `taper(fn)`, `bend(radPerMeter)`, `twist(radPerMeter)`, `colorize(fn)` (vertex tint, multiplies the texture), `wind(...)` (sway weight in vertex alpha), `uvBox(scale)`, `uvScale`, `flattenBelow(y)`, `bounds()`.
 
 Generators: `terrain(...)`, `scatter(...)` (scene.md). Trees, grass, rocks and every other kind of object are built by the game with the primitives and mesh methods (`games/sandbox/foliage-test.js` builds a small tree: swept branches plus crossed leaf cards). Write a builder once per game with params and seeds, then vary it.
 
-Low-level: `new kit.Mesh()`, `addVertex(position, normal, uv, color)` (color alpha = wind weight), `addTri`, `addQuad`, `vertexCount`.
+Low-level: `new kit.Mesh()`, `addVertex(position, normal, uv, color, extra)` (color alpha = wind weight), `addTri`, `addQuad`, `vertexCount`.
+
+Optional vertex attributes, carried to the GPU only by meshes that have them: `tangent` ([x, y, z, handedness]), `uv2` (a second uv set: masks, decals, lightmaps), `joints` and `weights` (4 bone indices and 4 weights; data for skinning, which is planned: shaders do not read them yet). Set them with `addVertex(p, n, uv, c, { uv2: [u, v] })` or `mesh.setAttribute(i, 'uv2', [u, v])`; `mesh.attributes` lists them; vertices that never set one get its default (tangent [1, 0, 0, 1], uv2 [0, 0], joints 0, weights [1, 0, 0, 0]). `merge`, `weld`, `computeNormals`, `transform` and the automatic LOD keep them. Each distinct set of attributes compiles its own pipelines (once, at load).
 
 Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gauss`), `noise2`, `noise3`, `fbm2`, `fbm3`, `ridged2`, `worley2`. `kit.math`: `smoothstep`, `lerp`, `clamp`, vectors and matrices.
 
@@ -95,6 +97,8 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   castShadow: true, reflect: true,
   textureSize: 1024,             // cap; quality settings may lower it
   lod: true,                     // automatic simpler versions at distance (false keeps full detail everywhere)
+  params: [],                    // up to 16 floats for custom shaders (mat.user[0..3])
+  maps: [],                      // up to 4 extra textures for custom shaders (userTex0..3), see below
 }
 ```
 
@@ -104,7 +108,7 @@ Any material can change how it moves, what its surface is and how it is lit, in 
 
 ```js
 material: {
-  name: 'flag', color: '#c0392b', doubleSided: true, params: [2.5, 0.25],           // 8 custom floats: mat.user[0].xyzw, mat.user[1].xyzw
+  name: 'flag', color: '#c0392b', doubleSided: true, params: [2.5, 0.25],           // up to 16 custom floats: mat.user[0..3].xyzw
   shader: {
     vertex: 'wp.z += sin(local.x * mat.user[0].x - t * 4.0) * mat.user[0].y;',        // edit wp (world position); local, nrm, uv, origin, t
     surface: 's.emissive = vec3f(1.0, 0.4, 0.1) * (0.5 + 0.5 * sin(t * 3.0));',       // edit s: albedo, N, rough, metal, ao, translucency, emissive
@@ -114,7 +118,9 @@ material: {
 }
 ```
 
-Engine data is available as `frame.*` (camPos, sunDir, sunColor, time in `frame.camPos.w`, wind). Change `params` at runtime by editing the material spec and calling `engine.renderer.writeMaterial(material)`. Each distinct shader is compiled once; keep the number of different shaders small.
+Engine data is available as `frame.*` (camPos, sunDir, sunColor, time in `frame.camPos.w`, wind). The surface and color hooks also get `uv2` (the mesh's second uv set; zero when it has none).
+
+Extra textures: `maps: [ref, ...]` (up to 4) binds textures the hooks sample as `userTex0..3` with `matSampler`: `textureSample(userTex0, matSampler, uv2)`. Each ref is a texture recipe reference (`kit.tex(...)`) with optional `map: 'albedo' | 'normal' | 'orm'` (which output of the recipe, default albedo) and `srgb: true` to decode it as color (default linear data, right for masks). Unused slots read white. `games/sandbox/layout-test.js` uses a uv2 decal, a fourth param vector and tangents. Change `params` at runtime by editing the material spec and calling `engine.renderer.writeMaterial(material)`. Each distinct shader is compiled once; keep the number of different shaders small.
 
 ## Procedural textures
 

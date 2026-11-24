@@ -1,31 +1,20 @@
-// Mesh shaders: standard PBR material and the terrain variant (4 blended layers).
+// Mesh shaders: standard PBR material and the terrain variant (4 blended layers). The vertex input follows the mesh's
+// optional attributes (layouts.js): with tangents, normal maps use them; uv2 reaches the surface and color hooks.
 import { FRAME } from './common.js';
+import { materialWGSL, vertexInputs } from '../layouts.js';
 
-export const MATERIAL = /* wgsl */ `
-struct Material {
-  color: vec4f,     // rgb tint (linear), a: alpha test threshold
-  pbr: vec4f,       // x roughness multiplier, y metallic, z normal strength, w uv scale (tiles per meter)
-  extra: vec4f,     // x triplanar, y wind, z translucency, w max draw distance (0 = unlimited)
-  emissive: vec4f,  // rgb emissive, w: has texture
-  layers: vec4f,    // terrain: tiles per meter of each layer
-  user: array<vec4f, 2>, // 8 floats for custom material shaders (material.params)
-};
-@group(1) @binding(0) var<uniform> mat: Material;
-@group(1) @binding(1) var albedoTex: texture_2d_array<f32>;
-@group(1) @binding(2) var normalTex: texture_2d_array<f32>;
-@group(1) @binding(3) var ormTex: texture_2d_array<f32>;
-@group(1) @binding(4) var matSampler: sampler;
-`;
+export const MATERIAL = materialWGSL();
 
-export const VERTEX = /* wgsl */ `
+const has = (o, a) => (o.attrs || []).includes(a);
+export const VERTEX = (o = {}) => /* wgsl */ `
 struct VIn {
-  @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
+  ${vertexInputs(o.attrs)},
   @builtin(instance_index) ii: u32,
 };
 struct VOut {
   @builtin(position) clip: vec4f,
   @location(0) wpos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,
-  @location(4) lpos: vec3f, @location(5) lnrm: vec3f,
+  @location(4) lpos: vec3f, @location(5) lnrm: vec3f,${has(o, 'tangent') ? ' @location(6) tan: vec4f,' : ''}${has(o, 'uv2') ? ' @location(7) uv2: vec2f,' : ''}
 };
 fn windOffset(wp: vec3f, origin: vec3f, weight: f32) -> vec3f {
   if (weight <= 0.0 || mat.extra.y <= 0.0) { return vec3f(0.0); }
@@ -55,7 +44,10 @@ fn transformVertex(v: VIn) -> VOut {
   // mirrored instances facing out), so non-uniform scale lights correctly
   let c0 = cross(m[1].xyz, m[2].xyz);
   let nm = mat3x3f(c0, cross(m[2].xyz, m[0].xyz), cross(m[0].xyz, m[1].xyz));
-  o.nrm = normalize(nm * v.nrm) * select(1.0, -1.0, dot(m[0].xyz, c0) < 0.0);
+  let mirror = select(1.0, -1.0, dot(m[0].xyz, c0) < 0.0);
+  o.nrm = normalize(nm * v.nrm) * mirror;${has(o, 'tangent') ? `
+  o.tan = vec4f(normalize((m * vec4f(v.tangent.xyz, 0.0)).xyz), v.tangent.w * mirror);` : ''}${has(o, 'uv2') ? `
+  o.uv2 = v.uv2;` : ''}
   o.uv = v.uv;
   o.col = v.col;
   // triplanar works in the object's own frame, in meters along each local axis (per-axis scale), with the normal of
@@ -79,6 +71,12 @@ fn perturb(N: vec3f, p: vec3f, uv: vec2f, tn: vec3f) -> vec3f {
   return normalize(T * inv * tn.x + B * inv * tn.y + N * tn.z);
 }
 fn unpackN(c: vec4f, strength: f32) -> vec3f { let n = c.xyz * 2.0 - 1.0; return normalize(vec3f(n.xy * strength, max(n.z, 0.1))); }
+// normal mapping with vertex tangents (meshes with the tangent attribute)
+fn tbn(N: vec3f, tan: vec4f, tn: vec3f) -> vec3f {
+  let T = normalize(tan.xyz - N * dot(N, tan.xyz));
+  let B = cross(N, T) * tan.w;
+  return normalize(T * tn.x + B * tn.y + N * tn.z);
+}
 `;
 // The clip plane exists only in the reflection variant: any `discard` in a shader turns off hidden-surface removal on
 // Apple GPUs, so main and shadow pipelines of opaque materials must not contain one.
@@ -139,7 +137,7 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
       albedo = textureSample(albedoTex, matSampler, uv, 0);
       orm = textureSample(ormTex, matSampler, uv, 0).xyz;
       let tn = unpackN(textureSample(normalTex, matSampler, uv, 0), mat.pbr.z);
-      N = perturb(geoN, in.wpos, uv, tn);
+      N = ${has(o, 'tangent') ? 'tbn(geoN, in.tan, tn)' : 'perturb(geoN, in.wpos, uv, tn)'};
     }
   }
   ${alphaTest(o.alpha)}
@@ -151,14 +149,15 @@ fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   s.ao = orm.x;
   s.translucency = mat.extra.z;
   s.emissive = mat.emissive.rgb;
-  s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w);
-  let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w), in.wpos);
+  s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});
+  let col = applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos);
   return vec4f(col, alpha);
 }
 `;
+const uv2 = (o) => has(o, 'uv2') ? 'in.uv2' : 'vec2f(0.0)';
 
-/** Terrain: vertex color rgb are the weights of layers 1..3 (layer 0 fills the rest). Layer 2 is sampled triplanar (rock). */
-const terrainBody = /* wgsl */ `
+/** Terrain: vertex color rgb are the weights of layers 1..3 (layer 0 fills the rest). */
+const terrainBody = (o) => /* wgsl */ `
 @vertex fn vs(v: VIn) -> VOut { return transformVertex(v); }
 
 fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4f {
@@ -202,8 +201,8 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   s.ao = orm.x;
   s.translucency = 0.0;
   s.emissive = vec3f(0.0);
-  s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w);
-  return vec4f(applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w), in.wpos), 1.0);
+  s = userSurface(s, in.wpos, in.uv, geoN, frame.camPos.w, ${uv2(o)});
+  return vec4f(applyFog(userColor(shade(s, in.wpos, geoN), s, in.wpos, in.uv, frame.camPos.w, ${uv2(o)}), in.wpos), 1.0);
 }
 `;
 
@@ -239,10 +238,11 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 /**
  * Custom material shader hooks (material.shader). All optional; each is a WGSL statement list that edits a variable:
  *   vertex:  edit `wp` (vec3f world position after wind). Also: local, nrm, uv, origin (instance position), t (time).
- *   surface: edit `s` (Surface: albedo, N, rough, metal, ao, translucency, emissive). Also: wpos, uv, nrm, t.
- *   color:   edit `col` (vec3f lit color before fog). Also: s, wpos, uv, t. Toon steps, rim light, holograms, damage flash.
+ *   surface: edit `s` (Surface: albedo, N, rough, metal, ao, translucency, emissive). Also: wpos, uv, nrm, t, uv2.
+ *   color:   edit `col` (vec3f lit color before fog). Also: s, wpos, uv, t, uv2. Toon steps, rim light, holograms, damage flash.
  *   functions: extra WGSL helper functions.
- * Material custom floats: mat.user[0], mat.user[1] (material.params, 8 floats). Engine data: frame.* (camera, sun, time...).
+ * Material custom floats: mat.user[0..3] (material.params, 16 floats); extra textures userTex0..3 (material.maps), sampled
+ * with matSampler. uv2 is the mesh's second uv set (zero without one). Engine data: frame.* (camera, sun, time...).
  */
 export const DEFAULT_HOOKS = { vertex: '', surface: '', color: '', functions: '' };
 const vertexHook = (h) => `${h.functions || ''}
@@ -250,13 +250,14 @@ fn userVertex(wp0: vec3f, local: vec3f, nrm: vec3f, uv: vec2f, origin: vec3f, t:
   return wp; }
 `;
 const surfaceHooks = (h) => `
-fn userSurface(s0: Surface, wpos: vec3f, uv: vec2f, nrm: vec3f, t: f32) -> Surface { var s = s0; ${h.surface || ''}
+fn userSurface(s0: Surface, wpos: vec3f, uv: vec2f, nrm: vec3f, t: f32, uv2: vec2f) -> Surface { var s = s0; ${h.surface || ''}
   return s; }
-fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32) -> vec3f { var col = col0; ${h.color || ''}
+fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32, uv2: vec2f) -> vec3f { var col = col0; ${h.color || ''}
   return col; }
 `;
-// opts: { clip } compiles the reflection clip plane in, { alpha } the alpha test (both off: no `discard` at all).
-export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX + FRAGMENT_COMMON + clipTest(o.clip) + meshBody(o);
-export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX + FRAGMENT_COMMON + clipTest(o.clip) + terrainBody;
+// opts: { clip } compiles the reflection clip plane in, { alpha } the alpha test (both off: no `discard` at all),
+// { attrs } the mesh's optional vertex attributes (layouts.js VERTEX_EXTRA names).
+export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + meshBody(o);
+export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + terrainBody(o);
 export const shadowWGSL = (h = DEFAULT_HOOKS) => MATERIAL + vertexHook(h) + shadowBody;
 export const MESH_WGSL = meshWGSL(), TERRAIN_WGSL = terrainWGSL(), SHADOW_WGSL = shadowWGSL();

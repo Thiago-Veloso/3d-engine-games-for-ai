@@ -62,7 +62,7 @@ export const passes = {
       const pass = enc.beginRenderPass({ label: 'shadow ' + c, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[c], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
         timestampWrites: this.tsw('shadows') });
       pass.setBindGroup(0, this.shadowBindGroups[c]);
-      this.drawList(pass, this.visible.shadows[c], (m) => this.shadowPipeline(m.alpha, m), stats, 'shadows');
+      this.drawList(pass, this.visible.shadows[c], (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout), stats, 'shadows');
       pass.end();
     }
   },
@@ -74,7 +74,7 @@ export const passes = {
     const pass = enc.beginRenderPass({ label: 'reflection', colorAttachments: [{ view: this.reflView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
       depthStencilAttachment: { view: this.reflDepthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('reflection') });
     pass.setBindGroup(0, this.frameBindGroups.refl);
-    this.drawList(pass, this.visible.reflection, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m), stats, 'reflection');
+    this.drawList(pass, this.visible.reflection, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, mesh.layout), stats, 'reflection');
     pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.refl); pass.draw(3);
     pass.end();
   },
@@ -86,7 +86,7 @@ export const passes = {
       colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: 'clear', clearValue: env.background ? [...linearColor(env.background), 1] : [0, 0, 0, 1] }],
       depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('main') });
     main.setBindGroup(0, this.frameBindGroups.main);
-    this.drawList(main, this.visible.main, (m) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m), stats, 'main');
+    this.drawList(main, this.visible.main, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout), stats, 'main');
     if (f.water && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
     if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.draw(3); }
     if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
@@ -104,7 +104,7 @@ export const passes = {
     };
     for (const it of list) {
       const m = it.material, mesh = it.mesh;
-      const pipe = pipelineFor(m);
+      const pipe = pipelineFor(m, mesh);
       if (pend && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
       else {
         flush();

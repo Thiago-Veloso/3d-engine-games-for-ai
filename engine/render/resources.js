@@ -1,6 +1,6 @@
 // Renderer resources: bind group layouts, built-in shader modules, default textures and samplers, meshes, materials and
 // render targets. Methods installed on Renderer (renderer.js); `this` is the renderer.
-import { linearColor } from '../core/math.js';
+import { vertexLayout, packMaterial, MATERIAL_BYTES, MATERIAL_MAPS } from './layouts.js';
 import { SHADOW_WGSL } from './shaders/mesh.js';
 import { SKY_DRAW_WGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
@@ -8,9 +8,7 @@ import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL } from './shaders/post.js'
 import { PARTICLES_WGSL } from './shaders/particles.js';
 
 export const HDR = 'rgba16float', DEPTH = 'depth32float';
-export const VERTEX_LAYOUT = [{ arrayStride: 48, attributes: [
-  { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' },
-  { shaderLocation: 2, offset: 24, format: 'float32x2' }, { shaderLocation: 3, offset: 32, format: 'float32x4' }] }];
+export const VERTEX_LAYOUT = vertexLayout([]); // the base vertex (water, meshes without optional attributes)
 
 export const resources = {
   initLayouts() {
@@ -30,7 +28,8 @@ export const resources = {
       { binding: 1, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 2, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 3, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
-      { binding: 4, visibility: F, sampler: { type: 'filtering' } }] });
+      { binding: 4, visibility: F, sampler: { type: 'filtering' } },
+      ...Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, visibility: F, texture: { sampleType: 'float' } }))] });
     this.shadowLayout = d.createBindGroupLayout({ label: 'shadow view', entries: [
       { binding: 0, visibility: V, buffer: { type: 'uniform' } },
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } }] });
@@ -67,7 +66,7 @@ export const resources = {
   },
   initDefaults() {
     const g = this.gpu;
-    this.defaults = { albedo: g.solidTexture([255, 255, 255, 255], 'rgba8unorm-srgb'), normal: g.solidTexture([128, 128, 255, 255]), orm: g.solidTexture([255, 255, 0, 255]) };
+    this.defaults = { albedo: g.solidTexture([255, 255, 255, 255], 'rgba8unorm-srgb'), normal: g.solidTexture([128, 128, 255, 255]), orm: g.solidTexture([255, 255, 0, 255]), map: g.solidTexture([255, 255, 255, 255]) };
     this.samplerRepeat = g.sampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 8 });
     this.samplerClamp = g.sampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
     this.samplerSky = g.sampler({ addressModeU: 'repeat', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
@@ -77,19 +76,21 @@ export const resources = {
     this.device.queue.writeTexture({ texture: this.flatHeight }, new Uint16Array([0xd640]), { bytesPerRow: 2 }, [1, 1]);
   },
 
+  /** Mesh data (tools/mesh toData(): vertices, indices, bounds, triangles, attributes) -> GPU mesh. */
   createMesh(data, label) {
-    const g = this.gpu;
+    const g = this.gpu, attributes = data.attributes || [];
     return {
       id: this.meshId++, label,
       vb: g.buffer(data.vertices, GPUBufferUsage.VERTEX, label), ib: g.buffer(data.indices, GPUBufferUsage.INDEX, label),
       indexCount: data.indices.length, triangles: data.triangles, bounds: data.bounds,
+      attributes, layout: attributes.join(','), // optional vertex attributes: pipelines are built per layout
     };
   },
 
   /** Material spec -> GPU material. Textures are generated asynchronously; the material renders untextured meanwhile. */
   createMaterial(spec = {}) {
     const g = this.gpu;
-    const mat = { id: this.matId++, spec, buffer: g.uniform(112, 'material ' + (spec.name || '')), hasTexture: false };
+    const mat = { id: this.matId++, spec, buffer: g.uniform(MATERIAL_BYTES, 'material ' + (spec.name || '')), hasTexture: false, layouts: new Set() };
     if (spec.shader) mat.shaderKey = JSON.stringify(spec.shader);
     mat.kind = spec.layers ? 'terrain' : 'std';
     mat.alpha = (spec.alphaTest || 0) > 0;
@@ -97,6 +98,7 @@ export const resources = {
     mat.maxDistance = spec.maxDistance || 0;
     this.writeMaterial(mat);
     this.bindMaterial(mat, this.defaults.albedo, this.defaults.normal, this.defaults.orm);
+    this.loadMaps(mat);
     const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
     const sets = spec.layers || (spec.texture ? [spec.texture] : null);
     if (sets) {
@@ -117,23 +119,35 @@ export const resources = {
     } else mat.ready = Promise.resolve();
     return mat;
   },
-  writeMaterial(mat) {
-    const s = mat.spec, c = linearColor(s.color || '#ffffff');
-    const tiles = 1 / (s.scale || 1);
-    const layerScale = (s.layerScales || [1, 1, 1, 1]).map((x) => 1 / x);
-    const em = s.emissive ? linearColor(s.emissive).map((x) => x * (s.emissiveStrength ?? 1)) : [0, 0, 0];
-    this.gpu.write(mat.buffer, new Float32Array([
-      ...c, s.alphaTest || 0,
-      s.roughness ?? 1, s.metallic || 0, s.normalScale ?? 1, tiles,
-      s.triplanar ? 1 : 0, s.wind || 0, s.translucency || 0, s.maxDistance || 0,
-      ...em, mat.hasTexture ? 1 : 0,
-      ...layerScale, ...[...(s.params || []), 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 8)]));
-  },
+  /** Writes the material uniform from its spec (layouts.js MATERIAL_FIELDS). Call after changing spec fields at runtime. */
+  writeMaterial(mat) { this.gpu.write(mat.buffer, packMaterial(mat.spec, mat)); },
   bindMaterial(mat, albedo, normal, orm) {
     const view = (t) => t.createView({ dimension: '2d-array' });
+    mat.base = [albedo, normal, orm];
+    const maps = Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, resource: (mat.maps?.[i] || this.defaults.map).createView({ dimension: '2d' }) }));
     mat.bindGroup = this.device.createBindGroup({ layout: this.matLayout, entries: [
       { binding: 0, resource: { buffer: mat.buffer } }, { binding: 1, resource: view(albedo) }, { binding: 2, resource: view(normal) },
-      { binding: 3, resource: view(orm) }, { binding: 4, resource: this.samplerRepeat }] });
+      { binding: 3, resource: view(orm) }, { binding: 4, resource: this.samplerRepeat }, ...maps] });
+  },
+  /**
+   * Extra texture slots for custom shaders: spec.maps = [texture ref, ...] (up to 4), each a recipe reference (kit.tex)
+   * plus optional `map` ('albedo' default, 'normal', 'orm': which output of the recipe) and `srgb` (decode as color).
+   * Sampled in WGSL as userTex0..3; white until generated.
+   */
+  loadMaps(mat) {
+    const list = mat.spec.maps;
+    if (!list?.length) return;
+    const g = this.gpu, size = Math.min(mat.spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
+    mat.maps = [];
+    list.slice(0, MATERIAL_MAPS).forEach((ref, i) => {
+      this.textures.get(ref, size).then((b) => {
+        const levels = b[ref.map || 'albedo'];
+        const t = g.textureFromMips(levels, b.size, ref.srgb ? 'rgba8unorm-srgb' : 'rgba8unorm', (mat.spec.name || '') + ' map' + i);
+        g.uploadMips(t, levels, b.size);
+        mat.maps[i] = t;
+        this.bindMaterial(mat, ...mat.base);
+      }).catch((e) => console.error('texture failed for material map', mat.spec.name, i, e));
+    });
   },
 
   /** Size-dependent targets: MSAA color, resolved color, depth, reflection, shadow array, bloom chain. */

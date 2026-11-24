@@ -1,22 +1,44 @@
 // Mesh building toolkit. A Mesh holds plain arrays while it is being built and becomes typed arrays with toData().
 // Vertex = position, normal, uv, color (rgba). Color rgb tints the material; color alpha is the wind weight (0 rigid, 1 sways).
+// Optional vertex attributes (EXTRA): tangent (xyz + handedness w), uv2, joints and weights (4 bone indices and weights,
+// for skinning). A mesh has an extra attribute once any vertex sets it; the others get its default.
 import { m4, quat, DEG } from '../../engine/core/math.js';
 import { noise3, fbm3 } from '../noise.js';
 
+/** Optional attributes in their fixed order after the base vertex (pos3 nrm3 uv2 col4): name -> float count. */
+export const EXTRA = { tangent: 4, uv2: 2, joints: 4, weights: 4 };
+const EXTRA_DEFAULT = { tangent: [1, 0, 0, 1], uv2: [0, 0], joints: [0, 0, 0, 0], weights: [1, 0, 0, 0] };
+export const BASE_FLOATS = 12;
+
 export class Mesh {
-  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.idx = []; }
+  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.idx = []; this.x = {}; }
   get vertexCount() { return this.p.length / 3; }
   get triangleCount() { return this.idx.length / 3; }
+  /** Names of the optional attributes this mesh has, in layout order. */
+  get attributes() { return Object.keys(EXTRA).filter((k) => this.x[k]); }
 
-  addVertex(p, n = [0, 1, 0], uv = [0, 0], c = [1, 1, 1, 0]) {
+  /** extra: optional { tangent: [x, y, z, w], uv2: [u, v], joints: [a, b, c, d], weights: [a, b, c, d] }. */
+  addVertex(p, n = [0, 1, 0], uv = [0, 0], c = [1, 1, 1, 0], extra) {
+    if (extra) for (const k in extra) if (extra[k] && !this.x[k]) this.enableAttribute(k);
     this.p.push(p[0], p[1], p[2]); this.n.push(n[0], n[1], n[2]); this.uv.push(uv[0], uv[1]); this.c.push(c[0], c[1], c[2], c[3] ?? 0);
+    for (const k in this.x) { const v = extra?.[k] || EXTRA_DEFAULT[k]; for (let i = 0; i < EXTRA[k]; i++) this.x[k].push(v[i] ?? EXTRA_DEFAULT[k][i]); }
     return this.vertexCount - 1;
   }
+  /** Adds an optional attribute (tangent, uv2, joints, weights) with its default on every vertex so far. */
+  enableAttribute(k) {
+    if (!EXTRA[k]) throw new Error(`unknown vertex attribute "${k}" (use ${Object.keys(EXTRA).join(', ')})`);
+    if (!this.x[k]) { this.x[k] = []; for (let i = 0; i < this.vertexCount; i++) this.x[k].push(...EXTRA_DEFAULT[k]); }
+    return this;
+  }
+  /** Optional attribute values of vertex i: { tangent, uv2, ... } (only the ones the mesh has). */
+  extraOf(i) { const o = {}; for (const k in this.x) o[k] = this.x[k].slice(i * EXTRA[k], (i + 1) * EXTRA[k]); return o; }
+  /** Sets optional attribute k of vertex i. */
+  setAttribute(i, k, v) { this.enableAttribute(k); for (let j = 0; j < EXTRA[k]; j++) this.x[k][i * EXTRA[k] + j] = v[j]; return this; }
   addTri(a, b, c) { this.idx.push(a, b, c); return this; }
   /** Quad a-b-c-d counter-clockwise when seen from the front. */
   addQuad(a, b, c, d) { this.idx.push(a, b, c, a, c, d); return this; }
 
-  clone() { const m = new Mesh(); m.p = this.p.slice(); m.n = this.n.slice(); m.uv = this.uv.slice(); m.c = this.c.slice(); m.idx = this.idx.slice(); return m; }
+  clone() { const m = new Mesh(); m.p = this.p.slice(); m.n = this.n.slice(); m.uv = this.uv.slice(); m.c = this.c.slice(); m.idx = this.idx.slice(); for (const k in this.x) m.x[k] = this.x[k].slice(); return m; }
 
   /** Applies a 4x4 matrix, or { position, rotation: quat | [xDeg,yDeg,zDeg], scale }. Normals are transformed too. */
   transform(t) {
@@ -33,8 +55,17 @@ export class Mesh {
       let nx = nm[0] * a + nm[1] * b + nm[2] * c, ny = nm[4] * a + nm[5] * b + nm[6] * c, nz = nm[8] * a + nm[9] * b + nm[10] * c;
       const l = Math.hypot(nx, ny, nz) || 1; this.n[i] = nx / l; this.n[i + 1] = ny / l; this.n[i + 2] = nz / l;
     }
+    const tg = this.x.tangent; // tangents follow the surface: model matrix (not the normal matrix)
+    if (tg) for (let i = 0; i < tg.length; i += 4) {
+      const [a, b, c] = [tg[i], tg[i + 1], tg[i + 2]];
+      const tx = m[0] * a + m[4] * b + m[8] * c, ty = m[1] * a + m[5] * b + m[9] * c, tz = m[2] * a + m[6] * b + m[10] * c, l = Math.hypot(tx, ty, tz) || 1;
+      tg[i] = tx / l; tg[i + 1] = ty / l; tg[i + 2] = tz / l;
+    }
     const det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
-    if (det < 0) for (let i = 0; i < this.idx.length; i += 3) { const t2 = this.idx[i + 1]; this.idx[i + 1] = this.idx[i + 2]; this.idx[i + 2] = t2; }
+    if (det < 0) {
+      for (let i = 0; i < this.idx.length; i += 3) { const t2 = this.idx[i + 1]; this.idx[i + 1] = this.idx[i + 2]; this.idx[i + 2] = t2; }
+      if (tg) for (let i = 3; i < tg.length; i += 4) tg[i] = -tg[i]; // a mirror flips the bitangent
+    }
     return this;
   }
   translate(x, y, z) { return this.transform({ position: [x, y, z] }); }
@@ -44,8 +75,10 @@ export class Mesh {
   /** Appends other meshes into this one. */
   merge(...meshes) {
     for (const o of meshes) {
-      const base = this.vertexCount;
+      const base = this.vertexCount, count = o.vertexCount;
+      for (const k in o.x) this.enableAttribute(k);
       this.p.push(...o.p); this.n.push(...o.n); this.uv.push(...o.uv); this.c.push(...o.c);
+      for (const k in this.x) { if (o.x[k]) this.x[k].push(...o.x[k]); else for (let i = 0; i < count; i++) this.x[k].push(...EXTRA_DEFAULT[k]); }
       for (const i of o.idx) this.idx.push(i + base);
     }
     return this;
@@ -60,10 +93,10 @@ export class Mesh {
         const ids = [this.idx[i], this.idx[i + 1], this.idx[i + 2]];
         const P = ids.map((k) => [this.p[k * 3], this.p[k * 3 + 1], this.p[k * 3 + 2]]);
         const n = faceNormal(P[0], P[1], P[2]);
-        const v = ids.map((k, j) => m.addVertex(P[j], n, [this.uv[k * 2], this.uv[k * 2 + 1]], this.c.slice(k * 4, k * 4 + 4)));
+        const v = ids.map((k, j) => m.addVertex(P[j], n, [this.uv[k * 2], this.uv[k * 2 + 1]], this.c.slice(k * 4, k * 4 + 4), this.extraOf(k)));
         m.addTri(v[0], v[1], v[2]);
       }
-      Object.assign(this, { p: m.p, n: m.n, uv: m.uv, c: m.c, idx: m.idx });
+      Object.assign(this, { p: m.p, n: m.n, uv: m.uv, c: m.c, idx: m.idx, x: m.x });
       return this;
     }
     const acc = new Float64Array(this.p.length);
@@ -87,13 +120,13 @@ export class Mesh {
     for (let i = 0; i < this.vertexCount; i++) {
       const key = `${Math.round(this.p[i * 3] / eps)},${Math.round(this.p[i * 3 + 1] / eps)},${Math.round(this.p[i * 3 + 2] / eps)}`;
       if (map.has(key)) remap[i] = map.get(key);
-      else { const v = m.addVertex(this.p.slice(i * 3, i * 3 + 3), this.n.slice(i * 3, i * 3 + 3), this.uv.slice(i * 2, i * 2 + 2), this.c.slice(i * 4, i * 4 + 4)); map.set(key, v); remap[i] = v; }
+      else { const v = m.addVertex(this.p.slice(i * 3, i * 3 + 3), this.n.slice(i * 3, i * 3 + 3), this.uv.slice(i * 2, i * 2 + 2), this.c.slice(i * 4, i * 4 + 4), this.extraOf(i)); map.set(key, v); remap[i] = v; }
     }
     for (let i = 0; i < this.idx.length; i += 3) {
       const a = remap[this.idx[i]], b = remap[this.idx[i + 1]], c = remap[this.idx[i + 2]];
       if (a !== b && b !== c && a !== c) m.addTri(a, b, c);
     }
-    Object.assign(this, { p: m.p, n: m.n, uv: m.uv, c: m.c, idx: m.idx });
+    Object.assign(this, { p: m.p, n: m.n, uv: m.uv, c: m.c, idx: m.idx, x: m.x });
     return this;
   }
 
@@ -165,14 +198,48 @@ export class Mesh {
     return { min, max, center, radius: r };
   }
 
-  /** Typed arrays for the GPU. Interleaved layout: pos3 nrm3 uv2 col4 (48 bytes). */
-  toData() {
-    const n = this.vertexCount, v = new Float32Array(n * 12);
-    for (let i = 0; i < n; i++) {
-      v.set([this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2], this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2], this.uv[i * 2], this.uv[i * 2 + 1],
-        this.c[i * 4], this.c[i * 4 + 1], this.c[i * 4 + 2], this.c[i * 4 + 3]], i * 12);
+  /**
+   * Tangents from positions, normals and uv (per-triangle, accumulated per vertex, orthogonalized; w = handedness), for
+   * normal maps that follow the mesh's uv layout exactly. Without them the engine derives a frame per pixel.
+   */
+  computeTangents() {
+    const n = this.vertexCount, t1 = new Float64Array(n * 3), t2 = new Float64Array(n * 3);
+    for (let i = 0; i < this.idx.length; i += 3) {
+      const [a, b, c] = [this.idx[i], this.idx[i + 1], this.idx[i + 2]];
+      const e1 = [0, 1, 2].map((k) => this.p[b * 3 + k] - this.p[a * 3 + k]), e2 = [0, 1, 2].map((k) => this.p[c * 3 + k] - this.p[a * 3 + k]);
+      const du1 = this.uv[b * 2] - this.uv[a * 2], dv1 = this.uv[b * 2 + 1] - this.uv[a * 2 + 1], du2 = this.uv[c * 2] - this.uv[a * 2], dv2 = this.uv[c * 2 + 1] - this.uv[a * 2 + 1];
+      const d = du1 * dv2 - du2 * dv1; if (Math.abs(d) < 1e-12) continue;
+      const r = 1 / d, sd = [0, 1, 2].map((k) => (e1[k] * dv2 - e2[k] * dv1) * r), td = [0, 1, 2].map((k) => (e2[k] * du1 - e1[k] * du2) * r);
+      for (const v of [a, b, c]) for (let k = 0; k < 3; k++) { t1[v * 3 + k] += sd[k]; t2[v * 3 + k] += td[k]; }
     }
-    return { vertices: v, indices: new Uint32Array(this.idx), bounds: this.bounds(), triangles: this.triangleCount };
+    this.enableAttribute('tangent');
+    for (let i = 0; i < n; i++) {
+      const N = [this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2]], T = [t1[i * 3], t1[i * 3 + 1], t1[i * 3 + 2]];
+      const d = N[0] * T[0] + N[1] * T[1] + N[2] * T[2];
+      let t = [T[0] - N[0] * d, T[1] - N[1] * d, T[2] - N[2] * d], l = Math.hypot(...t);
+      if (l < 1e-9) { t = Math.abs(N[0]) < 0.9 ? [1 - N[0] * N[0], -N[0] * N[1], -N[0] * N[2]] : [-N[1] * N[0], 1 - N[1] * N[1], -N[1] * N[2]]; l = Math.hypot(...t) || 1; }
+      const cx = N[1] * t[2] - N[2] * t[1], cy = N[2] * t[0] - N[0] * t[2], cz = N[0] * t[1] - N[1] * t[0];
+      const w = cx * t2[i * 3] + cy * t2[i * 3 + 1] + cz * t2[i * 3 + 2] < 0 ? -1 : 1;
+      this.x.tangent.splice(i * 4, 4, t[0] / l, t[1] / l, t[2] / l, w);
+    }
+    return this;
+  }
+
+  /**
+   * Typed arrays for the GPU. Interleaved layout: pos3 nrm3 uv2 col4 (48 bytes), then the optional attributes this mesh
+   * has in EXTRA order (tangent4, uv2 2, joints4, weights4). `attributes` names them, `stride` is floats per vertex.
+   */
+  toData() {
+    const attributes = this.attributes, stride = BASE_FLOATS + attributes.reduce((s, k) => s + EXTRA[k], 0);
+    const n = this.vertexCount, v = new Float32Array(n * stride);
+    for (let i = 0; i < n; i++) {
+      let o = i * stride;
+      v.set([this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2], this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2], this.uv[i * 2], this.uv[i * 2 + 1],
+        this.c[i * 4], this.c[i * 4 + 1], this.c[i * 4 + 2], this.c[i * 4 + 3]], o);
+      o += BASE_FLOATS;
+      for (const k of attributes) { const z = EXTRA[k]; for (let j = 0; j < z; j++) v[o + j] = this.x[k][i * z + j]; o += z; }
+    }
+    return { vertices: v, indices: new Uint32Array(this.idx), bounds: this.bounds(), triangles: this.triangleCount, attributes, stride };
   }
 }
 

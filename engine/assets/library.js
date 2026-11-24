@@ -59,7 +59,9 @@ export class AssetLibrary {
       if (spec.lod !== false && !spec.layers && !res.noLod) {
         mesh.lods = buildLods(data, { cards: (spec.alphaTest || 0) > 0 }).map((l) => ({ mesh: this.renderer.createMesh(l.data, name + ' lod'), distance: l.distance }));
       }
-      asset.parts.push({ mesh, material: this.material(spec) });
+      const material = this.material(spec);
+      material.layouts.add(mesh.layout); // prewarm compiles this material for every vertex layout it is drawn with
+      asset.parts.push({ mesh, material });
       asset.triangles += data.triangles;
     }
     const b = parts.map((p) => p.mesh.bounds());

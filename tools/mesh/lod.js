@@ -1,20 +1,20 @@
 // Automatic levels of detail. Two strategies:
 // - solid meshes: vertex clustering (vertices in the same grid cell merge; collapsed triangles disappear);
 // - card meshes (leaves, grass: alpha-tested quads): keep a subset of quads and grow them to keep the same coverage.
-// Pure functions on mesh data ({ vertices: Float32Array stride 12, indices }), usable in workers.
+// Pure functions on mesh data ({ vertices, indices, stride (floats per vertex, default 12), attributes }), usable in workers.
 
-const STRIDE = 12;
+const SIZES = { tangent: 4, uv2: 2, joints: 4, weights: 4 }; // optional attributes after the 12 base floats (mesh.js EXTRA)
 
 /** Vertex clustering. cell: grid size in meters. Returns { vertices, indices, triangles }. */
 export function clusterSimplify(data, cell) {
-  const v = data.vertices, idx = data.indices, n = v.length / STRIDE;
+  const STRIDE = data.stride || 12, v = data.vertices, idx = data.indices, n = v.length / STRIDE;
   const map = new Map(), remap = new Int32Array(n), acc = [];
   for (let i = 0; i < n; i++) {
     const o = i * STRIDE;
     // normals split clusters on hard edges so faceted shapes keep their silhouette shading
     const key = `${Math.floor(v[o] / cell)},${Math.floor(v[o + 1] / cell)},${Math.floor(v[o + 2] / cell)},${v[o + 3] > 0.5 ? 1 : v[o + 3] < -0.5 ? -1 : 0}${v[o + 4] > 0.5 ? 1 : v[o + 4] < -0.5 ? -1 : 0}${v[o + 5] > 0.5 ? 1 : v[o + 5] < -0.5 ? -1 : 0}`;
     let k = map.get(key);
-    if (k === undefined) { k = acc.length; map.set(key, k); acc.push({ sum: new Float64Array(STRIDE), count: 0, uv: [v[o + 6], v[o + 7]] }); }
+    if (k === undefined) { k = acc.length; map.set(key, k); acc.push({ sum: new Float64Array(STRIDE), count: 0, uv: [v[o + 6], v[o + 7]], first: o }); }
     const a = acc[k]; for (let c = 0; c < STRIDE; c++) a.sum[c] += v[o + c]; a.count++;
     remap[i] = k;
   }
@@ -24,6 +24,14 @@ export function clusterSimplify(data, cell) {
     const nx = out[k * STRIDE + 3], ny = out[k * STRIDE + 4], nz = out[k * STRIDE + 5], l = Math.hypot(nx, ny, nz) || 1;
     out[k * STRIDE + 3] = nx / l; out[k * STRIDE + 4] = ny / l; out[k * STRIDE + 5] = nz / l;
     out[k * STRIDE + 6] = a.uv[0]; out[k * STRIDE + 7] = a.uv[1];
+    // optional attributes: tangents averaged and renormalized; uv2, joints and weights from the cluster's first vertex
+    let off = 12;
+    for (const name of data.attributes || []) {
+      const z = SIZES[name], q = k * STRIDE + off;
+      if (name === 'tangent') { const l = Math.hypot(out[q], out[q + 1], out[q + 2]) || 1; out[q] /= l; out[q + 1] /= l; out[q + 2] /= l; out[q + 3] = v[a.first + off + 3]; }
+      else for (let j = 0; j < z; j++) out[q + j] = v[a.first + off + j];
+      off += z;
+    }
   });
   const tris = [], seen = new Set();
   for (let t = 0; t < idx.length; t += 3) {
@@ -33,12 +41,12 @@ export function clusterSimplify(data, cell) {
     if (seen.has(key)) continue;
     seen.add(key); tris.push(a, b, c);
   }
-  return { vertices: out, indices: new Uint32Array(tris), triangles: tris.length / 3, bounds: data.bounds };
+  return { vertices: out, indices: new Uint32Array(tris), triangles: tris.length / 3, bounds: data.bounds, attributes: data.attributes, stride: data.stride };
 }
 
 /** Card thinning: keeps 1 of every `keep` quads (pairs of triangles) and scales each kept quad by sqrt(keep) around its center. */
 export function thinCards(data, keep) {
-  const v = data.vertices, idx = data.indices, quads = Math.floor(idx.length / 6);
+  const STRIDE = data.stride || 12, v = data.vertices, idx = data.indices, quads = Math.floor(idx.length / 6);
   const outV = [], outI = [], grow = Math.sqrt(keep);
   for (let q = 0; q < quads; q += keep) {
     const ids = [...new Set(Array.from(idx.subarray(q * 6, q * 6 + 6)))];
@@ -52,7 +60,7 @@ export function thinCards(data, keep) {
     }
     for (let t = q * 6; t < q * 6 + 6; t++) outI.push(local.get(idx[t]));
   }
-  return { vertices: new Float32Array(outV), indices: new Uint32Array(outI), triangles: outI.length / 3, bounds: data.bounds };
+  return { vertices: new Float32Array(outV), indices: new Uint32Array(outI), triangles: outI.length / 3, bounds: data.bounds, attributes: data.attributes, stride: data.stride };
 }
 
 /**
