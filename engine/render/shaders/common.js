@@ -163,8 +163,10 @@ fn cascadeShadow(wpos: vec3f, n: vec3f, c: i32, layer: i32, m: mat4x4f, L: vec3f
     let size = 1.0 / texel;
     var sum = 0.0; var found = 0.0;
     var dir = vec2f(cos(rot + 1.3), sin(rot + 1.3));
-    for (var i = 0.0; i < S.y; i += 1.0) {
-      let o = dir * sqrt((i + 0.5) / S.y) * search;
+    let st = search / texel;
+    let nb = clamp(ceil(st * st * 0.75), min(4.0, S.y), S.y);
+    for (var i = 0.0; i < nb; i += 1.0) {
+      let o = dir * sqrt((i + 0.5) / nb) * search;
       dir = GOLDEN * dir;
       let d = textureLoad(shadowMap, vec2i(clamp(uv + o, vec2f(0.0), vec2f(1.0 - texel)) * size), layer, 0);
       if (d < z + min(dot(g, o), 0.0)) { sum += d; found += 1.0; }
@@ -175,12 +177,14 @@ fn cascadeShadow(wpos: vec3f, n: vec3f, c: i32, layer: i32, m: mat4x4f, L: vec3f
   }
   var lit = 0.0;
   var dir = vec2f(cos(rot), sin(rot));
-  for (var i = 0.0; i < taps; i += 1.0) {
-    let o = dir * sqrt((i + 0.5) / taps) * radius;
+  let rt = radius / texel;
+  let nt = clamp(ceil(rt * rt * 2.0), min(4.0, taps), taps);
+  for (var i = 0.0; i < nt; i += 1.0) {
+    let o = dir * sqrt((i + 0.5) / nt) * radius;
     dir = GOLDEN * dir;
     lit += textureSampleCompareLevel(shadowMap, shadowSampler, uv + o, layer, z + min(dot(g, o), 0.0));
   }
-  return lit / taps;
+  return lit / nt;
 }
 
 fn sampleCascades(wpos: vec3f, n: vec3f, slot: i32, L: vec3f) -> f32 {
