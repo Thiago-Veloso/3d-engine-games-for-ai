@@ -60,7 +60,7 @@ export async function setup(scene, kit) {
   await addPhysicsTest(scene, kit, tex);
   await addRenderTest(scene, kit, tex);
   await addGeometryTest(scene, kit, tex);
-  await addModelingTest(scene, kit);
+  addModelingTest(scene); // lazy: not awaited, the showcase appears when its worker jobs finish
 
   scene.player({ position: [0, 6], yaw: 0 });
 }

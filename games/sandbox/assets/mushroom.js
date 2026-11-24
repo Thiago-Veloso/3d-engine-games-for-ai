@@ -10,7 +10,7 @@ export async function build({ seed = 1, height = 0.34, cap = 0.16, color = '#b83
   const spots = sdf.sphere(cap * 0.13).move(cap * 0.62, cap * 0.38, 0).repeatPolar(7).union(sdf.sphere(cap * 0.12).move(0, cap * 0.62, 0)).color('#f4efe6');
   capShape = capShape.union(spots, cap * 0.08).union(gills, cap * 0.02).move(0, height, 0).region('cap');
   const shape = stem.region('stem').union(capShape, 0.03).displace({ amount: 0.0015, frequency: 25, octaves: 2, seed });
-  const { cap: capMesh, stem: stemMesh } = await kit.sdf.regions(shape, { voxel: cap / 45 });
+  const { cap: capMesh, stem: stemMesh } = await kit.sdf.regions(shape, { voxel: cap / 36, simplify: cap / 36 * 0.5 });
   return {
     parts: [
       { mesh: capMesh, material: { name: 'mushroom cap', color: '#ffffff', roughness: 0.45 } },

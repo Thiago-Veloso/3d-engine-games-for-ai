@@ -1,4 +1,5 @@
 [
+  { "do": "run", "js": "await (await import('/games/sandbox/modeling-test.js')).modelingReady; await window.engine.idle(4);" },
   { "do": "run", "js": "ctx.kit = (await import('/engine/assets/library.js')).kit; ctx.named = (n) => { for (const [id, m] of world.query('model')) if (world.get(id, 'name') === n) return m; return null; }; ctx.hash = (m) => { const d = m.toData(); let h = 2166136261; for (const x of new Uint32Array(d.vertices.buffer)) h = Math.imul(h ^ x, 16777619); for (const x of d.indices) h = Math.imul(h ^ x, 16777619); return h >>> 0; };" },
   { "do": "assert", "label": "showcase assets placed (wall, two stumps, five mushrooms)", "js": "!!ctx.named('modeling wall') && !!ctx.named('modeling stump') && !!ctx.named('modeling stump small') && [0, 1, 2, 3, 4].every((i) => ctx.named('modeling mushroom ' + i))" },
   { "do": "run", "js": "const k = ctx.kit, s = k.sdf; const t0 = performance.now(); ctx.blend = await k.sdf.mesh(s.sphere(0.5).union(s.box(0.6, 0.6, 0.6, { radius: 0.05 }).move(0.45, 0, 0), 0.15), { voxel: 0.015 }); ctx.blendMs = performance.now() - t0; ctx.blendRep = k.inspect(ctx.blend);" },

@@ -118,6 +118,8 @@ export const meshlets = {
     pass.end();
     // counts for info() and profile: read back now and then (a readback per frame is costly in Safari)
     this.mlFrame = (this.mlFrame || 0) + 1;
+    // batches regrouped (a static rebuild) between the copy and its read: that read never comes, start over
+    if (this.mlReading && this.mlReading !== batches && !this.mlMapping) this.mlReading = null;
     if (!this.mlReading && (this.tsActive || this.mlFrame % 30 === 0)) {
       this.mlReading = batches;
       for (const b of batches) enc.copyBufferToBuffer(b.counters, 0, b.read, 0, 16);

@@ -15,7 +15,7 @@ export async function build({ width = 4, height = 2.8, thickness = 0.3, door = [
   return {
     parts: [
       { mesh: await kit.unwrap(body, { layout: 'tile' }), material: { name: 'arch wall plaster', texture: kit.tex('plaster', {}, { module: TEX }), scale: 2 } },
-      { mesh: await kit.unwrap(reveals, { layout: 'tile' }), material: { name: 'arch wall stone', texture: kit.tex('rock', { lichenAmount: 0.05 }, { module: TEX }), scale: 1.2 } },
+      { mesh: await kit.unwrap(reveals, { layout: 'tile' }), material: { name: 'arch wall stone', texture: kit.tex('rock', {}, { module: TEX }), scale: 1.2 } },
     ],
     collider: [
       { type: 'box', size: [width / 2 + door[0] - door[1] / 2, height, t], center: [-width / 4 + (door[0] - door[1] / 2) / 2, 0, 0] },

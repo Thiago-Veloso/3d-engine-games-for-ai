@@ -119,7 +119,7 @@ export class AssetLibrary {
     this.lodJobs = new Set(); // levels of detail being built in the worker pool
     if (renderer.images) renderer.images.resolve = (u) => this.resolve(u);
     const pool = renderer.textures;
-    if (pool?.run) runMesh = (op, args) => { this.meshJobs = (this.meshJobs || 0) + 1; return pool.run({ type: 'mesh', op, args }, [], true); };
+    if (pool?.run) runMesh = (op, args) => { this.meshJobs = (this.meshJobs || 0) + 1; return pool.run({ type: 'mesh', op, args }, [], false); }; // in order with the textures (first asked, first done)
     /** Parsed glTF/GLB for asset builders: await kit.gltf('media/x.glb') -> model (parts(), nodes, skins, animations...). */
     kit.gltf = (path) => this.gltf(path);
   }
@@ -170,6 +170,7 @@ export class AssetLibrary {
     }
     const key = (typeof nameOrFn === 'string' ? nameOrFn : '') + JSON.stringify(params);
     if (cache.has(key)) return cache.get(key);
+    this.loading = (this.loading || 0) + 1; // builds in flight (idle() waits for them, lazy ones included)
     const p = (async () => {
       let build = nameOrFn;
       if (typeof nameOrFn === 'string' && /\.(glb|gltf)$/i.test(nameOrFn)) return this.loadModel(nameOrFn, params);
@@ -182,6 +183,7 @@ export class AssetLibrary {
       const res = await build(params, kit);
       return this.fromParts(res, typeof nameOrFn === 'string' ? nameOrFn : 'inline', params, performance.now() - t0);
     })();
+    p.finally(() => { this.loading--; }).catch(() => {});
     cache.set(key, p);
     return p;
   }

@@ -40,13 +40,13 @@ export function installDebugApi(e) {
     async idle(frames = 4, timeoutMs = 120000) {
       const t0 = performance.now();
       const settle = async () => {
-        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy) && !e.failed && performance.now() - t0 < timeoutMs) await sleep(100);
+        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.assets?.loading > 0) && !e.failed && performance.now() - t0 < timeoutMs) await sleep(100);
         if (!e.failed) await e.assets.ready();
       };
       for (let round = 0; round < 3; round++) {
         await settle();
         for (let i = 0; i < frames; i++) { await new Promise((r) => requestAnimationFrame(r)); if (!e.running && e.ready && !e.failed) e.render(); }
-        if (!e.textures.busy) break;
+        if (!e.textures.busy && !(e.assets?.loading > 0)) break;
       }
       return api.info();
     },

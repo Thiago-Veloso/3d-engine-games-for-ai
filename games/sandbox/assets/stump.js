@@ -3,7 +3,7 @@
 // and given uvs by kit.unwrap so the bark and end grain recipes land without stretching. Params: seed, radius, height, roots.
 const TEX = '/games/sandbox/textures/surfaces.js';
 
-export async function build({ seed = 1, radius = 0.36, height = 0.8, roots = 5, voxel = 0.012 } = {}, kit) {
+export async function build({ seed = 1, radius = 0.36, height = 0.8, roots = 5, voxel = 0.014 } = {}, kit) {
   const { sdf } = kit, r = kit.noise.rng(seed);
   const trunk = sdf.cone(radius * 1.18, radius, height + 0.2).move(0, (height + 0.2) / 2 - 0.1, 0);
   const limbs = [];
@@ -21,8 +21,8 @@ export async function build({ seed = 1, radius = 0.36, height = 0.8, roots = 5, 
   const cut = await kit.unwrap(parts.cut, { layout: 'tile' });
   return {
     parts: [
-      { mesh: bark, material: { name: 'stump bark', texture: kit.tex('bark', { ridges: 9 }, { module: TEX, seed }), scale: 0.7 } },
-      { mesh: cut, material: { name: 'stump end grain', texture: kit.tex('endGrain', {}, { module: TEX, seed }), scale: 1 } },
+      { mesh: bark, material: { name: 'stump bark', texture: kit.tex('bark', {}, { module: TEX }), scale: 0.7 } },
+      { mesh: cut, material: { name: 'stump end grain', texture: kit.tex('endGrain', {}, { module: TEX }), scale: 1 } },
     ],
     collider: { type: 'hull', mesh: bark },
   };
