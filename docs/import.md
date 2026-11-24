@@ -21,8 +21,11 @@ const tiny = await scene.asset('media/prop.gltf', { scale: 0.01, lod: false }); 
 | `scale`, `position`, `rotation` | Applied to the whole model (number or `[x, y, z]`; rotation in degrees). |
 | `lod` | `false` turns off the automatic levels of detail (they are on for opaque materials, off for cutouts). |
 | `collider` | `true`: a box around the model; or any collider spec (assets.md). Default: none. |
+| `skeleton` | `false`: bake skins and animated nodes in their rest pose (a static model). Default: a skeletal asset when the file has skins or animations. |
 
-glTF and the engine share conventions (meters, +Y up, front faces counter-clockwise, front of a model toward +Z), so nothing is converted. Node transforms are baked into the meshes. Skinned meshes are posed by their skin at the nodes' rest transforms (the bind pose as the file shows it); skeletal animation will move them (ENGINE.md, step C).
+glTF and the engine share conventions (meters, +Y up, front faces counter-clockwise, front of a model toward +Z), so nothing is converted. Node transforms are baked into the meshes.
+
+**Skins and animations.** A file with a skin, or with animations, becomes a skeletal asset (animation.md, Skeletal animation): `asset.skeleton` holds every skin joint and every animated node with their ancestors (names from the nodes, duplicates get `#1`, `#2`), in the file's rest pose; `asset.clips` holds the file's animations (translation, rotation and scale tracks; LINEAR, STEP, CUBICSPLINE). Skinned primitives keep their bind-space vertices (the skinned mesh node's own transform is ignored, as the spec says); meshes under animated nodes become rigid single-joint skins, so node animations play too; everything else is baked like a static model. Place it with `scene.add` and drive it with `scene.skeleton(id)`. Param `skeleton: false` imports the rest pose as a static model instead (scenery that happens to carry an animation). Morph target weights are not applied yet; up to 4 joints per vertex (`JOINTS_0`/`WEIGHTS_0`).
 
 What is read: every primitive (triangles, strips and fans; points and lines are skipped with a warning; missing normals become flat normals as the spec says); accessors interleaved, sparse, normalized or quantized (`KHR_mesh_quantization`); `POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD_0`, `TEXCOORD_1` (into the `uv2` attribute), `COLOR_0` (multiplies the albedo), `JOINTS_0` and `WEIGHTS_0` (the `joints` and `weights` attributes); embedded (GLB buffer view, data URI) and external images; `KHR_texture_transform` (baked into the uvs), `KHR_materials_emissive_strength`, `KHR_materials_unlit` (base color becomes emission), `EXT_texture_webp`, `KHR_lights_punctual` and cameras (as data). A file that **requires** anything else (Draco, meshopt, Basis textures) is refused with the extension's name: export without it. Material mapping:
 
@@ -52,7 +55,8 @@ Not mapped yet (warned): textures on `TEXCOORD_1` are sampled with `TEXCOORD_0`;
 | `animations[i]` | `{ name, duration, channels: [{ node, path ('translation' \| 'rotation' \| 'scale' \| 'weights'), interpolation ('LINEAR' \| 'STEP' \| 'CUBICSPLINE'), times, values, stride }] }` |
 | `lights`, `cameras` | Data at their nodes' world positions (glTF units: candela for point and spot lights; place engine lights with `scene.light` in the game's own scale) |
 | `scenes`, `scene` | The scene list and the default scene |
-| `parts({ scene, node, merge, transform })` | Parts for `scene.build` (`{ data, material }`), e.g. to combine an imported mesh with procedural parts in a builder |
+| `parts({ scene, node, merge, transform })` | Parts for `scene.build` (`{ data, material }`) in the rest pose, e.g. to combine an imported mesh with procedural parts in a builder |
+| `rig({ scene, node, merge, transform })` | `{ parts, skeleton, clips }` for a skeletal builder (null when nothing is skinned or animated): return them from a builder, with more parts or clips of your own |
 | `summary()` | Counts for logs (what `motor view` prints) |
 
 `kit.sampleChannel(channel, t, out)` gives a channel's value at time `t` (seconds; clamped at the ends; rotations interpolate spherically, cubic splines use the file's tangents). An asset part may be mesh data instead of a kit mesh: `{ data, material }`.

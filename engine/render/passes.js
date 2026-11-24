@@ -6,6 +6,9 @@ import { FRAME_FLOATS, MAX_LIGHTS, MAX_VOLUMES } from './shaders/common.js';
 import { sunDirection, sunColor } from './sky.js';
 import { toHalf } from '../gpu/gpu.js';
 
+/** What pipelines read of a mesh drawn skinned: its layout key with '+skin' (cached on the mesh). */
+const skinKey = (mesh) => mesh.skinKey || (mesh.skinKey = { layout: mesh.layout + '+skin', lodLevel: mesh.lodLevel });
+
 export const passes = {
   /** Per-frame state shared by every pass: sun, camera matrices and planes, water, cascades, reflection view. */
   setupFrame(enc, world, camera, env) {
@@ -23,6 +26,7 @@ export const passes = {
     const viewProj = m4.mul(proj, view);
     const cullVP = m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), view);
     const planes = frustumPlanes(cullVP);
+    this.framePlanes = planes; // animation LOD reads last frame's view
     const water = [...world.query('water')][0]?.[1];
 
     this.uploadLights(world, camera.position);
@@ -131,7 +135,7 @@ export const passes = {
     for (const it of list) {
       const m = it.material, mesh = it.mesh, w = this.wireOf(mesh);
       if (!w) continue;
-      const pipe = this.meshPipeline(m.kind, m.doubleSided, m.alpha, samples, false, m, mesh.layout, 'wire');
+      const pipe = this.meshPipeline(m.kind, m.doubleSided, m.alpha, samples, false, m, it.skin ? skinKey(mesh).layout : mesh.layout, 'wire');
       if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
       if (m !== lastMat) { pass.setBindGroup(1, m.bindGroup); lastMat = m; }
       if (mesh !== lastMesh) { pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(w.ib, 'uint32'); lastMesh = mesh; }
@@ -168,7 +172,7 @@ export const passes = {
     };
     for (const it of list) {
       const m = it.material, mesh = it.mesh;
-      const pipe = pipelineFor(m, mesh);
+      const pipe = pipelineFor(m, it.skin ? skinKey(mesh) : mesh); // skinned copies: the '+skin' pipeline variants
       if (pend && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
       else {
         flush();

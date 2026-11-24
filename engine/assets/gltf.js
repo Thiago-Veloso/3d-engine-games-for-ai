@@ -5,6 +5,7 @@
 // Mesh.toData(), normal maps with tangents along +v: see docs/import.md).
 import { m4 } from '../core/math.js';
 import { warn } from '../core/validate.js';
+import { Skeleton, Clip } from '../animation/skeleton.js';
 
 const COMP = { 5120: [Int8Array, 1, 127], 5121: [Uint8Array, 1, 255], 5122: [Int16Array, 2, 32767], 5123: [Uint16Array, 2, 65535], 5125: [Uint32Array, 4, 0], 5126: [Float32Array, 4, 0] };
 const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
@@ -267,6 +268,62 @@ export class GltfModel {
     for (const it of items) { const k = String(it.material); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it.data); }
     return [...groups].map(([k, list]) => ({ data: mergeData(list), material: spec(k === 'null' ? null : Number(k)) }));
   }
+  /**
+   * Parts and skeleton for skeletal animation, or null when nothing in scope is skinned or animated. The skeleton has
+   * every skin joint and every animated node (with their ancestors), in the file's rest pose; skinned primitives keep
+   * their bind-space vertices (joints remapped to the palette); meshes under animated nodes become rigid single-joint
+   * skins; the rest is baked like parts(). Clips: the file's animations (translation, rotation, scale tracks).
+   */
+  rig({ scene = this.scene, node, merge = true, transform = null } = {}) {
+    const roots = node !== undefined ? [this.nodeIndex(node)] : this.scenes[scene]?.nodes || [];
+    const scope = [], seen = new Set(), walk = (i) => { if (seen.has(i)) return; seen.add(i); scope.push(i); this.nodes[i].children.forEach(walk); };
+    roots.forEach(walk);
+    const animated = new Set();
+    for (const a of this.animations) for (const c of a.channels) if (c.path !== 'weights') animated.add(c.node);
+    const movesWith = (i) => { for (let n = i; n !== null; n = this.nodes[n].parent) if (animated.has(n)) return true; return false; };
+    const meshNodes = scope.filter((i) => this.nodes[i].mesh !== null);
+    const skins = [...new Set(meshNodes.map((i) => this.nodes[i].skin).filter((s) => s !== null))];
+    const rigid = meshNodes.filter((i) => this.nodes[i].skin === null && movesWith(i));
+    const want = new Set([...skins.flatMap((s) => this.skins[s].joints), ...scope.filter((i) => animated.has(i)), ...rigid]);
+    if (!want.size) return null;
+    for (const i of [...want]) for (let n = this.nodes[i].parent; n !== null; n = this.nodes[n].parent) want.add(n);
+    const list = [...want].sort((a, b) => a - b), jIndex = new Map(list.map((n, k) => [n, k])), names = new Map();
+    const joints = list.map((n) => {
+      const nd = this.nodes[n], base = nd.name; let name = base, k = 1;
+      while (names.has(name)) name = `${base}#${k++}`; names.set(name, n);
+      const trs = this.json.nodes[n].matrix ? decompose(nd.local) : { t: nd.translation, r: nd.rotation, s: nd.scale };
+      return { name, parent: nd.parent !== null ? jIndex.get(nd.parent) : -1, ...trs };
+    });
+    const jointName = (n) => joints[jIndex.get(n)].name;
+    // palette: each skin's joints (with its inverse bind matrices), then one entry per rigid animated mesh node
+    const pal = { joints: [], ibm: [] }, skinBase = new Map(), rigidEntry = new Map();
+    for (const s of skins) { skinBase.set(s, pal.joints.length); const sk = this.skins[s]; sk.joints.forEach((j, k) => { pal.joints.push(jIndex.get(j)); pal.ibm.push(...sk.inverseBindMatrices.subarray(k * 16, k * 16 + 16)); }); }
+    for (const n of rigid) { rigidEntry.set(n, pal.joints.length); pal.joints.push(jIndex.get(n)); pal.ibm.push(...m4.invert(this.nodes[n].world)); }
+    const skeleton = new Skeleton(joints, { palette: pal, root: transform });
+    const items = [];
+    for (const i of meshNodes) {
+      const nd = this.nodes[i];
+      for (const prim of this.meshes[nd.mesh].primitives) {
+        let data, skinned = true;
+        if (nd.skin !== null && prim.data.attributes.includes('joints')) data = remapJoints(prim.data, skinBase.get(nd.skin));
+        else if (rigidEntry.has(i)) data = withJoint(transformData(prim.data, nd.world), rigidEntry.get(i));
+        else { data = nd.skin !== null ? this.restPose(prim.data, this.skins[nd.skin]) : transformData(prim.data, nd.world); if (transform) data = transformData(data, transform); skinned = false; }
+        items.push({ data, material: prim.material, skinned });
+      }
+    }
+    const spec = (mi) => (mi === null ? this.defaultMaterial : this.materials[mi]).spec;
+    let parts;
+    if (!merge) parts = items.map((it) => ({ data: it.data, material: spec(it.material), skinned: it.skinned }));
+    else {
+      const groups = new Map();
+      for (const it of items) { const k = it.material + '|' + it.skinned; if (!groups.has(k)) groups.set(k, { list: [], material: it.material, skinned: it.skinned }); groups.get(k).list.push(it.data); }
+      parts = [...groups.values()].map((g) => ({ data: mergeData(g.list), material: spec(g.material), skinned: g.skinned }));
+    }
+    const clips = this.animations.map((a) => new Clip({ name: a.name, duration: a.duration, loop: true,
+      tracks: a.channels.filter((c) => c.path !== 'weights' && jIndex.has(c.node)).map((c) => ({ joint: jointName(c.node), path: c.path, times: c.times, values: c.values, interpolation: c.interpolation })) }));
+    if (this.animations.some((a) => a.channels.some((c) => c.path === 'weights'))) warn(`model ${this.url}: morph target weight animations are not applied yet`);
+    return { parts, skeleton, clips };
+  }
   /** Skinned primitive posed by its skin at the nodes' rest transforms: sum of weight * jointWorld * inverseBind. */
   restPose(data, skin) {
     const J = skin.joints.map((j, k) => m4.mul(this.nodes[j].world, skin.inverseBindMatrices.subarray(k * 16, k * 16 + 16)));
@@ -405,6 +462,34 @@ export function transformData(data, m) {
     if (hasT) for (let o = 15; o < v.length; o += s) v[o] = -v[o];
   }
   return { ...data, vertices: v, indices: idx, bounds: boundsOf(v, s) };
+}
+/** Mesh data with every joint index shifted by `base` (a skin's first palette entry). */
+function remapJoints(data, base) {
+  if (!base) return data;
+  const v = data.vertices.slice(), s = data.stride, jo = 12 + (data.attributes.includes('tangent') ? 4 : 0) + (data.attributes.includes('uv2') ? 2 : 0);
+  for (let o = jo; o < v.length; o += s) for (let k = 0; k < 4; k++) v[o + k] += base;
+  return { ...data, vertices: v };
+}
+/** Mesh data bound rigidly to palette entry `entry` (joints [entry, 0, 0, 0], weights [1, 0, 0, 0]). */
+export function withJoint(data, entry) {
+  const attrs = Object.keys(EXTRA).filter((k) => data.attributes.includes(k) || k === 'joints' || k === 'weights');
+  const d = relayout(data, attrs), s = d.stride, jo = 12 + (attrs.includes('tangent') ? 4 : 0) + (attrs.includes('uv2') ? 2 : 0);
+  const v = d === data ? d.vertices.slice() : d.vertices;
+  for (let o = jo; o < v.length; o += s) { v[o] = entry; v[o + 1] = v[o + 2] = v[o + 3] = 0; v[o + 4] = 1; v[o + 5] = v[o + 6] = v[o + 7] = 0; }
+  return { ...d, vertices: v };
+}
+/** Translation, rotation (quaternion) and scale of an affine matrix. */
+function decompose(m) {
+  const s = [Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10])];
+  const det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
+  if (det < 0) s[0] = -s[0];
+  const a = m[0] / s[0], b = m[4] / s[1], c = m[8] / s[2], d = m[1] / s[0], e = m[5] / s[1], f = m[9] / s[2], g = m[2] / s[0], h = m[6] / s[1], i = m[10] / s[2];
+  const tr = a + e + i; let r;
+  if (tr > 0) { const k = Math.sqrt(tr + 1) * 2; r = [(h - f) / k, (c - g) / k, (d - b) / k, 0.25 * k]; }
+  else if (a > e && a > i) { const k = Math.sqrt(1 + a - e - i) * 2; r = [0.25 * k, (b + d) / k, (c + g) / k, (h - f) / k]; }
+  else if (e > i) { const k = Math.sqrt(1 + e - a - i) * 2; r = [(b + d) / k, 0.25 * k, (f + h) / k, (c - g) / k]; }
+  else { const k = Math.sqrt(1 + i - a - e) * 2; r = [(c + g) / k, (f + h) / k, 0.25 * k, (d - b) / k]; }
+  return { t: [m[12], m[13], m[14]], r, s };
 }
 /** Mesh data with exactly these optional attributes (missing ones get their defaults, extra ones are dropped). */
 function relayout(data, attrs) {

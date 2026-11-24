@@ -24,7 +24,8 @@ export const resources = {
       { binding: 5, visibility: F, sampler: { type: 'filtering' } },
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
       { binding: 7, visibility: F, buffer: { type: 'read-only-storage' } },
-      { binding: 8, visibility: F, buffer: { type: 'read-only-storage' } }] });
+      { binding: 8, visibility: F, buffer: { type: 'read-only-storage' } },
+      { binding: 9, visibility: V, buffer: { type: 'read-only-storage' } }] }); // joint palette (skinning.js)
     this.matLayout = d.createBindGroupLayout({ label: 'material', entries: [
       { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
       { binding: 1, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
@@ -35,7 +36,8 @@ export const resources = {
       { binding: EMISSIVE_BINDING, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } }] });
     this.shadowLayout = d.createBindGroupLayout({ label: 'shadow view', entries: [
       { binding: 0, visibility: V, buffer: { type: 'uniform' } },
-      { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } }] });
+      { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
+      { binding: 9, visibility: V, buffer: { type: 'read-only-storage' } }] });
     this.waterLayout = d.createBindGroupLayout({ label: 'water', entries: [
       { binding: 0, visibility: VF, buffer: { type: 'uniform' } },
       { binding: 1, visibility: F, texture: { sampleType: 'float' } },
@@ -244,9 +246,10 @@ export const resources = {
       { binding: 2, resource: this.samplerShadow }, { binding: 3, resource: this.sky.texture.createView() },
       { binding: 4, resource: this.sky.irradiance.createView() }, { binding: 5, resource: this.samplerSky },
       { binding: 6, resource: { buffer: this.instanceBuffer } },
-      { binding: 7, resource: { buffer: this.lightBuffer } }, { binding: 8, resource: { buffer: this.volumeBuffer } }] });
+      { binding: 7, resource: { buffer: this.lightBuffer } }, { binding: 8, resource: { buffer: this.volumeBuffer } },
+      { binding: 9, resource: { buffer: this.paletteBuffer } }] });
     this.frameBindGroups = { main: mk(this.frameMain), refl: mk(this.frameRefl) };
     this.shadowBindGroups = this.shadowViews.map((buf) => d.createBindGroup({ layout: this.shadowLayout, entries: [
-      { binding: 0, resource: { buffer: buf } }, { binding: 6, resource: { buffer: this.instanceBuffer } }] }));
+      { binding: 0, resource: { buffer: buf } }, { binding: 6, resource: { buffer: this.instanceBuffer } }, { binding: 9, resource: { buffer: this.paletteBuffer } }] }));
   },
 };

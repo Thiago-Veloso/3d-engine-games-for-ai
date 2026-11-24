@@ -5,10 +5,11 @@ import * as meshKit from '../../tools/mesh/index.js';
 import * as noise from '../../tools/noise.js';
 import * as math from '../core/math.js';
 import { buildLods } from '../../tools/mesh/lod.js';
-import { loadGltf, sampleChannel } from './gltf.js';
+import { loadGltf, sampleChannel, withJoint } from './gltf.js';
+import { Skeleton, Clip } from '../animation/skeleton.js';
 import { checkKeys } from '../core/validate.js';
 
-const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, collider: true };
+const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, collider: true, skeleton: true };
 
 /** Everything an asset author gets as `kit`. */
 export const kit = {
@@ -34,6 +35,14 @@ export const kit = {
   orm: (o) => ({ orm: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? { image: v, channel: 'r' } : v])) }),
   /** Samples an imported animation channel at time t (seconds): engine/assets/gltf.js sampleChannel. */
   sampleChannel,
+  /**
+   * Skeleton from code: kit.skeleton([{ name, parent, at: [x,y,z] model-space | position (local), rotation, scale, tail }]).
+   * Return it from a builder as `skeleton` (with skinned parts: kit.autoWeights(mesh, skeleton) or part.joint) to make
+   * an animated asset. docs/animation.md.
+   */
+  skeleton: (list, opts) => Skeleton.from(list, opts),
+  /** Clip from code: kit.clip({ name, duration, loop, relative, interpolation, tracks: { joint: { rotation, position, scale } }, events }). */
+  clip: (spec) => Clip.from(spec),
 };
 
 export class AssetLibrary {
@@ -70,9 +79,11 @@ export class AssetLibrary {
     const { scale, position, rotation } = params;
     const transform = scale !== undefined || position || rotation ? math.m4.trs(position || [0, 0, 0],
       rotation ? math.quat.euler(rotation[0] * math.DEG, rotation[1] * math.DEG, rotation[2] * math.DEG) : undefined, scale ?? 1) : null;
-    let parts = model.parts({ scene: params.scene, node: params.node, merge: params.merge !== false, transform });
+    // skinned or animated files become skeletal assets (skeleton: false bakes the rest pose as a static model)
+    const rig = params.skeleton !== false ? model.rig({ scene: params.scene, node: params.node, merge: params.merge !== false, transform }) : null;
+    let parts = rig ? rig.parts : model.parts({ scene: params.scene, node: params.node, merge: params.merge !== false, transform });
     if (params.lod === false) parts = parts.map((p) => ({ ...p, material: { ...p.material, lod: false } }));
-    const res = { parts };
+    const res = { parts, ...(rig ? { skeleton: rig.skeleton, clips: rig.clips } : {}) };
     if (params.collider) {
       const b = boundsOfParts(parts);
       res.collider = params.collider === true ? { type: 'box', size: [0, 1, 2].map((k) => b.max[k] - b.min[k]), center: [(b.min[0] + b.max[0]) / 2, b.min[1], (b.min[2] + b.max[2]) / 2] } : params.collider;
@@ -108,11 +119,21 @@ export class AssetLibrary {
   }
   /** Turns built meshes + material specs into a GPU asset. */
   fromParts(res, name = 'inline', params = {}, ms = 0) {
-    // a part is { mesh: kit Mesh, material } or { data: mesh data (Mesh.toData() shape, e.g. from kit.gltf), material }
+    // a part is { mesh: kit Mesh, material } or { data: mesh data (Mesh.toData() shape, e.g. from kit.gltf), material };
+    // with a skeleton: parts with joints and weights are skinned, `joint: name` binds a whole part to one joint
     const parts = (res.parts || [res]).filter((p) => (p.mesh && p.mesh.vertexCount > 0) || (p.data && p.data.indices.length > 0));
+    const skel = res.skeleton || null;
     const asset = { name, params, parts: [], collider: res.collider, lights: res.lights, triangles: 0, buildMs: ms };
+    if (skel) {
+      asset.skeleton = skel;
+      const list = Array.isArray(res.clips) ? res.clips : Object.values(res.clips || {});
+      asset.clips = new Map(list.map((c) => (c instanceof Clip ? c : Clip.from(c))).map((c) => [c.name, c]));
+    }
     for (const p of parts) {
-      const data = p.data || p.mesh.toData(), spec = p.material || {};
+      let data = p.data || p.mesh.toData(), spec = p.material || {};
+      if (skel && p.joint !== undefined) data = withJoint(data, skel.joint(p.joint));
+      const skinned = !!skel && p.skinned !== false && data.attributes.includes('joints');
+      if (skinned) skel.pad = Math.max(skel.pad, skinReach(data, skel));
       const mesh = this.renderer.createMesh(data, name);
       // automatic levels of detail (spec.lod === false or a terrain turns them off)
       if (spec.lod !== false && !spec.layers && !res.noLod) {
@@ -122,8 +143,8 @@ export class AssetLibrary {
         });
       }
       const material = this.material(spec);
-      material.layouts.add(mesh.layout); // prewarm compiles this material for every vertex layout it is drawn with
-      asset.parts.push({ mesh, material });
+      material.layouts.add(mesh.layout + (skinned ? '+skin' : '')); // prewarm compiles this material for every vertex layout it is drawn with
+      asset.parts.push({ mesh, material, skinned });
       asset.triangles += data.triangles;
     }
     const b = parts.map((p) => (p.data ? p.data.bounds : p.mesh.bounds()));
@@ -140,6 +161,17 @@ export class AssetLibrary {
   ready() { return Promise.all([...this.materials.values()].map((m) => m.ready)); }
 }
 
+/** Largest distance of a skinned vertex from the bind position of its main joint (bounds of posed characters). */
+function skinReach(data, skel) {
+  const s = data.stride, jo = 12 + (data.attributes.includes('tangent') ? 4 : 0) + (data.attributes.includes('uv2') ? 2 : 0), v = data.vertices, bind = [];
+  let r = 0;
+  for (let o = 0; o < v.length; o += s) {
+    let k = 0; for (let c = 1; c < 4; c++) if (v[o + jo + 4 + c] > v[o + jo + 4 + k]) k = c;
+    const e = v[o + jo + k] | 0, b = bind[e] || (bind[e] = e < skel.paletteCount ? skel.bindPosition(e) : [0, 0, 0]);
+    r = Math.max(r, Math.hypot(v[o] - b[0], v[o + 1] - b[1], v[o + 2] - b[2]));
+  }
+  return r;
+}
 function boundsOfParts(parts) {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (const p of parts) for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], p.data.bounds.min[k]); max[k] = Math.max(max[k], p.data.bounds.max[k]); }

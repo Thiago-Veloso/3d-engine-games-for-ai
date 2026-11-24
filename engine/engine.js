@@ -8,6 +8,7 @@ import { AssetLibrary, kit } from './assets/library.js';
 import { Camera, Input, Player } from './scene/player.js';
 import { EnvAnimator } from './scene/environment.js';
 import { Animator } from './animation/animation.js';
+import { SkeletalSystem } from './animation/skeletal.js';
 import { Wheel, Pointer, screenRay, pickGround, pickCollider } from './scene/controllers.js';
 import { Colliders } from './scene/colliders.js';
 import { AudioSystem } from './audio/audio.js';
@@ -47,6 +48,7 @@ export class Engine {
     this.wheel = new Wheel(canvas); this.pointer = new Pointer(canvas);
     this.envAnim = new EnvAnimator(this);
     this.animator = new Animator(this);
+    this.skeletal = new SkeletalSystem(this); // skinned characters (component 'skeleton'), after the game's systems
     this.controller = null; // null = the built-in first-person walker/flyer (player.js)
     this.debugKeys = { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', quality: true };
     this.audio = new AudioSystem(this); // silent until the first click or key press
@@ -134,6 +136,7 @@ export class Engine {
   /** Renders the current state without simulating (game time does not move): screenshots, contact sheets, paused views. */
   render() {
     if (!this.ready || this.failed) return;
+    this.skeletal.flush(); // poses changed since the last update (play, IK goals) show without advancing time
     this.renderer.render(this.world, this.camera, this.env, this.canvas, 0);
   }
 
@@ -164,7 +167,9 @@ export class SceneAPI {
   add(asset, opts = {}) {
     checkKeys(opts, ADD_SCHEMA, `add(${asset?.name || 'asset'}) options`);
     const { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true } = opts;
-    const id = this.engine.world.create({ transform: { position, rotation, scale }, model: { asset, static: isStatic }, name: name || asset.name });
+    // an asset with a skeleton is animated: always dynamic, with its own pose (scene.skeleton(id))
+    const id = this.engine.world.create({ transform: { position, rotation, scale }, model: { asset, static: asset.skeleton ? false : isStatic }, name: name || asset.name });
+    if (asset.skeleton) this.engine.skeletal.create(id, asset);
     if (collider && asset.collider) {
       const cols = this.addCollider(asset.collider, { position, rotation, scale }, id);
       this.engine.world.add(id, 'colliders', cols);
@@ -345,6 +350,16 @@ export class SceneAPI {
    * Keyframes: { 'light.intensity': [[0, 0], [0.1, 5, 'out'], [1, 3]] }. Returns a handle (then, pause, resume, stop, reverse, seek). docs/animation.md
    */
   animate(entity, props, opts) { return this.engine.animator.animate(entity, props, opts); }
+  /**
+   * The skeletal animator of an entity placed from an asset with a skeleton (imported skinned glTF, or a builder that
+   * returns `skeleton`): play / blend / layer / stop clips, IK goals (ik, lookAt, ground), attach, events, root motion.
+   * docs/animation.md, "Skeletal animation".
+   */
+  skeleton(entity) {
+    const a = this.engine.world.get(entity, 'skeleton');
+    if (!a) throw new Error(`entity ${entity} has no skeleton (place an asset that has one: a skinned glTF, or a builder returning skeleton)`);
+    return a;
+  }
   /** Smoothly changes the environment (any numeric field or color, at any depth) over `seconds`. Resolves when done. */
   transition(env, seconds = 3, opts) { checkKeys(env, ENV_SCHEMA, 'transition'); return this.engine.envAnim.transition(env, seconds, opts); }
   /** Environment keyframes over game time: [{ day?, hour, env }]. Without `day` they repeat every day. Blended in between. */
@@ -363,6 +378,8 @@ export class SceneAPI {
     this.removeCollider(w.get(entity, 'colliders') || []);
     for (const lid of w.get(entity, 'lightIds') || []) w.destroy(lid);
     model.asset = asset;
+    this.engine.skeletal.remove(entity); w.remove(entity, 'skeleton');
+    if (asset.skeleton) { model.static = false; this.engine.skeletal.create(entity, asset); }
     if (asset.collider) w.add(entity, 'colliders', this.addCollider(asset.collider, t, entity)); else w.remove(entity, 'colliders');
     if (asset.lights) w.add(entity, 'lightIds', this.placeLights(asset.lights, t)); else w.remove(entity, 'lightIds');
     w.version++;

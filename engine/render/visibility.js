@@ -48,7 +48,7 @@ export const visibility = {
       }
       let mesh = g.mesh;
       if (mesh.lods && !skip.has('lod')) for (const l of mesh.lods) if (near * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
-      out.push({ group: g, material: m, mesh, first: g.first, count: g.count });
+      out.push({ group: g, material: m, mesh, first: g.first, count: g.count, skin: g.skin });
     }
     return out;
   },

@@ -11,6 +11,7 @@ import { batching } from './batching.js';
 import { visibility } from './visibility.js';
 import { passes } from './passes.js';
 import { post } from './post.js';
+import { skinning } from './skinning.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'overdraw', 'lod', 'cascades'];
@@ -35,6 +36,7 @@ export class Renderer {
     this.time = 0;
     this.initLayouts();
     this.initDefaults();
+    this.initPalette(); // skinned meshes' joint matrices (skinning.js)
     this.frameMain = gpu.uniform(FRAME_FLOATS * 4, 'frame main');
     this.frameRefl = gpu.uniform(FRAME_FLOATS * 4, 'frame reflection');
     this.shadowViews = [0, 1, 2, 3].map((i) => gpu.uniform(112, 'shadow view ' + i));
@@ -90,6 +92,7 @@ export class Renderer {
     this.watchStatic(world);
     if (world.renderVersion !== this.staticVersion || this.rebuildPending) { this.rebuildStatic(world); this.staticDirty = true; }
     this.uploadInstances(world);
+    this.uploadPalette();
     if (!this.frameBindGroups) this.makeFrameBindGroups();
     const enc = this.device.createCommandEncoder();
     const f = this.setupFrame(enc, world, camera, env);
@@ -153,4 +156,4 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning);

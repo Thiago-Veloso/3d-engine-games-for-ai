@@ -6,7 +6,25 @@ import { materialWGSL, vertexInputs } from '../layouts.js';
 export const MATERIAL = materialWGSL();
 
 const has = (o, a) => (o.attrs || []).includes(a);
-export const VERTEX = (o = {}) => /* wgsl */ `
+/**
+ * Skinning (variant o.skin): the joint palette (binding 9, 3 rows of vec4 per joint, render/skinning.js); the instance
+ * matrix carries the entity's first palette entry in m[0].w. Linear blend of up to 4 joints.
+ */
+export const SKIN_WGSL = /* wgsl */ `
+@group(0) @binding(9) var<storage, read> palette: array<vec4f>;
+struct SkinRows { r0: vec4f, r1: vec4f, r2: vec4f };
+fn skinRows(base: u32, j: vec4f, w: vec4f) -> SkinRows {
+  var s: SkinRows;
+  let i = (vec4u(j + 0.5) + vec4u(base)) * 3u;
+  s.r0 = palette[i.x] * w.x + palette[i.y] * w.y + palette[i.z] * w.z + palette[i.w] * w.w;
+  s.r1 = palette[i.x + 1u] * w.x + palette[i.y + 1u] * w.y + palette[i.z + 1u] * w.z + palette[i.w + 1u] * w.w;
+  s.r2 = palette[i.x + 2u] * w.x + palette[i.y + 2u] * w.y + palette[i.z + 2u] * w.z + palette[i.w + 2u] * w.w;
+  return s;
+}
+fn skinPoint(s: SkinRows, p: vec3f) -> vec3f { let q = vec4f(p, 1.0); return vec3f(dot(s.r0, q), dot(s.r1, q), dot(s.r2, q)); }
+fn skinDir(s: SkinRows, d: vec3f) -> vec3f { return vec3f(dot(s.r0.xyz, d), dot(s.r1.xyz, d), dot(s.r2.xyz, d)); }
+`;
+export const VERTEX = (o = {}) => /* wgsl */ `${o.skin ? SKIN_WGSL : ''}
 struct VIn {
   ${vertexInputs(o.attrs)},
   @builtin(instance_index) ii: u32,
@@ -27,16 +45,20 @@ fn windOffset(wp: vec3f, origin: vec3f, weight: f32) -> vec3f {
   return (dir * (0.5 + sway * 0.5) + vec3f(flutter, flutter * 0.4, flutter * 0.7)) * s;
 }
 fn transformVertex(v: VIn) -> VOut {
-  let m = instances[v.ii];
+  ${o.skin ? `var m = instances[v.ii];
+  let sk = skinRows(u32(m[0].w + 0.5), v.joints, v.weights);
+  m[0].w = 0.0;
+  let vpos = skinPoint(sk, v.pos); let vnrm = skinDir(sk, v.nrm);${has(o, 'tangent') ? ' let vtan = skinDir(sk, v.tangent.xyz);' : ''}` : `let m = instances[v.ii];
+  let vpos = v.pos; let vnrm = v.nrm;${has(o, 'tangent') ? ' let vtan = v.tangent.xyz;' : ''}`}
   let origin = m[3].xyz;
-  var local = v.pos;
+  var local = vpos;
   if (mat.extra.w > 0.0) { // shrink with distance so far instances fade out smoothly
     let d = distance(origin, frame.camPos.xyz);
     local *= 1.0 - smoothstep(mat.extra.w * 0.65, mat.extra.w, d);
   }
   var wp = (m * vec4f(local, 1.0)).xyz;
   wp += windOffset(wp, origin, v.col.a);
-  wp = userVertex(wp, v.pos, v.nrm, v.uv, origin, frame.camPos.w);
+  wp = userVertex(wp, vpos, vnrm, v.uv, origin, frame.camPos.w);
   var o: VOut;
   o.wpos = wp;
   o.clip = frame.viewProj * vec4f(wp, 1.0);
@@ -45,13 +67,14 @@ fn transformVertex(v: VIn) -> VOut {
   let c0 = cross(m[1].xyz, m[2].xyz);
   let nm = mat3x3f(c0, cross(m[2].xyz, m[0].xyz), cross(m[0].xyz, m[1].xyz));
   let mirror = select(1.0, -1.0, dot(m[0].xyz, c0) < 0.0);
-  o.nrm = normalize(nm * v.nrm) * mirror;${has(o, 'tangent') ? `
-  o.tan = vec4f(normalize((m * vec4f(v.tangent.xyz, 0.0)).xyz), v.tangent.w * mirror);` : ''}${has(o, 'uv2') ? `
+  o.nrm = normalize(nm * vnrm) * mirror;${has(o, 'tangent') ? `
+  o.tan = vec4f(normalize((m * vec4f(vtan, 0.0)).xyz), v.tangent.w * mirror);` : ''}${has(o, 'uv2') ? `
   o.uv2 = v.uv2;` : ''}
   o.uv = v.uv;
   o.col = v.col;
   // triplanar works in the object's own frame, in meters along each local axis (per-axis scale), with the normal of
-  // that scaled frame, so textures keep their size on stretched objects
+  // that scaled frame, so textures keep their size on stretched objects (skinned meshes: the bind pose, so textures
+  // stay on the skin as it moves)
   let sc = vec3f(length(m[0].xyz), length(m[1].xyz), length(m[2].xyz));
   o.lpos = v.pos * sc;
   o.lnrm = v.nrm / max(sc, vec3f(1e-6));
@@ -272,16 +295,21 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
 `;
 
 /** Shadow depth pass (wind and alpha test included so shadows match the surfaces). */
-const shadowBody = /* wgsl */ `
+const shadowBody = (o = {}) => /* wgsl */ `
 struct ShadowView { viewProj: mat4x4f, camPos: vec4f, wind: vec4f, misc: vec4f };
 @group(0) @binding(0) var<uniform> sv: ShadowView;
 @group(0) @binding(6) var<storage, read> instances: array<mat4x4f>;
-struct VIn { @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f, @builtin(instance_index) ii: u32 };
+${o.skin ? SKIN_WGSL : ''}
+struct VIn { @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,${o.skin ? ' @location(6) joints: vec4f, @location(7) weights: vec4f,' : ''} @builtin(instance_index) ii: u32 };
 struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 @vertex fn vs(v: VIn) -> VOut {
-  let m = instances[v.ii];
+  ${o.skin ? `var m = instances[v.ii];
+  let sk = skinRows(u32(m[0].w + 0.5), v.joints, v.weights);
+  m[0].w = 0.0;
+  let vpos = skinPoint(sk, v.pos); let vnrm = skinDir(sk, v.nrm);` : `let m = instances[v.ii];
+  let vpos = v.pos; let vnrm = v.nrm;`}
   let origin = m[3].xyz;
-  var local = v.pos;
+  var local = vpos;
   if (mat.extra.w > 0.0) { let d = distance(origin, sv.camPos.xyz); local *= 1.0 - smoothstep(mat.extra.w * 0.65, mat.extra.w, d); }
   var wp = (m * vec4f(local, 1.0)).xyz;
   if (v.col.a > 0.0 && mat.extra.y > 0.0) {
@@ -289,7 +317,7 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
     let sway = sin(t * 1.1 + phase) * 0.6 + sin(t * 2.3 + phase * 1.7) * 0.3 + sv.wind.w;
     wp += vec3f(sv.wind.x, 0.0, sv.wind.y) * (0.5 + sway * 0.5) * sv.wind.z * mat.extra.y * v.col.a;
   }
-  wp = userVertex(wp, v.pos, v.nrm, v.uv, origin, sv.camPos.w);
+  wp = userVertex(wp, vpos, vnrm, v.uv, origin, sv.camPos.w);
   var o: VOut;
   o.clip = sv.viewProj * vec4f(wp, 1.0);
   o.uv = v.uv * mat.pbr.w;
@@ -326,5 +354,5 @@ fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32, uv2: vec2f
 // { debug } a debug view variant ('normals', 'uv', 'lod0'..'lod3', 'overdraw', 'wire', 'cascades').
 export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : '') + meshBody(o);
 export const terrainWGSL = (h = DEFAULT_HOOKS, o = {}) => FRAME + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : '') + terrainBody(o);
-export const shadowWGSL = (h = DEFAULT_HOOKS) => MATERIAL + vertexHook(h) + shadowBody;
+export const shadowWGSL = (h = DEFAULT_HOOKS, o = {}) => MATERIAL + vertexHook(h) + shadowBody(o);
 export const SHADOW_WGSL = shadowWGSL();

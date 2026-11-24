@@ -16,7 +16,7 @@ export function installDebugApi(e) {
         game: e.gameName, quality: e.renderer?.qualityName, fps: Math.round(e.fps || 0), frames: e.frames,
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer),
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
-        errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.debug || null,
+        errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
       };
     },
     /** Engine errors (WebGPU validation, shader compilation with the offending line) and warnings (unknown option keys...). */
@@ -98,6 +98,39 @@ export function installDebugApi(e) {
         out.push({ id, name: e.world.get(id, 'name'), asset: m?.asset?.name || inst?.asset?.name, position: t?.position, count: inst?.list.length });
       }
       return out;
+    },
+    /**
+     * Skinned characters: id, name, joints, palette range, update rate (animation LOD), updates so far, what plays per
+     * layer, IK goals, root motion. info().skeletal has the totals of the last frame (characters, updated, ms).
+     */
+    skeletons() {
+      return [...(e.skeletal?.list.values() || [])].map((a) => ({ id: a.entity, name: e.world.get(a.entity, 'name'), joints: a.skeleton.count, palette: [a.base, a.skeleton.paletteCount],
+        rate: a.rate, updates: a.updates, playing: a.playing(), goals: Object.fromEntries(Object.entries(a.goals).map(([k, g]) => [k, { type: g.type, weight: g.weight }])), rootMotion: a.rootMotion,
+        bounds: { center: a.bounds.center.map((v) => +v.toFixed(3)), radius: +a.bounds.radius.toFixed(3) } }));
+    },
+    /** World position of a joint of a skinned entity: joint(id, 'head') -> [x, y, z]. */
+    joint(id, name) { return e.scene.skeleton(id).jointPosition(name).map((v) => +v.toFixed(4)); },
+    /**
+     * Frames over game time in one image: steps the game by `step` seconds between frames (systems, animation, the
+     * frame loop's dt) and lays them out in a grid. Deterministic: the live loop is paused while it runs.
+     */
+    async filmstrip({ frames = 6, step = 0.2, cols = 3, width = 480, height = 300, title = '' } = {}) {
+      const rows = Math.ceil(frames / cols), pad = 28, wasRunning = e.running;
+      e.running = false;
+      const sheet = document.createElement('canvas'); sheet.width = cols * width; sheet.height = rows * height + pad;
+      const g = sheet.getContext('2d'); g.fillStyle = '#111'; g.fillRect(0, 0, sheet.width, sheet.height);
+      g.font = '14px system-ui'; g.fillStyle = '#ddd'; g.fillText(title, 10, 19);
+      const prevSize = e.renderer.fixedSize; e.renderer.fixedSize = [width, height];
+      let t = 0;
+      for (let i = 0; i < frames; i++) {
+        if (i > 0) { const n = Math.max(1, Math.round(step * 60)); for (let k = 0; k < n; k++) e.frame(step / n); t += step; }
+        e.render(); e.render();
+        const x = (i % cols) * width, y = pad + Math.floor(i / cols) * height;
+        g.drawImage(e.canvas, x, y, width, height);
+        g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(x, y, 90, 22); g.fillStyle = '#fff'; g.fillText('t ' + t.toFixed(2) + ' s', x + 8, y + 16);
+      }
+      e.renderer.fixedSize = prevSize; e.running = wasRunning;
+      return sheet.toDataURL('image/png');
     },
     /** Assets built so far: name, params, triangles, build time. */
     assets() { return e.assets.info; },

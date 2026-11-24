@@ -99,10 +99,14 @@ export const batching = {
       world.renderVersion++;
     }
   },
-  /** Uploads the static batches (whole, or only the dirty slot range) and this frame's dynamic models after them. */
+  /**
+   * Uploads the static batches (whole, or only the dirty slot range) and this frame's dynamic models after them. Dynamic
+   * copies are ordered by part (mesh, material), so copies of one part sit next to each other and draw as one instanced
+   * call when they are visible together (crowds of one character). Skinned parts carry their palette start in m[0].w.
+   */
   uploadInstances(world) {
-    const dyn = [];
-    for (const [, t, m] of world.query('transform', 'model')) if (m.static === false && m.asset?.parts) dyn.push([t, m]);
+    const dyn = [], skel = world.stores.get('skeleton');
+    for (const [id, t, m] of world.query('transform', 'model')) if (m.static === false && m.asset?.parts) dyn.push([t, m, skel?.get(id)]);
     let dynCount = 0; for (const [, m] of dyn) dynCount += m.asset.parts.length;
     const need = this.staticCount + dynCount;
     if (!this.instanceBuffer || need > this.instanceCapacity || this.staticDirty) {
@@ -121,17 +125,22 @@ export const batching = {
     }
     this.dynamicGroups = [];
     if (dynCount) {
-      const data = new Float32Array(dynCount * 16);
-      let i = 0;
-      for (const [t, m] of dyn) {
-        const mm = matrixOf(t);
+      const data = new Float32Array(dynCount * 16), items = [];
+      for (const [t, m, sk] of dyn) {
+        const mm = matrixOf(t), sc = maxScale(t.scale);
+        // skinned: bounds follow the pose (joints + skin reach); the palette start rides in m[0].w
+        const sb = sk && sk.base >= 0 ? { center: m4.point(mm, sk.bounds.center), radius: sk.bounds.radius * sc } : null;
         for (const part of m.asset.parts) {
-          data.set(mm, i * 16);
-          const center = m4.point(mm, part.mesh.bounds.center);
-          this.dynamicGroups.push({ mesh: part.mesh, material: part.material, first: this.staticCount + i, count: 1, center, radius: part.mesh.bounds.radius * maxScale(t.scale) });
-          i++;
+          const skin = !!(sb && part.skinned);
+          items.push({ mm, part, skin, base: skin ? sk.base : 0, center: skin ? sb.center : m4.point(mm, part.mesh.bounds.center), radius: skin ? sb.radius : part.mesh.bounds.radius * sc });
         }
       }
+      items.sort((a, b) => a.part.mesh.id - b.part.mesh.id || a.part.material.id - b.part.material.id);
+      items.forEach((it, i) => {
+        data.set(it.mm, i * 16);
+        if (it.skin) data[i * 16 + 3] = it.base;
+        this.dynamicGroups.push({ mesh: it.part.mesh, material: it.part.material, first: this.staticCount + i, count: 1, center: it.center, radius: it.radius, skin: it.skin });
+      });
       this.gpu.write(this.instanceBuffer, data, this.staticCount * 64);
     }
   },

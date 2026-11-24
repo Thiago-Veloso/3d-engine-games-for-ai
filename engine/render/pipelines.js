@@ -6,19 +6,27 @@ import { particlesWGSL } from './shaders/particles.js';
 import { HDR, DEPTH, VERTEX_LAYOUT } from './resources.js';
 import { vertexLayout } from './layouts.js';
 
+/** A pipeline layout key: the mesh's optional attributes ('tangent,joints,weights'), plus '+skin' when drawn skinned. */
+export function splitLayout(layout = '') {
+  const [a, flag] = layout.split('+');
+  return { attrs: a ? a.split(',') : [], skin: flag === 'skin' };
+}
+
 export const pipelines = {
   /** Shader module for a material: the shared default, or one built from its custom hooks (cached by code). */
   // Variants: `clip` (the reflection pass's clip plane) and `alpha` (alpha test) are compiled in only where needed, so
   // opaque surfaces in the main and shadow passes have no `discard` (it disables hidden-surface removal on Apple GPUs).
-  // `layout` (the mesh's optional vertex attributes, 'tangent,uv2') changes the vertex input; shadows ignore it.
+  // `layout` (the mesh's optional vertex attributes, 'tangent,uv2') changes the vertex input; shadows ignore it except
+  // '+skin' (drawn with the joint palette: positions, normals and tangents skinned in the vertex shader).
   // `debug` compiles a debug view variant (renderer.debug; shaders/mesh.js).
   shaderModule(kind, mat, { clip = false, alpha = false, layout = '', debug = '' } = {}) {
-    if (kind === 'shadow' && !mat?.shaderKey) return this.modules.shadow;
-    if (kind === 'shadow') layout = '';
+    const L = splitLayout(layout);
+    if (kind === 'shadow' && !mat?.shaderKey && !L.skin) return this.modules.shadow;
+    if (kind === 'shadow') layout = L.skin ? 'joints,weights+skin' : '';
     const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (mat?.shaderKey || '');
     if (!this.pipelines.has(key)) {
-      const h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha, attrs: layout ? layout.split(',') : [], debug };
-      const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h) : meshWGSL(h, opts);
+      const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? mat.spec.shader : undefined, opts = { clip, alpha, attrs, skin, debug };
+      const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h, { skin }) : meshWGSL(h, opts);
       const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (clip ? ' clip' : '') + (alpha ? ' alpha' : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '');
       this.pipelines.set(key, this.compile(code, label));
     }
@@ -35,7 +43,7 @@ export const pipelines = {
     const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, over = debug === 'overdraw', wire = debug === 'wire';
     const p = this.device.createRenderPipeline({
       label: key, layout: this.mainPL,
-      vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(layout ? layout.split(',') : []) },
+      vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
       fragment: { module: mod, entryPoint: alpha === 'depth' ? 'fsDepth' : 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : undefined, writeMask: alpha === 'depth' ? 0 : GPUColorWrite.ALL }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
       primitive: wire ? { topology: 'line-list' } : { topology: 'triangle-list', cullMode: doubleSided || over ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
       depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire && alpha !== 'equal', depthCompare: over ? 'always' : wire ? 'greater-equal' : alpha === 'equal' ? 'equal' : 'greater' },
@@ -46,10 +54,10 @@ export const pipelines = {
   shadowPipeline(alpha, mat, layout = '') {
     const key = `shadow|${alpha}|${layout}|${mat?.shaderKey || ''}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
-    const mod = this.shaderModule('shadow', mat);
+    const mod = this.shaderModule('shadow', mat, { layout });
     const p = this.device.createRenderPipeline({
       label: key, layout: this.shadowPL,
-      vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(layout ? layout.split(',') : []) },
+      vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
       fragment: alpha ? { module: mod, entryPoint: 'fsAlpha', targets: [] } : undefined,
       primitive: { topology: 'triangle-list', cullMode: 'none' },
       depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0, depthBiasClamp: 0.01 },

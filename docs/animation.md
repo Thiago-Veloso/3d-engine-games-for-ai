@@ -1,4 +1,8 @@
-# Animation: `scene.animate`
+# Animation: tweens (`scene.animate`) and skeletal animation (`scene.skeleton`)
+
+Two tools: `scene.animate` tweens any property of any component (below); skeletal animation poses skinned characters and creatures with clips, layers and IK (Skeletal animation, further down). They work together: tweens can drive a skeleton's layer weights, blend parameters and IK weights.
+
+## Tweens and keyframes: `scene.animate`
 
 A general tool that animates any property of any component over time: a number, an array of numbers (`[x, y, z]`) or a `'#rrggbb'` color. One engine system updates every running animation. Doors, lifts, drawers, bobbing pickups, light pulses and cutscene moves are built by the game on top of it.
 
@@ -24,4 +28,92 @@ scene.animate(id, { 'myComponent.openness': 1 }, { delay: 0.5, events: [[0.4, (e
 
 **Handle:** `then` / `promise`, `pause()`, `resume()`, `stop(finish)` (`true` jumps to the end), `reverse()`, `seek(time)`, live `speed`, `done`. `scene.engine.animator.stopAll(entity, path?)` stops an entity's animations. Destroying the entity ends its animations.
 
-Notes: the animation system runs before the game's systems (order -10), so a system can read the animated values in the same frame. Animating the transform of a static model (`static: true`, the default) makes it dynamic first, so it follows; placing anything that moves with `static: false` from the start avoids one batch rebuild. For per-frame logic that is not a tween (physics, steering, procedural motion), write a system (`scene.system`). Skeletal animation is not built yet (ENGINE.md, build plan).
+Notes: the animation system runs before the game's systems (order -10), so a system can read the animated values in the same frame. Animating the transform of a static model (`static: true`, the default) makes it dynamic first, so it follows; placing anything that moves with `static: false` from the start avoids one batch rebuild. For per-frame logic that is not a tween (physics, steering, procedural motion), write a system (`scene.system`).
+
+## Skeletal animation
+
+An asset with a skeleton is animated: every entity placed from it gets its own pose (component `skeleton`), skinned on the GPU in every pass (main, shadows, reflections, debug views). Skeletons come from a skinned glTF/GLB (import.md) or from code (below). Characters of one asset share one mesh and draw as one instanced call when they are in view together; their joint matrices live in one storage buffer.
+
+```js
+const hero = await scene.asset('media/hero.glb');               // skinned: asset.skeleton, asset.clips (the file's animations)
+const id = scene.add(hero, { position: [0, 0, 4] });             // always dynamic
+const anim = scene.skeleton(id);                                 // the animator (also world.get(id, 'skeleton'))
+anim.play('walk');                                               // base layer, looping as the clip says
+anim.play('run', { fade: 0.3, sync: true });                     // cross-fade; sync keeps the feet in step
+anim.layer('upper', { mask: 'spine' }); anim.play('aim', { layer: 'upper' });   // upper body only
+anim.layer('breath', { additive: true }); anim.play('breathe', { layer: 'breath' });
+anim.blend([['idle', 0], ['walk', 1.4], ['run', 4]], { param: 'speed' });       // 1D blend by anim.params.speed
+anim.params.speed = 2.1;                                         // or scene.animate(id, { 'skeleton.params.speed': 4 })
+anim.rootMotion = true;                                          // the clip's travel moves the entity
+anim.lookAt('look', { joints: ['neck', 'head'], target: [x, y, z], limit: 70 });
+anim.ik('hand', { chain: ['upperarm.L', 'forearm.L', 'hand.L'], target, pole });
+anim.ground('feet', { legs: [['thigh.L', 'shin.L', 'foot.L'], ['thigh.R', 'shin.R', 'foot.R']], pelvis: 'hips' });
+anim.attach(swordId, 'hand.R', { position: [0, -0.05, 0], rotation: [90, 0, 0] });
+anim.on('step', (name, info) => scene.audio.play('step'));       // clip events
+```
+
+### Playing clips
+
+| Call | Does |
+|---|---|
+| `play(clip, opts)` | Plays a clip (name of one of the asset's clips, a `Clip`, or a code spec) on a layer, cross-fading from what plays there. opts: `layer` ('base'), `fade` (s; default 0.25 when something already plays there, else 0), `loop` (default: the clip's), `speed`, `time` (start), `sync` (start at the current clip's normalized time), `weight` (target, default 1), `restart` (replay a clip that already plays), `onEnd(state)`. Returns the state `{ clip, time, speed, weight, done }`; it is then-able when a clip that does not loop ends. Playing the clip that already plays only updates speed, loop and weight. |
+| `blend(points, opts)` | A 1D blend state: `[[clip, value], ...]` mixed by `params[opts.param]` (default `'speed'`; `opts.value` sets it), the two neighbouring clips with their cycles in phase (durations blended, so feet stay in step). opts as `play` (layer, fade, speed). |
+| `stop(layer, fade)` | Fades a layer's clips out. |
+| `layer(name, opts)` | Gets or creates a layer (applied in creation order after 'base'). `weight` (0..1), `mask` (joint name or names: their subtrees; `{ joints, exclude, falloff: { joint: weight } }`; or a Float32Array per joint), `additive` (adds each clip's difference from its first frame on top of the layers below: breathing, recoil, leaning). |
+| `params`, `speed`, `paused` | Free values for blends (tween them); time multiplier; freeze. |
+| `playing()` | `{ layer: { weight, additive, states: [{ clip, time, weight }] } }`. |
+| `clip(name)`, `addClips(...clips)`, `clips` | The asset's clips by name (a Map); add more per character (clips from other files or code, matched by joint name). |
+| `on(event, fn)` | `fn(name, { clip, time, data, animator })` when a playing clip crosses an event (`'*'` for all); returns `off()`. |
+
+**Root motion.** `rootMotion: true` (or `'xz'`) takes the root joint's horizontal travel out of the pose and moves the entity by it, turned by the entity's rotation; `'xyz'` also moves it vertically; `rootRotation = true` also turns it by the root's yaw. The root joint is `rootJoint` (a name) or, by default, the first joint the clips move with a translation track. `onRootMotion(worldDelta, yawDegrees, animator)` sees each frame's travel first: return `false` to keep the entity where it is (walking in place, or a game's character controller that moves it itself with `rootDelta`).
+
+**Pose hook.** `onPose = (pose, animator, dt) => {}` runs after the layers are blended and before IK: edit local joint transforms directly (procedural motion, physics-driven joints, ragdoll blending). The pose is a Float32Array with 10 floats per joint (translation xyz, rotation quaternion xyzw, scale xyz), joints in `animator.skeleton` order (`skeleton.joint(name)` gives the index).
+
+### IK goals
+
+Goals run after the pose, in the order they were added, each with a `weight` (0..1; tween `'skeleton.goals.<name>.weight'`). Change `target` and the rest live (a system each frame). Targets are world positions. `removeGoal(name)` removes one.
+
+| Goal | Fields |
+|---|---|
+| `ik(name, g)` | Two-bone (arms, legs): `chain: [root, mid, end]`, `target`, `pole` (world point the middle joint bends toward: behind an elbow, in front of a knee), `keepEnd` (default true: the end keeps its animated rotation). Out-of-reach targets stretch the chain straight toward them. |
+| `lookAt(name, g)` | `joints` (one name, or a chain such as `['spine', 'neck', 'head']` sharing the turn; the last one aims), `target`, `axis` (the last joint's local forward, default `[0, 0, 1]`), `limit` (degrees from the animated pose, default 75), `shares` (weight of each joint). |
+| `ground(name, g)` | Feet on uneven ground: `legs` (`[root, mid, end]` chains or `{ chain, pole }`), `pelvis`, `heightAt(x, z, aboveY)` (default: the engine floor, terrain and walkable colliders), `maxDrop` (0.4 m the pelvis may go down so the lower foot reaches), `maxRaise` (0), `align` (1: feet tilt to the slope), `smooth` (0.08 s), `footHeight` (0.05 m: feet lower than this above the origin align fully). Each foot keeps its animated height above the character's origin, measured from the floor under it. Many-legged creatures list every leg. |
+
+`attach(entity, joint, { position, rotation, scale })` keeps another entity (made dynamic) on a joint; `detach(entity)`. Queries: `jointPosition(name)` and `jointMatrix(name)` (world), `jointRotation(name)` (local quaternion), `bounds` (entity space: the joints' box plus the skin's reach; used for culling).
+
+### Skeletons, skins and clips from code
+
+A builder returns `skeleton` and `clips` with its parts; parts with `joints` and `weights` are skinned, and `joint: name` binds a whole part to one joint (rigid pieces: armor, a robot's limbs, a held tool).
+
+```js
+export function build(p, k) {
+  const skel = k.skeleton([
+    { name: 'hips', at: [0, 0.9, 0] },                           // `at`: model-space position in the rest (bind) pose
+    { name: 'spine', parent: 'hips', at: [0, 1.15, 0] },
+    { name: 'head', parent: 'spine', at: [0, 1.55, 0], tail: [0, 1.8, 0] },   // tail: the bone's end, for weights
+    // or { position: [x, y, z] } (local, from the parent), rotation (degrees or quaternion), scale
+  ]);
+  const body = k.autoWeights(bodyMesh, skel, { blend: 0.06 });   // meshes built where the joints are (the bind pose)
+  const walk = k.clip({ name: 'walk', duration: 1, relative: true, tracks: {
+    hips: { position: [[0, [0, 0, 0]], [0.5, [0, 0.03, 0]], [1, [0, 0, 0]]] },
+    spine: { rotation: [[0, [0, 6, 0]], [0.5, [0, -6, 0]], [1, [0, 6, 0]]] },  // degrees (Y, then X, then Z) or quaternions
+  }, events: [[0.1, 'step'], [0.6, 'step']] });
+  return { parts: [{ mesh: body, material }, { mesh: helmet, material: metal, joint: 'head' }], skeleton: skel, clips: [walk] };
+}
+```
+
+- `kit.skeleton(list, { root })`: joints with `name`, `parent`, `at` or `position`, `rotation`, `scale`, `tail`. The rest pose is the bind pose; joints are stored depth-first (`skeleton.names`, `parents`, `joint(name)`, `mask(names, opts)`, `restPosition(name)`).
+- `kit.autoWeights(mesh, skeleton, { blend, only, exclude, weight })`: up to 4 joints per vertex by distance to the bones (a bone runs from a joint to each child, to its `tail`, or a short stub past a leaf); `blend` (m) is how far past the nearest bone the others still share a vertex (default a fifth of the median bone length: smooth elbows and knees); `only` / `exclude` restrict the joints; `weight(p, joint, distance)` biases by hand. Meant for simple shapes (limbs, bodies, tails); sculpted characters come weighted from their tool (glTF). `kit.bindJoint(mesh, skeleton, joint)` binds every vertex to one joint.
+- `kit.clip({ name, duration, loop, relative, interpolation, tracks, events })`: `tracks: { joint: { rotation | position | scale: [[time, value, ease?], ...] } }`; `relative: true` applies keys on top of the rest pose (rotation rest * key, position rest + key, scale rest * key), handy for imported rigs; `interpolation` `'smooth'` (default: a spline through the keys, looping clips wrap), `'linear'`, `'step'`; per-key eases as in `scene.animate`. Clips bind to any skeleton by joint name, so one clip can drive many characters, and a code clip can play on an imported rig.
+- `animator.play({ name, tracks, ... })` also accepts a spec directly.
+
+### Performance and level of detail
+
+- GPU: linear blend skinning in the vertex shader (4 joints per vertex), one storage buffer of joint matrices (3 rows of 4 floats per joint) for every character; each entity's range start rides in its instance matrix, so copies of one character in view draw in one call. Only the joint ranges that changed are uploaded. Automatic mesh LOD works on skinned meshes.
+- CPU: a character update (sample, blend, IK, joint matrices) costs about 10 µs for an 18-joint walker in Chrome on an M1. The update rate drops with the character's height on screen: every frame from 160 px, every 2nd from 70 px, every 4th from 30 px, every 8th below and off screen (time still accumulates, so clips stay in time). Tune `scene.engine.skeletal.rates` (`[[minPixels, everyNFrames], ...]`), `offscreenRate`, or turn it off globally (`skeletal.lod = false`) or per character (`animator.lod = false`, e.g. the player). A character with nothing playing and no goals is not updated at all.
+- Measured (sandbox, 200 walkers of 6.9 k triangles in view, medium, Chrome, M1): 151 draws for 1,248 instances, +2.65 ms GPU against the same view without them, skeletal update 1.1 to 1.3 ms CPU per frame with LOD (2.0 ms without).
+- Check with `window.engine.skeletons()` (per character: joints, palette range, update rate, what plays, goals, bounds), `window.engine.joint(id, name)`, `info().skeletal` (characters, updated this frame, ms, palette entries) and `motor shot --frames 8 --step 0.125` (a filmstrip over game time).
+
+Not yet: dual-quaternion skinning (linear blending can pinch strongly twisted joints), morph targets (blend shapes, facial), 2D blend spaces and state machines (games write them on top of `blend`, layers and `params`), cloth and hair physics, ragdolls (step D, physics).
+
+Order of a frame: tweens (`scene.animate`, order -10), the game's systems (0), skeletal animation (order 50: clips, root motion, pose hook, IK, joint matrices, attachments). A game system that must see the final pose this frame runs after 50.
