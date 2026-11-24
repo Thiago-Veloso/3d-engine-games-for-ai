@@ -42,7 +42,7 @@ function distance(a, b) {
 export const MATERIAL_SCHEMA = {
   ...keys('name', 'texture', 'layers', 'layerScales', 'color', 'roughness', 'metallic', 'normalScale', 'scale', 'triplanar', 'alphaTest',
     'doubleSided', 'translucency', 'wind', 'emissive', 'emissiveStrength', 'maxDistance', 'castShadow', 'reflect', 'textureSize', 'lod', 'meshlets', 'params', 'maps',
-    'variation', 'variationScale', 'antiTiling', 'mapping', 'detail', 'parallax', 'bake', 'albedoMap', 'normalMap', 'ormMap', 'emissiveMap', 'opacity', 'transmission', 'ior', 'thickness', 'compress'),
+    'variation', 'variationScale', 'antiTiling', 'mapping', 'detail', 'parallax', 'bake', 'albedoMap', 'normalMap', 'ormMap', 'emissiveMap', 'opacity', 'transmission', 'ior', 'thickness', 'compress', 'magnify'),
   ...keys('specular', 'sheen', 'sheenColor', 'sheenRoughness', 'translucencyColor', 'decals', 'ground'),
   shader: keys('vertex', 'surface', 'color', 'functions'),
 };

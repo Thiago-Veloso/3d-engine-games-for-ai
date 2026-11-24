@@ -226,7 +226,8 @@ window.viewer = {
         ...(!reports.some((r) => r.rep.uv.present !== false) ? [] : [{ ...v0, label: 'uv stretch: blue 1x, green 1.6x, red 2.5x+', before: async () => { e.world.destroy(assetId); heatId = scene.add(await scene.build(() => ({ parts: heatParts(kit, reports) }), { heat: ++overlayBuilds })); await E.idle(1); }, after: () => { e.world.destroy(heatId); assetId = scene.add(assetRef); } }]),
       ];
     }
-    const cols = wantCols || (insp ? 3 : names.length > 1 && names.length <= 4 ? names.length : Math.min(2, views.length)), W = W0, H = H0;
+    const spread = names.length > 1 && names.length <= 4 && (wanted || []).some((v) => !(isObj(v) && v.lighting));
+    const cols = wantCols || (insp ? 3 : spread ? names.length : Math.min(2, views.length)), W = W0, H = H0;
     const tris = info.triangles, title = texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m${fig0 ? `  figure ${fig0.height.toFixed(2)} m` : ''}`;
     let image = await E.contactSheet(views, { cols, width: W, height: H, title });
     if (lightingOn) useLighting(E, baseEnv, []);
