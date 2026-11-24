@@ -32,7 +32,7 @@ export async function addGeometryTest(scene, kit, tex) {
     const levels = await scene.build((p, k) => {
       const d = meshes[name](k).toData(), out = [];
       for (let t = d.triangles / 2; t >= 24 && out.length < 8; t /= 2) out.push({ triangles: Math.floor(t) });
-      return { parts: k.simplifyChain(d, out).map((l) => ({ data: l, material: { ...mats[name], lod: false } })) };
+      return { parts: k.simplifyChain(d, out, { measure: false }).map((l) => ({ data: l, material: { ...mats[name], lod: false } })) };
     }, { name, ladder: true });
     levels.parts.forEach((part, i) => {
       const one = { ...levels, parts: [part], triangles: part.mesh.triangles };
