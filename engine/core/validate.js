@@ -47,8 +47,8 @@ export const MATERIAL_SCHEMA = {
   shader: keys('vertex', 'surface', 'color', 'functions'),
 };
 export const ENV_SCHEMA = {
-  ...keys('time', 'day', 'north', 'maxElevation', 'haze', 'clouds', 'cloudSpeed', 'groundAlbedo', 'sunIntensity', 'exposure', 'bloom', 'bloomThreshold',
-    'saturation', 'contrast', 'warmth', 'vignette', 'drawDistance', 'background', 'dynamicResolution', 'targetFps', 'minResolution'),
+  ...keys('time', 'day', 'north', 'maxElevation', 'haze', 'clouds', 'cloudSpeed', 'groundAlbedo', 'sunIntensity', 'exposure', 'bloom', 'bloomThreshold', 'bloomRadius',
+    'saturation', 'contrast', 'warmth', 'vignette', 'drawDistance', 'background', 'nightVision', 'dynamicResolution', 'targetFps', 'minResolution'),
   sun: keys('elevation', 'azimuth'),
   sunDisk: keys('size', 'edge', 'intensity'),
   atmosphere: keys('planetRadius', 'height', 'rayleigh', 'rayleighHeight', 'mie', 'mieHeight', 'mieAnisotropy', 'mieExtinction', 'absorption', 'absorptionHeight', 'absorptionWidth'),

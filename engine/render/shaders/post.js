@@ -39,12 +39,12 @@ struct P { texel: vec4f };
   c += textureSample(src, samp, in.uv + vec2f(t.x, 0.0)) * 0.25;
   c += textureSample(src, samp, in.uv + vec2f(0.0, -t.y)) * 0.25;
   c += textureSample(src, samp, in.uv + vec2f(0.0, t.y)) * 0.25;
-  return c;
+  return c * p.texel.z;
 }
 `;
 
 export const TONEMAP_WGSL = FULLSCREEN + `
-struct P { a: vec4f, b: vec4f };
+struct P { a: vec4f, b: vec4f, night: vec4f, tint: vec4f };
 @group(0) @binding(0) var hdr: texture_2d<f32>;
 @group(0) @binding(1) var bloom: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -62,6 +62,12 @@ fn toSrgb(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 
   var c = textureSample(hdr, samp, in.uv).rgb;
   if (p.b.w > 0.5) { return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0); }
   c += textureSample(bloom, samp, in.uv).rgb * p.a.y;
+  if (p.night.x > 0.0) {
+    let Y = dot(c, vec3f(0.2126, 0.7152, 0.0722));
+    let V = dot(c, vec3f(0.04, 0.58, 0.38)) * mix(1.0, Y / max(dot(c, vec3f(0.04, 0.58, 0.38)), 1e-9), p.night.w);
+    let sigma = p.night.x * p.night.z / (p.night.z + Y * p.night.y);
+    c = mix(c, V * p.tint.rgb, clamp(sigma, 0.0, 1.0));
+  }
   c *= p.a.x;
   c *= vec3f(1.0 + p.b.y * 0.06, 1.0, 1.0 - p.b.y * 0.06);
   var m = aces(c);

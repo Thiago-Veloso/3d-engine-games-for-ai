@@ -12,7 +12,7 @@ export const post = {
     if (bloomOn) this.drawBloom(enc, env, renderSized);
     this.gpu.write(this.toneBuf, new Float32Array([
       (this.displayExposure ?? 1) / (this.preExposure ?? 1), bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0, env.saturation ?? 1,
-      env.contrast ?? 1, env.warmth ?? 0, this.time % 100, raw ? 1 : 0]));
+      env.contrast ?? 1, env.warmth ?? 0, this.time % 100, raw ? 1 : 0, ...this.nightVisionParams(env, raw)]));
     if (!this.toneBG || this.toneBG.bloom !== this.bloom[0].view) this.toneBG = { bloom: this.bloom[0].view, map: new Map() };
     let toneBG = this.toneBG.map.get(input);
     if (!toneBG) {
@@ -72,7 +72,9 @@ export const post = {
     for (let i = 1; i < levels.length; i++) run(down, levels[i - 1].view, levels[i], [1 / levels[i - 1].w, 1 / levels[i - 1].h, 0, 0]);
     for (let i = levels.length - 1; i > 0; i--) {
       const dst = levels[i - 1];
-      if (!dst.upBuf) { dst.upBuf = this.gpu.uniform(16); this.gpu.write(dst.upBuf, new Float32Array([1 / levels[i].w, 1 / levels[i].h, 0, 0])); }
+      const spread = Math.min(1, Math.max(0, env.bloomRadius ?? 0.6));
+      if (!dst.upBuf) dst.upBuf = this.gpu.uniform(16);
+      if (dst.upKey !== spread + '|' + levels[i].w) { dst.upKey = spread + '|' + levels[i].w; this.gpu.write(dst.upBuf, new Float32Array([1 / levels[i].w, 1 / levels[i].h, spread, 0])); }
       const bg = dst.upBG || (dst.upBG = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: levels[i].view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.upBuf } }] }));
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: 'load', storeOp: 'store' }], timestampWrites: this.tsw('bloom') });
       pass.setPipeline(up); pass.setBindGroup(0, bg); pass.draw(3); pass.end();

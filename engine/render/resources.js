@@ -346,7 +346,7 @@ export const resources = {
       this.reflDepth = tex(rw, rh, DEPTH, U.RENDER_ATTACHMENT, 1, 'reflection depth');
     } else { this.refl = tex(1, 1, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1); this.reflDepth = null; }
     this.reflView = this.refl.createView(); this.reflDepthView = this.reflDepth?.createView();
-    this.toneBuf = this.toneBuf || this.gpu.uniform(32, 'tone');
+    this.toneBuf = this.toneBuf || this.gpu.uniform(64, 'tone');
     this.frameBindGroups = null; this.screenKey = null;
   },
   frameExtEntries(dm) {

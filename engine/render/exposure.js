@@ -1,3 +1,5 @@
+import { linearColor } from '../core/math.js';
+
 const BINS = 128, MIN_LOG = -40, MAX_LOG = 16, BIN = (MAX_LOG - MIN_LOG) / BINS, RING = 3, SAMPLE_W = 320;
 
 const HISTOGRAM_WGSL = `
@@ -24,7 +26,10 @@ var<workgroup> local: array<atomic<u32>, ${BINS}>;
 }
 `;
 
-export const AUTO_EXPOSURE = { min: -30, max: 16, key: 1, compensation: 0, speedUp: 3, speedDown: 1, low: 0.7, high: 0.97, metering: { center: [0.5, 0.5], radius: 0.35, weight: 0 } };
+export const CANDELA_PER_UNIT = 15150;
+export const NIGHT_VISION = { strength: 1, halfLuminance: 0.45, tint: [0.89, 1.0, 1.31], purkinje: 0.3 };
+
+export const AUTO_EXPOSURE = { min: -30, max: 16, key: 1, compensation: [[-6, 0], [-32, -6.5]], speedUp: 3, speedDown: 1, low: 0.7, high: 0.97, metering: { center: [0.5, 0.5], radius: 0.35, weight: 0 } };
 
 function autoSettings(env) {
   const a = env.autoExposure;
@@ -134,6 +139,13 @@ export const exposure = {
     if (!a) return { auto: false, exposure: this.preExposure };
     return { auto: true, exposure: this.preExposure, ev: st?.ev ?? null, measures: st?.measures || 0, targetExposure: st?.target != null ? 2 ** st.target : null,
       histogram: st?.histogram ? { minLog: MIN_LOG, maxLog: MAX_LOG, bins: st.histogram } : null };
+  },
+
+  nightVisionParams(env, raw) {
+    const n = env.nightVision, o = { ...NIGHT_VISION, ...(typeof n === 'object' && n ? n : {}) };
+    const strength = raw || n === false ? 0 : typeof n === 'number' ? n : o.strength;
+    const tint = typeof o.tint === 'string' ? linearColor(o.tint) : o.tint;
+    return [strength, CANDELA_PER_UNIT / (this.preExposure || 1), o.halfLuminance, 1 - Math.min(1, Math.max(0, o.purkinje)), ...tint, 0];
   },
 
   resetExposure() { if (this.autoState) this.autoState.started = false; },

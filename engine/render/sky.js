@@ -29,7 +29,7 @@ export function atmosphereParams(env) {
     planet: a.planetRadius ?? 6360e3, top: (a.planetRadius ?? 6360e3) + (a.height ?? 100e3),
     rayleigh: rgb(a.rayleigh, [5.8e-6, 13.5e-6, 33.1e-6]), rayleighHeight: a.rayleighHeight ?? 8000,
     mie: rgb(a.mie, [21e-6, 21e-6, 21e-6]).map((v) => v * haze), mieHeight: a.mieHeight ?? 1200, mieAnisotropy: a.mieAnisotropy ?? 0.76,
-    mieExtinction: a.mieExtinction ?? 1.1, absorption: rgb(a.absorption, [0.650e-6, 1.881e-6, 0.085e-6]),
+    mieExtinction: a.mieExtinction ?? 1.1, absorption: rgb(a.absorption, [2.0e-6, 1.881e-6, 0.085e-6]),
     absorptionHeight: a.absorptionHeight ?? 25000, absorptionWidth: a.absorptionWidth ?? 15000,
   };
 }
