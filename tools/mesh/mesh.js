@@ -129,7 +129,28 @@ export class Mesh {
   noiseDisplace({ amount = 0.1, frequency = 1, octaves = 4, seed = 0 } = {}) {
     return this.displace((p) => amount * fbm3(p[0] * frequency, p[1] * frequency, p[2] * frequency, { octaves, seed }));
   }
-  deform(fn) { for (let i = 0; i < this.vertexCount; i++) { const q = fn([this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]], i); this.p[i * 3] = q[0]; this.p[i * 3 + 1] = q[1]; this.p[i * 3 + 2] = q[2]; } return this; }
+  deform(fn, { normals = true } = {}) {
+    const n = this.vertexCount, out = new Float64Array(n * 3), tg = this.x.tangent;
+    const h = Math.max(1e-7, (this.bounds().radius || 1) * 1e-5);
+    for (let i = 0; i < n; i++) {
+      const p = [this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]], q = fn(p.slice(), i);
+      out[i * 3] = q[0]; out[i * 3 + 1] = q[1]; out[i * 3 + 2] = q[2];
+      if (!normals) continue;
+      const J = [0, 1, 2].map((k) => { const a = p.slice(), b = p.slice(); a[k] += h; b[k] -= h; const qa = fn(a, i), qb = fn(b, i); return [(qa[0] - qb[0]) / (2 * h), (qa[1] - qb[1]) / (2 * h), (qa[2] - qb[2]) / (2 * h)]; });
+      const [c0, c1, c2] = J, cof = [cross3(c1, c2), cross3(c2, c0), cross3(c0, c1)];
+      const nn = [this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2]];
+      const r = [cof[0][0] * nn[0] + cof[1][0] * nn[1] + cof[2][0] * nn[2], cof[0][1] * nn[0] + cof[1][1] * nn[1] + cof[2][1] * nn[2], cof[0][2] * nn[0] + cof[1][2] * nn[1] + cof[2][2] * nn[2]];
+      const l = Math.hypot(r[0], r[1], r[2]);
+      if (l > 0) { this.n[i * 3] = r[0] / l; this.n[i * 3 + 1] = r[1] / l; this.n[i * 3 + 2] = r[2] / l; }
+      if (tg) {
+        const t = [tg[i * 4], tg[i * 4 + 1], tg[i * 4 + 2]], u = [c0[0] * t[0] + c1[0] * t[1] + c2[0] * t[2], c0[1] * t[0] + c1[1] * t[1] + c2[1] * t[2], c0[2] * t[0] + c1[2] * t[1] + c2[2] * t[2]], ul = Math.hypot(u[0], u[1], u[2]);
+        if (ul > 0) { tg[i * 4] = u[0] / ul; tg[i * 4 + 1] = u[1] / ul; tg[i * 4 + 2] = u[2] / ul; }
+        if (c0[0] * cof[0][0] + c0[1] * cof[0][1] + c0[2] * cof[0][2] < 0) tg[i * 4 + 3] = -tg[i * 4 + 3];
+      }
+    }
+    for (let i = 0; i < n * 3; i++) this.p[i] = out[i];
+    return this;
+  }
   taper(fn) { return this.deform(([x, y, z]) => { const s = fn(y); return [x * s, y, z * s]; }); }
   bend(radiansPerMeter) {
     return this.deform(([x, y, z]) => {
@@ -221,6 +242,8 @@ export class Mesh {
     return { vertices: v, indices: new Uint32Array(this.idx), bounds: this.bounds(), triangles: this.triangleCount, attributes, stride };
   }
 }
+
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 export function faceNormal(a, b, c) {
   const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
