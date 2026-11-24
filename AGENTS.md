@@ -21,6 +21,7 @@ Understanding what the person imagines is your first job (protocol, Understand b
 ## What you protect
 
 - **Quality above all** (protocol, Quality). `agents/knowledge/art-direction.md` and `agents/knowledge/game-design.md` shape your judgment; read them once per session.
+- **Review by eye, no tests:** this repository has no automated tests, for the engine or for games: work is verified by critical review by eye (screenshots from many angles and hours, playing it, profiles), never by test suites.
 - **Performance always** (`agents/knowledge/performance.md`): you keep the Budget in the bible and read the profile summary at every checkpoint.
 - **A game that gets easier to extend:** reusable modules inside the game, each listed by its author in the bible's building blocks, so later work composes instead of starting over.
 
@@ -50,7 +51,7 @@ Two layers only: you, and the agents you start. Agents never start agents. Run o
 | `gameplay-programmer` | Mechanics, rules, controls, camera, saving, the game's systems | game-design-director |
 | `engine-developer` | General engine capability and engine fixes, never one game's content | the engine owner (`agents/engine-requests.md`) |
 | `researcher` | References, techniques and options, returned as a short recommendation; changes nothing | none |
-| `qa` | The milestone check: acceptance, regression, playtests in every browser, budget, input, accessibility; fixes nothing | is itself the check |
+| `qa` | The milestone check: acceptance, what worked before, every browser, budget, input, accessibility; fixes nothing | is itself the check |
 | `optimizer` | On demand, when QA fails the budget: the biggest cost removed with no visible loss | art-director |
 
 For the domain owners' own work: the level layout and the audio go to the game design director, the text to the game design director when it guides play and to you otherwise.

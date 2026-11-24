@@ -17,7 +17,7 @@ const MIME = {
 export function startServer(root, port = 0, { quiet = true, publicGame = null } = {}) {
   const allow = publicGame && [
     /^\/index\.html$/, /^\/engine\/.+\.js$/, /^\/tools\/.+\.js$/,
-    new RegExp(`^/games/${publicGame}/((?!tasks/|memory/|playtests/)[\\w/-]+\\.js|media/.+)$`), // game code modules and media
+    new RegExp(`^/games/${publicGame}/((?!tasks/|memory/)[\\w/-]+\\.js|media/.+)$`), // game code modules and media
   ];
   const server = http.createServer((req, res) => {
     let p;
