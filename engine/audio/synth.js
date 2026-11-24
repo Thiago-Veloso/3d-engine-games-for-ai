@@ -6,6 +6,9 @@ import { modes, lossFactor, rayleigh, contact, scrape, bounces, modal } from './
 import { grains, grainWindow } from './granular.js';
 import { fft, convolve } from './fft.js';
 import { loudness } from './analyze.js';
+import { fx, processChain, tail as pad, oversampled } from './effects.js';
+import { dynamics, shaper, shaperCurve } from './dynamics.js';
+import * as ir from './ir.js';
 
 export { biquad };
 
@@ -76,6 +79,7 @@ export const dsp = {
   white, pink, brown, slow, velvet, dust, events, shapedNoise, spectralSlope,
   osc, wavetable, operator, envelope, adsr, decay, follower,
   modes, lossFactor, rayleigh, contact, scrape, bounces, modal, grains, grainWindow,
+  fx, chain: processChain, pad, oversampled, dynamics, shaper, shaperCurve, ir,
   fft, convolve, loopify, bubble, tone, resonate, mixInto, normalize, peakOf, rmsOf,
 };
 

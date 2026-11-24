@@ -293,6 +293,26 @@ The `dsp` toolkit (all pure functions; every rate in Hz, every time in seconds, 
 
 How to use these well is craft, in `agents/knowledge/audio.md`.
 
+### Processing, rooms and mixing
+
+Effects are plain data, the same in a recipe, on a voice, on a bus and in an offline mix, so what an agent renders with `motor audio` is what plays (the live side builds Web Audio nodes with the same coefficients and runs dynamics in an AudioWorklet with the same code):
+
+| Effect | Fields |
+|---|---|
+| `{ type: 'eq', bands: [[type, freq, q, gainDb], ...] }` | Any biquad types, in series (exact coefficients live, through IIR filter nodes). |
+| `{ type: 'compressor', threshold, ratio, knee, attack, release, makeup, lookahead, detector: 'peak' \| 'rms', rms }` | Feed-forward compressor in dB, soft knee. |
+| `{ type: 'limiter', ceiling: -1, release, lookahead }` | Lookahead peak limiter that never exceeds `ceiling` dBFS. |
+| `{ type: 'saturate', curve: 'tanh' \| 'soft' \| 'tape' \| 'hard' \| 'fold' \| f, drive (dB), bias, mix, oversample }` | Waveshaping, 4x oversampled, DC removed. |
+| `{ type: 'delay', time, feedback, tone, mix }` | Echo with a lowpass in the feedback. |
+| `{ type: 'reverb', ir, wet, dry, predelay }` | Convolution with an impulse response: channels (`dsp.ir.room(...)`, a decoded recording), `{ channels, sampleRate }`, or a spec made at the device rate live: `{ room: {...} }`, `{ tail: {...} }`, `{ taps: [...] }`. |
+| `{ type: 'gain', db }` | |
+
+In a recipe: `dsp.chain(channels, [effects])` (or `dsp.fx.eq(...)` one at a time); `dsp.pad(channels, seconds)` adds room for a tail first. Impulse responses are the game's own, made with `dsp.ir`: `room({ size: [w, h, d], absorption: number | { 125: a, ..., 8000: a }, rt60, source, listener, order, seed, scatter })` (image-source early reflections of a box room, both ears, plus a late tail per octave band whose decay follows the absorption, from Eyring's formula; `eyring(size, absorption)` gives the reverb times), `tail({ rt60: number | { band: seconds }, seconds, from, fadeIn, density, channels, seed })` (any diffuse space: a hall, a cave, an alien one), `taps([{ delay, gain, pan, lowpass }])` (discrete echoes: a canyon, a courtyard). A recorded impulse response loads like any sound file.
+
+Buses: `scene.audio.bus(name, { parent: 'master', volume, mute, effects: [...], sends: { busName: gain }, lowpass, highpass, duck: { by: busName, threshold, ratio, attack, release } })`. The bus `master` always exists (its `volume` multiplies `scene.audio.volume`) and ends in a safety limiter at -1 dBTP. Voices go to a bus with `scene.sound(name, { bus: 'sfx', sends: { room: 0.4 }, effects: [...] })` (also `audio.play`); sends are post-fader. A return bus is a bus whose effect is a reverb with `dry: 0`, fed by sends. `duck` lowers the bus while the `by` bus is loud (sidechain compression: music under dialog, ambience under impacts). Snapshots move a mix: `scene.audio.snapshot('underwater', { sfx: { lowpass: 600, volume: 0.6 }, music: { params: { '0.wet': 0.8 } }, room: { sends: {...} } })` then `scene.audio.apply('underwater', { fade: 1.5 })`; `params` keys are `effectIndex.param` (reverb `wet`, `dry`; delay `time`, `feedback`, `mix`; gain `gain`). `scene.audio.meter(bus)` (debug `audioMeter`) measures a bus live: peak, RMS, momentary LUFS, octave bands, gain reduction.
+
+Offline, the same mix renders in Node: a `motor audio` module exporting `async (dsp, { renderMix }) => renderMix({ buses: { name: spec }, events: [{ at, sound: recipe, params, bus, sends, volume, pan, effects } | { at, channels, sampleRate, ... }], seconds })` returns the master's channels and every bus's (`buses`), so a whole scene can be heard and measured before it is in a game (`lab/audio/room.js`).
+
 Options of `sound` and `audio.play`: `volume` (0..1), `rate` (playback speed, also pitch), `loop` (default: the recipe's), `playing` (loops default true), `position` or `entity` + `offset` (local space; follows its transform) to make it positional, `refDistance` (full volume within, default 2 m), `maxDistance` (silent beyond, default 40 m; loops farther away stop and resume in step), `rolloff` (1 = inverse distance), `params` (recipe params). The handle has `play()`, `stop(fade)`, `remove()` and live fields `volume`, `rate`, `position`, `playing`; read `distance` and `level`. Positional sounds fade with distance and pan with the camera's direction (soft stereo, a little quieter behind).
 
 `scene.audio.preload('knock')` renders a one-shot ahead of its first play (sounds placed with `scene.sound` are rendered when sound starts). Footsteps, impacts and ambience are game code: for footsteps, a system that measures the distance walked by `scene.engine.player` and plays the recipe for `player.ground?.surface`. Check audio headless with the debug API (tools.md): `audio()`, `audioInspect()`, `audioMeasure()`.

@@ -13,6 +13,7 @@ function brief(a) {
 async function renderModule(ROOT, args) {
   const synth = await import(pathToFileURL(path.join(ROOT, 'engine/audio/synth.js')).href);
   const file = path.resolve(args.module);
+  const mixer = await import(pathToFileURL(path.join(ROOT, 'engine/audio/mixer.js')).href);
   const mod = await import(pathToFileURL(file).href);
   const name = typeof args.export === 'string' ? args.export : 'default';
   const rec = mod[name];
@@ -21,7 +22,7 @@ async function renderModule(ROOT, args) {
   if (args.seed !== undefined) params.seed = Number(args.seed);
   const label = `${path.basename(file, '.js')}${name === 'default' ? '' : '-' + name}`;
   if (typeof rec === 'function' && !rec.render) {
-    const t0 = performance.now(), r = await rec(synth.dsp, { ...synth, params });
+    const t0 = performance.now(), r = await rec(synth.dsp, { ...synth, ...mixer, params });
     return { label, sampleRate: r.sampleRate || synth.SR, channels: r.channels, marks: r.marks || [], loop: !!r.loop, ms: Math.round(performance.now() - t0) };
   }
   const variants = Number(args.variants || 1), repeat = Number(args.repeat || 1), gap = Number(args.gap ?? 0.6);

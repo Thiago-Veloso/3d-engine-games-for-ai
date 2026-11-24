@@ -1,6 +1,7 @@
 import { renderRecipe, SR } from './synth.js';
 import { DEG } from '../core/math.js';
-import { analyze } from './analyze.js';
+import { analyze, loudness } from './analyze.js';
+import { buildChain, limiterOptions } from './live.js';
 
 const GESTURES = ['pointerdown', 'keydown', 'touchend'];
 
@@ -34,6 +35,7 @@ export class AudioSystem {
     this._volume = 1; this._muted = false;
     this.maxOneShots = 24; this.time = 0;
     this.events = [];
+    this.busSpecs = new Map([['master', {}]]); this.buses = new Map(); this.snapshots = {}; this.worklet = false;
     this.onGesture = () => this.unlock();
     if (this.available) for (const g of GESTURES) addEventListener(g, this.onGesture, true);
   }
@@ -42,7 +44,7 @@ export class AudioSystem {
   set volume(v) { this._volume = Math.max(0, Number(v) || 0); this.applyMaster(); }
   get muted() { return this._muted; }
   set muted(m) { this._muted = !!m; this.applyMaster(); }
-  applyMaster() { if (this.master) this.master.gain.setTargetAtTime(this._muted ? 0 : this._volume, this.ctx.currentTime, 0.05); }
+  applyMaster() { const sp = this.busSpecs.get('master'); if (this.master) this.master.gain.setTargetAtTime(this._muted || sp.mute ? 0 : this._volume * (sp.volume ?? 1), this.ctx.currentTime, 0.05); }
 
   unlock() {
     if (!this.available || this.unlocked) return this.unlocked;
@@ -60,15 +62,114 @@ export class AudioSystem {
     this.analyser = new AnalyserNode(ctx, { fftSize: 2048 });
     this.master.connect(this.limiter).connect(ctx.destination);
     this.limiter.connect(this.analyser);
+    const timeout = new Promise((res) => setTimeout(res, 1500));
+    this.ready = ctx.audioWorklet ? Promise.race([ctx.audioWorklet.addModule(new URL('./worklet.js', import.meta.url).href).then(() => { this.worklet = true; }, (err) => { this.workletError = String(err); }), timeout]) : Promise.resolve();
   }
-  onRunning() {
-    if (this.unlocked) return;
+  async onRunning() {
+    if (this.unlocked || this.starting) return;
+    this.starting = true;
+    await this.ready;
+    if (this.worklet) {
+      const safety = new AudioWorkletNode(this.ctx, 'motor-dynamics', { outputChannelCount: [2], processorOptions: { ...limiterOptions({ ceiling: -1 }), channels: 2 } });
+      this.master.disconnect(); this.limiter.disconnect();
+      this.limiter = safety;
+      this.master.connect(safety).connect(this.ctx.destination);
+      safety.connect(this.analyser);
+    }
+    for (const name of this.busSpecs.keys()) this.busNode(name);
     this.unlocked = true;
     for (const g of GESTURES) removeEventListener(g, this.onGesture, true);
     for (const v of this.voices) this.prepare(v.name, v.params);
     for (const [name, params] of this.preloads) this.prepare(name, params);
     this.update(0);
   }
+  bus(name, spec = {}) {
+    const old = this.busSpecs.get(name) || {};
+    this.busSpecs.set(name, { ...old, ...spec });
+    if (this.ctx && (this.unlocked || this.starting)) { this.dropBus(name); this.busNode(name); }
+    return name;
+  }
+  dropBus(name) {
+    const b = this.buses.get(name);
+    if (!b) return;
+    try { b.input.disconnect(); b.fader.disconnect(); for (const g of b.sendNodes) g.disconnect(); } catch { }
+    this.buses.delete(name);
+    for (const [n, x] of this.buses) if (x.spec.parent === name || x.spec.duck?.by === name || Object.keys(x.spec.sends || {}).includes(name)) this.dropBus(n);
+    for (const v of this.voices) if ((v.bus || 'master') === name || Object.keys(v.sends || {}).includes(name)) { this.release(v, this.ctx.currentTime); this.disconnect(v); }
+  }
+  busNode(name = 'master') {
+    if (this.buses.has(name)) return this.buses.get(name);
+    if (!this.busSpecs.has(name)) throw new Error(`Unknown audio bus "${name}". Known: ${[...this.busSpecs.keys()].join(', ')}`);
+    const ctx = this.ctx, spec = this.busSpecs.get(name), master = name === 'master';
+    const effects = [...(spec.effects || [])];
+    if (spec.duck) effects.push({ type: 'compressor', threshold: spec.duck.threshold ?? -36, ratio: spec.duck.ratio ?? 8, attack: spec.duck.attack ?? 0.01, release: spec.duck.release ?? 0.35, knee: spec.duck.knee ?? 6, detector: 'rms', rms: 0.02 });
+    const chain = buildChain(ctx, effects, this);
+    const filters = {};
+    let head = chain.output;
+    for (const t of ['highpass', 'lowpass']) {
+      filters[t] = new BiquadFilterNode(ctx, { type: t, frequency: spec[t] ?? (t === 'lowpass' ? ctx.sampleRate / 2 : 10), Q: -3.0103 });
+      head.connect(filters[t]); head = filters[t];
+    }
+    const fader = master ? this.master : new GainNode(ctx, { gain: spec.mute ? 0 : spec.volume ?? 1 });
+    if (master) fader.gain.value = this._muted || spec.mute ? 0 : this._volume * (spec.volume ?? 1);
+    head.connect(fader);
+    const b = { name, spec, input: chain.input, chain, filters, fader, sendNodes: [], sends: {} };
+    this.buses.set(name, b);
+    if (!master) fader.connect(this.busNode(spec.parent || 'master').input);
+    for (const [to, g] of Object.entries(spec.sends || {})) { const n = new GainNode(ctx, { gain: g }); fader.connect(n).connect(this.busNode(to).input); b.sendNodes.push(n); b.sends[to] = n; }
+    if (spec.duck) {
+      const dyn = chain.effects[chain.effects.length - 1];
+      if (dyn.sidechain) dyn.sidechain(this.busNode(spec.duck.by).fader); else this.error = `bus "${name}": ducking needs the audio worklet (${this.workletError || 'not loaded'})`;
+    }
+    return b;
+  }
+  snapshot(name, spec) { this.snapshots[name] = spec; return name; }
+  apply(name, { fade = 0.5 } = {}) {
+    const snap = typeof name === 'string' ? this.snapshots[name] : name;
+    if (!snap) throw new Error(`Unknown audio snapshot "${name}". Known: ${Object.keys(this.snapshots).join(', ')}`);
+    this.log(typeof name === 'string' ? name : 'snapshot', 'snapshot', { fade });
+    for (const [bn, st] of Object.entries(snap.buses || snap)) {
+      const spec = this.busSpecs.get(bn);
+      if (!spec) throw new Error(`snapshot: unknown bus "${bn}"`);
+      Object.assign(spec, st, st.sends ? { sends: { ...(spec.sends || {}), ...st.sends } } : {});
+      const b = this.buses.get(bn);
+      if (!b) continue;
+      const now = this.ctx.currentTime, tc = Math.max(0.001, fade / 3);
+      const target = (param, v) => { param.cancelScheduledValues(now); param.setValueAtTime(param.value, now); param.setTargetAtTime(v, now, tc); };
+      if ('volume' in st || 'mute' in st) target(b.fader.gain, spec.mute || (bn === 'master' && this._muted) ? 0 : (bn === 'master' ? this._volume : 1) * (spec.volume ?? 1));
+      if ('lowpass' in st) target(b.filters.lowpass.frequency, st.lowpass ?? this.ctx.sampleRate / 2);
+      if ('highpass' in st) target(b.filters.highpass.frequency, st.highpass ?? 10);
+      for (const [to, g] of Object.entries(st.sends || {})) if (b.sends[to]) target(b.sends[to].gain, g);
+      for (const [key, v] of Object.entries(st.params || {})) {
+        const [i, p] = key.split('.'), prm = b.chain.effects[Number(i)]?.params?.[p];
+        if (!prm) throw new Error(`snapshot: bus "${bn}" has no effect parameter "${key}"`);
+        target(prm, v);
+      }
+    }
+  }
+  meter(name = 'master') {
+    if (!this.ctx || !this.unlocked) return null;
+    const b = this.busNode(name);
+    if (!b.meter) {
+      const ctx = this.ctx, sr = ctx.sampleRate, size = 32768;
+      const a = new AnalyserNode(ctx, { fftSize: size, smoothingTimeConstant: 0 });
+      const ch = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 }), L = new AnalyserNode(ctx, { fftSize: size }), R = new AnalyserNode(ctx, { fftSize: size });
+      b.fader.connect(a); b.fader.connect(ch); ch.connect(L, 0); ch.connect(R, 1);
+      b.meter = { a, L, R, sr, size };
+    }
+    const m = b.meter, l = new Float32Array(m.size), r = new Float32Array(m.size);
+    m.L.getFloatTimeDomainData(l); m.R.getFloatTimeDomainData(r);
+    const n400 = Math.round(0.4 * m.sr), tl = l.subarray(m.size - n400), tr = r.subarray(m.size - n400);
+    let peak = 0, sq = 0;
+    for (let i = 0; i < tl.length; i++) { peak = Math.max(peak, Math.abs(tl[i]), Math.abs(tr[i])); sq += tl[i] * tl[i] + tr[i] * tr[i]; }
+    const lu = loudness([tl, tr], m.sr), f = new Float32Array(m.a.frequencyBinCount);
+    m.a.getFloatFrequencyData(f);
+    const bands = {}, hz = m.sr / m.size;
+    for (const c of [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]) { let s2 = 0, k = 0; for (let i = Math.round(c / 1.41 / hz); i <= Math.round((c * 1.41) / hz) && i < f.length; i++) { s2 += Math.pow(10, f[i] / 10); k++; } bands[c >= 1000 ? c / 1000 + 'k' : c] = Math.round(10 * Math.log10(s2 / Math.max(1, k) + 1e-20)); }
+    const red = b.chain.effects.filter((e) => e.reduction !== undefined).map((e) => +e.reduction.toFixed(1));
+    return { bus: name, peakDb: +(20 * Math.log10(peak + 1e-9)).toFixed(1), rmsDb: +(10 * Math.log10(sq / (2 * tl.length) + 1e-12)).toFixed(1), lufsMomentary: lu.momentaryMax, bandsDb: bands, reductionDb: red };
+  }
+
   preload(name, params = {}) {
     this.recipe(name);
     if (this.unlocked) this.prepare(name, params); else this.preloads.push([name, params]);
@@ -174,6 +275,7 @@ export class AudioSystem {
       position: opts.position ? opts.position.slice() : null, entity: opts.entity, offset: (opts.offset || [0, 0, 0]).slice(),
       refDistance: opts.refDistance ?? 2, maxDistance: opts.maxDistance ?? 40, rolloff: opts.rolloff ?? 1,
       distance: 0, level: 0, phase0: (this.nextId * 0.618034) % 1, transient: !!opts.transient,
+      bus: opts.bus || 'master', sends: opts.sends || null, effects: opts.effects || null,
     };
     v.play = () => { v.playing = true; if (!v.loop) this.trigger(v); return v; };
     v.stop = (fade = 0.2) => { v.playing = false; v.fade = fade; return v; };
@@ -254,12 +356,13 @@ export class AudioSystem {
   }
   nodes(v) {
     if (v.gain) return;
-    const ctx = this.ctx;
+    const ctx = this.ctx, dest = this.busNode(v.bus).input;
     v.gain = new GainNode(ctx, { gain: 0 });
-    if (v.positional) {
-      v.panner = new StereoPannerNode(ctx, { pan: v.pan || 0 });
-      v.gain.connect(v.panner).connect(this.master);
-    } else v.gain.connect(this.master);
+    let head = v.gain;
+    if (v.positional) { v.panner = new StereoPannerNode(ctx, { pan: v.pan || 0 }); head.connect(v.panner); head = v.panner; }
+    if (v.effects?.length) { v.chain = buildChain(ctx, v.effects, this); head.connect(v.chain.input); head = v.chain.output; }
+    head.connect(dest);
+    v.sendNodes = Object.entries(v.sends || {}).map(([to, g]) => { const n = new GainNode(ctx, { gain: g }); head.connect(n).connect(this.busNode(to).input); return n; });
   }
   startSource(v, now) {
     const buf = this.bufferOf(v);
@@ -285,7 +388,7 @@ export class AudioSystem {
     try { src.stop(Math.max(when, this.ctx.currentTime)); } catch { }
     if (v.transient) src.onended = () => { this.disconnect(v); v.done = true; };
   }
-  disconnect(v) { try { v.gain?.disconnect(); v.panner?.disconnect(); } catch { } v.gain = v.panner = null; }
+  disconnect(v) { try { v.gain?.disconnect(); v.panner?.disconnect(); v.chain?.output.disconnect(); for (const n of v.sendNodes || []) n.disconnect(); } catch { } v.gain = v.panner = v.chain = null; v.sendNodes = []; }
 
   outputLevel() {
     if (!this.analyser) return -120;
@@ -333,8 +436,9 @@ export class AudioSystem {
   info() {
     return {
       available: this.available, unlocked: this.unlocked, state: this.ctx ? this.ctx.state : 'locked', volume: this._volume, muted: this._muted,
-      sampleRate: this.ctx?.sampleRate || null, outputDb: this.outputLevel(), error: this.error,
-      voices: this.voices.map((v) => ({ id: v.id, name: v.name, loop: v.loop, playing: v.playing, positional: v.positional, active: !!v.src,
+      sampleRate: this.ctx?.sampleRate || null, outputDb: this.outputLevel(), error: this.error, worklet: this.worklet,
+      buses: [...this.busSpecs].map(([name, b]) => ({ name, parent: name === 'master' ? null : b.parent || 'master', volume: b.volume ?? 1, mute: !!b.mute, effects: (b.effects || []).map((e) => e.type), sends: b.sends || {}, duck: b.duck?.by || null, lowpass: b.lowpass ?? null, highpass: b.highpass ?? null, reductionDb: this.buses.get(name)?.chain.effects.filter((e) => e.reduction !== undefined).map((e) => +e.reduction.toFixed(1)) || [] })), snapshots: Object.keys(this.snapshots),
+      voices: this.voices.map((v) => ({ id: v.id, name: v.name, bus: v.bus, loop: v.loop, playing: v.playing, positional: v.positional, active: !!v.src,
         distance: +v.distance.toFixed(2), pan: v.positional ? +(v.pan || 0).toFixed(3) : null, level: +v.level.toFixed(4) })),
       samples: [...this.samples].map(([key, s]) => ({ key, seconds: +s.seconds.toFixed(2), renderMs: s.ms })),
       events: this.events.slice(-12), recipes: Object.keys(this.recipes),

@@ -124,6 +124,7 @@ Audio (no sound device or gesture needed for the checks):
 |---|---|
 | `audio()` | `{ available, unlocked, state ('locked' before the first gesture), volume, muted, outputDb (live master level), voices: [{ name, loop, playing, positional, active, distance, pan, level }], samples, events, recipes }`. `events` are the recent plays `{ t, sound, kind, played, at }`, logged even while locked, so sound triggers can be tested headless. |
 | `audioAnalyze(name, params, { step, loop })` | The numbers of `motor audio` for a recipe in the page (render, peaks, loudness, spectrum, onsets, decay, stereo, loop seam). |
+| `audioMeter(bus)` | A bus measured live (after the first gesture): `{ peakDb, rmsDb, lufsMomentary, bandsDb, reductionDb }`; `audio().buses` lists every bus with its effects, sends, ducking, filters and gain reduction, `audio().snapshots` the snapshots. |
 | `audioInspect(name, params, step)` | Levels of a recipe: `{ seconds, peak, rmsDb, zeroCrossHz, loopSeam, envelopeDb[] }` (RMS per `step` s, default 0.1). |
 | `await audioMeasure({ sound, params, source: [x,y,z], listener: { position, yaw }, maxDistance })` | Offline render through the live chain: `{ distance, gain, pan, leftDb, rightDb, balance }`. |
 | `audioUnlock()` | Starts audio as a click would. Without a real gesture Chrome may refuse; dispatch a CDP `Input.dispatchMouseEvent` click instead. |
