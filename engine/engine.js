@@ -103,6 +103,7 @@ export class Engine {
     const fx = {};
     if (p.get('aa')) fx.antialias = p.get('aa');
     for (const k of ['ao', 'ssr']) if (p.get(k)) fx[k] = p.get(k) !== '0';
+    if (p.get('contact')) fx.contactShadows = p.get('contact') !== '0';
     if (Object.keys(fx).length) this.renderer.setFeatures(fx);
     if (p.get('debug')) this.renderer.setDebugView(p.get('debug'));
     if (p.get('fly') === '1') this.player.mode = 'fly';

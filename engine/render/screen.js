@@ -6,8 +6,8 @@ import { warn } from '../core/validate.js';
 const HALTON = Array.from({ length: 8 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
 export const AA_MODES = ['msaa', 'taa', 'none'];
-export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false };
-const AO_DEFAULTS = { intensity: 1, radius: 1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 };
+export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false };
+const AO_DEFAULTS = { intensity: 1, radius: 1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.06 };
 
 export const screen = {
   initScreen() {
@@ -36,7 +36,8 @@ export const screen = {
     }
     if (opts.taa) f.taa = { ...f.taa, ...opts.taa };
     if (opts.textures) f.textures = { ...(f.textures || {}), ...opts.textures };
-    for (const k of ['ao', 'ssr']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...(k === 'ao' ? AO_DEFAULTS : SSR_DEFAULTS), ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
+    const defs = { ao: AO_DEFAULTS, ssr: SSR_DEFAULTS, contactShadows: CONTACT_DEFAULTS };
+    for (const k of ['ao', 'ssr', 'contactShadows']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...defs[k], ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
     this.size = [0, 0];
     if (this.prewarmList) this.prewarm(this.prewarmList);
     return f;
@@ -48,7 +49,8 @@ export const screen = {
     const taa = F.antialias === 'taa' && !this.skip.has('taa') && !raw;
     const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw);
     const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw);
-    const s = { taa, ao, ssr, prepass: taa || ao || ssr, velocity: taa, singleSample: this.mainSamples() === 1 };
+    const contact = !!(F.contactShadows && !this.skip.has('contactShadows') && !raw);
+    const s = { taa, ao, ssr, contact, prepass: taa || ao || ssr || contact, velocity: taa, singleSample: this.mainSamples() === 1 };
     s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
     s.jitter = [0, 0];
     if (taa) { const h = HALTON[(this.frameNo || 0) % 8]; s.jitter = [(2 * h[0]) / this.w, (2 * h[1]) / this.h]; }
@@ -59,6 +61,7 @@ export const screen = {
     s.prevTime = prev.time ?? this.time; s.time = this.time;
     if (ssr) { const o = F.ssr; s.ssrParams = [o.intensity, o.maxDistance, o.thickness, Q.ssr]; }
     if (ao) s.aoParams = [F.ao.intensity, F.ao.radius, 0, 0];
+    s.contactParams = contact ? [F.contactShadows.length, F.contactShadows.thickness] : [0, 0];
     s.colorMips = this.sceneColorMips || 1;
     this.screen = s;
     return s;

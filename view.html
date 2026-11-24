@@ -341,6 +341,7 @@ e.camera.fov = (Number(p.get('fov')) || VIEW_FOV) * DEG;
 e.assets.game = game;
 e.assets.keepData = p.get('inspect') === '1';
 if (p.get('compress')) e.renderer.setFeatures({ textures: { compress: p.get('compress') === '1' } });
+if (p.get('contact') !== '0') e.renderer.setFeatures({ contactShadows: true });
 if (p.get('hud') !== '0') liveHud(e);
 window.viewer.loaded = studio(e.scene, (await import('./engine/assets/library.js')).kit).then(() => { if (placed.length && p.get('labels') !== '0') liveLabels(e); }).catch((err) => { window.viewerError = String(err.stack || err); e.fail(err); });
 </script>

@@ -103,9 +103,34 @@ fn applyFog(col: vec3f, wpos: vec3f) -> vec3f {
 
 fn viewDepth(wpos: vec3f) -> f32 { return -(frame.view * vec4f(wpos, 1.0)).z; }
 
-fn sampleShadow(wpos: vec3f, n: vec3f) -> f32 { return sampleCascades(wpos, n, -1); }
+fn sampleShadow(wpos: vec3f, n: vec3f) -> f32 { return sampleCascades(wpos, n, -1, frame.sunDir.xyz); }
 
-fn sampleCascades(wpos: vec3f, n: vec3f, slot: i32) -> f32 {
+fn contactShadow(wpos: vec3f, n: vec3f, L: vec3f) -> f32 {
+  let len = frame.prev.z;
+  if (len <= 0.0 || screenFx < 0.5 || dot(n, L) <= 0.0) { return 1.0; }
+  let d0 = viewDepth(wpos);
+  let px = fragXY;
+  let noise = fract(52.9829189 * fract(dot(floor(px) + f32(u32(frame.features.w) % 8u) * 5.588238, vec2f(0.06711056, 0.00583715))));
+  let start = wpos + n * (0.002 + d0 * 0.0015);
+  let steps = 14;
+  var occ = 0.0;
+  for (var i = 0; i < steps; i++) {
+    let t = (f32(i) + noise) / f32(steps);
+    let p = start + L * len * t * t;
+    let c = frame.viewProjNJ * vec4f(p, 1.0);
+    if (c.w <= 0.0) { break; }
+    let uv = vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    if (any(uv <= vec2f(0.0)) || any(uv >= vec2f(1.0))) { break; }
+    let sd = textureLoad(linDepth, vec2i(uv * frame.res.xy), 0).r;
+    let pd = viewDepth(p);
+    let gap = pd - sd;
+    let bias = 0.002 + pd * 0.002;
+    if (gap > bias && gap < frame.prev.w + pd * 0.004) { occ = max(occ, 1.0 - t * t); }
+  }
+  return 1.0 - occ;
+}
+
+fn sampleCascades(wpos: vec3f, n: vec3f, slot: i32, L: vec3f) -> f32 {
   let count = i32(frame.shadow.w);
   if (count == 0) { return 1.0; }
   let depth = viewDepth(wpos);
@@ -116,9 +141,11 @@ fn sampleCascades(wpos: vec3f, n: vec3f, slot: i32) -> f32 {
   var m = frame.cascade[c];
   var layer = c;
   if (slot >= 0) { m = frame.dirCascade[slot * 4 + c]; layer = (slot + 1) * count + c; }
-  let p = m * vec4f(wpos + n * frame.cascadeTexel[c] * frame.shadow.z, 1.0);
+  let tw = frame.cascadeTexel[c];
+  let NoL = clamp(abs(dot(n, L)), 0.0, 1.0);
+  let p = m * vec4f(wpos + n * tw * (frame.shadow.z + 1.5 * (1.0 - NoL)), 1.0);
   let uv = vec2f(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-  let z = p.z - frame.shadow.y;
+  let z = p.z - frame.shadow.y * tw / (tw / frame.shadow.x + frame.counts.w);
   var sum = 0.0;
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
     sum += textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2f(f32(x), f32(y)) * texel * 1.2, layer, z);
@@ -278,7 +305,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let a = max(s.rough * s.rough, 0.002);
   let F0 = mix(vec3f(0.08 * s.specular), s.albedo, s.metal);
   let diffuseCol = s.albedo * (1.0 - s.metal);
-  let shadow = mix(sampleShadow(wpos, geoN), 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow);
+  let shadow = mix(sampleShadow(wpos, geoN) * contactShadow(wpos, geoN, frame.sunDir.xyz), 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow);
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
   let sunSide = smoothstep(-0.2, 0.2, dot(Fv, L));
@@ -298,7 +325,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
     let Ld = dl.dir.xyz;
     if (dot(dl.color.rgb, vec3f(1.0)) <= 0.0) { continue; }
     var shD = 1.0;
-    if (dl.shadow.x > 0.5) { shD = mix(sampleCascades(wpos, geoN, i32(dl.shadow.x - 0.5)), 1.0, s.translucency * 0.2); }
+    if (dl.shadow.x > 0.5) { shD = mix(sampleCascades(wpos, geoN, i32(dl.shadow.x - 0.5), Ld), 1.0, s.translucency * 0.2); }
     shD *= 1.0 - s.selfShadow;
     let Hd = normalize(V + Ld);
     let NoLdl = max(dot(N, Ld), 0.0);

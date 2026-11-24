@@ -66,7 +66,7 @@ fn waveN(uv: vec2f) -> vec3f { let c = textureSample(waveTex, wSampler, uv).xyz 
   var litD = vec3f(0.0);
   for (var di = 0u; di < u32(frame.dirInfo.x); di++) {
     let dl = frame.dirs[di]; let Ld = dl.dir.xyz;
-    var shD = 1.0; if (dl.shadow.x > 0.5) { shD = sampleCascades(in.wpos, vec3f(0.0, 1.0, 0.0), i32(dl.shadow.x - 0.5)); }
+    var shD = 1.0; if (dl.shadow.x > 0.5) { shD = sampleCascades(in.wpos, vec3f(0.0, 1.0, 0.0), i32(dl.shadow.x - 0.5), dl.dir.xyz); }
     let Hd = normalize(V + Ld);
     spec += D_GGX(max(dot(N, Hd), 0.0), a) * V_Smith(NoV, max(dot(N, Ld), 0.0), a) * fres * dl.color.rgb * max(dot(N, Ld), 0.0) * shD;
     litD += body * dl.color.rgb * max(Ld.y, 0.0) * shD / PI * 0.6;

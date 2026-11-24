@@ -204,7 +204,7 @@ const commands = {
       const measure = async (f) => { await page.evaluate(`window.engine.engine.renderer.skip = new Set(${JSON.stringify(f ? [f] : [])})`); await sleep(timed ? 1200 : 300); return gpu(); };
       const cost = {};
       const act = await page.evaluate('window.engine.rendering()');
-      const feats = [act.active.taa && 'taa', act.active.ao && 'ao', act.active.ssr && 'ssr', act.lights.shadowed && 'lightShadows', 'transparent', act.probes?.count && 'probes', act.grass?.length && 'grass', act.decals?.active && 'decals'].filter(Boolean);
+      const feats = [act.active.taa && 'taa', act.active.ao && 'ao', act.active.ssr && 'ssr', act.active.contactShadows && 'contactShadows', act.lights.shadowed && 'lightShadows', 'transparent', act.probes?.count && 'probes', act.grass?.length && 'grass', act.decals?.active && 'decals'].filter(Boolean);
       const ml = await page.evaluate('window.engine.info().meshlets?.active || false');
       for (const f of ['shadows', 'reflection', 'water', 'alphaTest', 'maxDistance', 'terrain', 'sky', 'particles', 'bloom', ...feats, 'lod', 'occlusion', 'tiny', ...(act.lights.clustered ? ['clusters'] : []), ...(ml ? ['meshlets'] : [])]) {
         const a = await measure(null), b = await measure(f), c = await measure(null);

@@ -59,7 +59,7 @@ export const ENV_SCHEMA = {
   wind: keys('direction', 'strength', 'gust'),
   sky: keys('ambient', 'reflections', 'intensity'),
 };
-export const RENDER_SCHEMA = { antialias: true, taa: keys('feedback', 'sharpness'), ao: keys('intensity', 'radius'), ssr: keys('intensity', 'maxDistance', 'thickness'), textures: keys('compress', 'budgetMB') };
+export const RENDER_SCHEMA = { antialias: true, taa: keys('feedback', 'sharpness'), ao: keys('intensity', 'radius'), ssr: keys('intensity', 'maxDistance', 'thickness'), contactShadows: keys('length', 'thickness'), textures: keys('compress', 'budgetMB') };
 export const PROBE_SCHEMA = keys('position', 'center', 'size', 'min', 'max', 'blend', 'intensity');
 export const GRASS_SCHEMA = {
   ...keys('radius', 'density', 'near', 'tile', 'minWidthPx', 'widen', 'nearBucket', 'fadeStart', 'seed', 'kinds', 'masks', 'wgsl', 'castShadow', 'shadowCascades', 'benders', 'enabled'),

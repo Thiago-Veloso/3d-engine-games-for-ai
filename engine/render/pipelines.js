@@ -59,8 +59,8 @@ export const pipelines = {
     });
     this.pipelines.set(key, p); return p;
   },
-  shadowPipeline(alpha, mat, layout = '') {
-    const key = `shadow|${alpha}|${layout}|${mat?.shaderKey || ''}`;
+  shadowPipeline(alpha, mat, layout = '', sun = false) {
+    const key = `shadow|${alpha}|${layout}|${mat?.shaderKey || ''}|${sun ? 'sun' : 'local'}`;
     if (this.pipelines.has(key)) return this.pipelines.get(key);
     const mod = this.shaderModule('shadow', mat, { layout });
     const p = this.device.createRenderPipeline({
@@ -68,7 +68,7 @@ export const pipelines = {
       vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
       fragment: alpha ? { module: mod, entryPoint: 'fsAlpha', targets: [] } : undefined,
       primitive: { topology: 'triangle-list', cullMode: 'none' },
-      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0, depthBiasClamp: 0.01 },
+      depthStencil: sun ? { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } : { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0, depthBiasClamp: 0.01 },
     });
     this.pipelines.set(key, p); return p;
   },
@@ -166,7 +166,7 @@ export const pipelines = {
         if (prepass) this.meshletPipeline(m, 'pre', 1, layout, vel);
         this.meshletPipeline(m, shared ? 'equal' : 'main', S, layout, vel);
       }
-      if (castsShadow(m)) this.shadowPipeline(m.alpha, m, layout);
+      if (castsShadow(m)) { this.shadowPipeline(m.alpha, m, layout); this.shadowPipeline(m.alpha, m, layout, true); }
     }
     this.prewarmGrass(S, prepass, shared, vel);
     this.skyPipeline(S); if (this.q.reflection > 0) this.skyPipeline(1);

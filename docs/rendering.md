@@ -11,7 +11,7 @@ scene.rendering({
 });
 ```
 
-Call it in `setup` (pipelines compile then; changing it later compiles on the spot, a hitch). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame) and the probes.
+Call it in `setup` (pipelines compile then; changing it later compiles on the spot, a hitch). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1`, `contact=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame) and the probes.
 
 ## Anti-aliasing
 
@@ -23,7 +23,13 @@ TAA costs a prepass (below) and a full-screen resolve; with it the main pass is 
 
 ## Prepass
 
-When TAA, AO or SSR run, opaque and cutout surfaces are drawn once more before the main pass into depth, a normal buffer (world normal) and a linear depth buffer (32-bit), plus motion vectors with TAA. Cutouts are tested there (the only place with `discard`); the main pass then shades with depth-equal. With MSAA the prepass is single-sample with its own depth and the main pass keeps its usual path.
+When TAA, AO, SSR or contact shadows run, opaque and cutout surfaces are drawn once more before the main pass into depth, a normal buffer (world normal) and a linear depth buffer (32-bit), plus motion vectors with TAA. Cutouts are tested there (the only place with `discard`); the main pass then shades with depth-equal. With MSAA the prepass is single-sample with its own depth and the main pass keeps its usual path.
+
+## Sun shadows and contact shadows
+
+The sun (and each extra directional light with shadows) renders cascades split mostly logarithmically (92% log, 8% uniform from half a meter), so the first cascade covers the first few meters at a few millimeters a texel at high quality: chair legs and rails cast their own shadows. The receiver offsets its lookup along its normal by 0.75 texel plus up to 1.5 more as the light grazes, and compares with a depth bias of one texel of that cascade in meters; the caster draws with no bias. So the bias follows the texel size and the slope, never a fixed distance, and shadows meet the objects that cast them (a constant bias of tens of centimeters in light depth, the old one, lifted shadows off feet and moved them away from their casters at a low sun).
+
+`contactShadows: true | { length, thickness }` (rendering, off by default; the asset viewer turns it on) adds screen-space contact shadows for the sun: each lit pixel marches `length` meters (0.3) toward the sun through the prepass's linear depth and is shadowed where something in front lies within `thickness` meters (0.06, growing with distance) behind the ray, fading with the distance along it. It closes the gap a shadow map cannot resolve where a thin thing meets a surface (feet, legs, a cup on a table) and adds the small occlusions under and between objects. It runs the prepass (as AO does) and fourteen depth reads per lit pixel; `skip contactShadows` measures it in `profile`.
 
 ## Ambient occlusion (GTAO)
 

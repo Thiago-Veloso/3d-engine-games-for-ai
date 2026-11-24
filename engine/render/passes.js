@@ -12,6 +12,7 @@ function screenRect(vp, p, r) {
   const e = (r / (w - r)) * Math.max(Math.abs(vp[0]), Math.abs(vp[5]));
   return [x - e, y - e, x + e, y + e];
 }
+const CASCADE_REACH = 400, SPLIT_LOG = 0.92;
 const overlaps = (a, b) => !a || !b || (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]);
 
 export const passes = {
@@ -45,7 +46,7 @@ export const passes = {
     if (!this.cascadeCache || this.cascadeCache.key !== cacheKey) this.cascadeCache = { key: cacheKey, lights: [] };
     const jobs = [];
     const plan = (li, dir, lit) => {
-      const cascades = this.computeCascades(camera, fwd, fov, aspect, near, dir);
+      const cascades = this.computeCascades(camera, fwd, this.fov, aspect, near, dir);
       const cache = this.cascadeCache.lights[li] || (this.cascadeCache.lights[li] = []);
       cascades.list.forEach((c, i) => {
         const every = this.q.shadowInterval?.[i] || 1, old = cache[i];
@@ -96,7 +97,7 @@ export const passes = {
       const pass = enc.beginRenderPass({ label: 'shadow ' + job.layer, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[job.layer], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
         timestampWrites: this.tsw('shadows') });
       pass.setBindGroup(0, this.shadowBindGroups[job.layer]);
-      this.drawList(pass, this.visible.shadows[job.layer], (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout), stats, 'shadows');
+      this.drawList(pass, this.visible.shadows[job.layer], (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout, true), stats, 'shadows');
       this.drawGrassShadow(pass, job.cascade);
       pass.end();
     }
@@ -371,7 +372,8 @@ export const passes = {
   computeCascades(camera, fwd, fov, aspect, near, sunDir) {
     const n = this.q.cascades, far = this.q.shadowDistance, size = this.q.shadowSize;
     const splits = [];
-    for (let i = 1; i <= n; i++) { const t = i / n; splits.push(0.6 * near * Math.pow(far / near, t) + 0.4 * (near + (far - near) * t)); }
+    const nr = Math.max(near, 0.5);
+    for (let i = 1; i <= n; i++) { const t = i / n; splits.push(SPLIT_LOG * nr * Math.pow(far / nr, t) + (1 - SPLIT_LOG) * (nr + (far - nr) * t)); }
     const up = Math.abs(sunDir[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
     const lightView = m4.lookAt(sunDir, [0, 0, 0], up);
     const O = this.origin, RO = [lightView[0] * O[0] + lightView[4] * O[1] + lightView[8] * O[2], lightView[1] * O[0] + lightView[5] * O[1] + lightView[9] * O[2]];
@@ -392,7 +394,7 @@ export const passes = {
       const texel = (2 * r) / size;
       const ox = RO[0] % texel, oy = RO[1] % texel;
       const sx = Math.floor((lc[0] + ox) / texel) * texel - ox, sy = Math.floor((lc[1] + oy) / texel) * texel - oy;
-      const proj = m4.ortho(sx - r, sx + r, sy - r, sy + r, -lc[2] - r - 400, -lc[2] + r);
+      const proj = m4.ortho(sx - r, sx + r, sy - r, sy + r, -lc[2] - r - CASCADE_REACH, -lc[2] + r);
       list.push({ viewProj: m4.mul(proj, lightView), split: df, texel });
       prev = df;
     }
@@ -410,7 +412,7 @@ export const passes = {
     f.set([fog.density ?? 0.0025, fog.heightFalloff ?? 0.05, (fog.height ?? 0) - this.origin[1], fog.max ?? 0.92], 124);
     const sp = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (sp[i] = c.split));
     f.set(sp, 128);
-    f.set([1 / this.q.shadowSize, 0.0004, 1.5, this.q.cascades], 132);
+    f.set([1 / this.q.shadowSize, 1, 0.75, this.q.cascades], 132);
     f.set(clip || [0, 0, 0, 0], 136);
     f.set([this.w, this.h, 1 / this.w, 1 / this.h], 140);
     f.set(this.windVec(env), 144);
@@ -418,14 +420,14 @@ export const passes = {
     f.set([env.clouds ?? 0.45, env.cloudSpeed ?? 4, sky.ambient ?? 1.5, sky.reflections ?? 1], 148);
     const ct = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (ct[i] = c.texel));
     f.set(ct, 152);
-    f.set([this.lightCount || 0, this.volumeCount || 0, opts.probes === false ? 0 : this.probeCount || 0, 0], 156);
+    f.set([this.lightCount || 0, this.volumeCount || 0, opts.probes === false ? 0 : this.probeCount || 0, CASCADE_REACH], 156);
     const sc = this.screen || {};
     f.set(opts.main && sc.prevViewProj ? sc.prevViewProj : viewProj, 160);
     f.set(opts.main && sc.viewProjNJ ? sc.viewProjNJ : viewProj, 176);
     const P = opts.proj || viewProj;
     f.set([P[0], P[5], sc.jitter?.[0] || 0, sc.jitter?.[1] || 0], 192);
     f.set([opts.main && sc.ao ? 1 : 0, opts.main && sc.ssr ? 1 : 0, opts.main && this.clustersOn() ? 1 : 0, this.frameNo || 0], 196);
-    f.set([sc.prevTime ?? this.time, this.staticCount || 0, 0, 0], 200);
+    f.set([sc.prevTime ?? this.time, this.staticCount || 0, ...(opts.main && sc.contact ? sc.contactParams : [0, 0])], 200);
     const cp = this.clusterParams();
     f.set(cp.grid, 204); f.set(cp.z, 208);
     f.set(sc.ssrParams || [0, 0, 0, 0], 212);
