@@ -96,6 +96,7 @@ Status: [ ] todo, [~] doing, [x] done.
 
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).
+- [ ] Bug found by the sweep: the sandbox renders all black at 18.5 h (likely the same twilight bug), and the view from (-28, 72) is black at low quality only.
 - [ ] Bug: the sky goes black about 8 degrees below the horizon even with +16 stops (multiple scattering or LUT range below the horizon).
 - [ ] Auto exposure as an opt-in tool: GPU luminance histogram, min/max EV, separate up/down speeds, metering weights, compensation curve; the game's manual exposure still possible. Check lamps at night read correctly with it (bloom and emissive energy).
 - [ ] A sandbox example of a game-made night sky through the hooks (stars and moon written in the sandbox, not the engine).
