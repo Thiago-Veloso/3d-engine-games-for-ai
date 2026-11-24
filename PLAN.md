@@ -95,6 +95,10 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] Shadow caching by static and dynamic casters; culling in shadow passes; screen-space contact shadows.
 - [ ] Planar water reflection without a second full scene render (SSR with fallbacks, or a reduced reflection pass with coarse LODs and impostors), and later ray-traced reflections (4.8).
 - [ ] Capability-based tuning: `shader-f16` where present, `storeOp: 'discard'` for targets not read later, merged passes for tile-based GPUs; never by brand, never a visual change.
+- [ ] Know when to use each tool: performance budgets per kind of asset and scene (triangles, draws, texture MB, material count, lights, shadow casters) written as craft knowledge in `agents/knowledge/performance.md`, with the cost of every engine feature measured on a low-end and a high-end reference; `inspect`, `view` and `audit` report each asset's cost against its budget, so agents choose quality per millisecond with data.
+- [ ] Main thread free: rendering from a worker with OffscreenCanvas where supported; physics, animation, culling and streaming in workers over SharedArrayBuffer (cross-origin isolation headers in `serve` and the build); garbage-free hot loops.
+- [ ] Hot CPU paths (physics narrow phase, skinning on CPU, BVH builds, mesh processing) moved to WebAssembly with SIMD where it pays, written without dependencies (hand-written WAT or our own small compiler path), measured against JS first.
+- [ ] Native runtime study: the same engine running outside the browser on native WebGPU (Dawn or wgpu through a JS runtime with WebGPU), to measure what the browser costs (draw-call overhead, validation, JS) and decide whether a desktop target is worth offering later.
 - [ ] Frame pacing: ring buffers, no per-frame allocation of buffers or bind groups, uploads and builds spread under a per-frame budget, garbage-free frame loop.
 
 ### 4.5 Audio toolkit (the person finds the current procedural audio poor)
