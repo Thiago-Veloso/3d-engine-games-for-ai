@@ -167,7 +167,7 @@ export const passes = {
       timestampWrites: this.tsw(first ? 'main' : 'transparent') });
     let main = begin(true, refract, 'main');
     main.setBindGroup(0, this.frameBindGroups.main);
-    const shade = dbg === 'lod' ? (mesh) => 'lod' + (mesh.lodLevel || 0) : dbg === 'wire' ? () => '' : () => dbg;
+    const shade = dbg === 'lod' ? (mesh) => 'lod' + (mesh.lodLevel || 0) : dbg === 'wireframe' ? () => 'wirefill' : dbg.startsWith('wire') ? () => '' : () => dbg;
     if (sc.sharedDepth) {
       this.drawList(main, opaque.concat(cut), (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, 'equal', S, false, m, mesh.layout), stats, 'main');
       this.drawMeshlets(main, 'equal', S, stats);
@@ -180,7 +180,7 @@ export const passes = {
       }
     } else { this.drawList(main, raw || dbg ? this.visible.main : opaque.concat(cut), (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, S, false, m, mesh.layout, shade(mesh)), stats, 'main'); this.drawMeshlets(main, 'main', S, stats); }
     this.drawGrass(main, sc.sharedDepth ? 'equal' : 'main', S, stats);
-    if (dbg === 'wire') this.drawWire(main, this.visible.main, S);
+    if (dbg.startsWith('wire')) this.drawWire(main, this.visible.main, S, dbg);
     if (!raw) {
       if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
       if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.setBindGroup(1, this.skyBG); main.draw(3); }
@@ -236,15 +236,15 @@ export const passes = {
       }
     }
   },
-  debugRaw() { return ['normals', 'uv', 'lod', 'overdraw', 'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers'].includes(this.debug); },
+  debugRaw() { return ['normals', 'uv', 'lod', 'overdraw', 'wireframe', 'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers'].includes(this.debug); },
   debugScreen() { return ['ao', 'velocity', 'atlas', 'gbuffer', 'scenecolor'].includes(this.debug); },
 
-  drawWire(pass, list, samples) {
+  drawWire(pass, list, samples, mode = 'wire') {
     let lastPipe = null, lastMat = null, lastMesh = null;
     for (const it of list) {
       const m = it.material, mesh = it.mesh, w = this.wireOf(mesh);
       if (!w) continue;
-      const pipe = this.meshPipeline(m.kind, m.doubleSided, m.alpha, samples, false, m, it.skin ? skinKey(mesh).layout : mesh.layout, 'wire');
+      const pipe = this.meshPipeline(m.kind, m.doubleSided, m.alpha, samples, false, m, it.skin ? skinKey(mesh).layout : mesh.layout, mode === 'wirelod' ? 'wirelod' + Math.min(8, mesh.lodLevel || 0) : mode);
       if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
       if (m !== lastMat) { pass.setBindGroup(1, m.bindGroup); lastMat = m; }
       if (mesh !== lastMesh) { pass.setVertexBuffer(0, mesh.vb); pass.setIndexBuffer(w.ib, 'uint32'); lastMesh = mesh; }
@@ -253,7 +253,7 @@ export const passes = {
   },
   wireOf(mesh) {
     if (mesh.wire !== undefined) return mesh.wire;
-    mesh.wire = null;
+    mesh.wire = null; this.wirePending = (this.wirePending || 0) + 1;
     const d = this.device, size = mesh.indexCount * 4, read = d.createBuffer({ size: Math.ceil(size / 4) * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const enc = d.createCommandEncoder(); enc.copyBufferToBuffer(mesh.ib, 0, read, 0, Math.ceil(size / 4) * 4); d.queue.submit([enc.finish()]);
     read.mapAsync(GPUMapMode.READ).then(() => {
@@ -264,7 +264,7 @@ export const passes = {
       }
       read.unmap(); read.destroy();
       mesh.wire = { ib: this.gpu.buffer(new Uint32Array(lines), GPUBufferUsage.INDEX, (mesh.label || '') + ' wire'), count: lines.length };
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { this.wirePending--; });
     return null;
   },
 

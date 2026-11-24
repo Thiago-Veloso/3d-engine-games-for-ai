@@ -21,6 +21,8 @@ import { matrixOf } from './render/renderer.js';
 import { isTerrainLayers } from './render/shaders/layers.js';
 import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, warn } from './core/validate.js';
 
+export const VIEW_MODES = ['', 'wire', 'wirelod', 'wireframe'];
+
 export class Engine {
   static async start({ canvas, game, quality = 'medium', params = new URLSearchParams(location.search), hud = true } = {}) {
     const e = new Engine();
@@ -54,7 +56,7 @@ export class Engine {
     this.animator = new Animator(this);
     this.skeletal = new SkeletalSystem(this);
     this.controller = null;
-    this.debugKeys = { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', quality: true };
+    this.debugKeys = { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', view: 'KeyV', quality: true };
     this.audio = new AudioSystem(this);
     if (params.get('mute') === '1') this.audio.muted = true;
     this.physics = new EnginePhysics(this);
@@ -124,6 +126,7 @@ export class Engine {
     if (ev.code === d.fly && !this.controller) { this.player.mode = this.player.mode === 'fly' ? 'walk' : 'fly'; this.player.vel = [0, 0, 0]; }
     if (ev.code === d.hud) this.hud.toggle();
     if (ev.code === d.mute) this.audio.muted = !this.audio.muted;
+    if (ev.code === d.view) { const modes = VIEW_MODES, i = modes.indexOf(this.renderer.debug || ''); this.renderer.setDebugView(modes[(i + 1) % modes.length]); }
     if (ev.code === d.timeForward) this.env.time = (this.env.time ?? 12) + 0.25;
     if (ev.code === d.timeBack) this.env.time = (this.env.time ?? 12) - 0.25;
     if (d.quality) { const q = { Digit1: 'low', Digit2: 'medium', Digit3: 'high', Digit4: 'ultra' }[ev.code]; if (q) this.renderer.setQuality(q); }

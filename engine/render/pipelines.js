@@ -21,7 +21,7 @@ export const pipelines = {
     const key = 'mod|' + kind + '|' + clip + '|' + alpha + '|' + layout + '|' + debug + '|' + (pre ? (vel ? 'preV' : 'pre') : '') + (meshlet ? '|ml' : '') + '|' + (mat?.shaderKey || '');
     if (!this.pipelines.has(key)) {
       const { attrs, skin } = splitLayout(layout), h = mat?.shaderKey ? (mat.layered ? { ...(mat.spec.shader || {}), layers: mat.layered } : mat.spec.shader) : undefined;
-      const ext = !!this.frameExt && !pre, decals = ext && !clip && alpha !== 'blend' && !['normals', 'uv', 'wire', 'overdraw'].includes(debug) && !debug.startsWith('lod');
+      const ext = !!this.frameExt && !pre, decals = ext && !clip && alpha !== 'blend' && !['normals', 'uv', 'overdraw'].includes(debug) && !debug.startsWith('wire') && !debug.startsWith('lod');
       const opts = { clip, alpha, attrs, skin, debug, pre, vel: pre && vel, meshlet, ext, decals };
       const code = kind === 'terrain' ? terrainWGSL(h, opts) : kind === 'shadow' ? shadowWGSL(h, { skin }) : kind === 'impostor' ? impostorWGSL(h, opts) : meshWGSL(h, opts);
       const label = (mat?.shaderKey ? (mat.spec.name || 'material') + ' ' : '') + kind + (pre ? (vel ? ' prepass+motion' : ' prepass') : '') + (clip ? ' clip' : '') + (alpha ? ' alpha ' + alpha : '') + (layout ? ' ' + layout : '') + (debug ? ' debug ' + debug : '') + (meshlet ? ' meshlets' : '');
@@ -35,11 +35,12 @@ export const pipelines = {
     const pre = alpha === 'depth' || alpha === 'equal', blend = alpha === 'blend' || alpha === 'blendBack';
     const mod = this.shaderModule(kind, mat, { clip: mirrored, alpha: pre ? 'prepass' : blend ? 'blend' : alpha, layout, debug });
     const pm = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
-    const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, over = debug === 'overdraw', wire = debug === 'wire';
+    const add = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, over = debug === 'overdraw', wire = debug.startsWith('wire') && debug !== 'wirefill', tint = wire && debug !== 'wireframe';
+    const mul = { srcFactor: 'dst', dstFactor: 'one-minus-src-alpha', operation: 'add' };
     const p = this.device.createRenderPipeline({
       label: key, layout: this.mainPL,
       vertex: { module: mod, entryPoint: 'vs', buffers: vertexLayout(splitLayout(layout).attrs) },
-      fragment: { module: mod, entryPoint: alpha === 'depth' ? 'fsDepth' : 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : blend ? { color: pm, alpha: pm } : undefined, writeMask: alpha === 'depth' ? 0 : GPUColorWrite.ALL }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
+      fragment: { module: mod, entryPoint: alpha === 'depth' ? 'fsDepth' : 'fs', targets: [{ format: HDR, blend: over ? { color: add, alpha: add } : tint ? { color: mul, alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' } } : blend ? { color: pm, alpha: pm } : undefined, writeMask: alpha === 'depth' ? 0 : GPUColorWrite.ALL }], constants: kind === 'terrain' ? {} : { MSAA: samples > 1 } },
       primitive: wire ? { topology: 'line-list' } : { topology: 'triangle-list', cullMode: alpha === 'blendBack' ? 'front' : blend ? 'back' : doubleSided || over ? 'none' : 'back', frontFace: mirrored ? 'cw' : 'ccw' },
       depthStencil: { format: DEPTH, depthWriteEnabled: !over && !wire && alpha !== 'equal' && !blend, depthCompare: over ? 'always' : wire ? 'greater-equal' : alpha === 'equal' ? 'equal' : 'greater' },
       multisample: { count: samples, alphaToCoverageEnabled: alpha === true && samples > 1 && !over && !wire },

@@ -134,7 +134,7 @@ The object's `update(dt, input, engine)` runs every frame while `scene.engine.pl
 
 Picking: `scene.pick.ground(clientX, clientY)` → `[x, y, z]` on the terrain, `scene.pick.collider(x, y)` → `{ collider, point, distance, normal, body, entity }` (any collider or body, the terrain excluded), `scene.pick.ray(x, y)` → `{ origin, dir }`.
 
-Engine debug keys (F fly, H stats, M mute, [ ] time, 1-4 quality) are for development: `scene.debugKeys(false)` turns them off, `scene.debugKeys({ fly: 'KeyV' })` remaps.
+Engine debug keys (F fly, H stats, M mute, [ ] time, 1-4 quality, V view mode) are for development: `scene.debugKeys(false)` turns them off, `scene.debugKeys({ view: 'KeyB' })` remaps. V cycles the view modes the way an editor's view-mode menu does: lit, `wire` (lit with the triangle edges tinted over it), `wirelod` (the edges tinted by level of detail), `wireframe` (edges only), and back to lit; the stats overlay (H) shows the mode, the triangles drawn and the level of detail of the largest asset in view. The asset viewer (`view.html`) takes the same key and shows the mode at the bottom left; agents get the same modes as `?debug=` values and `shot` / `view --debug` (tools.md, Debug views).
 
 ## Local lights and interiors
 

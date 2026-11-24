@@ -92,7 +92,7 @@ Status: [ ] todo, [~] doing, [x] done.
 - [ ] Ray-traced shadows as the top tier (4.8), with this raster path as the fallback.
 
 - [x] Sun shadows soft and clean (asked after the three): contact-hardening PCSS on Vogel disks with per-pixel (TAA: per-frame) rotation and per-tap receiver-plane bias, `rendering.shadows { samples, blockers, softness, minRadius, split, distance }` with quality defaults, cascades 97% log (first about 2.5 mm a texel at medium), blended at their ends, cached cascades redrawn when the view leaves a 10% margin (the same view rendered twice showed different shadows), contact shadows only where the shadow map is lit (no hard dotted edge in a penumbra); `shadowFilter` in `profile`: 0.4 ms medium, 0.6 ms high (sandbox); `out/lab/chair/4.1e/shadows-*.png`.
-- [ ] View modes on a key (V): lit, wire, wire by LOD, wireframe.
+- [x] View modes on a key (V): lit, wire, wire by LOD, wireframe. (`debugKeys.view`, also in `view.html`; `?debug=wire|wirelod|wireframe`, `shot`/`view --debug`; the HUD shows mode, triangles and the LOD of the largest asset in view; wire edges brighten what is under them, no bloom; screenshots wait for edge buffers; `out/lab/chair/4.1e/view-modes.png`)
 
 ### 4.2 Sky (first part done in c45d9ac)
 - [x] Parametric atmosphere (planet radius, height, Rayleigh, Mie, absorption), physical twilight, sun disk settings, extra directional lights (3, 2 with shadows), shadow caching for a moving sun, sky hooks (`renderer.setSky`).
