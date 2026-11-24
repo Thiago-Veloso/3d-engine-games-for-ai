@@ -128,9 +128,36 @@ await scene.terrain(t, { name: 'terrain', layers: [tex('grass'), tex('dirt'), te
   variation: [0.82, 1.12], variationScale: 50, antiTiling: 0.35 });   // optional, off by default
 ```
 
-Terrain material options beyond the layers: `variation: [darkest, brightest]` multiplies the albedo by a large-scale noise (`variationScale` meters per noise unit, default 50) to break uniform fields; `antiTiling` (0..1) mixes in a second sample at about 4x the tile size up close (fades out from 30 to 80 m) to hide repetition. Both are off by default and cost about 0.3 ms together on a full-screen terrain (M1, 720p).
+**Per-pixel terrain (the layered material system):** give `scene.terrain` a layered material (assets.md, Layered
+materials and Surface features) instead of the list of four textures: a base and up to eight layers, each placed by masks
+(vertex color, a mask map, facing for slopes, altitude, noise, WGSL) and blended per pixel by the heights in the textures
+(`heightBlend`), so sand fills the gaps between pebbles and grass gives way to a path in tufts, with anti-tiling, detail
+maps and parallax where wanted. `scene.terrain` then samples on world x and z (`mapping: 'world'`) and keeps every chunk
+at full detail (`lod: false`). For masks painted over the whole terrain, build it with `uv2: true` (a second uv set
+spanning the terrain 0..1) and sample `t.mask(fn, resolution)`: `fn(x, z, y, normal)` returns `[r, g, b, a]` (0..1) per
+texel, `kit.pixels` turns that into an image, and a layer reads one channel with `mask: { map, mapUv: 'uv2', channel }`
+(layers naming the same map share one slot, so one map serves four layers).
 
-`t.heightAt(x, z)` and `t.normalAt(x, z)` are available for placement. Keep resolution near 1.5 m per quad; chunks of about 50 m.
+```js
+const t = kit.terrain({ size: 520, resolution: 320, chunks: 10, height, uv2: true });
+const splat = kit.pixels(t.mask((x, z, y, n) => [path(x, z), gravel(x, z), forest(x, z), 1], 1024));   // 0.5 m per texel
+await scene.terrain(t, { name: 'terrain', texture: tex('grass'), scale: 2.5, antiTiling: true, variation: [0.85, 1.1], variationScale: 30,
+  detail: { texture: tex('grit'), scale: 0.3, distance: [3, 12] },
+  layers: [
+    { texture: tex('dirt'), heightBlend: 0.3, mask: { map: splat, mapUv: 'uv2', channel: 'r', noise: { scale: 0.9, range: [0.25, 0.45] } } },
+    { texture: tex('gravel'), heightBlend: 0.12, antiTiling: true, mask: { map: splat, mapUv: 'uv2', channel: 'g' } },
+    { texture: tex('rock'), mapping: 'triplanar', heightBlend: 0.25, mask: { facing: [0.86, 0.7] } },    // slopes
+    { texture: tex('sand'), heightBlend: 0.2, mask: { altitude: [0.55, 0.2] } },                         // low ground
+    { color: '#8a8a8a', roughness: 0.25, normalScale: 0.4, mask: { altitude: [0.12, -0.05] } },          // wet at the waterline
+  ] });
+```
+
+Cost: like any layered material, per pixel by how many layers have weight there (assets.md). `games/sandbox/surface-test.js`
+has a patch with a base and eight layers (TERRAIN_VIEW).
+
+Terrain material options beyond the layers (the old form): `variation: [darkest, brightest]` multiplies the albedo by a large-scale noise (`variationScale` meters per noise unit, default 50) to break uniform fields; `antiTiling` (0..1) mixes in a second sample at about 4x the tile size up close (fades out from 30 to 80 m) to hide repetition. Both are off by default and cost about 0.3 ms together on a full-screen terrain (M1, 720p).
+
+`t.heightAt(x, z)` and `t.normalAt(x, z)` are available for placement; `t.mask(fn, resolution)` samples a function over the terrain into pixels (above). Keep resolution near 1.5 m per quad; chunks of about 50 m.
 
 ## Scatter
 

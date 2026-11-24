@@ -106,6 +106,8 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   lod: true,                     // automatic levels of detail (false keeps full detail everywhere; { ... } options, below)
   meshlets: false,               // true: clusters culled on the GPU (dense opaque meshes in numbers; rendering.md, Meshlets)
   layers: [],                    // coats over this surface, placed by masks (Layered materials, below)
+  mapping: 'uv',                 // 'world': the base on world x and z (terrain, floors across pieces); see Surface features
+  antiTiling, detail, parallax, bake, variation, variationScale,   // surface features (below), off by default
   params: [],                    // up to 16 floats for custom shaders (mat.user[0..3])
   maps: [],                      // up to 4 extra textures for custom shaders (userTex0..3), see below
   albedoMap, normalMap, ormMap, emissiveMap,  // image files: kit.image('media/x.png'), kit.orm({...}); see import.md
@@ -157,11 +159,66 @@ Mask terms (each optional; all given are multiplied, then clamped to 0..1):
 
 Up to 8 layers. The base texture and every layer's texture share one texture array (same size, one binding), so layers add no texture slots; each layer with weight on a pixel samples its texture once (three times for triplanar), and layers with no weight are skipped. The structure of a stack (which mask terms, mappings and normal modes) compiles once per distinct material at load; the numbers are a uniform. Check masks with the debug view `layers` (each layer's weight as a color: first red, then green, blue, yellow, magenta, cyan, orange, white) and the channels with `albedo`, `roughness` and `height` (tools.md). `games/sandbox/material-test.js` shows a splatted ground patch, a boulder with painted moss, a boulder under a thin coat of snow and a wall with mud, damp and grime.
 
+### Surface features: anti-tiling, detail maps, parallax, baked maps
+
+What a realistic surface needs beyond a texture, on any material (base) and, where marked, on each layer. Each is off
+until asked, costs only where it runs, and compiles into the material's shader like layers do (the numbers are uniforms:
+change them on the spec and call `engine.renderer.writeMaterial(material)`). `games/sandbox/surface-test.js` shows each
+one beside the plain version.
+
+```js
+material: {
+  name: 'meadow', texture: tex('grass'), scale: 2.5, mapping: 'world',
+  antiTiling: { rotation: 180, contrast: 0.5 },                            // or true
+  detail: { texture: tex('grit'), scale: 0.3, albedo: 0.35, normal: 0.6, roughness: 0.5, distance: [3, 12] },
+  variation: [0.8, 1.15], variationScale: 14,                              // macro brightness drift (meters per noise unit)
+  layers: [{ texture: tex('gravel'), antiTiling: true, detail: { texture: tex('grit'), scale: 0.1 }, mask: { ... } }],
+}
+material: { name: 'cobbles', texture: tex('cobbles'), parallax: { depth: 0.045, steps: [10, 40], distance: [8, 24], shadow: 0.8 } }
+material: { name: 'rock', texture: tex('rock'), triplanar: true, bake: await kit.bake(low, high) }   // modeling.md, Baking
+```
+
+| Field | Base | Layer | Meaning |
+|---|---|---|---|
+| `mapping: 'world'` | yes | yes (already) | the base sampled on world x and z (exact far from the world's center, like layers' `'world'`); layers then default to `'world'` too. `scene.terrain` sets it for a layered terrain |
+| `antiTiling` | yes | yes | hex tiling (Mikkelsen 2022): every point is covered by three hexagonal cells, each showing the texture at its own random offset and rotation, blended by sharpened barycentric weights and by height (taller features win), then pushed back to the texture's own contrast (a variance-preserving blend: the mean from the 1x1 mip, Heitz and Neyret 2018 without their lookup tables), so no tile repeats and the blend does not wash out. `rotation` (degrees of random turn, 180; 0 for directional textures such as planks or ripples), `sharpness` (7: higher, narrower transitions), `contrast` (0.6: how much height decides), `preserve` (1: 0 is a plain blend), `size` (1: cell size relative to the default, about a third of a tile). Planar mappings only (uv, uv2, world), not triplanar. Cost: three samples per texture instead of one |
+| `detail` | yes | yes (textured layers) | a second texture of the material's array at a finer scale: `texture` (a recipe ref), `scale` (meters per tile, 0.25), `albedo` (0.5), `normal` (1), `roughness` (0.5) strengths, `distance: [full, gone]` (meters, [2, 10]). It modulates the surface under it: albedo and roughness by its luminance and roughness against its own mean (author it around mid gray), its slopes added to the normal; triplanar surfaces get a triplanar detail. Faded and skipped past `distance`. Cost: one more set of samples near the camera |
+| `parallax` | yes | no | parallax occlusion mapping from the height channel (orm alpha, 1 = top): the view ray is marched through the relief (`steps: [min, max]`, more at grazing angles, fewer far away), refined between the last two steps, and every later read (the base, layers, masks) uses the point it found, so stones hide the mortar behind them. `depth` (meters of relief for height 0..1, 0.03), `distance: [full, gone]` ([8, 24]), `shadow` (0.6: self-shadow of the relief toward the sun, 0 off), `shadowSteps` (8). Fades out at grazing angles and with distance (the outline itself never changes, so nothing swims at silhouettes). Planar mappings only; needs a base texture. Cost: up to `steps` height reads per pixel near the camera |
+| `bake` | yes | no | maps baked from a detailed source onto this mesh's second uv set (kit.bake, modeling.md): `normal` (the source's relief in the shader's own tangent frame of that uv set: the base's tiling normal map rides on it), `occlusion` (ambient occlusion, multiplies the base's), `uv` ('uv2'), `strength` (1: the baked normal's slopes), `ao` (1). Takes two of the four `maps` slots |
+| `variation`, `variationScale` | yes | no | `[darkest, brightest]` albedo multipliers from a large-scale world noise (`variationScale` meters per noise unit, 50), as on the terrain's old form. For color drift too, use a texture-less layer with a noise mask |
+
+A material using any of these (or `layers`) is a layered material: its base, layers and detail textures share one texture
+array (same size, one binding). `antiTiling` as a number on a terrain material of the old form (Terrain in scene.md) keeps
+its old meaning.
+
+### Texture resolution and memory
+
+A texture set's size is the material's `textureSize` capped at twice the quality's size (`textureSize` low 512, medium
+and high 1024, ultra 2048): a material may ask 2048 at medium and 4096 at ultra. Sets larger than 2048 made by one-pass
+GPU recipes are generated in bands of 512 rows (scratch memory about 70 MB instead of 512 MB for a 4096 set); multi-pass
+recipes at 4096 still need the whole scratch pair. Memory per set: RGBA8 albedo, normal and orm with mips is 4 x 3 bytes
+per texel and layer (16 MB per layer at 1024, 64 MB at 2048, 256 MB at 4096).
+
+`scene.rendering({ textures: { compress: true, budgetMB } })` (call it before the materials are made):
+
+- `compress`: every recipe set made afterwards is block-compressed on the GPU (BC: albedo `bc3-rgba-unorm-srgb`, normal
+  `bc5-rg-unorm` with z rebuilt, orm `bc3-rgba-unorm` with the height in the alpha), a quarter of the memory. BC is in
+  every desktop browser (Chrome, Edge, Safari and Firefox on Macs and PCs); where a device lacks it (phones) sets stay
+  RGBA8. The encoder is fast and good, not perfect: smooth gradients can show faint 4x4 blocks up close (sandbox terrain
+  view: PSNR 46 dB against RGBA8, textures 744 to 216 MB). Off by default (quality first); turn it on when a scene needs
+  many large sets (a terrain of nine 2048 layers is 580 MB uncompressed, 145 MB compressed). Image files are not
+  recompressed (use KTX2, import.md).
+- `budgetMB`: the most material textures may hold (default by quality: low 384, medium 1024, high 1536, ultra 3072). A
+  set that would pass it is made at half the size (down to 256) with a warning naming the material: a safety net, not a
+  plan; `memory().textureMB` shows where you stand.
+
 ### Levels of detail
 
 Every mesh over 300 triangles gets simpler versions automatically, built in the worker pool at load and cached in the browser across visits (the mesh draws at full detail until they arrive; `idle()` and screenshots wait for them). Solid meshes use QEM simplification (quadric error metrics with normal, uv and color quadrics): each level halves the triangles, keeps UV seams, hard-normal edges and corners where charts meet, moves open borders only along themselves, never turns a face against its shading normals, and keeps every remaining vertex exactly as it was (normals, uvs, colors, tangents, joints and weights: skinned characters and glTF imports simplify like anything else). Each level's error is measured against the original surface (two-sided, in meters), and the renderer draws the coarsest level whose error projects under one pixel at medium quality (low 1.7, high 0.7, ultra 0.5; twice that for shadows and reflections), per 24 m cell at its nearest point, scaled by the copies' scale. Cutout cards (alpha-tested leaves and grass) thin out instead (fewer, larger cards at 14 and 32 radii).
 
 `lod: { ... }` sets options: `method` (`'qem'` default, `'cluster'`: vertex clustering, faster to build, switched at fixed multiples of the radius), `levels` (most levels, 8), `minTriangles` (no level below, 24), `maxError` (no level whose error passes this fraction of the radius, 0.25), `lockBorder` (open borders stay exactly where they are: parts that must meet another part's edge without a crack), `weights` (`{ normal: 0.5, uv: 0.05, color: 0.25 }`: how much changing each costs against geometry). See the levels with `shot --debug lod` (each level its color) or `--debug wire`; `games/sandbox/geometry-test.js` shows a ladder of levels and a line of rocks switching by error.
+
+Pixels made in code are images too: `kit.pixels({ width, height, data })` (RGBA8 bytes) gives an image ref for any slot or mask map (terrain masks: Terrain in scene.md; baked maps: modeling.md).
 
 Image files (PNG, JPEG, WebP, KTX2) go in `albedoMap`, `normalMap`, `ormMap` (R ao, G roughness, B metallic) and `emissiveMap`, alone or over a procedural `texture` (the image replaces that output). Imported glTF/GLB models become assets with `scene.asset('media/x.glb')`. Both are in import.md.
 

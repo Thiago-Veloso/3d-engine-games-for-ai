@@ -260,7 +260,8 @@ fn traceSSR(wpos: vec3f, R: vec3f, V: vec3f, rough: f32) -> vec4f {
   return vec4f(col * frame.ssr.x, clamp(conf, 0.0, 1.0));
 }
 
-struct Surface { albedo: vec3f, N: vec3f, rough: f32, metal: f32, ao: f32, translucency: f32, emissive: vec3f };
+// selfShadow: sun shadow cast by the surface's own relief (parallax occlusion mapping); 0 (the zero default) is none
+struct Surface { albedo: vec3f, N: vec3f, rough: f32, metal: f32, ao: f32, translucency: f32, emissive: vec3f, selfShadow: f32 };
 
 /** Full lighting: sun (with shadows) + sky ambient + sky reflections. */
 fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
@@ -274,7 +275,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let F0 = mix(vec3f(0.04), s.albedo, s.metal);
   let diffuseCol = s.albedo * (1.0 - s.metal);
   // thin foliage lets some light through, so its shadows are softer
-  let shadow = mix(sampleShadow(wpos, geoN), 1.0, s.translucency * 0.35);
+  let shadow = mix(sampleShadow(wpos, geoN), 1.0, s.translucency * 0.35) * (1.0 - s.selfShadow);
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
   var col = (diffuseCol / PI * (1.0 - F) + spec) * frame.sunColor.rgb * NoL * shadow;

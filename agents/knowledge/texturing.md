@@ -32,11 +32,20 @@ Learn these by name, because the eye finds them in a second:
 
 ## Scale and density
 
-Texel density is part of scale: near a first-person camera the ground and anything within reach want about 1024 px per meter, and never under 512; hero props the same; far things 256. Density must match between neighbours, or one object looks blurred against another. A texture set has a fixed size (1024 at medium and high, 2048 at ultra, a material may ask for twice its quality's size), so the tile size in meters decides the density: a 2 m tile at 1024 px is 512 px/m. Smaller tiles raise density and make repetition visible; break it with variation at larger scales and, where the engine offers it, a detail layer at a finer scale. Check with `--debug texel`, `mip` and `tiling`.
+Texel density is part of scale: near a first-person camera the ground and anything within reach want about 1024 px per meter, and never under 512; hero props the same; far things 256. Density must match between neighbours, or one object looks blurred against another. A texture set has a fixed size (1024 at medium and high, 2048 at ultra, a material may ask for twice its quality's size: `textureSize: 2048`), so the tile size in meters decides the density: a 2 m tile at 1024 px is 512 px/m. Smaller tiles raise density and make repetition visible; break it with variation at larger scales and a detail map at a finer scale. Check with `--debug texel`, `mip` and `tiling`.
 
 ## Living things
 
 Vegetation is structure before texture. A tree is a hierarchy (trunk, scaffold branches, branches, twigs, leaves grouped at twig ends) with sky between the clusters and a dark empty interior; a crown made of evenly spaced cards around a center is a lollipop whatever its leaf texture. Foliage cards show twigs carrying leaves at their real size, vary in hue per cluster, let light through when backlit and have a soft sheen. Grass is many thin blades of several kinds growing in clumps that lean together, over a ground that is itself grassy (thatch, not a smooth green), dense near the eye and thinning with distance. Bark is species-true and follows the world's scale along the trunk, never stretched with the branch.
+
+## The engine's surface tools (docs/assets.md, Surface features)
+
+- **Anti-tiling** (`antiTiling` on a material or layer): hex tiling hides the repeat of any planar texture at no loss of contrast. Use it on every large ground or wall surface seen over many tiles; keep `rotation: 0` (or small) for textures with a direction (planks, ripples, siding, bark along a trunk). It does not replace macro variation: still vary tone and wear over meters.
+- **Detail maps** (`detail`): the third frequency. A small tile (10 to 30 cm) of grain, grit, fibres or pores, authored around mid gray, adds the millimetres a 1024 set cannot hold within reach, and fades away by `distance`. Give each material its own kind of detail (wood fibre is not stone grit).
+- **Parallax** (`parallax`): real depth from the height channel for surfaces with relief that the eye reads at an angle (cobbles, bricks, bark plates, shingles, gravel, ploughed soil). The height must be true (stones high, mortar low): parallax shows a wrong height at once. Keep `depth` real (2 to 6 cm for cobbles) and the effect near (`distance`); its self-shadow is what sells it under a low sun.
+- **Baking** (`kit.bake`, docs/modeling.md): model the relief (cracks, fracture faces, carved detail, knots) in a dense mesh or a signed distance shape, keep the drawn mesh light, and bake the dense one into its normal and occlusion. The tiling recipe still gives the material; the bake gives the form.
+- **Terrain per pixel** (docs/scene.md, Terrain): ground is a layered material over the terrain, every transition decided by height and cause (masks), never by a vertex-color fade. Paint large decisions (paths, forest floor, shore) as a terrain-wide mask (`t.mask`) and break their edges with noise and `heightBlend`.
+- **Resolution and memory**: ask `textureSize: 2048` for surfaces within reach in a realistic game; when the scene holds many large sets, the Director can turn on block compression (a quarter of the memory, a faint loss up close). `memory().textureMB` shows the cost.
 
 ## Judge it honestly
 

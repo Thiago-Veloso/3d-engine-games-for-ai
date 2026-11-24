@@ -2,7 +2,8 @@
 // custom shaders, vertex and material layouts, post-effect hook, animation, skeletal animation, walking, audio, asset
 // import (glTF, images, KTX2, audio files), collision and physics (bodies, joints, character controllers, triggers) and
 // rendering quality (TAA, AO, SSR, probes, glass, clustered lights, light shadows), geometry (QEM levels of detail),
-// modeling (signed distances, booleans, automatic uvs: assets/), layered materials with GPU texture recipes and input
+// modeling (signed distances, booleans, automatic uvs: assets/), layered materials with GPU texture recipes, realistic
+// surfaces (terrain layers per pixel, anti-tiling, detail maps, parallax, baking: surface-test.js) and input
 // (actions, contexts, gamepad, touch: input-test.js), using only
 // the engine's general tools.
 // Everything specific (texture recipes, sounds, the tree) is written here, like any game would.
@@ -21,8 +22,11 @@ import { addGeometryTest } from './geometry-test.js';
 import { addModelingTest } from './modeling-test.js';
 import { addMaterialTest } from './material-test.js';
 import { addInputTest } from './input-test.js';
+import { addSurfaceTest } from './surface-test.js';
 
 export async function setup(scene, kit) {
+  // ?compress=1: texture sets block-compressed on the GPU (a quarter of the memory; A/B of look and memory)
+  if (new URLSearchParams(location.search).get('compress') === '1') scene.rendering({ textures: { compress: true } });
   // a light warm grade (the engine's tone map is neutral by default)
   scene.environment({ time: 16.5, clouds: 0.4, fog: { density: 0.004, heightFalloff: 0.08 }, warmth: 0.3, vignette: 0.25, saturation: 1.05, contrast: 1.04 });
   // the sandbox's texture recipes (games/sandbox/textures/surfaces.js)
@@ -65,6 +69,7 @@ export async function setup(scene, kit) {
   await addRenderTest(scene, kit, tex);
   await addGeometryTest(scene, kit, tex);
   await addMaterialTest(scene, kit);
+  await addSurfaceTest(scene, kit);
   addInputTest(scene);
   addModelingTest(scene); // lazy: not awaited, the showcase appears when its worker jobs finish
 

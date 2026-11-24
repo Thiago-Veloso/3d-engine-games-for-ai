@@ -51,12 +51,12 @@ export const MATERIAL_FIELDS = [
   { name: 'layers', vec4s: 1, doc: 'terrain: tiles per meter of each layer', pack: (s) => (s.layerScales || [1, 1, 1, 1]).map((x) => 1 / x) },
   { name: 'terrain', vec4s: 1, doc: 'terrain: x, y brightness variation range (equal = off), z its frequency (1/m), w anti-tiling mix', pack: (s) => {
     const v = s.variation || [1, 1];
-    return [v[0], v[1], 1 / (s.variationScale || 50), s.antiTiling || 0];
+    return [v[0], v[1], 1 / (s.variationScale || 50), typeof s.antiTiling === 'number' ? s.antiTiling : 0];
   } },
-  { name: 'flags', vec4s: 1, doc: 'x: has an emissive map (emissiveMap), y: normal map green sign (-1: image normal maps with green up), z: two-channel normal map (rebuild z)', pack: (s, m) => [
+  { name: 'flags', vec4s: 1, doc: 'x: has an emissive map (emissiveMap), y: normal map green sign (-1: image normal maps with green up), z: two-channel normal map (rebuild z), w: the texture arrays are loaded (surface features)', pack: (s, m) => [
     m.images?.emissive ? 1 : 0,
     s.normalMap && (s.normalMap.image || typeof s.normalMap === 'string') && s.normalMap.y !== 'down' ? -1 : 1, // engine convention: green along +v
-    /^(bc5|eac-rg)/.test(m.images?.normal?.motor?.format || '') ? 1 : 0, 0] },
+    /^(bc5|eac-rg)/.test(m.images?.normal?.motor?.format || m.normalFormat || '') ? 1 : 0, m.hasTexture ? 1 : 0] },
   { name: 'glass', vec4s: 1, doc: 'transparency: x opacity, y transmission, z index of refraction, w thickness (m)', pack: (s) => [s.opacity ?? 1, s.transmission || 0, s.ior ?? 1.5, s.thickness ?? 0.02] },
   { name: 'user', vec4s: 4, doc: '16 floats for custom material shaders (material.params): mat.user[0..3]', pack: (s) => [...(s.params || []), ...new Array(16).fill(0)].slice(0, 16) },
 ];

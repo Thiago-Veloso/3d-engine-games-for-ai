@@ -217,3 +217,15 @@ export const pathMask = {
     out.height = sstep(p.width + p.soft, p.width, abs(fract(uv.x - cx + 0.5) - 0.5)); // centred on u = 0: wraps around
     out.color = vec3f(out.height);`,
 };
+
+/** Fine grit for detail maps: millimetre grains and pits around mid gray (a detail texture modulates the surface it sits on). */
+export const grit = {
+  params: { grains: 90 },
+  normalStrength: 2.5, ao: 1,
+  wgsl: /* wgsl */ `
+    let c = worley(uv, vec2f(p.grains), 7, 0.9);
+    let g = sstep(0.32, 0.0, c.x);
+    let n = noise(uv, vec2f(p.grains * 2.0), 8) * 0.5 + 0.5;
+    out.color = vec3f(0.42 + (c.z - 0.5) * 0.4 * g + (n - 0.5) * 0.25);
+    out.height = g * (0.5 + c.z * 0.5) * 0.8 + n * 0.2; out.rough = 0.75 + (n - 0.5) * 0.3 - g * 0.15;`,
+};

@@ -9,6 +9,7 @@
 import { TEXGEN_WGSL, paramLayout, rngSeed, isGpuRecipe } from '../../tools/texture/wgsl.js';
 import { checkKeys, reportError } from '../core/validate.js';
 import { GPU_RECIPES } from '../../tools/texture/recipes.js';
+import { TextureCompressor } from './texcompress.js';
 
 const VS = /* wgsl */ `
 struct V { @builtin(position) pos: vec4f };
@@ -42,7 +43,7 @@ ${functions || ''}
 ${VS}
 struct O { @location(0) a: vec4f, @location(1) b: vec4f };
 @fragment fn fs(in: V) -> O {
-  let px = vec2i(floor(in.pos.xy));
+  let px = vec2i(i32(floor(in.pos.x)), imod(i32(floor(in.pos.y)) + tex.rowOffset, i32(tex.size))); // bands start at rowOffset
   let uv = (vec2f(px) + 0.5) / tex.size;
   var out = ${first ? 'texel()' : 'src(px)'};
   {
@@ -55,19 +56,21 @@ ${code}
 // bake: the float texel -> albedo (sRGB bytes), normal from height, orm with cavity AO and height; truncated to bytes like
 // TexCanvas.bake() (Uint8Array stores), so CPU and GPU recipes give the same bytes
 const BAKE_WGSL = /* wgsl */ `
-struct Bake { size: f32, k: f32, ao: f32, radius: f32 };
+struct Bake { size: f32, k: f32, ao: f32, radius: f32, row: f32 }; // row: the band's first row in the scratch targets (-1: whole set)
 @group(0) @binding(0) var<uniform> bk: Bake;
 @group(0) @binding(1) var A: texture_2d<f32>;
 @group(0) @binding(2) var B: texture_2d<f32>;
 fn imod(a: i32, n: i32) -> i32 { return ((a % n) + n) % n; }
-fn h(q: vec2i) -> f32 { let n = i32(bk.size); return textureLoad(B, vec2i(imod(q.x, n), imod(q.y, n)), 0).x; }
+// a texel of the scratch targets: wrapped on the whole set, or inside a band (made with its neighbour rows around it)
+fn at(q: vec2i) -> vec2i { let n = i32(bk.size); if (bk.row < 0.0) { return vec2i(imod(q.x, n), imod(q.y, n)); } return vec2i(imod(q.x, n), q.y - i32(bk.row)); }
+fn h(q: vec2i) -> f32 { return textureLoad(B, at(q), 0).x; }
 fn srgb(x: f32) -> f32 { return select(1.055 * pow(x, 1.0 / 2.4) - 0.055, x * 12.92, x <= 0.0031308); }
 fn byte(x: f32) -> f32 { return floor(clamp(x, 0.0, 1.0) * 255.0) / 255.0; }
 ${VS}
 struct O { @location(0) albedo: vec4f, @location(1) normal: vec4f, @location(2) orm: vec4f };
 @fragment fn fs(in: V) -> O {
   let q = vec2i(floor(in.pos.xy));
-  let a = textureLoad(A, q, 0); let t = textureLoad(B, q, 0);
+  let a = textureLoad(A, at(q), 0); let t = textureLoad(B, at(q), 0);
   let n0 = vec3f((h(q - vec2i(1, 0)) - h(q + vec2i(1, 0))) * bk.k, (h(q - vec2i(0, 1)) - h(q + vec2i(0, 1))) * bk.k, 1.0);
   let n = n0 / length(n0);
   var ao = t.z;
@@ -112,6 +115,7 @@ ${VS}
 
 const U = () => GPUTextureUsage;
 export const mipCount = (size) => Math.floor(Math.log2(size)) + 1;
+const BAND_ROWS = 512; // rows per band of a large single-pass set
 
 export class TextureGen {
   /** renderer: the Renderer (device, compile, images for the mip passes); pool: the worker TexturePool (JS recipes). */
@@ -144,7 +148,7 @@ export class TextureGen {
    */
   set(sets, size, opts = {}) {
     if (!opts.share) return this.build(sets, size, opts);
-    const key = JSON.stringify([sets.map((s) => [s.recipe, s.module || '', s.params || {}, s.seed ?? 1]), size, !!opts.linearAlbedo]);
+    const key = JSON.stringify([sets.map((s) => [s.recipe, s.module || '', s.params || {}, s.seed ?? 1]), size, !!opts.linearAlbedo, !!opts.compress]);
     let e = this.shared.get(key);
     if (!e) {
       const job = this.build(sets, size, opts).then((t) => { t.shared = true; t.key = key; return t; });
@@ -164,7 +168,7 @@ export class TextureGen {
   /** Shared sets alive and their uses (debug API). */
   sharedSets() { return [...this.shared.values()].reduce((o, e) => ({ sets: o.sets + 1, uses: o.uses + e.refs }), { sets: 0, uses: 0 }); }
 
-  async build(sets, size, { label = '', linearAlbedo = false, preview = false } = {}) {
+  async build(sets, size, { label = '', linearAlbedo = false, preview = false, compress = false } = {}) {
     const d = this.device, n = sets.length, levels = mipCount(size);
     const bytes = Math.round(size * size * 4 * n * 4 / 3); // with its mips
     const mk = (format, key, viewFormats) => this.r.trackTexture(d.createTexture({ size: [size, size, n], format, mipLevelCount: levels, label: label + ' ' + key, viewFormats,
@@ -180,6 +184,11 @@ export class TextureGen {
         this.note({ recipe: spec.recipe, module: spec.module || 'engine', kind: 'cpu', size, seed: spec.seed ?? 1 });
       }));
     } catch (err) { t.albedo.destroy(); t.normal.destroy(); t.orm.destroy(); throw err; }
+    // block compression (opt-in, BC where the device has it): a quarter of the memory
+    if (compress && !linearAlbedo && !preview && size >= 16) {
+      this.compressor = this.compressor || new TextureCompressor(this.r);
+      if (this.compressor.supported) return this.compressor.compress(t, label);
+    }
     return t;
   }
 
@@ -195,32 +204,42 @@ export class TextureGen {
       const merged = { ...(recipe.params || {}), ...(spec.params || {}) };
       const value = (v, dflt) => (typeof v === 'function' ? v(merged) : v ?? dflt);
       const d = this.device, seed = spec.seed ?? 1;
-      const info = new ArrayBuffer(16); new Float32Array(info, 0, 1)[0] = size; new Int32Array(info, 4, 1)[0] = Math.trunc(seed); new Uint32Array(info, 8, 1)[0] = rngSeed(seed);
-      const infoBuf = this.buffer(info), paramBuf = this.buffer(layout.pack(merged));
-      const bake = new Float32Array([size, value(recipe.normalStrength, 1) * size / 256, value(recipe.ao, 0), value(recipe.aoRadius, 3)]), bakeBuf = this.buffer(bake);
-      const temps = this.temps(size, passes.length > 1);
+      const aoRadius = value(recipe.aoRadius, 3), pad = Math.ceil(Math.max(aoRadius, 1)) + 1;
+      // sets larger than 2048 made of one pass render in bands of rows (each with its neighbour rows for the normal and
+      // cavity AO), so the float scratch targets stay small (a whole 4096 pair is 512 MB); same bytes as one piece
+      const band = passes.length === 1 && size > 2048 ? BAND_ROWS : size, bands = Math.ceil(size / band);
+      const info = (row) => { const b = new ArrayBuffer(16); new Float32Array(b, 0, 1)[0] = size; new Int32Array(b, 4, 1)[0] = Math.trunc(seed); new Uint32Array(b, 8, 1)[0] = rngSeed(seed); new Int32Array(b, 12, 1)[0] = row; return b; };
+      const paramBuf = this.buffer(layout.pack(merged)), bufs = [paramBuf];
+      const temps = bands > 1 ? this.bandTemps(size, band + 2 * pad) : this.temps(size, passes.length > 1);
       const enc = d.createCommandEncoder({ label: 'texture ' + spec.recipe });
-      let cur = 0;
-      passes.forEach((_, i) => {
-        const dst = passes.length > 1 && i % 2 === 1 ? 1 : 0, src = 1 - dst;
-        const bg = d.createBindGroup({ layout: this.recipeLayout(), entries: [{ binding: 0, resource: { buffer: infoBuf } }, { binding: 1, resource: { buffer: paramBuf } },
-          { binding: 2, resource: (i ? temps[src].a : this.dummy()).createView() }, { binding: 3, resource: (i ? temps[src].b : this.dummy()).createView() }] });
-        const pass = enc.beginRenderPass({ colorAttachments: [temps[dst].a, temps[dst].b].map((x) => ({ view: x.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
-        pass.setPipeline(pipes[i]); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
-        cur = dst;
-      });
       const at = (tx, format) => tx.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: 0, mipLevelCount: 1, format });
-      const bg = d.createBindGroup({ layout: this.bakePipe().getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: bakeBuf } },
-        { binding: 1, resource: temps[cur].a.createView() }, { binding: 2, resource: temps[cur].b.createView() }] });
-      const pass = enc.beginRenderPass({ colorAttachments: [at(t.albedo, 'rgba8unorm'), at(t.normal), at(t.orm)].map((view) => ({ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
-      pass.setPipeline(this.bakePipe()); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+      for (let k = 0; k < bands; k++) {
+        const y0 = k * band, rows = Math.min(band, size - y0), first = bands > 1 ? y0 - pad : 0;
+        const infoBuf = this.buffer(info(first)), bakeBuf = this.buffer(new Float32Array([size, value(recipe.normalStrength, 1) * size / 256, value(recipe.ao, 0), aoRadius, bands > 1 ? first : -1, 0, 0, 0]));
+        bufs.push(infoBuf, bakeBuf);
+        let cur = 0;
+        passes.forEach((_, i) => {
+          const dst = passes.length > 1 && i % 2 === 1 ? 1 : 0, src = 1 - dst;
+          const bg = d.createBindGroup({ layout: this.recipeLayout(), entries: [{ binding: 0, resource: { buffer: infoBuf } }, { binding: 1, resource: { buffer: paramBuf } },
+            { binding: 2, resource: (i ? temps[src].a : this.dummy()).createView() }, { binding: 3, resource: (i ? temps[src].b : this.dummy()).createView() }] });
+          const pass = enc.beginRenderPass({ colorAttachments: [temps[dst].a, temps[dst].b].map((x) => ({ view: x.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
+          pass.setPipeline(pipes[i]); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+          cur = dst;
+        });
+        const bg = d.createBindGroup({ layout: this.bakePipe().getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: bakeBuf } },
+          { binding: 1, resource: temps[cur].a.createView() }, { binding: 2, resource: temps[cur].b.createView() }] });
+        const pass = enc.beginRenderPass({ colorAttachments: [at(t.albedo, 'rgba8unorm'), at(t.normal), at(t.orm)].map((view) => ({ view, loadOp: k ? 'load' : 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
+        pass.setPipeline(this.bakePipe()); pass.setBindGroup(0, bg);
+        if (bands > 1) pass.setScissorRect(0, y0, size, rows);
+        pass.draw(3); pass.end();
+      }
       this.mips(enc, t, layer, size);
       d.queue.submit([enc.finish()]);
       await d.queue.onSubmittedWorkDone();
-      for (const b of [infoBuf, paramBuf, bakeBuf]) b.destroy();
+      for (const b of bufs) b.destroy();
       const ms = performance.now() - t0;
       this.gpuMs += ms; this.gpuJobs++;
-      this.note({ recipe: spec.recipe, module: spec.module, kind: 'gpu', size, seed, ms: +ms.toFixed(1), passes: passes.length });
+      this.note({ recipe: spec.recipe, module: spec.module, kind: 'gpu', size, seed, ms: +ms.toFixed(1), passes: passes.length, ...(bands > 1 ? { bands } : {}) });
       this.releaseLater();
     } catch (e) {
       reportError(`texture recipe "${spec.recipe}" (${spec.module}): ${e.message || e}`);
@@ -316,12 +335,23 @@ export class TextureGen {
       b: this.device.createTexture({ size: [size, size], format: 'rgba32float', usage: U().RENDER_ATTACHMENT | U().TEXTURE_BINDING }) })));
     return this._small.get(k);
   }
+  /** Float scratch pair for bands of rows (size x rows), kept like temps() until generation stops. */
+  bandTemps(size, rows) {
+    const k = size + 'x' + rows;
+    this._bands = this._bands || new Map();
+    if (!this._bands.has(k)) {
+      const mk = () => this.device.createTexture({ size: [size, rows], format: 'rgba32float', usage: U().RENDER_ATTACHMENT | U().TEXTURE_BINDING, label: 'texture band scratch' });
+      this._bands.set(k, [{ a: mk(), b: mk() }]);
+    }
+    return this._bands.get(k);
+  }
   releaseLater() {
     clearTimeout(this._release);
     this._release = setTimeout(() => {
       if (this.pool.pending > 0) return this.releaseLater();
       this._temps?.list.forEach((p) => { p.a.destroy(); p.b.destroy(); }); this._temps = null;
       this._small?.forEach((l) => l.forEach((p) => { p.a.destroy(); p.b.destroy(); })); this._small = null;
+      this._bands?.forEach((l) => l.forEach((p) => { p.a.destroy(); p.b.destroy(); })); this._bands = null;
     }, 1500);
   }
 }

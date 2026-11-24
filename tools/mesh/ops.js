@@ -4,11 +4,12 @@ import { contourShape } from './contour.js';
 import { csg } from './csg.js';
 import { unwrap } from './unwrap.js';
 import { simplify, simplifyChain } from './simplify.js';
+import { bake } from './bake.js';
 
 /** Source files a result depends on (the worker hashes them into its cache key). */
-export const SOURCES = ['ops.js', 'sdf.js', 'contour.js', 'csg.js', 'unwrap.js', 'simplify.js', 'meshdist.js', 'flip.js', '../noise.js', '../../engine/core/math.js'];
+export const SOURCES = ['ops.js', 'bake.js', 'sdf.js', 'contour.js', 'csg.js', 'unwrap.js', 'simplify.js', 'meshdist.js', 'flip.js', '../noise.js', '../../engine/core/math.js'];
 
-/** op: 'sdf' ({ shape, opts }) | 'csg' ({ op, meshes, opts }) | 'unwrap' ({ mesh, opts }) | 'simplify' ({ mesh, opts }) | 'simplifyChain' ({ mesh, targets, opts }). */
+/** op: 'sdf' ({ shape, opts }) | 'csg' ({ op, meshes, opts }) | 'unwrap' ({ mesh, opts }) | 'simplify' ({ mesh, opts }) | 'simplifyChain' ({ mesh, targets, opts }) | 'bake' ({ low, high, opts }). */
 export function runOp(op, args) {
   switch (op) {
     case 'sdf': return contourShape(args.shape, args.opts || {});
@@ -27,6 +28,7 @@ export function runOp(op, args) {
     case 'unwrap': return unwrap(args.mesh, args.opts || {});
     case 'simplify': return { data: simplify(args.mesh, args.opts || {}) };
     case 'simplifyChain': return { levels: simplifyChain(args.mesh, args.targets, args.opts || {}) };
+    case 'bake': return bake(args.low, args.high, args.opts || {});
     default: throw new Error(`unknown mesh operation "${op}"`);
   }
 }

@@ -10,7 +10,7 @@ import { Skeleton, Clip } from '../animation/skeleton.js';
 import { checkKeys } from '../core/validate.js';
 import { isTerrainLayers } from '../render/shaders/layers.js';
 import * as sdfShapes from '../../tools/mesh/sdf.js';
-import { runOp } from '../../tools/mesh/ops.js';
+import { runOp, hashValue } from '../../tools/mesh/ops.js';
 import { inspect } from '../../tools/mesh/inspect.js';
 
 const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, meshlets: true, collider: true, skeleton: true };
@@ -18,6 +18,10 @@ const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, positi
 // Heavy modeling operations run here (Node, or a page without a worker pool) or in the pool, cached across visits
 // (AssetLibrary sets the pool runner). Inputs are copied to the worker, never transferred: the caller keeps its meshes.
 let runMesh = async (op, args) => runOp(op, args);
+// in-memory pixels (kit.pixels, kit.bake) go to the renderer's image loader once there is one (the AssetLibrary sets it)
+const pendingPixels = new Map();
+let registerPixels = (key, px) => pendingPixels.set(key, px);
+const pixelsRef = (px, prefix = 'pixels') => { const key = `${prefix}:${hashValue(px.data)}:${px.width}x${px.height}`; registerPixels(key, px); return { image: key }; };
 const asData = (m) => (m && m.toData ? m.toData() : m);
 const asMesh = (d) => meshKit.Mesh.fromData(d);
 const nodeOf = (shape) => (shape instanceof sdfShapes.Shape ? shape.node : shape);
@@ -109,6 +113,23 @@ export const kit = {
     if (d.attributes?.includes('tangent') && (opts.target || 'uv') === 'uv') m.computeTangents();
     m.unwrapStats = r.stats; return m;
   },
+  /**
+   * An image from pixels in memory: kit.pixels({ width, height, data: Uint8Array RGBA }) -> an image ref for any material
+   * slot or mask map (equal pixels give the same ref). Terrain masks: kit.pixels(t.mask((x, z, y, n) => [r, g, b, a], 512)).
+   */
+  pixels: (px) => pixelsRef(px),
+  /**
+   * Bakes a detailed source onto a cheap mesh's uvs (tools/mesh/bake.js, docs/modeling.md, Baking): high is a dense Mesh
+   * (or mesh data) or a kit.sdf shape; opts: size (512), uv ('uv2' default when the mesh has it, else 'uv'), distance
+   * (cage, m), ao (true), aoSamples (24), aoDistance (m), padding (4), seed. Runs in the worker pool, cached across visits.
+   * Returns { normal, occlusion, uv, stats }: put it in the material as `bake` (combined with its tiling texture).
+   */
+  bake: async (low, high, opts = {}) => {
+    const lowD = asData(low), uv = opts.uv || (lowD.attributes?.includes('uv2') ? 'uv2' : 'uv');
+    const src = high instanceof sdfShapes.Shape ? { sdf: high.node } : high?.t ? { sdf: high } : asData(high);
+    const r = await runMesh('bake', { low: lowD, high: src, opts: { ...opts, uv } });
+    return { normal: { ...pixelsRef(r.normal, 'bake') }, occlusion: { ...pixelsRef(r.orm, 'bake') }, uv, stats: r.stats };
+  },
   /** Mesh report (tools/mesh/inspect.js): topology, closed, degenerate faces, normals, uv stretch, overlap, texel density. */
   inspect: (mesh, opts) => inspect(asData(mesh), opts),
   /** The kit's simplification run in the worker pool (cached): same arguments and results as kit.simplify / simplifyChain. */
@@ -132,6 +153,7 @@ export class AssetLibrary {
     if (pool?.run) runMesh = (op, args) => { this.meshJobs = (this.meshJobs || 0) + 1; return pool.run({ type: 'mesh', op, args }, [], false); }; // in order with the textures (first asked, first done)
     /** Parsed glTF/GLB for asset builders: await kit.gltf('media/x.glb') -> model (parts(), nodes, skins, animations...). */
     kit.gltf = (path) => this.gltf(path);
+    if (renderer.images) { registerPixels = (key, px) => renderer.images.register(key, px); for (const [k, px] of pendingPixels) registerPixels(k, px); pendingPixels.clear(); }
   }
   /** Path relative to the game folder ('media/x.png') -> URL path; absolute paths and URLs stay as they are. */
   resolve(path) {

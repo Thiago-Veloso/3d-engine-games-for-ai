@@ -69,7 +69,7 @@ export function rngSeed(seed) {
 export const TEXGEN_WGSL = /* wgsl */ `
 struct Texel { color: vec3f, height: f32, rough: f32, ao: f32, metal: f32, alpha: f32 };
 fn texel() -> Texel { return Texel(vec3f(0.5), 0.0, 0.8, 1.0, 0.0, 1.0); }
-struct TexInfo { size: f32, seed: i32, rngSeed: u32, index: u32 };
+struct TexInfo { size: f32, seed: i32, rngSeed: u32, rowOffset: i32 }; // rowOffset: first row of a band (large sets are made in bands)
 @group(0) @binding(0) var<uniform> tex: TexInfo;
 const PI = 3.141592653589793;
 const TAU = 6.283185307179586;

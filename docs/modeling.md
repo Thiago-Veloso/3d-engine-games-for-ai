@@ -1,4 +1,4 @@
-# Modeling: shapes from distances, booleans, automatic uvs, inspection
+# Modeling: shapes from distances, booleans, automatic uvs, baking, inspection
 
 Everything in a game is modeled in code. Beyond the primitives and mesh methods (assets.md), the kit has four tools for modeling anything with quality and seeing each step: signed distance modeling (`kit.sdf`) for organic and blended forms, booleans on meshes (`kit.csg`) for hard surfaces and architecture, automatic uvs (`kit.unwrap`) so texture recipes and baked maps land without stretching, and inspection (`kit.inspect`, `motor inspect`, `motor view --inspect`) to know what is wrong before anyone looks. Their results are ordinary kit meshes: automatic levels of detail, colliders, materials and recipes work on them as on any other.
 
@@ -51,6 +51,39 @@ Use mesh booleans for hard surfaces and architecture: doors and windows cut into
 - `layout: 'atlas'`: charts packed without overlap in the unit square at one texel density, for unique or baked maps (AO, lightmaps, decals, hand-placed detail): `resolution` (pixels, default 1024) and `padding` (pixels between charts, default 4), or `texelsPerMeter` for a fixed density. `target: 'uv2'` writes the second uv set and keeps the first, so a mesh can tile a recipe in `uv` and carry an atlas in `uv2` (read it in a custom shader, assets.md).
 
 `mesh.unwrapStats` reports charts, how many were relaxed, the density and, for atlases, the fill.
+
+## Baking (`kit.bake`)
+
+Model the detail, keep the mesh light: `await kit.bake(low, high, opts)` projects a detailed source onto a cheap mesh's
+uvs and returns maps for its material's `bake` field (assets.md, Surface features), where they combine with the
+material's tiling texture (the tiling normal rides on the baked relief; the baked occlusion multiplies its AO).
+
+```js
+const form = kit.sdf.ellipsoid(0.62, 0.5, 0.55).intersect(kit.sdf.plane([0.3, 1, 0.2], 0.36)).displace({ amount: 0.05, frequency: 1.6, octaves: 2 });
+const detailed = form.displace({ amount: 0.03, frequency: 5, octaves: 4 }).displace({ amount: 0.012, frequency: 18, ridged: true });
+const low = await kit.unwrap(await kit.sdf.mesh(form, { voxel: 0.1 }), { layout: 'atlas', target: 'uv2' });   // a few hundred triangles
+const baked = await kit.bake(low, detailed, { size: 512, distance: 0.05 });     // or a dense Mesh as the source
+return { mesh: low, material: { name: 'rock', texture: tex('rock'), triplanar: true, bake: baked } };
+```
+
+- `low`: the mesh that will be drawn, with a non-overlapping uv set for the maps (`uv2` from `kit.unwrap(..., { layout:
+  'atlas', target: 'uv2' })` keeps its tiling `uv`; `uv: 'uv'` bakes on the first set instead). Its smooth normals
+  matter: the cage follows them.
+- `high`: a dense `Mesh` (or mesh data) or a `kit.sdf` shape (sampled exactly, no meshing). Make the low mesh from the
+  same large form (the SDF without its fine displacement meshed coarse, or a smooth version simplified): simplifying the
+  detailed mesh itself stops early, because QEM will not turn faces against the bumps' shading normals.
+- opts: `size` (512), `distance` (the cage: how far outside and inside the low surface the source is searched, meters;
+  default 2% of the mesh's diagonal: raise it when `stats.missed` is high), `ao` (true), `aoSamples` (24 hemisphere rays
+  from a mesh source; a signed distance source samples distances along the normal instead), `aoDistance` (8% of the
+  diagonal), `padding` (4 texels of fill around each chart, so mips do not bleed), `seed`.
+- Returns `{ normal, occlusion, uv, stats }`: `normal` is tangent-space in the frame the shader builds from that uv
+  set's gradients (no stored tangents needed; mirrored charts are fine), `occlusion` holds AO in red and the height
+  (0.5 on the low surface, 1 at +distance) in alpha; `stats` has texels, hits, missed, coverage and ms.
+
+It runs in the worker pool and is cached across visits (keyed by both meshes and the options): the sandbox rock (512,
+SDF source) takes about 1.6 s once. A mesh source costs about a microsecond per ray: a 1024 bake with 24 AO samples is
+some 20 M rays (tens of seconds once); bake at 512, or turn `ao` off when the material's own AO suffices. Look at the
+result with `--debug normals` beside the dense version, as in `games/sandbox/surface-test.js` (BAKE_VIEW).
 
 ## Inspection
 
