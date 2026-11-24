@@ -65,7 +65,7 @@ export const ENV_SCHEMA = {
 };
 export const RENDER_SCHEMA = { antialias: true, taa: keys('feedback', 'sharpness'), ao: keys('intensity', 'radius'), ssr: keys('intensity', 'maxDistance', 'thickness') };
 export const PROBE_SCHEMA = keys('position', 'center', 'size', 'min', 'max', 'blend', 'intensity');
-export const ADD_SCHEMA = keys('position', 'rotation', 'scale', 'static', 'name', 'collider', 'body');
-export const INSTANCES_SCHEMA = keys('collider', 'name');
+export const ADD_SCHEMA = keys('position', 'rotation', 'scale', 'static', 'name', 'collider', 'body', 'region');
+export const INSTANCES_SCHEMA = keys('collider', 'name', 'region', 'cell');
 export const COPY_SCHEMA = keys('position', 'rotation', 'scale', 'removed');
 export const LIGHT_SCHEMA = keys('position', 'type', 'color', 'intensity', 'range', 'direction', 'angle', 'softness', 'flicker', 'offset', 'enabled', 'name', 'shadow', 'shadowBias');

@@ -144,12 +144,13 @@ export function layersWGSL(plan, binding, o = {}) {
       : '') : '',
   ].filter(Boolean).join('\n  ');
   const body = L.map((l, i) => {
-    const P = (k) => `lyr[${i * LAYER_VEC4S + k}]`, pos = l.object ? 'in.lpos' : 'in.wpos';
+    const P = (k) => `lyr[${i * LAYER_VEC4S + k}]`, pos = l.object ? 'in.lpos' : '(in.wpos + frame.origin.xyz)'; // world masks see world positions
     const terms = [
       l.vertex ? `m *= in.col.${l.vertex};` : '',
       // mask maps with explicit gradients, so pixels the cheaper terms already ruled out skip the read
       l.map >= 0 ? (() => { const c = { uv2: [uv2, 'dV1', 'dV2'], world: ['in.wpos.xz', 'dW1', 'dW2'] }[l.mapUv] || ['in.uv', 'dU1', 'dU2'], k = `${P(4)}.w`;
-        return `if (m > 0.002) { m *= textureSampleGrad(userTex${l.map}, matSampler, ${c[0]} * ${k}, ${c[1]} * ${k}, ${c[2]} * ${k}).${l.channel}; }`; })() : '',
+        const at = l.mapUv === 'world' ? `worldTile(in.wpos.xz, ${k})` : `${c[0]} * ${k}`;
+        return `if (m > 0.002) { m *= textureSampleGrad(userTex${l.map}, matSampler, ${at}, ${c[1]} * ${k}, ${c[2]} * ${k}).${l.channel}; }`; })() : '',
       l.facing ? `m *= lstep(${P(2)}.x, ${P(2)}.y, dot(b.N, ${P(3)}.xyz));` : '',
       l.altitude ? `m *= lstep(${P(2)}.z, ${P(2)}.w, ${pos}.y);` : '',
       // the noise last and only where the cheap terms left something (most pixels of a masked layer skip it)
@@ -162,7 +163,7 @@ export function layersWGSL(plan, binding, o = {}) {
     const coord = { uv: 'in.uv', uv2: uv2, world: 'in.wpos.xz' }[l.mapping], d = { uv: ['dU1', 'dU2'], uv2: ['dV1', 'dV2'], world: ['dW1', 'dW2'] }[l.mapping];
     const sample = l.tex < 0 ? '' : l.mapping === 'triplanar'
       ? `let t = layerTri(${l.tex}, in.lpos * ${P(0)}.w, normalize(in.lnrm), ${l.over ? 'b.N' : 'geoN'}, dL1 * ${P(0)}.w, dL2 * ${P(0)}.w, ${P(1)}.z);`
-      : `let t = layerPlanar(${l.tex}, ${coord} * ${P(0)}.w, ${d[0]} * ${P(0)}.w, ${d[1]} * ${P(0)}.w, ${l.over ? `overFrame(${F}, b.N)` : F}, ${P(1)}.z);`;
+      : `let t = layerPlanar(${l.tex}, ${l.mapping === 'world' ? `worldTile(in.wpos.xz, ${P(0)}.w)` : `${coord} * ${P(0)}.w`}, ${d[0]} * ${P(0)}.w, ${d[1]} * ${P(0)}.w, ${l.over ? `overFrame(${F}, b.N)` : F}, ${P(1)}.z);`;
     const surf = l.tex < 0
       // no texture: the surface below, changed (wet: darker, smoother, flatter; dust: lighter, rougher)
       ? `let la = b.albedo * ${P(0)}.rgb; let lo = vec4f(b.orm.x, b.orm.y * ${P(1)}.x, clamp(b.orm.z + ${P(1)}.y, 0.0, 1.0), 0.5); let ln = normalize(mix(geoN, b.N, ${P(1)}.z));`

@@ -43,7 +43,8 @@ fn h3(n: f32) -> vec3f { return vec3f(h1(n), h1(n + 17.31), h1(n + 41.77)); }
     let wob = vec3f(sin(t * 1.3 + i), 0.0, cos(t * 1.1 + i * 1.7)) * E.f.y;
     vel = vec3f(0.0, -E.b.z, 0.0) + wind;
     let moved = base + vel * t + wob;
-    p = frame.camPos.xyz + (fract((moved - frame.camPos.xyz) / A) - 0.5) * A;
+    // wrapped in world space: the origin's share folded into one period, so the field stays put when the origin moves
+    p = frame.camPos.xyz + (fract((moved - frame.camPos.xyz) / A - fract(frame.origin.xyz / A)) - 0.5) * A;
     let dc = distance(p, frame.camPos.xyz) / (A * 0.5);
     alpha *= smoothstep(1.0, 0.6, dc);
   } else if (kind == 1) {
@@ -69,7 +70,7 @@ fn h3(n: f32) -> vec3f { return vec3f(h1(n), h1(n + 17.31), h1(n + 41.77)); }
     size *= mix(1.0, E.e.w, age);
     alpha *= 1.0 - age * age;
   }
-  ${h.vertex || ''}
+  ${h.vertex ? `p += frame.origin.xyz; { ${h.vertex} } p -= frame.origin.xyz; // the hook sees world positions` : ''}
   // camera-facing quad, optionally stretched along the motion (rain)
   let right = vec3f(frame.view[0][0], frame.view[1][0], frame.view[2][0]);
   var up = vec3f(frame.view[0][1], frame.view[1][1], frame.view[2][1]);
@@ -91,7 +92,7 @@ fn h3(n: f32) -> vec3f { return vec3f(h1(n), h1(n + 17.31), h1(n + 41.77)); }
   // lit like a soft volume (sky + sun), or glowing
   let lit = E.c.rgb * (skyIrradiance(vec3f(0.0, 1.0, 0.0)) / PI + frame.sunColor.rgb * max(frame.sunDir.y, 0.0) / PI * 0.6) * ambientFactor(in.wpos);
   var col = mix(lit, E.c.rgb * 4.0, E.e.y);
-  ${h.color ? `{ let uv = in.uv; let wpos = in.wpos; let age = in.age; let rnd = in.rnd; let t = frame.camPos.w; ${h.color} }` : ''}
+  ${h.color ? `{ let uv = in.uv; let wpos = in.wpos + frame.origin.xyz; let age = in.age; let rnd = in.rnd; let t = frame.camPos.w; ${h.color} }` : ''}
   ${h.color ? 'if (a < 0.003) { discard; }' : ''}
   col = applyFog(col, in.wpos);
   return vec4f(col * a, select(a, 0.0, E.e.y > 0.5)); // premultiplied; glowing particles add light

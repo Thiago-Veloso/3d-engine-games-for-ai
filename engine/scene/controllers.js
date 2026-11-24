@@ -25,10 +25,11 @@ export function screenRay(e, clientX, clientY) {
   const r = e.canvas.getBoundingClientRect();
   const nx = ((clientX - r.left) / r.width) * 2 - 1, ny = 1 - ((clientY - r.top) / r.height) * 2;
   const c = e.camera, aspect = r.width / r.height;
-  const view = m4.lookAt(c.position, v3.add(c.position, c.forward()));
+  // built around the camera (float32 matrices at kilometers from the center would round), then moved there in doubles
+  const view = m4.lookAt([0, 0, 0], c.forward());
   const inv = m4.invert(m4.mul(m4.perspective(c.fov, aspect, c.near, 5000), view));
   const near = m4.point(inv, [nx, ny, 0]), far = m4.point(inv, [nx, ny, 1]);
-  return { origin: near, dir: v3.norm(v3.sub(far, near)) };
+  return { origin: v3.add(c.position, near), dir: v3.norm(v3.sub(far, near)) };
 }
 /** Point where a screen ray hits the terrain (or the plane y = 0 without terrain). null if it misses within maxDist. */
 export function pickGround(e, clientX, clientY, maxDist = 2000) {

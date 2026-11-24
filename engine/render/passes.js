@@ -66,11 +66,12 @@ export const passes = {
     f.waterOn = !!f.waterRect;
     // planar reflection view
     f.reflOn = !!(f.waterOn && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection'));
+    f.waterLevel = water ? water.level - this.origin[1] : 0; // in render space
     if (f.reflOn) {
-      const R = m4.reflectY(water.level);
+      const R = m4.reflectY(f.waterLevel);
       f.rView = m4.mul(view, R);
       f.rVP = m4.mul(proj, f.rView);
-      f.rPos = [camera.position[0], 2 * water.level - camera.position[1], camera.position[2]];
+      f.rPos = [camera.position[0], 2 * f.waterLevel - camera.position[1], camera.position[2]];
       // the reflection is sampled only where water is on screen (same screen position in both views): cull and scissor
       // it to that rectangle, widened for the waves' distortion of the lookup
       const pad = 0.08, r = f.waterRect, rx0 = Math.max(-1, r[0] - pad), ry0 = Math.max(-1, r[1] - pad), rx1 = Math.min(1, r[2] + pad), ry1 = Math.min(1, r[3] + pad);
@@ -87,7 +88,7 @@ export const passes = {
     for (let c = 0; c < f.shadowCount; c++) {
       if (!f.renderCascade[c]) continue;
       const cs = f.cascades.list[c];
-      this.gpu.write(this.shadowViews[c], new Float32Array([...cs.viewProj, ...f.camPos, this.time, ...this.windVec(f.env), 0, 0, 0, 0]));
+      this.gpu.write(this.shadowViews[c], new Float32Array([...cs.viewProj, ...f.camPos, this.time, ...this.windVec(f.env), ...this.origin, 0]));
       const pass = enc.beginRenderPass({ label: 'shadow ' + c, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[c], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
         timestampWrites: this.tsw('shadows') });
       pass.setBindGroup(0, this.shadowBindGroups[c]);
@@ -98,8 +99,7 @@ export const passes = {
 
   reflectionPass(enc, f, stats) {
     if (!f.reflOn) return;
-    const water = f.water;
-    this.gpu.write(this.frameRefl, this.frameData(f.env, f.rVP, f.rView, f.rPos, f.sunDir, f.sunCol, f.cascades, [0, 1, 0, -water.level + 0.02]));
+    this.gpu.write(this.frameRefl, this.frameData(f.env, f.rVP, f.rView, f.rPos, f.sunDir, f.sunCol, f.cascades, [0, 1, 0, -f.waterLevel + 0.02]));
     const pass = enc.beginRenderPass({ label: 'reflection', colorAttachments: [{ view: this.reflView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
       depthStencilAttachment: { view: this.reflDepthView, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: this.tsw('reflection') });
     pass.setBindGroup(0, this.frameBindGroups.refl);
@@ -295,7 +295,8 @@ export const passes = {
         const hm = water.heightmap;
         height = this.device.createTexture({ size: [hm.res, hm.res], format: 'r16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
         this.device.queue.writeTexture({ texture: height }, toHalf(hm.data), { bytesPerRow: hm.res * 2 }, [hm.res, hm.res]);
-        area = [-hm.size / 2, -hm.size / 2, hm.size, 1];
+        const hc = hm.center || [0, 0];
+        area = [hc[0] - hm.size / 2, hc[1] - hm.size / 2, hm.size, 1];
       }
       water.gpu.height = height; water.gpu.area = area;
       water.gpu.wave = this.texgen.set([{ recipe: 'waterNormal', seed: 3 }], 512, { share: true, label: 'water waves' }).then((t) => { water.gpu.waveTex = t.normal; water.gpu.bg = null; });
@@ -334,7 +335,7 @@ export const passes = {
         pe._gpu = { buf, bg: this.device.createBindGroup({ layout: this.particleLayout, entries: [{ binding: 0, resource: { buffer: buf } }] }) };
       }
       const count = Math.max(1, Math.round((p.count ?? 100) * (kind === 0 ? Math.min(1, this.q.density) : 1)));
-      const c = linearColor(p.color || '#ffffff'), pos = p.position || [0, 0, 0];
+      const c = linearColor(p.color || '#ffffff'), pos = this.toRender(p.position || [0, 0, 0]);
       this.gpu.write(pe._gpu.buf, new Float32Array([
         ...pos, kind, p.size ?? 0.05, p.life ?? 2, p.speed ?? 1, p.spread ?? 0.3,
         ...c, p.opacity ?? 1, p.start ?? 0, count, p.gravity ?? 9.8, p.extent ?? 20,
@@ -360,6 +361,7 @@ export const passes = {
     for (let i = 1; i <= n; i++) { const t = i / n; splits.push(0.6 * near * Math.pow(far / near, t) + 0.4 * (near + (far - near) * t)); }
     const up = Math.abs(sunDir[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
     const lightView = m4.lookAt(sunDir, [0, 0, 0], up);
+    const O = this.origin, RO = [lightView[0] * O[0] + lightView[4] * O[1] + lightView[8] * O[2], lightView[1] * O[0] + lightView[5] * O[1] + lightView[9] * O[2]]; // the origin in light space
     const right = v3.norm(v3.cross(fwd, [0, 1, 0])), camUp = v3.cross(right, fwd);
     const th = Math.tan(fov / 2);
     const list = [];
@@ -375,7 +377,9 @@ export const passes = {
       r = Math.ceil(r * 16) / 16;
       const lc = m4.point(lightView, center);
       const texel = (2 * r) / size;
-      const sx = Math.floor(lc[0] / texel) * texel, sy = Math.floor(lc[1] / texel) * texel;
+      // snapped to texels on a world-aligned grid (the render origin's share added in doubles), so moving the origin does not shift shadow edges
+      const ox = RO[0] % texel, oy = RO[1] % texel;
+      const sx = Math.floor((lc[0] + ox) / texel) * texel - ox, sy = Math.floor((lc[1] + oy) / texel) * texel - oy;
       const proj = m4.ortho(sx - r, sx + r, sy - r, sy + r, -lc[2] - r - 400, -lc[2] + r);
       list.push({ viewProj: m4.mul(proj, lightView), split: df, texel });
       prev = df;
@@ -392,7 +396,7 @@ export const passes = {
     f.set([...sunDir, env.groundAlbedo ?? 0.22], 116);
     f.set([...sunCol, 0], 120);
     const fog = env.fog || {};
-    f.set([fog.density ?? 0.0025, fog.heightFalloff ?? 0.05, fog.height ?? 0, fog.max ?? 0.92], 124);
+    f.set([fog.density ?? 0.0025, fog.heightFalloff ?? 0.05, (fog.height ?? 0) - this.origin[1], fog.max ?? 0.92], 124); // fog height in render space
     const sp = [0, 0, 0, 0]; cascades.list.forEach((c, i) => (sp[i] = c.split));
     f.set(sp, 128);
     f.set([1 / this.q.shadowSize, 0.0004, 1.5, this.q.cascades], 132);
@@ -416,6 +420,7 @@ export const passes = {
     f.set(sc.ssrParams || [0, 0, 0, 0], 212);
     f.set(sc.aoParams || [0, 0, 0, 0], 216);
     f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, 0], 220);
+    f.set([...this.origin, 0], 224);
     return f;
   },
 };

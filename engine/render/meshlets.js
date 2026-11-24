@@ -47,7 +47,7 @@ export const meshlets = {
 
   /** Batches of the static copies of meshlet meshes, rebuilt with the static batches. */
   meshletBatches() {
-    if (this.mlVersion === this.staticVersion && this.mlBatches) return this.mlBatches;
+    if (this.mlVersion === this.layoutVersion && this.mlBatches) return this.mlBatches;
     for (const b of this.mlBatches || []) for (const k of ['copies', 'params', 'counters', 'records', 'indices', 'args', 'read']) b[k]?.destroy();
     const byKey = new Map();
     for (const g of this.staticGroups || []) {
@@ -74,7 +74,7 @@ export const meshlets = {
       b.count = n;
       list.push(b);
     }
-    this.mlBatches = list; this.mlVersion = this.staticVersion; this.mlInstanceBuffer = null;
+    this.mlBatches = list; this.mlVersion = this.layoutVersion; this.mlInstanceBuffer = null;
     return list;
   },
 

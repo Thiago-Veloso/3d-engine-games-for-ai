@@ -1,62 +1,139 @@
 // Renderer batching: static models and instance sets grouped by (mesh, material) and 24 m world cells into one instance
 // storage buffer, in-place updates of single copies, promotion of moving static models, and the per-frame dynamic models.
+// Static content lives in blocks of that buffer: one for the base world, one per region (a streamed cell: entities with a
+// `region` component), so loading or unloading a region rebuilds only its own block. Matrices are stored relative to the
+// render origin (renderer.origin: floating origin for large worlds), from double-precision positions kept per block.
 // Methods installed on Renderer (renderer.js); `this` is the renderer.
 import { m4, v3, quat, DEG } from '../core/math.js';
 
 export const CELL = 24;
 
 export const batching = {
-  /** Rebuilds static instance batches when what is batched changed (world.renderVersion). */
+  initBatching() {
+    this.origin = [0, 0, 0]; // render origin (floating origin): GPU positions are world minus this, kept in doubles on the CPU
+    this.blocks = new Map(); // null (the base world) or region key -> { key, first, count, groups, refs, models, trans }
+    this.freeRanges = []; // [first, count] holes in the static area, sorted by first
+    this.staticData = new Float32Array(16 * 64); this.staticCount = 0; this.staticGroups = []; this.staticSlots = new Map(); this.staticModels = [];
+    this.dirtyRanges = []; this.layoutVersion = 0; this.regionBudgetMs = 3;
+    this.releaseQueue = []; // GPU meshes released by regions that unloaded: destroyed once no batch refers to them
+  },
+  /** Rebuilds the base world's static batches when what is batched changed (world.renderVersion). */
   rebuildStatic(world) {
-    const groups = new Map();
-    const add = (asset, matrix, scaleMax, t) => {
+    const region = world.stores.get('region'), models = [], sets = [];
+    for (const [id, t, m] of world.query('transform', 'model')) if (m.static !== false && m.asset?.parts && !region?.has(id)) models.push([id, t, m]);
+    for (const [id, inst] of world.query('instances')) if (inst.asset?.parts && !region?.has(id)) sets.push(inst);
+    this.setBlock(null, models, sets);
+    this.staticVersion = world.renderVersion;
+    this.rebuildPending = false;
+    this.stats.rebuilds = (this.stats.rebuilds || 0) + 1;
+  },
+  /** Rebuilds the blocks of regions whose content changed, within a time budget per frame (the rest wait a frame). */
+  rebuildRegions(world) {
+    const dirty = world.renderDirty; if (!dirty.size) return;
+    const t0 = performance.now();
+    for (const key of [...dirty]) {
+      dirty.delete(key);
+      const ids = world.regions.get(key), models = [], sets = [];
+      if (ids) for (const id of ids) {
+        const t = world.get(id, 'transform'), m = world.get(id, 'model'), inst = world.get(id, 'instances');
+        if (t && m && m.static !== false && m.asset?.parts) models.push([id, t, m]);
+        if (inst?.asset?.parts) sets.push(inst);
+      }
+      this.setBlock(key, models, sets, false);
+      this.stats.regionBuilds = (this.stats.regionBuilds || 0) + 1;
+      if (performance.now() - t0 > this.regionBudgetMs) break;
+    }
+    this.relist();
+    this.stats.regionMs = performance.now() - t0;
+  },
+  /** Groups one block's copies by (mesh, material) and 24 m cells, places them in the static area and lists them. */
+  setBlock(key, models, sets, relist = true) {
+    const old = this.blocks.get(key);
+    if (old) this.freeBlock(old);
+    if (!models.length && !sets.length) { this.blocks.delete(key); if (relist) this.relist(); return; }
+    const groups = new Map(), O = this.origin;
+    const add = (asset, matrix, scaleMax, t, cs = CELL) => {
       for (const part of asset.parts) {
-        const key = part.mesh.id + ':' + part.material.id;
-        if (!groups.has(key)) groups.set(key, { mesh: part.mesh, material: part.material, cells: new Map() });
-        const g = groups.get(key);
+        const gk = part.mesh.id + ':' + part.material.id;
+        if (!groups.has(gk)) groups.set(gk, { mesh: part.mesh, material: part.material, cells: new Map() });
+        const g = groups.get(gk);
         const pos = m4.point(matrix, part.mesh.bounds.center);
         const r = part.mesh.bounds.radius * scaleMax;
-        const ck = Math.floor(pos[0] / CELL) + ',' + Math.floor(pos[2] / CELL);
-        if (!g.cells.has(ck)) g.cells.set(ck, { mats: [], refs: [], min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], scale: 0 });
+        // cells follow world coordinates (not the render origin), so the grouping does not change when the origin moves
+        const ck = (cs === CELL ? '' : cs + ':') + Math.floor((pos[0] + O[0]) / cs) + ',' + Math.floor((pos[2] + O[2]) / cs);
+        if (!g.cells.has(ck)) g.cells.set(ck, { cs, mats: [], refs: [], min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], scale: 0 });
         const c = g.cells.get(ck);
         c.mats.push(matrix); c.refs.push(t); c.scale = Math.max(c.scale, scaleMax);
         for (let k = 0; k < 3; k++) { c.min[k] = Math.min(c.min[k], pos[k] - r); c.max[k] = Math.max(c.max[k], pos[k] + r); }
       }
     };
     // static models are watched for transform changes (a static model that moves is promoted to dynamic, see watchStatic)
-    const models = [];
-    for (const [id, t, m] of world.query('transform', 'model')) if (m.static !== false && m.asset?.parts) { add(m.asset, matrixOf(t), maxScale(t.scale), t); models.push({ id, t, m, snap: trsSnap(t) }); }
-    for (const [, inst] of world.query('instances')) {
-      if (!inst.asset?.parts) continue;
-      for (const t of inst.list) if (!t.removed) add(inst.asset, matrixOf(t), maxScale(t.scale), t);
-    }
-    const list = [];
+    const watch = [];
+    for (const [id, t, m] of models) { add(m.asset, matrixOf(t, O), maxScale(t.scale), t); watch.push({ id, t, m, snap: trsSnap(t) }); }
+    for (const inst of sets) for (const t of inst.list) if (!t.removed) add(inst.asset, matrixOf(t, O), maxScale(t.scale), t, inst.cell || CELL);
     let total = 0;
     for (const g of groups.values()) for (const c of g.cells.values()) total += c.mats.length;
-    const data = new Float32Array(Math.max(1, total) * 16);
-    const slots = new Map(); // transform (model transform or instance copy) -> [{ slot, entry }]: in-place updates
-    let off = 0;
+    const first = this.allocSlots(total), data = this.staticData, trans = new Float64Array(total * 3), list = [], refs = new Set();
+    let off = first;
     for (const g of groups.values()) {
       for (const [ck, c] of g.cells) {
         const center = [(c.min[0] + c.max[0]) / 2, (c.min[1] + c.max[1]) / 2, (c.min[2] + c.max[2]) / 2];
-        const entry = { mesh: g.mesh, material: g.material, first: off, count: c.mats.length, center, radius: v3.dist(c.min, c.max) / 2, min: c.min, max: c.max, cell: ck, scale: c.scale };
+        const entry = { mesh: g.mesh, material: g.material, first: off, count: c.mats.length, center, radius: v3.dist(c.min, c.max) / 2, min: c.min, max: c.max, cell: ck, scale: c.scale, block: key, ...(c.cs !== CELL ? { cs: c.cs } : {}) };
         c.mats.forEach((mm, i) => {
-          data.set(mm, (off + i) * 16);
-          const t = c.refs[i]; if (!slots.has(t)) slots.set(t, []); slots.get(t).push({ slot: off + i, entry });
+          const slot = off + i, t = c.refs[i], p = t.position || ZERO3, k = (slot - first) * 3;
+          data.set(mm, slot * 16);
+          trans[k] = p[0]; trans[k + 1] = p[1]; trans[k + 2] = p[2];
+          if (!this.staticSlots.has(t)) this.staticSlots.set(t, []);
+          this.staticSlots.get(t).push({ slot, entry }); refs.add(t);
         });
         list.push(entry);
         off += c.mats.length;
       }
     }
+    this.blocks.set(key, { key, first, count: total, groups: list, refs, models: watch, trans });
+    this.markSlots(first, first + total);
+    if (relist) this.relist();
+  },
+  /** Returns a block's slots to the free list and forgets its copies. */
+  freeBlock(b) {
+    for (const t of b.refs) {
+      const r = this.staticSlots.get(t); if (!r) continue;
+      const keep = r.filter((x) => x.entry.block !== b.key);
+      if (keep.length) this.staticSlots.set(t, keep); else this.staticSlots.delete(t);
+    }
+    if (!b.count) return;
+    this.staticData.fill(0, b.first * 16, (b.first + b.count) * 16); // nothing draws from a freed slot
+    this.markSlots(b.first, b.first + b.count);
+    const fr = this.freeRanges;
+    fr.push([b.first, b.count]); fr.sort((a, c) => a[0] - c[0]);
+    for (let i = fr.length - 2; i >= 0; i--) if (fr[i][0] + fr[i][1] === fr[i + 1][0]) { fr[i][1] += fr[i + 1][1]; fr.splice(i + 1, 1); }
+    const last = fr[fr.length - 1];
+    if (last && last[0] + last[1] === this.staticCount) { this.staticCount = last[0]; fr.pop(); }
+  },
+  /** First fit in the holes, else at the end of the static area (growing its CPU copy). */
+  allocSlots(n) {
+    if (!n) return this.staticCount;
+    const fr = this.freeRanges;
+    for (let i = 0; i < fr.length; i++) if (fr[i][1] >= n) {
+      const at = fr[i][0]; fr[i][0] += n; fr[i][1] -= n; if (!fr[i][1]) fr.splice(i, 1);
+      return at;
+    }
+    const at = this.staticCount;
+    this.staticCount += n;
+    if (this.staticCount * 16 > this.staticData.length) {
+      const grown = new Float32Array(Math.ceil(this.staticCount * 1.5) * 16 + 1024);
+      grown.set(this.staticData); this.staticData = grown;
+    }
+    return at;
+  },
+  markSlots(a, b) { if (b > a) this.dirtyRanges.push([a, b]); },
+  /** The draw list of every block in draw order (by material class, material, mesh), the watch list, and a new layout version. */
+  relist() {
+    const list = [], models = [];
+    for (const b of this.blocks.values()) { for (const g of b.groups) list.push(g); for (const m of b.models) models.push(m); }
     list.sort((a, b) => (a.material.kind + a.material.doubleSided + a.material.alpha).localeCompare(b.material.kind + b.material.doubleSided + b.material.alpha) || a.material.id - b.material.id || a.mesh.id - b.mesh.id);
-    this.staticGroups = list;
-    this.staticData = data;
-    this.staticCount = total;
-    this.staticSlots = slots;
-    this.staticModels = models; this.watchAt = 0;
-    this.staticVersion = world.renderVersion;
-    this.rebuildPending = false; this.dirtyRange = null;
-    this.stats.rebuilds = (this.stats.rebuilds || 0) + 1;
+    this.staticGroups = list; this.staticModels = models; this.watchAt = 0;
+    this.layoutVersion++;
   },
   /**
    * Writes one batched copy in place (instance copy or static model transform), without rebuilding the batches:
@@ -66,19 +143,23 @@ export const batching = {
   updateStatic(t) {
     const refs = this.staticSlots?.get(t);
     if (!refs || this.staticVersion < 0) return false;
-    const m = t.removed ? ZERO_MATRIX : matrixOf(t), sc = maxScale(t.scale);
+    const m = t.removed ? ZERO_MATRIX : matrixOf(t, this.origin), sc = maxScale(t.scale), p = t.position || ZERO3;
     for (const { slot, entry } of refs) {
       this.staticData.set(m, slot * 16);
+      const b = this.blocks.get(entry.block);
+      if (b) { const k = (slot - b.first) * 3; b.trans[k] = p[0]; b.trans[k + 1] = p[1]; b.trans[k + 2] = p[2]; }
       if (!t.removed) {
-        const b = entry.mesh.bounds, p = m4.point(m, b.center), r = b.radius * sc;
+        const bb = entry.mesh.bounds, q = m4.point(m, bb.center), r = bb.radius * sc;
         entry.scale = Math.max(entry.scale, sc);
-        for (let k = 0; k < 3; k++) { entry.min[k] = Math.min(entry.min[k], p[k] - r); entry.max[k] = Math.max(entry.max[k], p[k] + r); }
+        for (let k = 0; k < 3; k++) { entry.min[k] = Math.min(entry.min[k], q[k] - r); entry.max[k] = Math.max(entry.max[k], q[k] + r); }
         entry.center = entry.min.map((v, k) => (v + entry.max[k]) / 2); entry.radius = v3.dist(entry.min, entry.max) / 2;
-        // a copy moved far from its cell: regroup on the next frame so culling stays tight
-        if (entry.max[0] - entry.min[0] > CELL * 4 || entry.max[2] - entry.min[2] > CELL * 4) this.rebuildPending = true;
+        // a copy moved far from its cell: regroup its block on the next frame so culling stays tight
+        const lim = (entry.cs || CELL) * 4;
+        if (entry.max[0] - entry.min[0] > lim || entry.max[2] - entry.min[2] > lim) {
+          if (entry.block === null) this.rebuildPending = true; else this.world?.renderDirty.add(entry.block);
+        }
       }
-      const d = this.dirtyRange || (this.dirtyRange = [slot, slot + 1]);
-      d[0] = Math.min(d[0], slot); d[1] = Math.max(d[1], slot + 1);
+      this.markSlots(slot, slot + 1);
     }
     return true;
   },
@@ -97,13 +178,50 @@ export const batching = {
         (this.warned = this.warned || new Set()).add(e.id);
         console.warn(`[motor] entity ${e.id} (${world.get(e.id, 'name') || 'model'}) is static but its transform changed: it is now dynamic. Place things that move with static: false.`);
       }
-      world.renderVersion++;
+      world.touchRender(e.id);
     }
   },
   /**
-   * Uploads the static batches (whole, or only the dirty slot range) and this frame's dynamic models after them. Dynamic
-   * copies are ordered by part (mesh, material), so copies of one part sit next to each other and draw as one instanced
-   * call when they are visible together (crowds of one character). Skinned parts carry their palette start in m[0].w.
+   * Moves the render origin (floating origin): every static matrix is rewritten from its double-precision position, cell
+   * bounds, last frame's matrices and view (motion vectors) and cached shadow cascades follow, so nothing jumps.
+   */
+  setOrigin(O) {
+    const d = [O[0] - this.origin[0], O[1] - this.origin[1], O[2] - this.origin[2]];
+    if (!d[0] && !d[1] && !d[2]) return;
+    const t0 = performance.now();
+    this.origin = [O[0], O[1], O[2]];
+    const data = this.staticData;
+    for (const b of this.blocks.values()) {
+      for (let i = 0; i < b.count; i++) {
+        const s = (b.first + i) * 16; if (data[s + 15] === 0) continue; // a removed copy stays zero
+        data[s + 12] = b.trans[i * 3] - O[0]; data[s + 13] = b.trans[i * 3 + 1] - O[1]; data[s + 14] = b.trans[i * 3 + 2] - O[2];
+      }
+      for (const g of b.groups) for (const v of [g.center, g.min, g.max]) { v[0] -= d[0]; v[1] -= d[1]; v[2] -= d[2]; }
+    }
+    this.staticDirty = true;
+    for (const m of this.prevMats?.values() || []) { m[12] -= d[0]; m[13] -= d[1]; m[14] -= d[2]; }
+    const s = this.screen;
+    if (s?.viewProjNJ) { s.viewProjNJ = m4.mul(s.viewProjNJ, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, d[0], d[1], d[2], 1])); s.camPos = s.camPos.map((v, k) => v - d[k]); }
+    this.cascadeCache = null;
+    this.probesDirty = true;
+    this.stats.rebases = (this.stats.rebases || 0) + 1;
+    this.stats.rebaseMs = performance.now() - t0;
+  },
+  /** GPU meshes of released assets: destroyed once the batches that drew them were rebuilt (their region is not dirty). */
+  flushReleases(world) {
+    if (!this.releaseQueue.length) return;
+    const keep = [];
+    for (const r of this.releaseQueue) {
+      if (r.region !== undefined && world.renderDirty.has(r.region)) { keep.push(r); continue; }
+      if (r.frame >= (this.frameNo || 0)) { keep.push(r); continue; }
+      this.destroyMesh(r.mesh);
+    }
+    this.releaseQueue = keep;
+  },
+  /**
+   * Uploads the static batches (whole, or only the changed slot ranges) and this frame's dynamic models after them.
+   * Dynamic copies are ordered by part (mesh, material), so copies of one part sit next to each other and draw as one
+   * instanced call when they are visible together (crowds of one character). Skinned parts carry their palette start in m[0].w.
    */
   uploadInstances(world) {
     const dyn = [], skel = world.stores.get('skeleton');
@@ -117,18 +235,19 @@ export const batching = {
         this.instanceBuffer = this.device.createBuffer({ size: this.instanceCapacity * 64, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'instances' });
         this.frameBindGroups = null;
       }
-      this.gpu.write(this.instanceBuffer, this.staticData.subarray(0, this.staticCount * 16));
-      this.staticDirty = false; this.dirtyRange = null;
-    } else if (this.dirtyRange) { // in-place copy updates: only the changed slots
-      const [a, b] = this.dirtyRange;
-      this.gpu.write(this.instanceBuffer, this.staticData.subarray(a * 16, b * 16), a * 64);
-      this.dirtyRange = null;
+      if (this.staticCount) this.gpu.write(this.instanceBuffer, this.staticData.subarray(0, this.staticCount * 16));
+      this.staticDirty = false; this.dirtyRanges = [];
+    } else if (this.dirtyRanges.length) { // regions loaded or unloaded, in-place copy updates: only the changed slots
+      const rs = this.dirtyRanges.sort((a, b) => a[0] - b[0]), merged = [];
+      for (const r of rs) { const l = merged[merged.length - 1]; if (l && r[0] <= l[1] + 64) l[1] = Math.max(l[1], r[1]); else merged.push([r[0], r[1]]); }
+      for (const [a, b0] of merged) { const b = Math.min(b0, this.staticCount); if (b > a) this.gpu.write(this.instanceBuffer, this.staticData.subarray(a * 16, b * 16), a * 64); }
+      this.dirtyRanges = [];
     }
     this.dynamicGroups = [];
     if (dynCount) {
-      const data = new Float32Array(dynCount * 16), items = [];
+      const data = new Float32Array(dynCount * 16), items = [], O = this.origin;
       for (const [t, m, sk] of dyn) {
-        const mm = matrixOf(t), sc = maxScale(t.scale);
+        const mm = matrixOf(t, O), sc = maxScale(t.scale);
         // skinned: bounds follow the pose (joints + skin reach); the palette start rides in m[0].w
         const sb = sk && sk.base >= 0 ? { center: m4.point(mm, sk.bounds.center), radius: sk.bounds.radius * sc } : null;
         for (const part of m.asset.parts) {
@@ -159,10 +278,16 @@ export const batching = {
   },
 };
 
-export function matrixOf(t) {
+/**
+ * The model matrix of a transform { position, rotation (degrees or a quaternion), scale }. With `origin`, the translation
+ * is relative to it, computed in doubles before it becomes float32 (the renderer's floating origin).
+ */
+export function matrixOf(t, origin, out) {
   const r = t.rotation ? (t.rotation.length === 4 ? t.rotation : quat.euler(t.rotation[0] * DEG, t.rotation[1] * DEG, t.rotation[2] * DEG)) : undefined;
-  return m4.trs(t.position || [0, 0, 0], r, t.scale ?? 1);
+  const p = t.position || ZERO3;
+  return m4.trs(origin && (origin[0] || origin[1] || origin[2]) ? [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]] : p, r, t.scale ?? 1, out);
 }
+const ZERO3 = [0, 0, 0];
 const ZERO_MATRIX = new Float32Array(16);
 /** Raw transform values (position, rotation, scale) to notice a change without building matrices. */
 function trsSnap(t) { return [...(t.position || [0, 0, 0]), ...(t.rotation || [0, 0, 0]), ...(typeof t.scale === 'number' || t.scale === undefined ? [t.scale ?? 1] : t.scale)]; }

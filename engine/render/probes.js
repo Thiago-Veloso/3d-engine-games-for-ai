@@ -113,23 +113,23 @@ export const probes = {
   },
   writeProbes() {
     const baked = this.probes.filter((p) => p.baked), d = new Float32Array(Math.max(1, baked.length) * 16);
-    baked.forEach((p, i) => d.set([...p.min, p.intensity, ...p.max, p.blend, ...p.position, p.layer, 0, 0, 0, 0], i * 16));
+    baked.forEach((p, i) => d.set([...this.toRender(p.min), p.intensity, ...this.toRender(p.max), p.blend, ...this.toRender(p.position), p.layer, 0, 0, 0, 0], i * 16)); // render space
     this.gpu.write(this.probeBuffer, d);
     this.probeCount = baked.length;
   },
   bakeProbe(p) {
-    const f = this.lastFrame, S = this.probeSize, stats = { draws: 0, triangles: 0, instances: 0 };
+    const f = this.lastFrame, S = this.probeSize, stats = { draws: 0, triangles: 0, instances: 0 }, pos = this.toRender(p.position);
     const proj = m4.mul(FLIP_X, m4.perspectiveRevInf(Math.PI / 2, 1, 0.05));
     for (let face = 0; face < 6; face++) {
-      const view = m4.lookAt(p.position, v3.add(p.position, FACES[face]), UPS[face]), vp = m4.mul(proj, view);
+      const view = m4.lookAt(pos, v3.add(pos, FACES[face]), UPS[face]), vp = m4.mul(proj, view);
       const cullVP = m4.mul(m4.perspective(Math.PI / 2, 1, 0.05, f.env.drawDistance || 3000), view);
-      this.gpu.write(this.frameProbe, this.frameData(f.env, vp, view, p.position, f.sunDir, f.sunCol, f.cascades, null, { probes: false }));
+      this.gpu.write(this.frameProbe, this.frameData(f.env, vp, view, pos, f.sunDir, f.sunCol, f.cascades, null, { probes: false }));
       const enc = this.device.createCommandEncoder();
       const pass = enc.beginRenderPass({ label: 'probe face', colorAttachments: [{ view: this.probeTex.createView({ dimension: '2d', baseArrayLayer: p.layer * 6 + face, arrayLayerCount: 1, baseMipLevel: 0, mipLevelCount: 1 }),
         loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], depthStencilAttachment: { view: this.probeDepth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' } });
       pass.setBindGroup(0, this.frameBindGroups.probe);
       const planes = frustumPlanes(cullVP);
-      const list = this.cull({ pass: 'reflection', planes, camPos: p.position, filter: (m) => !m.transparent && m.spec.reflect !== false });
+      const list = this.cull({ pass: 'reflection', planes, camPos: pos, filter: (m) => !m.transparent && m.spec.reflect !== false });
       this.drawList(pass, list, (m, mesh) => this.meshPipeline(m.kind, m.doubleSided, m.alpha, 1, true, m, mesh.layout), stats, 'probes');
       if (!f.env.background) { pass.setPipeline(this.skyPipeline(1)); pass.setBindGroup(0, this.frameBindGroups.probe); pass.draw(3); }
       pass.end();

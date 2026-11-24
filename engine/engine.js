@@ -17,6 +17,7 @@ import { PhysicsDebug } from './physics/debug-draw.js';
 import { AudioSystem } from './audio/audio.js';
 import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
+import { Streamer } from './world/streaming.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
 import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA } from './core/validate.js';
@@ -60,6 +61,8 @@ export class Engine {
     this.colliders = new Colliders(this.physics.recordHooks()); // placed assets' box and cylinder colliders, mirrored in physics
     this.physicsDebug = new PhysicsDebug(this); // collider wireframes over the game (?physics=debug)
     this.world.addSystem((w, dt) => this.physics.update(dt), 40); // after the game's systems, before skeletal animation
+    this.streams = []; // world streaming (scene.stream, docs/streaming.md): before the game's systems
+    this.world.addSystem(() => { for (const s of this.streams) s.update(); }, -50);
     // destroying an entity removes what the engine made for it: its colliders, bodies and the lights its asset declared
     this.world.onDestroy((id) => {
       this.colliders.removeOwner(id);
@@ -156,6 +159,7 @@ export class Engine {
   render() {
     if (!this.ready || this.failed) return;
     this.skeletal.flush(); // poses changed since the last update (play, IK goals) show without advancing time
+    if (!this.running) for (const s of this.streams) s.update(); // paused views (shots, idle) still stream the cells they need
     this.renderer.render(this.world, this.camera, this.env, this.canvas, 0);
     this.physicsDebug.frame();
   }
@@ -197,13 +201,15 @@ export class SceneAPI {
 
   /**
    * Places one asset. opts: position, rotation [x,y,z] degrees, scale, static (default true), name, collider (default true),
-   * body ('dynamic' | 'kinematic' | { type, mass, shapes, ... }: a rigid body made from its colliders, docs/physics.md).
+   * body ('dynamic' | 'kinematic' | { type, mass, shapes, ... }: a rigid body made from its colliders, docs/physics.md),
+   * region (a key: static copies of one region are batched together, so adding or removing them rebuilds only that
+   * region; streamed cells use one each, docs/streaming.md).
    */
   add(asset, opts = {}) {
     checkKeys(opts, ADD_SCHEMA, `add(${asset?.name || 'asset'}) options`);
-    const { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true, body } = opts;
+    const { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, static: isStatic = true, name, collider = true, body, region } = opts;
     // an asset with a skeleton is animated: always dynamic, with its own pose (scene.skeleton(id))
-    const id = this.engine.world.create({ transform: { position, rotation, scale }, model: { asset, static: asset.skeleton ? false : isStatic }, name: name || asset.name });
+    const id = this.engine.world.create({ ...(region !== undefined ? { region } : {}), transform: { position, rotation, scale }, model: { asset, static: asset.skeleton ? false : isStatic }, name: name || asset.name });
     if (asset.skeleton) this.engine.skeletal.create(id, asset);
     if (collider && asset.collider) {
       const cols = this.addCollider(asset.collider, { position, rotation, scale }, id);
@@ -232,13 +238,16 @@ export class SceneAPI {
   ambientVolume({ center, size, ambient = 0.15, softness = 0.6, name } = {}) {
     return this.engine.world.create({ ambientVolume: { center, size, ambient, softness }, name: name || 'ambient volume' });
   }
-  /** Places many copies of one asset efficiently. list: [{ position, rotation, scale }]. Returns the entity id. */
+  /**
+   * Places many copies of one asset efficiently. list: [{ position, rotation, scale }]; opts: collider, name, region (as in
+   * add), cell (m, default 24: the size of the culling groups; larger means fewer draws for far or sparse copies). Returns the entity id.
+   */
   instances(asset, list, opts = {}) {
     checkKeys(opts, INSTANCES_SCHEMA, `instances(${asset?.name || 'asset'}) options`);
     for (let i = 0; i < Math.min(8, list.length); i++) checkKeys(list[i], COPY_SCHEMA, `instances(${asset?.name || 'asset'}) copy`);
-    const { collider = true, name } = opts;
-    const inst = { asset, list, colliders: null };
-    const id = this.engine.world.create({ instances: inst, name: name || asset.name + ' x' + list.length });
+    const { collider = true, name, region, cell } = opts;
+    const inst = { asset, list, colliders: null, ...(cell ? { cell } : {}) };
+    const id = this.engine.world.create({ ...(region !== undefined ? { region } : {}), instances: inst, name: name || asset.name + ' x' + list.length });
     if (collider && asset.collider) inst.colliders = list.map((t) => this.addCollider(asset.collider, t, id));
     return id;
   }
@@ -248,7 +257,7 @@ export class SceneAPI {
     if (!inst || !inst.list[index] || inst.list[index].removed) return false;
     inst.list[index].removed = true;
     for (const c of inst.colliders?.[index] || []) c.enabled = false;
-    this.changedInstance(inst.list[index]);
+    this.changedInstance(inst.list[index], entity);
     return true;
   }
   /** Brings a removed copy back (with its colliders). */
@@ -257,7 +266,7 @@ export class SceneAPI {
     if (!inst || !inst.list[index]?.removed) return false;
     inst.list[index].removed = false;
     for (const c of inst.colliders?.[index] || []) c.enabled = true;
-    this.changedInstance(inst.list[index]);
+    this.changedInstance(inst.list[index], entity);
     return true;
   }
   /** Changes one copy's transform (and moves its colliders). Partial: { position, rotation, scale }. Updated in place: cheap. */
@@ -272,11 +281,11 @@ export class SceneAPI {
       inst.colliders[index] = this.addCollider(inst.asset.collider, copy, entity);
       for (const c of inst.colliders[index]) c.enabled = enabled;
     }
-    this.changedInstance(copy);
+    this.changedInstance(copy, entity);
     return true;
   }
   /** Writes one copy into the batches in place, or asks for a rebuild when it is not batched yet. */
-  changedInstance(copy) { if (!this.engine.renderer.updateStatic(copy)) this.engine.world.renderVersion++; }
+  changedInstance(copy, entity) { if (!this.engine.renderer.updateStatic(copy)) this.engine.world.touchRender(entity); }
   /**
    * Adds collider(s) in world space for a transform. c: one collider or an array:
    * { type: 'box', size: [w, h, d], center: [x, baseY, z], walkable, name } or { type: 'cylinder', radius, height, base, walkable, name }
@@ -384,6 +393,23 @@ export class SceneAPI {
   debugKeys(map) { this.engine.debugKeys = map === false ? null : { ...(this.engine.debugKeys || {}), ...map }; }
   /** Screen picking for mouse-driven games: ray(x, y), ground(x, y) -> point, collider(x, y) -> { collider, point, distance }. */
   get pick() { const e = this.engine; return { ray: (x, y) => screenRay(e, x, y), ground: (x, y) => pickGround(e, x, y), collider: (x, y) => pickCollider(e, x, y) }; }
+  /**
+   * World streaming (docs/streaming.md): cells of a grid loaded around the camera (or `focus`) and unloaded behind it, with
+   * hysteresis, optional levels, builds in workers and a time budget per frame; the game's build and load functions say
+   * what each cell holds. opts: cellSize, radius | levels, hysteresis, focus, bounds, build, load, unload, builds, budget,
+   * lookAhead, heightAt, name. Returns the streamer (stats, summary(), whenReady(), stop()).
+   */
+  stream(opts) { const s = new Streamer(this.engine, opts); this.engine.streams.push(s); return s; }
+  /**
+   * The render origin (floating origin, docs/streaming.md): { origin, auto }. opts: { auto: { threshold, snap } | false,
+   * origin: [x, y, z] (move it now) }. The renderer works relative to it so precision holds kilometers away.
+   */
+  origin(opts = {}) {
+    const r = this.engine.renderer;
+    if (opts.auto !== undefined) r.originAuto = opts.auto ? { threshold: 1024, snap: 256, ...(typeof opts.auto === 'object' ? opts.auto : {}) } : false;
+    if (opts.origin) r.setOrigin(opts.origin);
+    return { origin: r.origin.slice(), auto: r.originAuto };
+  }
   /** Sets the camera directly (useful for fly-through views). */
   camera({ position, target, yaw, pitch }) {
     const c = this.engine.camera;
@@ -433,7 +459,7 @@ export class SceneAPI {
     if (asset.skeleton) { model.static = false; this.engine.skeletal.create(entity, asset); }
     if (asset.collider) w.add(entity, 'colliders', this.addCollider(asset.collider, t, entity)); else w.remove(entity, 'colliders');
     if (asset.lights) w.add(entity, 'lightIds', this.placeLights(asset.lights, t)); else w.remove(entity, 'lightIds');
-    w.version++;
+    w.touchRender(entity);
     return asset;
   }
   /** Shows or hides the engine's debug stats overlay. */

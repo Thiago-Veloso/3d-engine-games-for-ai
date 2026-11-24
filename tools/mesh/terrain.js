@@ -3,13 +3,18 @@ import { Mesh } from './mesh.js';
 import { rng } from '../noise.js';
 
 /**
- * Builds a heightfield terrain in world coordinates, split into chunks for culling.
- * opts: size (m), resolution (quads per side), chunks (per side), height(x,z) -> y, color(x,z,y,normal) -> [r,g,b].
- * Returns { chunks: Mesh[], heightAt(x,z), normalAt(x,z), heightmap: { data, res, size }, grid } where grid holds the
- * mesh's own vertex heights ({ heights, columns, rows, cellSize, origin, chunkCells }) for an exact collision heightfield.
+ * Builds a heightfield terrain, split into chunks for culling.
+ * opts: size (m), resolution (quads per side), chunks (per side), height(x,z) -> y (world coordinates), color(x,z,y,normal)
+ * -> [r,g,b], center [x, z] (default [0, 0]: a tile of a larger world, e.g. one streamed cell), skirt (m: a vertical strip
+ * hanging from every chunk edge, hiding cracks against neighbours built at another resolution).
+ * Vertices are relative to the center (place the chunks at [center[0], 0, center[1]]; exact far from the world's center);
+ * uvs and heights are world values.
+ * Returns { chunks: Mesh[], heightAt(x,z), normalAt(x,z), heightmap: { data, res, size, center }, grid, center } where
+ * grid holds the mesh's own vertex heights ({ heights, columns, rows, cellSize, origin (world), chunkCells }) for an exact
+ * collision heightfield.
  */
-export function terrain({ size = 200, resolution = 256, chunks = 8, height, color, heightmapResolution = 256 }) {
-  const step = size / resolution, h = height;
+export function terrain({ size = 200, resolution = 256, chunks = 8, height, color, heightmapResolution = 256, center = [0, 0], skirt = 0 }) {
+  const step = size / resolution, h = height, [ox, oz] = center;
   const normalAt = (x, z) => {
     const e = step * 0.5, dx = h(x + e, z) - h(x - e, z), dz = h(x, z + e) - h(x, z - e);
     const n = [-dx, 2 * e, -dz], l = Math.hypot(...n); return [n[0] / l, n[1] / l, n[2] / l];
@@ -21,21 +26,32 @@ export function terrain({ size = 200, resolution = 256, chunks = 8, height, colo
     const i0 = cx * per, j0 = cz * per, i1 = Math.min(resolution, i0 + per), j1 = Math.min(resolution, j0 + per);
     const w = i1 - i0 + 1;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const x = -size / 2 + i * step, z = -size / 2 + j * step, y = h(x, z), n = normalAt(x, z);
+      const lx = -size / 2 + i * step, lz = -size / 2 + j * step, x = ox + lx, z = oz + lz, y = h(x, z), n = normalAt(x, z);
       heights[j * cols + i] = y;
-      m.addVertex([x, y, z], n, [x, z], color ? [...color(x, z, y, n).slice(0, 3), 0] : [1, 1, 1, 0]);
+      m.addVertex([lx, y, lz], n, [x, z], color ? [...color(x, z, y, n).slice(0, 3), 0] : [1, 1, 1, 0]);
     }
     for (let j = 0; j < j1 - j0; j++) for (let i = 0; i < i1 - i0; i++) {
       const a = j * w + i;
       // alternate the diagonal to avoid directional artifacts
       if ((i + j) % 2) m.addQuad(a, a + w, a + w + 1, a + 1); else { m.addTri(a, a + w, a + 1); m.addTri(a + 1, a + w, a + w + 1); }
     }
+    if (skirt > 0) {
+      // the border loop, counter-clockwise seen from above, each vertex copied `skirt` m down; quads face outwards
+      const hgt = j1 - j0, ring = [];
+      for (let i = 0; i < w - 1; i++) ring.push(i);
+      for (let j = 0; j < hgt; j++) ring.push(j * w + w - 1);
+      for (let i = w - 1; i > 0; i--) ring.push(hgt * w + i);
+      for (let j = hgt; j > 0; j--) ring.push(j * w);
+      const base = m.vertexCount;
+      for (const k of ring) { const p = m.p.slice(k * 3, k * 3 + 3); m.addVertex([p[0], p[1] - skirt, p[2]], m.n.slice(k * 3, k * 3 + 3), m.uv.slice(k * 2, k * 2 + 2), m.c.slice(k * 4, k * 4 + 4)); }
+      for (let r = 0; r < ring.length; r++) { const a = ring[r], b = ring[(r + 1) % ring.length], da = base + r, db = base + (r + 1) % ring.length; m.addQuad(a, b, db, da); }
+    }
     out.push(m);
   }
   const res = heightmapResolution, data = new Float32Array(res * res);
-  for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) data[j * res + i] = h(-size / 2 + (i / (res - 1)) * size, -size / 2 + (j / (res - 1)) * size);
-  const grid = { heights, columns: cols, rows: cols, cellSize: step, origin: [-size / 2, -size / 2], chunkCells: per };
-  return { chunks: out, heightAt: h, normalAt, size, heightmap: { data, res, size }, grid };
+  for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) data[j * res + i] = h(ox - size / 2 + (i / (res - 1)) * size, oz - size / 2 + (j / (res - 1)) * size);
+  const grid = { heights, columns: cols, rows: cols, cellSize: step, origin: [ox - size / 2, oz - size / 2], chunkCells: per };
+  return { chunks: out, heightAt: h, normalAt, size, center: [ox, oz], heightmap: { data, res, size, center: [ox, oz] }, grid };
 }
 
 /**

@@ -32,9 +32,10 @@ export class PhysicsDebug {
   /** Draws the overlay into a 2D context, in the rectangle (x, y, w, h) the game image occupies. */
   draw(g, x0, y0, w, h) {
     const e = this.e, cam = e.camera, ph = e.physics;
-    const view = m4.lookAt(cam.position, add(cam.position, cam.forward()));
+    // camera-relative (exact kilometers away): points are moved by the camera position in doubles before the float32 matrix
+    const view = m4.lookAt([0, 0, 0], cam.forward()), C = cam.position;
     const M = m4.mul(m4.perspective(cam.fov, w / h, cam.near, 5000), view);
-    const clip = (p) => [M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12], M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13], M[3] * p[0] + M[7] * p[1] + M[11] * p[2] + M[15]];
+    const clip = (q) => { const p = [q[0] - C[0], q[1] - C[1], q[2] - C[2]]; return [M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12], M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13], M[3] * p[0] + M[7] * p[1] + M[11] * p[2] + M[15]]; };
     const toScreen = (c) => [x0 + (c[0] / c[2] * 0.5 + 0.5) * w, y0 + (1 - (c[1] / c[2] * 0.5 + 0.5)) * h];
     const line = (a, b) => {
       let ca = clip(a), cb = clip(b); const nw = 0.05;

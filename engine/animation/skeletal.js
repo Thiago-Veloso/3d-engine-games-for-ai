@@ -155,7 +155,7 @@ export class SkeletonAnimator {
   /** Keeps another entity on a joint: its transform follows joint * offset ({ position, rotation (deg or quat), scale }). */
   attach(entity, joint, offset = {}) {
     const w = this.engine.world, m = w.get(entity, 'model');
-    if (m && m.static !== false) { m.static = false; w.renderVersion++; }
+    if (m && m.static !== false) { m.static = false; w.touchRender(entity); }
     const r = offset.rotation ? (offset.rotation.length === 4 ? offset.rotation : null) : null;
     const off = m4.trs(offset.position || [0, 0, 0], r || (offset.rotation ? quatEuler(offset.rotation) : undefined), offset.scale ?? 1);
     this.detach(entity);

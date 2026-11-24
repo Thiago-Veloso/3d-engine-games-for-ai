@@ -70,9 +70,20 @@ export const visibility = {
     for (const [px, pz] of pts) if (!this.terrainBlocks(cam, px, top, pz)) return false;
     return true;
   },
-  /** Terrain height (occluder heightmap, bilinear) at x, z; -Infinity outside it. */
+  /** Terrain height at a render-space x, z, in render space (the occluder works in world coordinates); -Infinity outside it. */
   occluderHeight(x, z) {
-    const hm = this.occluder, res = hm.res, size = hm.size, data = hm.data;
+    const O = this.origin;
+    return O[0] || O[1] || O[2] ? this.occluderHeightWorld(x + O[0], z + O[2]) - O[1] : this.occluderHeightWorld(x, z);
+  },
+  /**
+   * Terrain height (occluder heightmap, bilinear) at a world x, z; -Infinity outside it. The occluder is one heightmap
+   * { data, res, size, center? } or an object with sample(x, z) (streamed terrain tiles: world/streaming.js).
+   */
+  occluderHeightWorld(x, z) {
+    const hm = this.occluder;
+    if (hm.sample) return hm.sample(x, z);
+    const res = hm.res, size = hm.size, data = hm.data;
+    if (hm.center) { x -= hm.center[0]; z -= hm.center[1]; }
     const fx = ((x / size) + 0.5) * (res - 1), fz = ((z / size) + 0.5) * (res - 1);
     if (fx < 0 || fz < 0 || fx > res - 1 || fz > res - 1) return -Infinity;
     const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * res + ix;
@@ -102,15 +113,16 @@ export const visibility = {
     const oc = water._occl || (water._occl = { pos: [Infinity, 0, 0], hidden: new Map() });
     if (occl && v3.dist(oc.pos, camPos) > 0.2) { oc.pos = [...camPos]; oc.hidden.clear(); }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const O = this.origin, rel = (p) => [p[0] - O[0], p[1] - O[1], p[2] - O[2]]; // tiles are in world space, views in render space
     for (const t of tiles) {
-      if (!sphereInFrustum(planes, t.center, t.radius)) continue;
+      if (!sphereInFrustum(planes, rel(t.center), t.radius)) continue;
       if (occl) {
         let hidden = oc.hidden.get(t);
-        if (hidden === undefined) { hidden = t.points.every((p) => this.terrainBlocks(camPos, p[0], p[1], p[2], 0.3 + 0.008 * v3.dist(camPos, p))); oc.hidden.set(t, hidden); }
+        if (hidden === undefined) { hidden = t.points.every((w) => { const p = rel(w); return this.terrainBlocks(camPos, p[0], p[1], p[2], 0.3 + 0.008 * v3.dist(camPos, p)); }); oc.hidden.set(t, hidden); }
         if (hidden) continue;
       }
       for (let c = 0; c < 8; c++) {
-        const x = c & 1 ? t.max[0] : t.min[0], y = c & 2 ? t.max[1] : t.min[1], z = c & 4 ? t.max[2] : t.min[2], m = viewProj;
+        const x = (c & 1 ? t.max[0] : t.min[0]) - O[0], y = (c & 2 ? t.max[1] : t.min[1]) - O[1], z = (c & 4 ? t.max[2] : t.min[2]) - O[2], m = viewProj;
         const w = m[3] * x + m[7] * y + m[11] * z + m[15];
         if (w < 0.05) return [-1, -1, 1, 1]; // a corner at or behind the camera: the whole screen
         const nx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w, ny = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
@@ -131,7 +143,7 @@ export const visibility = {
     const key = level + '|' + size + '|' + cx + '|' + cz + '|' + (this.occluder ? this.occluder.res : 0);
     if (water._tiles?.key === key) return water._tiles.list;
     const N = 32, ts = size / N, S = 9, list = [];
-    const hAt = this.occluder ? (x, z) => this.occluderHeight(x, z) : () => -Infinity;
+    const hAt = this.occluder ? (x, z) => this.occluderHeightWorld(x, z) : () => -Infinity; // tiles are kept in world space
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const x0 = cx - size / 2 + i * ts, z0 = cz - size / 2 + j * ts;
       let low = Infinity, any = null; const points = [];

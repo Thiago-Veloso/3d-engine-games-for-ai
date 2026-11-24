@@ -16,6 +16,13 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ id, baked: r }, transfer);
       return;
     }
+    if (data.type === 'call') { // a game's pure function run off the main thread (world streaming builds: engine/world/streaming.js)
+      const r = await callJob(data);
+      const transfer = [];
+      const out = pack(r, transfer, new Set());
+      self.postMessage({ id, baked: out }, transfer);
+      return;
+    }
     if (data.type === 'mesh') {
       const r = await meshJob(data.op, data.args);
       self.postMessage({ id, baked: r }, (await meshOps).transferables(r));
@@ -95,4 +102,24 @@ async function meshJob(op, args) {
   out.ms = performance.now() - t0;
   dbPut(await meshDb, key, out);
   return out;
+}
+
+// game functions run here: fn(...args, kit) from the game's module (export name), with the pure part of the kit (mesh
+// toolkit, noise, math). Results are packed for the trip back: kit meshes become mesh data ({ meshData: true, vertices,
+// indices, ... }), functions are dropped, typed arrays are transferred.
+let workerKit;
+async function callJob({ module, export: name, args }) {
+  workerKit = workerKit || Promise.all([import('../../tools/mesh/index.js'), import('../../tools/noise.js'), import('../core/math.js')]).then(([mesh, noise, math]) => ({ ...mesh, noise, math }));
+  const lib = await import(module), fn = lib[name || 'default'];
+  if (typeof fn !== 'function') throw new Error(`"${name || 'default'}" is not a function exported by ${module}`);
+  return fn(...(args || []), await workerKit);
+}
+function pack(v, transfer, seen) {
+  if (v === null || typeof v !== 'object') return typeof v === 'function' ? undefined : v;
+  if (ArrayBuffer.isView(v)) { if (!seen.has(v.buffer)) { seen.add(v.buffer); transfer.push(v.buffer); } return v; }
+  if (typeof v.toData === 'function' && 'vertexCount' in v) { const d = v.toData(); return pack({ meshData: true, ...d }, transfer, seen); }
+  if (Array.isArray(v)) return v.map((x) => pack(x, transfer, seen));
+  const o = {};
+  for (const [k, x] of Object.entries(v)) { const p = pack(x, transfer, seen); if (p !== undefined) o[k] = p; }
+  return o;
 }

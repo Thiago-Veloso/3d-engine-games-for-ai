@@ -56,6 +56,11 @@ export class Renderer {
     this.frameProbe = gpu.uniform(FRAME_FLOATS * 4, 'frame probe');
     this.shadowViews = [0, 1, 2, 3].map((i) => gpu.uniform(112, 'shadow view ' + i));
     this.instanceBuffer = null; this.instanceCapacity = 0;
+    this.initBatching(); // static blocks (base world and regions), render origin
+    // floating origin: when the camera gets farther than `threshold` m from the render origin (any axis), the origin moves to
+    // the camera rounded to `snap` m; false keeps it where it is (setOrigin moves it by hand)
+    this.originAuto = { threshold: 1024, snap: 256 };
+    this.memory = { meshes: 0, meshBytes: 0 };
     this.volumeBuffer = gpu.device.createBuffer({ size: MAX_VOLUMES * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'ambient volumes' });
     this.lightCount = 0; this.volumeCount = 0;
     this.initLighting(); // lights buffer, clusters, light shadow atlas (lighting.js)
@@ -108,12 +113,16 @@ export class Renderer {
     const t0 = performance.now();
     this.time += dt;
     this.ensureTargets(canvas);
+    this.world = world;
+    this.followOrigin(camera);
     this.watchStatic(world);
-    if (world.renderVersion !== this.staticVersion || this.rebuildPending) { this.rebuildStatic(world); this.staticDirty = true; }
+    if (world.renderVersion !== this.staticVersion || this.rebuildPending) this.rebuildStatic(world);
+    this.rebuildRegions(world); // streamed regions whose content changed (within a time budget)
+    this.flushReleases(world);
     this.uploadInstances(world);
     this.uploadPalette();
     const enc = this.device.createCommandEncoder();
-    const f = this.setupFrame(enc, world, camera, env);
+    const f = this.setupFrame(enc, world, this.renderCamera(camera), env);
     if (this.meshletMeshes) this.meshletBatches(); // meshlet batches (meshlets.js): the CPU lists leave them out
     this.collectVisible(f);
     const stats = { draws: 0, triangles: 0, instances: 0 };
@@ -136,6 +145,23 @@ export class Renderer {
     this.adaptResolution(env);
     Object.assign(this.stats, stats, { gpuTiming: !!this.tsQuery && (this.timing || this.profiling || env.dynamicResolution === true), dynScale: this.dynScale || 1, cpuMs: this.stats.cpuMs * 0.9 + (performance.now() - t0) * 0.1, width: this.w, height: this.h });
   }
+
+  /** Moves the render origin near the camera when it got too far (originAuto); positions on the GPU stay small and exact. */
+  followOrigin(camera) {
+    const a = this.originAuto, p = camera.position, O = this.origin;
+    if (!a || Math.max(Math.abs(p[0] - O[0]), Math.abs(p[1] - O[1]), Math.abs(p[2] - O[2])) <= a.threshold) return;
+    this.setOrigin(p.map((v) => Math.round(v / a.snap) * a.snap));
+  }
+  /** The camera as the renderer sees it: its position relative to the render origin (everything else unchanged). */
+  renderCamera(camera) {
+    const O = this.origin, rc = this.rcam || (this.rcam = { position: [0, 0, 0] });
+    rc.position[0] = camera.position[0] - O[0]; rc.position[1] = camera.position[1] - O[1]; rc.position[2] = camera.position[2] - O[2];
+    rc.yaw = camera.yaw; rc.pitch = camera.pitch; rc.fov = camera.fov; rc.near = camera.near; rc.world = camera;
+    rc.forward = () => camera.forward();
+    return rc;
+  }
+  /** World position -> render position (relative to the render origin). */
+  toRender(p) { const O = this.origin; return [p[0] - O[0], p[1] - O[1], p[2] - O[2]]; }
 
   /** Submits the frame; while measuring, resolves the timestamps and reads them back (stats.gpuMs, stats.passes). */
   submit(enc) {

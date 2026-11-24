@@ -6,14 +6,21 @@ export const RUNNER = String.raw`async (steps, opts) => {
   const report = { steps: 0, passed: [], failed: [], logs: [], shots: [], time: 0 };
   const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
   const step = (seconds) => { const n = Math.max(1, Math.round(seconds / dt)); for (let i = 0; i < n; i++) { e.frame(dt); report.time += dt; } };
-  const ctx = { engine: e, scene, world: e.world, step, log: (...a) => report.logs.push(a.map(String).join(' ')) };
+  // wait, hold and until also let the page's tasks run between frames (worker results: streamed cells, textures, levels of
+  // detail), as they would in real time; game time still advances by fixed steps
+  const mc = new MessageChannel(), tasks = [];
+  mc.port1.onmessage = () => tasks.shift()?.();
+  const yieldTask = () => new Promise((r) => { tasks.push(r); mc.port2.postMessage(0); });
+  const stepAsync = async (seconds) => { const n = Math.max(1, Math.round(seconds / dt)); for (let i = 0; i < n; i++) { e.frame(dt); report.time += dt; await yieldTask(); } };
+  const ctx = { engine: e, scene, world: e.world, step, log: (...a) => report.logs.push(a.map(String).join(' ')),
+    shot: (name, data) => report.shots.push({ name, data: data || window.engine.screenshot() }) }; // an image of the run (a data URL, e.g. a sheet made in the page)
   const run = (js) => new Function('ctx', 'engine', 'scene', 'world', 'step', 'log', 'return (async () => { return (' + js + '); })()')(ctx, e, scene, e.world, step, ctx.log);
   const runBlock = (js) => new Function('ctx', 'engine', 'scene', 'world', 'step', 'log', 'return (async () => { ' + js + ' })()')(ctx, e, scene, e.world, step, ctx.log);
   for (const s of steps) {
     report.steps++;
     try {
-      if (s.do === 'wait') step(s.seconds ?? 1);
-      else if (s.do === 'hold') { const codes = [].concat(s.code); codes.forEach((c) => { e.input.keys.add(c); key('keydown', c); }); step(s.seconds ?? 1); codes.forEach((c) => { e.input.keys.delete(c); key('keyup', c); }); }
+      if (s.do === 'wait') await stepAsync(s.seconds ?? 1);
+      else if (s.do === 'hold') { const codes = [].concat(s.code); codes.forEach((c) => { e.input.keys.add(c); key('keydown', c); }); await stepAsync(s.seconds ?? 1); codes.forEach((c) => { e.input.keys.delete(c); key('keyup', c); }); }
       else if (s.do === 'tap') { [].concat(s.code).forEach((c) => { e.input.keys.add(c); key('keydown', c); step(s.seconds ?? 0.05); e.input.keys.delete(c); key('keyup', c); }); }
       else if (s.do === 'look') { e.input.inject.mouse({ dx: s.dx || 0, dy: s.dy || 0 }); step(dt); }
       else if (s.do === 'press') { // the game's action held (value: 1, an axis value or [x, y]) for seconds, then released
@@ -45,7 +52,7 @@ export const RUNNER = String.raw`async (steps, opts) => {
       else if (s.do === 'shot') { e.frame(dt); report.shots.push({ name: s.name || 'shot' + report.shots.length, data: window.engine.screenshot() }); }
       else if (s.do === 'until') {
         const limit = s.timeout ?? 10; let ok = false, t = 0;
-        while (t < limit) { if (await run(s.js)) { ok = true; break; } step(s.every ?? 0.1); t += s.every ?? 0.1; }
+        while (t < limit) { if (await run(s.js)) { ok = true; break; } await stepAsync(s.every ?? 0.1); t += s.every ?? 0.1; }
         (ok ? report.passed : report.failed).push((s.label || 'until ' + s.js) + (ok ? '' : ' (timeout ' + limit + ' s)'));
       }
       else throw new Error('unknown step ' + JSON.stringify(s));

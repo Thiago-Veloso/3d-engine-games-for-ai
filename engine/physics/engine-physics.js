@@ -40,6 +40,20 @@ export class EnginePhysics extends PhysicsWorld {
   }
 
   /**
+   * One tile of a larger terrain (kit.terrain with a center: a streamed cell) as an exact heightfield of its own; the
+   * ground plane goes away. With `owner` (an entity id) it is removed with that entity.
+   */
+  terrainTile(t, owner) {
+    if (this.groundCollider) this.groundPlane(false);
+    const g = t.grid, per = g.chunkCells;
+    const c = this.collider({ type: 'heightfield', heights: g.heights, columns: g.columns, rows: g.rows, cellSize: g.cellSize, origin: g.origin, name: 'terrain',
+      diagonal: per ? (i, j) => ((i % per) + (j % per)) % 2 === 1 : undefined }, {});
+    c.terrain = true;
+    if (owner !== undefined) { c.entity = owner; this.own(owner, c); }
+    return c;
+  }
+
+  /**
    * body(entity, opts) puts a body on a placed entity (shapes from opts.shapes, else the asset's colliders, else its
    * bounds; the entity's static colliders are replaced by the body's). body(opts) makes a free body. See docs/physics.md.
    */
@@ -59,7 +73,7 @@ export class EnginePhysics extends PhysicsWorld {
     for (const c of body.colliders) c.entity = id;
     ecs.add(id, 'colliders', body.colliders);
     ecs.add(id, 'body', body);
-    if (type === 'dynamic' && model && model.static !== false) { model.static = false; ecs.renderVersion++; }
+    if (type === 'dynamic' && model && model.static !== false) { model.static = false; ecs.touchRender(id); }
     this.own(id, body);
     return body;
   }

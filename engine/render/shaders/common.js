@@ -1,5 +1,5 @@
 // Shared WGSL: frame uniforms, sky lookup, atmosphere, fog, shadows, PBR.
-export const FRAME_FLOATS = 224; // keep in sync with struct Frame (896 bytes)
+export const FRAME_FLOATS = 228; // keep in sync with struct Frame (912 bytes)
 export const MAX_VOLUMES = 16;
 
 export const FRAME = /* wgsl */ `
@@ -30,7 +30,8 @@ struct Frame {
   clusterZ: vec4f,   // x near, y far, z slices per log unit
   ssr: vec4f,        // x intensity, y max distance (m), z thickness (m), w steps
   ao: vec4f,         // x intensity
-  misc: vec4f,       // x 1 / light shadow atlas size, y scene color mip levels
+  misc: vec4f,       // x 1 / light shadow atlas size, y scene color mip levels, z scene color available
+  origin: vec4f,     // xyz: the render origin (floating origin): world position = a shader position + origin
 };
 struct Light { posRange: vec4f, colorInt: vec4f, dirCos: vec4f, params: vec4f }; // params: x cos inner, y shadow entry + 1 (0: none), z spot
 struct LShadow { m: mat4x4f, rect: vec4f, info: vec4f }; // atlas matrix, tile uv rect (inset), x world texel per meter, y depth bias
@@ -69,6 +70,11 @@ fn ambientFactor(p: vec3f) -> f32 {
   }
   return f;
 }
+
+/** The render origin: positions in shaders are relative to it (world = p + renderOrigin()). Zero unless the world rebased. */
+fn renderOrigin() -> vec3f { return frame.origin.xyz; }
+/** World-aligned tiling coordinates of a relative position at scale tiles per meter, exact far from the world's center. */
+fn worldTile(p: vec2f, scale: f32) -> vec2f { return p * scale + fract(frame.origin.xz * scale); }
 
 fn dirToEquirect(d: vec3f) -> vec2f {
   return vec2f(atan2(d.z, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI);

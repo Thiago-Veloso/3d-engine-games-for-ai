@@ -118,12 +118,23 @@ export const resources = {
   /** Mesh data (tools/mesh toData(): vertices, indices, bounds, triangles, attributes) -> GPU mesh. */
   createMesh(data, label) {
     const g = this.gpu, attributes = data.attributes || [];
+    if (this.memory) { this.memory.meshes++; this.memory.meshBytes += data.vertices.byteLength + data.indices.byteLength; }
     return {
+      bytes: data.vertices.byteLength + data.indices.byteLength,
       id: this.meshId++, label,
       vb: g.buffer(data.vertices, GPUBufferUsage.VERTEX, label), ib: g.buffer(data.indices, GPUBufferUsage.INDEX, label),
       indexCount: data.indices.length, triangles: data.triangles, bounds: data.bounds,
       attributes, layout: attributes.join(','), // optional vertex attributes: pipelines are built per layout
     };
+  },
+
+  /** Frees a GPU mesh and everything made for it (levels of detail, meshlets, wire lines). Never call it while a batch still draws it: AssetLibrary.release queues it (batching.js flushReleases). */
+  destroyMesh(mesh) {
+    if (!mesh || mesh.destroyed) return;
+    mesh.destroyed = true;
+    mesh.vb?.destroy(); mesh.ib?.destroy(); mesh.wire?.ib?.destroy(); mesh.meshletGPU?.buffer?.destroy();
+    if (this.memory) { this.memory.meshes--; this.memory.meshBytes -= mesh.bytes || 0; }
+    for (const l of mesh.lods || []) this.destroyMesh(l.mesh);
   },
 
   /** Material spec -> GPU material. Textures are generated asynchronously; the material renders untextured meanwhile. */

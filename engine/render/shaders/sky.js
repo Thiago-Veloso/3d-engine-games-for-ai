@@ -116,8 +116,9 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
 override CLOUD_OCT: i32 = 6;
 fn clouds(V: vec3f, base: vec3f) -> vec3f {
   if (V.y <= 0.0 || frame.sky.x <= 0.0) { return base; }
-  let t = (1800.0 - frame.camPos.y) / V.y;
-  let p = frame.camPos.xz + V.xz * t;
+  let cam = frame.camPos.xyz + frame.origin.xyz; // clouds sit at a world height over world positions
+  let t = (1800.0 - cam.y) / V.y;
+  let p = cam.xz + V.xz * t;
   let drift = vec2f(frame.wind.x, frame.wind.y) * frame.camPos.w * frame.sky.y;
   let q = p * 0.00035 + drift * 0.00035;
   let n = fbmN(q + fbmN(q * 0.5, 2) * 0.6, CLOUD_OCT);

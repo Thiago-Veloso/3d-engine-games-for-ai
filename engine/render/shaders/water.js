@@ -17,7 +17,7 @@ struct Water {
 struct VOut { @builtin(position) clip: vec4f, @location(0) wpos: vec3f };
 @vertex fn vs(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f) -> VOut {
   var o: VOut;
-  let wp = vec3f(pos.x, W.deep.w, pos.z);
+  let wp = vec3f(pos.x, W.deep.w, pos.z) - frame.origin.xyz; // the plane is in world coordinates; shaders work relative to the render origin
   o.wpos = wp; o.clip = frame.viewProj * vec4f(wp, 1.0);
   return o;
 }
@@ -25,9 +25,10 @@ fn waveN(uv: vec2f) -> vec3f { let c = textureSample(waveTex, wSampler, uv).xyz 
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   let t = frame.camPos.w;
   let sc = W.params.x;
-  let n1 = waveN(in.wpos.xz * 0.06 * sc + vec2f(t * 0.011, t * 0.007));
-  let n2 = waveN(in.wpos.xz * 0.17 * sc - vec2f(t * 0.008, -t * 0.013));
-  let n3 = waveN(in.wpos.xz * 0.5 * sc + vec2f(t * 0.02, t * 0.015));
+  // world-aligned waves: the origin's part of the coordinate folded into one period (exact far from the center)
+  let n1 = waveN(in.wpos.xz * 0.06 * sc + fract(frame.origin.xz * 0.06 * sc) + vec2f(t * 0.011, t * 0.007));
+  let n2 = waveN(in.wpos.xz * 0.17 * sc + fract(frame.origin.xz * 0.17 * sc) - vec2f(t * 0.008, -t * 0.013));
+  let n3 = waveN(in.wpos.xz * 0.5 * sc + fract(frame.origin.xz * 0.5 * sc) + vec2f(t * 0.02, t * 0.015));
   let tn = n1.xy + n2.xy * 0.7 + n3.xy * 0.35;
   let N = normalize(vec3f(tn.x * W.params.y, 1.0, tn.y * W.params.y));
   let toCam = frame.camPos.xyz - in.wpos;
@@ -39,7 +40,7 @@ fn waveN(uv: vec2f) -> vec3f { let c = textureSample(waveTex, wSampler, uv).xyz 
   // water depth from the terrain heightmap
   var depth = 50.0;
   if (W.area.w > 0.5) {
-    let huv = (in.wpos.xz - W.area.xy) / W.area.z;
+    let huv = (in.wpos.xz + frame.origin.xz - W.area.xy) / W.area.z;
     if (all(huv >= vec2f(0.0)) && all(huv <= vec2f(1.0))) { depth = W.deep.w - textureSampleLevel(heightTex, wSampler, huv, 0.0).r; }
   }
   let clarity = max(W.shallow.w, 0.05);
@@ -66,7 +67,7 @@ fn waveN(uv: vec2f) -> vec3f { let c = textureSample(waveTex, wSampler, uv).xyz 
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, max(dot(N, L), 0.0), a) * fres * frame.sunColor.rgb * max(dot(N, L), 0.0) * shadow;
 
   // shore foam
-  let foamNoise = fbmN(in.wpos.xz * 1.5 + vec2f(t * 0.2, 0.0), 3);
+  let foamNoise = fbmN((in.wpos.xz + frame.origin.xz) * 1.5 + vec2f(t * 0.2, 0.0), 3);
   let foam = W.params.w * smoothstep(0.25, 0.0, depth) * smoothstep(0.35, 0.75, foamNoise + 0.25 * sin(depth * 30.0 - t * 2.0));
   var col = mix(lit, refl, fres) * alpha + spec;
   col += vec3f(0.8) * foam * (skyIrradiance(vec3f(0.0, 1.0, 0.0)) / PI + frame.sunColor.rgb * shadow / PI * 0.5);

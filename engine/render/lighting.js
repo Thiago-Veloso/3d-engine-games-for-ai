@@ -55,8 +55,8 @@ export const lighting = {
     const list = [];
     for (const [id, t, l] of world.query('transform', 'light')) {
       if (l.enabled === false) continue;
-      const p = t.position || [0, 0, 0], off = l.offset || [0, 0, 0];
-      const pos = [p[0] + off[0], p[1] + off[1], p[2] + off[2]];
+      const p = t.position || [0, 0, 0], off = l.offset || [0, 0, 0], O = this.origin;
+      const pos = [p[0] + off[0] - O[0], p[1] + off[1] - O[1], p[2] + off[2] - O[2]]; // render space
       list.push({ id, l, pos, d: v3.dist(pos, camPos) - (l.range || 8) });
     }
     list.sort((a, b) => a.d - b.d);
@@ -81,7 +81,7 @@ export const lighting = {
     for (const [, v] of world.query('ambientVolume')) if (vols.length < 16) vols.push(v);
     if (vols.length) {
       const vd = new Float32Array(vols.length * 8);
-      vols.forEach((v, i) => vd.set([...v.center, v.ambient ?? 0.15, v.size[0] / 2, v.size[1] / 2, v.size[2] / 2, v.softness ?? 0.6], i * 8));
+      vols.forEach((v, i) => vd.set([...this.toRender(v.center), v.ambient ?? 0.15, v.size[0] / 2, v.size[1] / 2, v.size[2] / 2, v.softness ?? 0.6], i * 8));
       this.gpu.write(this.volumeBuffer, vd);
     }
     this.volumeCount = vols.length;
@@ -228,7 +228,7 @@ export const lighting = {
     if (!this.shadowed.size || this.skip.has('lightShadows')) return;
     const budget = this.q.lightShadows.updates, work = [];
     for (const rec of this.shadowed.values()) {
-      if (!rec.groups || rec.staticVersion !== this.staticVersion) { rec.groups = this.groupsNear(rec.pos, rec.r, false); rec.staticVersion = this.staticVersion; rec.rendered = false; }
+      if (!rec.groups || rec.staticVersion !== this.layoutVersion) { rec.groups = this.groupsNear(rec.pos, rec.r, false); rec.staticVersion = this.layoutVersion; rec.rendered = false; }
       const dyn = this.groupsNear(rec.pos, rec.r, true);
       rec.dynamic = dyn;
       if (!rec.rendered || dyn.length) work.push(rec);
@@ -245,7 +245,7 @@ export const lighting = {
       rec.waited = 0;
       for (const t of rec.tiles) {
         const tv = this.tileView(this.lightStats.tilesRendered++);
-        this.gpu.write(tv.buf, new Float32Array([...t.vp, ...f.camPos, this.time, ...this.windVec(f.env), 0, 0, 0, 0]));
+        this.gpu.write(tv.buf, new Float32Array([...t.vp, ...f.camPos, this.time, ...this.windVec(f.env), ...this.origin, 0]));
         pass.setViewport(t.x, t.y, t.size, t.size, 0, 1); pass.setScissorRect(t.x, t.y, t.size, t.size);
         pass.setPipeline(this.clearDepthPipeline()); pass.draw(3);
         pass.setBindGroup(0, tv.bg);

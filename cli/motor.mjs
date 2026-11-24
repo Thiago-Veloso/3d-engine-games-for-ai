@@ -255,7 +255,7 @@ const commands = {
       await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
       const report = await page.evaluate(`(${RUNNER})(${JSON.stringify(steps)}, ${JSON.stringify({ fps: Number(args.fps || 60), stopOnError: !!args['stop-on-error'] })})`, { timeout: 1800000 });
       const shots = report.shots.map((sh) => { const f = path.join(outDir, sh.name.replace(/[^a-z0-9_-]/gi, '_') + '.png'); fs.writeFileSync(f, Buffer.from(sh.data.split(',')[1], 'base64')); return path.relative(process.cwd(), f); });
-      const out = { game, ok: report.failed.length === 0 && !report.error, steps: report.steps, gameSeconds: report.time, passed: report.passed.length, failed: report.failed, shots, logs: report.logs.slice(-30), error: report.error };
+      const out = { game, ok: report.failed.length === 0 && !report.error, steps: report.steps, gameSeconds: report.time, passed: report.passed.length, failed: report.failed, shots, logs: report.logs.slice(-60), error: report.error };
       console.log(JSON.stringify(out, null, 2));
       if (!out.ok) process.exitCode = 1;
     });

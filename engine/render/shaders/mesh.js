@@ -76,9 +76,9 @@ struct VOut {
 fn windOffset(wp: vec3f, origin: vec3f, weight: f32, t: f32) -> vec3f {
   if (weight <= 0.0 || mat.extra.y <= 0.0) { return vec3f(0.0); }
   let dir = vec3f(frame.wind.x, 0.0, frame.wind.y);
-  let phase = dot(origin.xz, vec2f(0.21, 0.17));
+  let phase = dot(origin.xz + frame.origin.xz, vec2f(0.21, 0.17));
   let sway = sin(t * 1.1 + phase) * 0.6 + sin(t * 2.3 + phase * 1.7) * 0.3 + frame.wind.w;
-  let flutter = sin(t * 7.0 + dot(wp, vec3f(2.1, 1.7, 2.9))) * 0.12;
+  let flutter = sin(t * 7.0 + dot(wp + frame.origin.xyz, vec3f(2.1, 1.7, 2.9))) * 0.12;
   let s = frame.wind.z * mat.extra.y * weight;
   return (dir * (0.5 + sway * 0.5) + vec3f(flutter, flutter * 0.4, flutter * 0.7)) * s;
 }
@@ -402,10 +402,11 @@ fn cascadeTint(wpos: vec3f) -> vec3f {
 const terrainBody = (o) => o.pre ? preBody(o, true) : /* wgsl */ `
 @vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug === 'wire' ? 'o.clip.z *= 1.0005; /* reversed Z: slightly nearer than the surface */' : ''} return o; }
 
-fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4f {
+fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32, macroUv: vec2f) -> mat3x4f {
   // explicit gradients so layers with no weight can be skipped (saves most texture reads on a typical pixel)
   var a = textureSampleGrad(albedoTex, matSampler, uv, l, dx, dy);
-  if (macroMix > 0.0) { a = a * (1.0 - macroMix) + textureSampleGrad(albedoTex, matSampler, uv * 0.23, l, dx * 0.23, dy * 0.23) * macroMix; }
+  // the macro sample tiles at 1 / 0.23 of the layer, with its own world offset (macroUv), so it stays put when the origin moves
+  if (macroMix > 0.0) { a = a * (1.0 - macroMix) + textureSampleGrad(albedoTex, matSampler, macroUv, l, dx * 0.23, dy * 0.23) * macroMix; }
   let n = textureSampleGrad(normalTex, matSampler, uv, l, dx, dy);
   let o = textureSampleGrad(ormTex, matSampler, uv, l, dx, dy);
   return mat3x4f(a, n, o);
@@ -420,7 +421,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   let wsum = w0 + w3.x + w3.y + w3.z;
   let wts = vec4f(w0, w3.x, w3.y, w3.z) / wsum;
   var albedo = vec3f(0.0); var orm = vec3f(0.0); var tn = vec3f(0.0); var hgt = 0.0;
-  let xz = in.wpos.xz;
+  let xz = in.wpos.xz; // relative to the render origin: derivatives and frames stay exact; samples use world tiling
   let dx = dpdx(xz); let dy = dpdy(xz);
   // optional anti-tiling (material.antiTiling): a second, larger sample mixed in up close
   let macroMix = mat.terrain.w * (1.0 - smoothstep(30.0, 80.0, distance(frame.camPos.xyz, in.wpos)));
@@ -429,7 +430,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
     let wl = wts[l];
     if (wl < 0.03) { continue; }
     let sc = mat.layers[l];
-    let s = layerPlanar(xz * sc, l, dx * sc, dy * sc, macroMix);
+    let s = layerPlanar(worldTile(xz, sc), l, dx * sc, dy * sc, macroMix, xz * sc * 0.23 + fract(frame.origin.xz * sc * 0.23));
     albedo += s[0].rgb * wl; tn += unpackN(s[1], mat.pbr.z) * wl; orm += s[2].xyz * wl; hgt += s[2].w * wl; wUsed += wl;
   }
   albedo /= wUsed; orm /= wUsed; hgt /= wUsed;
@@ -438,7 +439,7 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
   ${debugSurface(o, 'N', 'xz * mat.layers[0]')}
   ${debugChannels(o, 'albedo * mat.color.rgb', 'orm.y * mat.pbr.x', '0.0', 'orm.x', 'hgt')}
   // optional large-scale brightness variation (material.variation: [darkest, brightest] multipliers)
-  if (mat.terrain.x != mat.terrain.y) { albedo *= mix(mat.terrain.x, mat.terrain.y, fbmN(xz * mat.terrain.z, 4)); }
+  if (mat.terrain.x != mat.terrain.y) { albedo *= mix(mat.terrain.x, mat.terrain.y, fbmN((xz + frame.origin.xz) * mat.terrain.z, 4)); }
   var s: Surface;
   s.albedo = albedo * mat.color.rgb;
   s.N = N;
@@ -454,8 +455,9 @@ fn layerPlanar(uv: vec2f, l: i32, dx: vec2f, dy: vec2f, macroMix: f32) -> mat3x4
 
 /** Shadow depth pass (wind and alpha test included so shadows match the surfaces). */
 const shadowBody = (o = {}) => /* wgsl */ `
-struct ShadowView { viewProj: mat4x4f, camPos: vec4f, wind: vec4f, misc: vec4f };
+struct ShadowView { viewProj: mat4x4f, camPos: vec4f, wind: vec4f, misc: vec4f }; // misc.xyz: the render origin
 @group(0) @binding(0) var<uniform> sv: ShadowView;
+fn renderOrigin() -> vec3f { return sv.misc.xyz; }
 @group(0) @binding(6) var<storage, read> instances: array<mat4x4f>;
 ${o.skin ? SKIN_WGSL : ''}
 struct VIn { @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f,${o.skin ? ' @location(6) joints: vec4f, @location(7) weights: vec4f,' : ''} @builtin(instance_index) ii: u32 };
@@ -471,7 +473,7 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
   if (mat.extra.w > 0.0) { let d = distance(origin, sv.camPos.xyz); local *= 1.0 - smoothstep(mat.extra.w * 0.65, mat.extra.w, d); }
   var wp = (m * vec4f(local, 1.0)).xyz;
   if (v.col.a > 0.0 && mat.extra.y > 0.0) {
-    let t = sv.camPos.w; let phase = dot(origin.xz, vec2f(0.21, 0.17));
+    let t = sv.camPos.w; let phase = dot(origin.xz + sv.misc.xz, vec2f(0.21, 0.17));
     let sway = sin(t * 1.1 + phase) * 0.6 + sin(t * 2.3 + phase * 1.7) * 0.3 + sv.wind.w;
     wp += vec3f(sv.wind.x, 0.0, sv.wind.y) * (0.5 + sway * 0.5) * sv.wind.z * mat.extra.y * v.col.a;
   }
@@ -497,13 +499,13 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
  */
 export const DEFAULT_HOOKS = { vertex: '', surface: '', color: '', functions: '' };
 const vertexHook = (h) => `${h.functions || ''}
-fn userVertex(wp0: vec3f, local: vec3f, nrm: vec3f, uv: vec2f, origin: vec3f, t: f32) -> vec3f { var wp = wp0; ${h.vertex || ''}
-  return wp; }
+fn userVertex(wp0: vec3f, local: vec3f, nrm: vec3f, uv: vec2f, origin0: vec3f, t: f32) -> vec3f {${h.vertex ? ` let O = renderOrigin(); var wp = wp0 + O; let origin = origin0 + O; ${h.vertex}
+  return wp - O; }` : ' return wp0; }'}
 `;
 const surfaceHooks = (h) => `
-fn userSurface(s0: Surface, wpos: vec3f, uv: vec2f, nrm: vec3f, t: f32, uv2: vec2f) -> Surface { var s = s0; ${h.surface || ''}
+fn userSurface(s0: Surface, wpos0: vec3f, uv: vec2f, nrm: vec3f, t: f32, uv2: vec2f) -> Surface { var s = s0;${h.surface ? ` let wpos = wpos0 + renderOrigin(); ${h.surface}` : ''}
   return s; }
-fn userColor(col0: vec3f, s: Surface, wpos: vec3f, uv: vec2f, t: f32, uv2: vec2f) -> vec3f { var col = col0; ${h.color || ''}
+fn userColor(col0: vec3f, s: Surface, wpos0: vec3f, uv: vec2f, t: f32, uv2: vec2f) -> vec3f { var col = col0;${h.color ? ` let wpos = wpos0 + renderOrigin(); ${h.color}` : ''}
   return col; }
 `;
 // opts: { clip } compiles the reflection clip plane in, { alpha } the alpha test (both off: no `discard` at all; 'prepass':

@@ -40,7 +40,7 @@ export class Animator {
   animate(entity, props, opts = {}) {
     const w = this.engine.world;
     const model = w.get(entity, 'model');
-    if (model && model.static !== false && Object.keys(props).some((p) => p.startsWith('transform.'))) { model.static = false; w.renderVersion++; }
+    if (model && model.static !== false && Object.keys(props).some((p) => p.startsWith('transform.'))) { model.static = false; w.touchRender(entity); }
     const tracks = Object.entries(props).map(([path, spec]) => {
       const [comp, ...rest] = path.split('.'), field = rest.join('.');
       const target = w.get(entity, comp);

@@ -226,7 +226,7 @@ export class AssetLibrary {
     }
     const b = parts.map((p) => (p.data ? p.data.bounds : p.mesh.bounds()));
     asset.bounds = b.length ? { min: [0, 1, 2].map((k) => Math.min(...b.map((x) => x.min[k]))), max: [0, 1, 2].map((k) => Math.max(...b.map((x) => x.max[k]))) } : { min: [0, 0, 0], max: [0, 0, 0] };
-    this.info.push({ name, params, triangles: asset.triangles, parts: asset.parts.length, buildMs: Math.round(ms), levels: levelInfo });
+    if (!res.transient) this.info.push({ name, params, triangles: asset.triangles, parts: asset.parts.length, buildMs: Math.round(ms), levels: levelInfo }); // streamed cells' own meshes come and go
     return asset;
   }
   /**
@@ -239,6 +239,7 @@ export class AssetLibrary {
     const wantMeshlets = !!spec.meshlets && !skinned && !isTerrainLayers(spec.layers) && !(spec.alphaTest > 0) && (spec.opacity ?? 1) >= 1 && !(spec.transmission > 0);
     const opts = { ...(typeof spec.lod === 'object' ? spec.lod : {}), cards: (spec.alphaTest || 0) > 0 };
     const attach = (levels) => {
+      if (mesh.released) return; // its cell unloaded while the levels were being built
       mesh.lods = levels.map((l, i) => {
         const lod = this.renderer.createMesh(l.data, name + ' lod'); lod.lodLevel = i + 1;
         return { mesh: lod, distance: l.distance, error: l.error, triangles: l.data.triangles };
@@ -259,7 +260,7 @@ export class AssetLibrary {
     }
     const job = this.lodShared.get(key).then((r) => {
       attach(r.levels);
-      if (r.meshlets) {
+      if (r.meshlets && !mesh.released) {
         mesh.meshletGPU = this.renderer.createMeshlets([{ data, meshlets: r.meshlets, error: 0 }, ...r.levels], name);
         this.renderer.meshletMeshes = (this.renderer.meshletMeshes || 0) + 1;
         this.renderer.staticVersion = -1; // regroup the batches with the meshlet path
@@ -270,6 +271,16 @@ export class AssetLibrary {
       console.warn(`[motor] levels of detail for ${name} failed: ${err.message.split('\n')[0]}`);
     });
     this.lodJobs.add(job); job.finally(() => this.lodJobs.delete(job));
+  }
+  /**
+   * Frees an asset's GPU meshes (and their levels of detail) once nothing draws them: after the batches of `region` (or the
+   * base world) were rebuilt without them. Only for assets made for one place (a streamed cell's meshes), never shared ones.
+   */
+  release(asset, region) {
+    if (!asset || asset.released) return;
+    asset.released = true;
+    const r = this.renderer;
+    for (const p of asset.parts) { p.mesh.released = true; r.releaseQueue.push({ mesh: p.mesh, region, frame: r.frameNo || 0 }); }
   }
   /** Shares GPU materials between assets that use the same spec. */
   material(spec) {

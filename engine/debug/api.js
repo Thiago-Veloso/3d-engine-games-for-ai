@@ -18,7 +18,8 @@ export function installDebugApi(e) {
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer), meshlets: e.renderer?.mlBatches?.length ? { active: e.renderer.meshletsActive(), ...(e.renderer.meshletStats || {}) } : null,
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
         errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
-        physics: e.physics ? physicsStats(e.physics) : null, rendering: api.rendering(),
+        physics: e.physics ? physicsStats(e.physics) : null, rendering: api.rendering(), memory: api.memory(),
+        origin: e.renderer?.origin?.slice(), streaming: e.streams?.length ? e.streams.map((s) => s.summary()) : null,
       };
     },
     /**
@@ -31,6 +32,19 @@ export function installDebugApi(e) {
       return { features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
         lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null };
     },
+    /**
+     * Memory in MB: GPU meshes (count and bytes, levels of detail included), the instance buffer, static copies (slots
+     * used, holes), and the JS heap where the browser reports it (Chrome).
+     */
+    memory() {
+      const r = e.renderer, mb = (b) => +(b / 1048576).toFixed(2), heap = performance.memory?.usedJSHeapSize;
+      if (!r) return null;
+      const holes = (r.freeRanges || []).reduce((n, f) => n + f[1], 0);
+      return { meshes: r.memory?.meshes || 0, meshMB: mb(r.memory?.meshBytes || 0), instanceMB: mb((r.instanceCapacity || 0) * 64), staticSlots: r.staticCount || 0, staticHoles: holes,
+        regions: Math.max(0, (r.blocks?.size || 0) - (r.blocks?.has(null) ? 1 : 0)), heapMB: heap ? mb(heap) : null };
+    },
+    /** World streaming: per streamer { cellSize, radius, levels, settled, cells by state, loads, unloads, build and load ms }. */
+    streaming() { return (e.streams || []).map((s) => s.summary()); },
     /** Same as scene.rendering(opts) (antialias, taa, ao, ssr). */
     setRendering(opts) { return e.renderer.setFeatures(opts); },
     /** Engine errors (WebGPU validation, shader compilation with the offending line) and warnings (unknown option keys...). */
@@ -41,7 +55,8 @@ export function installDebugApi(e) {
     async idle(frames = 4, timeoutMs = 120000) {
       const t0 = performance.now();
       const settle = async () => {
-        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.assets?.loading > 0) && !e.failed && performance.now() - t0 < timeoutMs) await sleep(100);
+        const streaming = () => e.streams?.some((s) => s.enabled && !s.settled) || e.world?.renderDirty?.size > 0; // cells still loading or not batched yet
+        while ((!e.ready || e.textures.busy || e.renderer?.images?.busy || e.assets?.loading > 0 || streaming()) && !e.failed && performance.now() - t0 < timeoutMs) { if (streaming() && !e.running) e.render(); await sleep(e.running ? 100 : 16); }
         if (!e.failed) await e.assets.ready();
       };
       for (let round = 0; round < 3; round++) {
