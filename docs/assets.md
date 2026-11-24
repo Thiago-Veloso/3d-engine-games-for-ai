@@ -70,6 +70,8 @@ Primitives (return a `Mesh`):
 
 Mesh methods (chainable, in place): `computeTangents()` (MikkTSpace tangents from the uv layout, the convention of Blender, Substance, xNormal and glTF, so a normal map baked by those tools shades as baked; vertices on mirrored uv seams are split; without tangents the engine derives a frame per pixel), `transform({ position, rotation, scale })`, `translate`, `rotate(xDeg, yDeg, zDeg)`, `scale`, `merge(...meshes)` / `Mesh.merge(...)`, `clone()`, `computeNormals({ flat })`, `weld(eps)`, `displace(fn)`, `noiseDisplace({ amount, frequency, octaves, seed })`, `deform(fn)`, `taper(fn)`, `bend(radPerMeter)`, `twist(radPerMeter)`, `colorize(fn)` (vertex tint, multiplies the texture), `wind(...)` (sway weight in vertex alpha), `uvBox(scale)`, `uvScale`, `flattenBelow(y)`, `bounds()`.
 
+Simplification: `mesh.simplify({ ratio | triangles, error, lockBorder, weights })` keeps fewer triangles with the same look (QEM, below) and sets `mesh.simplifyError` (meters from the original surface); `kit.simplify(data, opts)`, `kit.simplifyChain(data, [{ triangles | ratio | error }])` and `kit.measureError(a, b)` work on mesh data (`mesh.toData()`, `kit.gltf` parts), and `Mesh.fromData(data)` turns data back into a mesh. Use them for an asset's own low-poly variant; the automatic levels of detail below need nothing.
+
 Generators: `terrain(...)`, `scatter(...)` (scene.md). Trees, grass, rocks and every other kind of object are built by the game with the primitives and mesh methods (`games/sandbox/foliage-test.js` builds a small tree: swept branches plus crossed leaf cards). Write a builder once per game with params and seeds, then vary it.
 
 Low-level: `new kit.Mesh()`, `addVertex(position, normal, uv, color, extra)` (color alpha = wind weight), `addTri`, `addQuad`, `vertexCount`.
@@ -99,12 +101,19 @@ Noise (`kit.noise`): `rng(seed)` (with `.range`, `.int`, `.pick`, `.sign`, `.gau
   maxDistance: 0,                // fade out and cull beyond this distance (grass, small props)
   castShadow: true, reflect: true,
   textureSize: 1024,             // cap; quality settings may lower it
-  lod: true,                     // automatic simpler versions at distance (false keeps full detail everywhere)
+  lod: true,                     // automatic levels of detail (false keeps full detail everywhere; { ... } options, below)
+  meshlets: false,               // true: clusters culled on the GPU (dense opaque meshes in numbers; rendering.md, Meshlets)
   params: [],                    // up to 16 floats for custom shaders (mat.user[0..3])
   maps: [],                      // up to 4 extra textures for custom shaders (userTex0..3), see below
   albedoMap, normalMap, ormMap, emissiveMap,  // image files: kit.image('media/x.png'), kit.orm({...}); see import.md
 }
 ```
+
+### Levels of detail
+
+Every mesh over 300 triangles gets simpler versions automatically, built in the worker pool at load and cached in the browser across visits (the mesh draws at full detail until they arrive; `idle()` and screenshots wait for them). Solid meshes use QEM simplification (quadric error metrics with normal, uv and color quadrics): each level halves the triangles, keeps UV seams, hard-normal edges and corners where charts meet, moves open borders only along themselves, never turns a face against its shading normals, and keeps every remaining vertex exactly as it was (normals, uvs, colors, tangents, joints and weights: skinned characters and glTF imports simplify like anything else). Each level's error is measured against the original surface (two-sided, in meters), and the renderer draws the coarsest level whose error projects under one pixel at medium quality (low 1.7, high 0.7, ultra 0.5; twice that for shadows and reflections), per 24 m cell at its nearest point, scaled by the copies' scale. Cutout cards (alpha-tested leaves and grass) thin out instead (fewer, larger cards at 14 and 32 radii).
+
+`lod: { ... }` sets options: `method` (`'qem'` default, `'cluster'`: vertex clustering, faster to build, switched at fixed multiples of the radius), `levels` (most levels, 8), `minTriangles` (no level below, 24), `maxError` (no level whose error passes this fraction of the radius, 0.25), `lockBorder` (open borders stay exactly where they are: parts that must meet another part's edge without a crack), `weights` (`{ normal: 0.5, uv: 0.05, color: 0.25 }`: how much changing each costs against geometry). See the levels with `shot --debug lod` (each level its color) or `--debug wire`; `games/sandbox/geometry-test.js` shows a ladder of levels and a line of rocks switching by error.
 
 Image files (PNG, JPEG, WebP, KTX2) go in `albedoMap`, `normalMap`, `ormMap` (R ao, G roughness, B metallic) and `emissiveMap`, alone or over a procedural `texture` (the image replaces that output). Imported glTF/GLB models become assets with `scene.asset('media/x.glb')`. Both are in import.md.
 

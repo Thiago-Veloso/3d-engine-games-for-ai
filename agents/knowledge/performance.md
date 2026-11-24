@@ -31,7 +31,7 @@ The best cut is invisible work: distance (`maxDistance` fades, simpler far varia
 
 ## What the engine already does
 
-Culling per cell, terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (off per material with `lod: false`), cached shadow cascades, a persistent texture cache, optional dynamic resolution (`environment({ dynamicResolution: true, targetFps: 60 })`). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
+Culling per cell, terrain occlusion, tiny-object culling, automatic LOD for meshes over 300 triangles (QEM levels switched when their measured error is under a pixel; off per material with `lod: false`), cached shadow cascades, a persistent texture cache, optional dynamic resolution (`environment({ dynamicResolution: true, targetFps: 60 })`). Work with it: it is why fewer, larger, instanced things win. The next engine techniques are in `ENGINE.md` and `docs/roadmap.md`.
 
 ## Every browser
 

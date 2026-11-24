@@ -1,6 +1,6 @@
 # Rendering quality
 
-What the renderer offers beyond the base look (PBR, sun and sky, cascaded shadows, fog, water, bloom, tone map, in `scene.md`): anti-aliasing, ambient occlusion, many local lights with shadows, transparency for glass and liquids, reflections, and tangents for normal maps. Each costly feature is the game's choice (off until the game asks), and the quality preset decides how it runs (or whether: `low` has no AO or SSR). Every feature shows in `profile` as a cost, and most have a debug view.
+What the renderer offers beyond the base look (PBR, sun and sky, cascaded shadows, fog, water, bloom, tone map, in `scene.md`): anti-aliasing, ambient occlusion, many local lights with shadows, transparency for glass and liquids, reflections, tangents for normal maps, and GPU culling of meshlets for dense meshes. Each costly feature is the game's choice (off until the game asks), and the quality preset decides how it runs (or whether: `low` has no AO or SSR). Every feature shows in `profile` as a cost, and most have a debug view.
 
 ```js
 scene.rendering({
@@ -79,6 +79,12 @@ Three sources, each replacing the one before where it has an answer: the sky (al
 ## Normal maps and tangents
 
 Normal maps use MikkTSpace tangents, the convention of Blender, Substance, xNormal and glTF, so maps baked there shade as baked: `mesh.computeTangents()` in the mesh kit, the file's tangents or computed ones for glTF (import.md), and the shader builds the frame per pixel from the interpolated normal and tangent like the bakers do. Without tangents a frame is derived per pixel from screen derivatives (fine for tiling textures; seams can show on baked maps).
+
+## Meshlets: GPU cluster culling
+
+`meshlets: true` on a material (or `scene.asset(path, { meshlets: true })`) cuts its meshes and every level of detail into meshlets (up to 64 vertices and 124 triangles, each with a bounding sphere and a normal cone; `tools/mesh/meshlets.js`, built in the worker with the levels) and draws its static copies GPU-driven: each frame a compute pass picks each copy's level by projected error (per copy, not per 24 m cell), culls the copy and then each cluster against the frustum and its normal cone (clusters whose every triangle faces away), and writes the surviving triangles into an index buffer; one indirect draw per (mesh, material) then draws every visible cluster of every copy, its vertex shader pulling the vertex from storage. It works in the main pass and the prepass (TAA, AO, SSR), with the material's own shader hooks, tangents and uv2; shadows, reflections, debug views and moving copies draw the same meshes the usual way. Not for cutouts, transparent, terrain or skinned materials (they ignore it).
+
+When it pays: many copies of dense opaque meshes (rocks, statues, architecture pieces in the tens of thousands of triangles). On an M1 in Chrome, 1,500 rocks of 82 k triangles: main pass 11 M triangles and 15 ms to 2.3 M and 7 ms, frame 23 to 18 ms; 400 of them: main pass 2.7 M to 0.6 M triangles, frame 9.3 to 8.6 ms (noise is about 0.5); the culling itself costs about 0.2 ms. For a handful of copies, or meshes of a few thousand triangles, the usual path is as fast: leave it off. A cluster's bounds do not follow wind or custom vertex hooks that move vertices far. `?meshlets=0` turns the path off for A/B comparisons; `info().meshlets` reports batches, copies, visible clusters and triangles (read back every 30 frames, or every frame while timing); `profile` lists the saving as `savedByEngine.meshlets`.
 
 ## Costs (Chrome, M1, 1280x720)
 

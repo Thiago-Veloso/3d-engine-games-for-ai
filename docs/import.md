@@ -19,7 +19,8 @@ const tiny = await scene.asset('media/prop.gltf', { scale: 0.01, lod: false }); 
 | `node` | Index or name: only that node and its children (in model space). |
 | `merge` | `true` (default): primitives that share a material become one part (fewest draws). `false`: one part per primitive. |
 | `scale`, `position`, `rotation` | Applied to the whole model (number or `[x, y, z]`; rotation in degrees). |
-| `lod` | `false` turns off the automatic levels of detail (they are on for opaque materials, off for cutouts). |
+| `lod` | `false` turns off the automatic levels of detail; an object passes options (assets.md, Levels of detail). Imported meshes, skinned ones included, simplify like built ones: seams, borders, joints and weights kept. |
+| `meshlets` | `true`: the model's opaque meshes are culled per cluster on the GPU (rendering.md, Meshlets). |
 | `collider` | `true`: a box around the model; or any collider spec (assets.md). Default: none. |
 | `skeleton` | `false`: bake skins and animated nodes in their rest pose (a static model). Default: a skeletal asset when the file has skins or animations. |
 
