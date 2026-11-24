@@ -128,6 +128,12 @@ export class Engine {
     this.hud.update(this);
   }
 
+  /** Renders the current state without simulating (game time does not move): screenshots, contact sheets, paused views. */
+  render() {
+    if (!this.ready || this.failed) return;
+    this.renderer.render(this.world, this.camera, this.env, this.canvas, 0);
+  }
+
   fail(err) {
     this.failed = true;
     this.error = String(err && err.stack || err);

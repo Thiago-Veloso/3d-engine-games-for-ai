@@ -10,6 +10,7 @@ import { launchSafari } from './lib/safari.mjs';
 import { contextHook } from './lib/context-hook.mjs';
 import { newTask } from './lib/tasks.mjs';
 import { RUNNER } from './lib/play.mjs';
+import { decodePng, encodePng, compareImages } from './lib/png.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [cmd, ...rest] = process.argv.slice(2);
@@ -24,6 +25,10 @@ const HELP = `motor <command> [options]
        [--cam x,y,z] [--look x,y,z]        Camera position and target (or --cam x,y,z,yaw,pitch)
        [--time 17.5] [--q low|medium|high|ultra] [--size 1280x720] [--env '{json}']
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
+       [--paused]                          Deterministic picture: no game time passes (same scene, same pixels); for goldens
+  diff <a.png> <b.png> [--out d.png]       Compare two images: score (mean difference, % of range), psnr, changed pixels,
+       [--max 0.05] [--tolerance 4]        and a diff image (changes in red). Exit code 1 when score > --max.
+  diff <golden.png> --game <g> [shot options]  Render a --paused shot of the game and compare it with the golden
   view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count)
        [--params '{json}'] [--out f.png]
   stats --game <g> [--cam ...] [--seconds 3] Performance numbers as JSON
@@ -59,7 +64,7 @@ const commands = {
   shot: async () => {
     const game = need('game');
     const out = outPath(args.out, `${game}-shot.png`);
-    await withPage(gameUrl(game), sizeOf(), async (page) => {
+    await withPage(gameUrl(game, { paused: !!args.paused }), sizeOf(), async (page) => {
       const info = await readyPage(page);
       if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
       if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
@@ -80,6 +85,30 @@ const commands = {
       fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
       console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...r.info }, null, 2));
     });
+  },
+  diff: async () => {
+    const [aPath, bArg] = args._;
+    if (!aPath) throw new Error('usage: motor diff <a.png> <b.png> | motor diff <golden.png> --game <g> [shot options]');
+    let bPath = bArg;
+    if (!bPath) { // render the current picture of a game, paused, with the shot options
+      const game = need('game');
+      bPath = outPath(args.render, `${game}-current.png`);
+      await withPage(gameUrl(game, { paused: true }), sizeOf(), async (page) => {
+        await readyPage(page);
+        if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
+        if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
+        await page.evaluate('window.engine.idle(6)', { timeout: 600000 });
+        fs.writeFileSync(bPath, Buffer.from((await page.evaluate('window.engine.screenshot()')).split(',')[1], 'base64'));
+      });
+    }
+    const a = decodePng(fs.readFileSync(path.resolve(aPath))), b = decodePng(fs.readFileSync(path.resolve(bPath)));
+    const r = compareImages(a, b, { tolerance: Number(args.tolerance ?? 4) });
+    const out = outPath(args.out, path.basename(bPath, '.png') + '-diff.png');
+    fs.writeFileSync(out, encodePng(r.image));
+    const max = Number(args.max ?? 0.05), ok = r.score <= max;
+    console.log(JSON.stringify({ a: path.relative(process.cwd(), path.resolve(aPath)), b: path.relative(process.cwd(), path.resolve(bPath)), size: [a.width, a.height],
+      score: r.score, psnr: Number.isFinite(r.psnr) ? r.psnr : 'identical', changed: r.changed + '%', maxDiff: r.maxDiff, max, ok, diffImage: path.relative(process.cwd(), out) }, null, 2));
+    if (!ok) process.exitCode = 1;
   },
   stats: async () => {
     const game = need('game');
@@ -186,9 +215,10 @@ function listGames() { try { return fs.readdirSync(path.join(ROOT, 'games')).fil
 function outPath(p, def) { const f = path.resolve(p || path.join(ROOT, 'out', def)); fs.mkdirSync(path.dirname(f), { recursive: true }); return f; }
 function sizeOf() { const [w, h] = (args.size || '1280x720').split('x').map(Number); return { width: w, height: h }; }
 function browser() { return args.browser === 'safari' ? 'safari' : 'chrome'; }
-function gameUrl(game) {
+function gameUrl(game, { paused = false } = {}) {
   // timing=1: GPU timestamps on (the CLI measures); capture=1: console kept in window.__motorLogs (Safari has no log API)
   const q = new URLSearchParams({ game, q: args.q || 'high', hud: '0', timing: '1' });
+  if (paused) q.set('paused', '1'); // no frame loop: pictures render the scene at game time 0 (deterministic)
   if (browser() === 'safari') { q.set('capture', '1'); if (!args.size) q.set('size', '1280x720'); }
   if (args.cam) q.set('cam', args.cam);
   if (args.look) q.set('look', args.look);

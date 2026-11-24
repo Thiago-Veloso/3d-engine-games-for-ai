@@ -18,11 +18,19 @@ export function installDebugApi(e) {
       };
     },
     /** Waits until textures are generated and a few frames are rendered. */
+    // While paused (?paused=1) it renders frames without advancing game time, so resources the first frames ask for
+    // (water waves, pipelines) load too, and the next screenshot is deterministic.
     async idle(frames = 4, timeoutMs = 120000) {
       const t0 = performance.now();
-      while ((!e.ready || e.textures.busy) && !e.failed && performance.now() - t0 < timeoutMs) await sleep(100);
-      await e.assets.ready();
-      for (let i = 0; i < frames; i++) await new Promise((r) => requestAnimationFrame(r));
+      const settle = async () => {
+        while ((!e.ready || e.textures.busy) && !e.failed && performance.now() - t0 < timeoutMs) await sleep(100);
+        if (!e.failed) await e.assets.ready();
+      };
+      for (let round = 0; round < 3; round++) {
+        await settle();
+        for (let i = 0; i < frames; i++) { await new Promise((r) => requestAnimationFrame(r)); if (!e.running && e.ready && !e.failed) e.render(); }
+        if (!e.textures.busy) break;
+      }
       return api.info();
     },
     getCamera() {
@@ -51,9 +59,9 @@ export function installDebugApi(e) {
     setEnv(partial) { Object.assign(e.env, partial); return e.env; },
     setQuality(name) { e.renderer.setQuality(name); return name; },
     pause(p = true) { e.running = !p; return e.running; },
-    /** Renders one frame right now and returns it as a PNG data URL. */
+    /** Renders the current state right now (game time does not move) and returns it as a PNG data URL. */
     screenshot({ type = 'image/png', quality } = {}) {
-      e.frame(1 / 60);
+      e.render();
       return e.canvas.toDataURL(type, quality);
     },
     /** Renders a set of camera views into one image (contact sheet). views: [{ position, target, label }]. */
@@ -68,8 +76,7 @@ export function installDebugApi(e) {
       e.renderer.fixedSize = [width, height];
       for (let i = 0; i < views.length; i++) {
         api.setCamera(views[i]);
-        e.frame(1 / 60); e.frame(1 / 60);
-        e.frame(1 / 60);
+        e.render(); e.render(); e.render(); // cached shadow cascades settle; game time does not move
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (views[i].label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, 200, 22); g.fillStyle = '#fff'; g.fillText(views[i].label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }
       }
