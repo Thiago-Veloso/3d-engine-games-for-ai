@@ -72,9 +72,9 @@ export function buildLods(data, { cards = false, method = 'qem', levels = 8, min
     return out;
   }
   const targets = [];
-  for (let k = 1, t = data.triangles / 2; k <= levels && t >= minTriangles; k++, t /= 2) targets.push({ triangles: Math.floor(t) });
+  for (let e = r / 1024; e <= maxError * r * 1.0001; e *= 2) targets.push({ error: e });
   for (const l of simplifyChain(data, targets, { lockBorder, weights })) {
-    if (l.error > maxError * r) break;
+    if (l.error > maxError * r || l.triangles < minTriangles || out.length >= levels) break;
     out.push({ data: l, error: l.error });
   }
   return out;

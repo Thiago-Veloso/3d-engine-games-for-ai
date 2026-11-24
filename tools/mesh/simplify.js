@@ -13,24 +13,100 @@ export function simplify(data, opts = {}) {
 
 export function simplifyChain(data, targets, opts = {}) {
   const s = new Simplifier(data, opts), out = [], total = s.triangleCount, minReduction = opts.minReduction ?? 0.25;
-  const gridA = opts.measure === false ? null : new TriangleGrid(data);
-  let prev = total;
+  const gridA = opts.measure === false ? null : new TriangleGrid(data), radius = data.bounds?.radius || 1;
+  let prev = total, relaxed = null, last = data, lastError = 0;
   for (const t of targets) {
-    const goal = t.triangles ?? (t.ratio !== undefined ? Math.floor(total * t.ratio) : 0);
-    s.run(goal, t.error ?? opts.error ?? Infinity);
-    if (s.triangleCount > prev * (1 - minReduction) || s.triangleCount < 1) break;
-    const level = s.output();
-    level.error = levelError(level, opts.measure === false ? level.quadricError : measureError(data, level, { gridA }));
+    const byError = t.triangles === undefined && t.ratio === undefined && t.error !== undefined;
+    const goal = t.triangles ?? (t.ratio !== undefined ? Math.floor(total * t.ratio) : 0), maxErr = t.error ?? opts.error ?? Infinity;
+    const enough = (n) => n <= prev * (1 - minReduction) && n >= 1;
+    let level = null;
+    if (!relaxed) {
+      s.totalLimit = byError;
+      s.run(goal, maxErr);
+      if (enough(s.triangleCount)) level = s.output();
+      else if (opts.relax !== false && !opts.lockBorder && maxErr >= radius * (opts.relaxFrom ?? 1 / 256)) {
+        const cur = s.output(), probe = new Simplifier(cur, opts);
+        probe.run(Math.floor(prev * (1 - minReduction)), Infinity);
+        if (!enough(probe.triangleCount)) relaxed = new Relaxed(cur);
+      }
+    }
+    if (relaxed) {
+      relaxed.dropSmall(maxErr * 2, Math.max(lastError, radius * 0.004) * 2);
+      relaxed.s.run(goal, maxErr);
+      if (enough(relaxed.s.triangleCount)) level = relaxed.output();
+    }
+    if (!level) { if (byError) continue; break; }
+    level.error = Math.max(lastError, levelError(level, opts.measure === false ? level.quadricError : measureError(data, level, { gridA })));
     out.push(level);
-    prev = s.triangleCount;
+    prev = level.triangles; last = level; lastError = level.error;
   }
   return out;
 }
 
-const levelError = (l, geo) => { l.geometricError = geo; return Math.max(geo, 0.1 * l.attributeError); };
+class Relaxed {
+  constructor(d) {
+    const S = d.stride || 12, V = d.vertices, n = V.length / S, b = boundsOf(V, S, n);
+    const q = (Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) || 1) * 1e-6, key = new Map(), of = new Int32Array(n), wedges = [];
+    for (let i = 0; i < n; i++) {
+      const k = `${Math.round(V[i * S] / q)},${Math.round(V[i * S + 1] / q)},${Math.round(V[i * S + 2] / q)}`;
+      let id = key.get(k); if (id === undefined) { id = wedges.length; key.set(k, id); wedges.push([]); }
+      of[i] = id; wedges[id].push(i);
+    }
+    const W = new Float32Array(wedges.length * 12);
+    wedges.forEach((list, id) => {
+      const o = list[0] * S, nn = [0, 0, 0];
+      for (const v of list) for (let k = 0; k < 3; k++) nn[k] += V[v * S + 3 + k];
+      const l = Math.hypot(nn[0], nn[1], nn[2]) || 1;
+      W.set([V[o], V[o + 1], V[o + 2], nn[0] / l, nn[1] / l, nn[2] / l, V[o + 6], V[o + 7], 1, 1, 1, 0], id * 12);
+    });
+    const I = new Uint32Array(d.indices.length);
+    for (let k = 0; k < I.length; k++) I[k] = of[d.indices[k]];
+    this.d = d; this.S = S; this.wedges = wedges; this.W = W;
+    this.s = new Simplifier({ vertices: W, indices: I, stride: 12, attributes: [] }, { weights: { normal: 0, uv: 0, color: 0 }, geometryOnly: true });
+  }
+  dropSmall(limit, fallback) {
+    const size = Number.isFinite(limit) ? limit : fallback;
+    if (!(size > 0)) return;
+    const s = this.s, I = s.I, pos = s.pos, parent = new Int32Array(s.n).map((_, i) => i);
+    const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    for (let t = 0; t < I.length; t += 3) { const a = find(pos[I[t]]); parent[find(pos[I[t + 1]])] = a; parent[find(pos[I[t + 2]])] = a; }
+    const box = new Map(), W = this.W;
+    for (let k = 0; k < I.length; k++) {
+      const r = find(pos[I[k]]), v = I[k];
+      let bb = box.get(r); if (!bb) box.set(r, bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+      for (let j = 0; j < 3; j++) { bb[j] = Math.min(bb[j], W[v * 12 + j]); bb[3 + j] = Math.max(bb[3 + j], W[v * 12 + j]); }
+    }
+    const small = new Set();
+    for (const [r, bb] of box) if (Math.hypot(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]) < size && box.size - small.size > 1) small.add(r);
+    if (!small.size) return;
+    let o = 0;
+    for (let t = 0; t < I.length; t += 3) { if (small.has(find(pos[I[t]]))) continue; I[o++] = I[t]; I[o++] = I[t + 1]; I[o++] = I[t + 2]; }
+    s.I = I.subarray(0, o); s.triangleCount = o / 3;
+  }
+  output() {
+    const { d, S, wedges, W } = this, V = d.vertices, I = this.s.I, map = new Map(), idx = [];
+    for (let t = 0; t < I.length; t += 3) {
+      const p = [I[t], I[t + 1], I[t + 2]].map((v) => [W[v * 12], W[v * 12 + 1], W[v * 12 + 2]]);
+      const fn = cross(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2], p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]);
+      for (let k = 0; k < 3; k++) {
+        let best = -1, bd = -Infinity;
+        for (const w of wedges[I[t + k]]) { const dd = V[w * S + 3] * fn[0] + V[w * S + 4] * fn[1] + V[w * S + 5] * fn[2]; if (dd > bd) { bd = dd; best = w; } }
+        if (!map.has(best)) map.set(best, map.size);
+        idx.push(map.get(best));
+      }
+    }
+    const vertices = new Float32Array(map.size * S);
+    for (const [v, i] of map) vertices.set(V.subarray(v * S, v * S + S), i * S);
+    return { vertices, indices: Uint32Array.from(idx), triangles: idx.length / 3, stride: d.stride, attributes: d.attributes, bounds: d.bounds,
+      quadricError: Math.sqrt(this.s.maxGeo) * this.s.scale, attributeError: 0, relaxed: true };
+  }
+}
+
+const levelError = (l, geo) => { l.geometricError = geo; return Math.max(geo, l.attributeError); };
 
 class Simplifier {
-  constructor(data, { lockBorder = false, weights = {} } = {}) {
+  constructor(data, { lockBorder = false, weights = {}, geometryOnly = false } = {}) {
+    this.geometryOnly = geometryOnly;
     const S = data.stride || 12, src = data.vertices, n = src.length / S;
     this.data = data; this.S = S;
     const b = boundsOf(src, S, n);
@@ -165,14 +241,16 @@ class Simplifier {
   }
   attrCost(v, t, x, y, z) {
     const { A } = this; if (!A) return 0;
-    const { QA, G, attrs, S } = this, src = this.data.vertices, qo = v * Q, w = QA[qo + 10];
+    const { QA, G, attrs, S, P } = this, src = this.data.vertices, qo = v * Q, w = QA[qo + 10];
     if (!(w > 0)) return 0;
-    let r = evalQ(QA, qo, x, y, z);
+    let r = evalQ(QA, qo, x, y, z), direct = 0;
     for (let k = 0; k < A; k++) {
-      const a = src[t * S + attrs[k][0]] * attrs[k][1], go = (v * A + k) * 4;
+      const a = src[t * S + attrs[k][0]] * attrs[k][1], go = (v * A + k) * 4, dv = a - src[v * S + attrs[k][0]] * attrs[k][1];
       r += a * a * w - 2 * a * (G[go] * x + G[go + 1] * y + G[go + 2] * z + G[go + 3]);
+      direct += dv * dv;
     }
-    return Math.abs(r) / w;
+    const L2 = (x - P[v * 3]) ** 2 + (y - P[v * 3 + 1]) ** 2 + (z - P[v * 3 + 2]) ** 2;
+    return Math.min(Math.abs(r) / w, direct * L2);
   }
 
   allowed(v, t) {
@@ -224,7 +302,7 @@ class Simplifier {
     let removed = 0;
     for (let oi = 0; oi < cand.count && removed < goal; oi++) {
       const c = order[oi], v = cand.from[c], t = cand.to[c];
-      if (cand.geo[c] > limit) continue;
+      if ((this.totalLimit ? cand.cost[c] : cand.geo[c]) > limit) continue;
       if (cand.cost[c] > passLimit && removed > goal / 10) break;
       if (touched[pos[v]] || touched[pos[t]]) continue;
       if (this.flips(adj, v, t)) continue;
@@ -285,6 +363,7 @@ class Simplifier {
         const n0 = cross(bx - vx, by - vy, bz - vz, cx - vx, cy - vy, cz - vz), n1 = cross(bx - tx, by - ty, bz - tz, cx - tx, cy - ty, cz - tz);
         const d = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2], l1 = Math.hypot(n1[0], n1[1], n1[2]);
         if (d <= 0.25 * Math.hypot(n0[0], n0[1], n0[2]) * l1) return true;
+        if (this.geometryOnly) continue;
         const src = this.data.vertices, S = this.S, l0 = Math.hypot(n0[0], n0[1], n0[2]);
         const agree = (q, n, l) => (src[q * S + 3] * n[0] + src[q * S + 4] * n[1] + src[q * S + 5] * n[2]) / l;
         const before = Math.min(agree(v, n0, l0), agree(o1, n0, l0), agree(o2, n0, l0));
