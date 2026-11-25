@@ -7,6 +7,7 @@ import { Camera, Input, Player } from './scene/player.js';
 import { EnvAnimator, applyEnv } from './scene/environment.js';
 import { Animator } from './animation/animation.js';
 import { SkeletalSystem } from './animation/skeletal.js';
+import { GpuAnimation } from './animation/gpu-animation.js';
 import { Wheel, Pointer, screenRay, pickGround, pickCollider } from './scene/controllers.js';
 import { Colliders } from './scene/colliders.js';
 import { EnginePhysics } from './physics/engine-physics.js';
@@ -467,6 +468,11 @@ export class SceneAPI {
     const a = this.engine.world.get(entity, 'skeleton');
     if (!a) throw new Error(`entity ${entity} has no skeleton (place an asset that has one: a skinned glTF, or a builder returning skeleton)`);
     return a;
+  }
+  gpuAnimation(asset, opts = {}) {
+    const g = new GpuAnimation(this.engine, asset, opts);
+    (this.engine.gpuAnimations || (this.engine.gpuAnimations = [])).push(g);
+    return g;
   }
   transition(env, seconds = 3, opts) { checkKeys(env, ENV_SCHEMA, 'transition'); return this.engine.envAnim.transition(env, seconds, opts); }
   envKeyframes(list) {

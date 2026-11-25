@@ -254,6 +254,7 @@ export function installDebugApi(e) {
         rate: a.rate, updates: a.updates, playing: a.playing(), goals: Object.fromEntries(Object.entries(a.goals).map(([k, g]) => [k, { type: g.type, weight: g.weight }])), rootMotion: a.rootMotion,
         bounds: { center: a.bounds.center.map((v) => +v.toFixed(3)), radius: +a.bounds.radius.toFixed(3) } }));
     },
+    gpuAnimations() { return (e.gpuAnimations || []).map((g) => g.info()); },
     joint(id, name) { return e.scene.skeleton(id).jointPosition(name).map((v) => +v.toFixed(4)); },
     async filmstrip({ frames = 6, step = 0.2, cols = 3, width = 480, height = 300, title = '' } = {}) {
       const rows = Math.ceil(frames / cols), pad = 28, wasRunning = e.running;

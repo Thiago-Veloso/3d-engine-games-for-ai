@@ -123,8 +123,9 @@ Heavy modeling steps run in the worker pool and are cached; no randomness, no GP
 | Pose hook | Edit joints after blending (procedural motion, physics-driven joints) | `anim.onPose` | | animation.md |
 | Skeletons from code | Joints, automatic weights, code clips | `kit.skeleton`, `kit.autoWeights` | | animation.md, Skeletons from code |
 | Animation LOD | Update rate by screen size | `engine.skeletal.rates` | automatic | animation.md, Performance |
+| GPU crowds | Hundreds or thousands of skinned members that only play clips: clips baked once, poses evaluated and cross-faded on the GPU into the joint palette, no CPU work per member; not for layers, IK, events | `scene.gpuAnimation(asset, { clips, fps })`, `add`, `play` | Gap: not measured (one compute pass, joints x members threads) | animation.md, Crowds on the GPU |
 
-Not yet: morph targets, cloth and hair, ragdolls, GPU crowds of thousands (roadmap.md).
+Not yet: morph targets, cloth and hair, ragdolls (roadmap.md).
 
 ## Physics
 

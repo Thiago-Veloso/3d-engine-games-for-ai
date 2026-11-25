@@ -66,4 +66,4 @@ Inside one game, write reusable code and rules once and vary the look: modules i
 
 What exists: [capabilities.md](capabilities.md), area by area.
 
-Not yet (roadmap.md): morph targets, cloth and hair, ragdolls, vehicles, animated crowds of thousands on the GPU, shading models for skin, cloth and hair, a music system and streaming of long recordings, ray-traced shadows of local lights, occlusion culling in shadow maps and for meshlets, networking.
+Not yet (roadmap.md): morph targets, cloth and hair, ragdolls, vehicles, shading models for skin, cloth and hair, a music system and streaming of long recordings, ray-traced shadows of local lights, occlusion culling in shadow maps and for meshlets, networking.

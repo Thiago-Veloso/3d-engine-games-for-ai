@@ -116,4 +116,32 @@ export function build(p, k) {
 
 Not yet: dual-quaternion skinning (linear blending can pinch strongly twisted joints), morph targets (blend shapes, facial), 2D blend spaces and state machines (games write them on top of `blend`, layers and `params`), cloth and hair physics, ragdolls (step D, physics).
 
+### Crowds on the GPU: `scene.gpuAnimation`
+
+For hundreds or thousands of characters that only play clips (crowds, herds, armies, spectators, flocks). The clips are baked once into joint matrices at a fixed rate, and a compute pass evaluates every member's pose on the GPU each frame (sample two baked frames, interpolate, cross-fade two clips) straight into the joint palette the skinning shader already reads. The CPU does nothing per member per frame: no sampling, blending or upload. Members draw, shadow, reflect and ray trace like any skinned copy.
+
+```js
+const walker = await scene.asset('media/walker.glb');
+const herd = scene.gpuAnimation(walker, { clips: ['walk', 'idle', 'run'], fps: 30 });   // bakes once
+const id = herd.add({ position: [x, 0, z], rotation: [0, yaw, 0], clip: 'walk', time: rng(), speed: 0.9 + rng() * 0.2 });
+herd.play(id, 'run', { fade: 0.3, sync: true });                                        // cross-fade, feet in step
+herd.speed(id, 1.2);                                                                      // playback rate
+herd.state(id);                                                                           // { clip, time, speed, fading }
+herd.remove(id);                                                                          // or scene.world.destroy(id)
+```
+
+| Call | Does |
+|---|---|
+| `scene.gpuAnimation(asset, opts)` | Bakes the asset's clips. opts: `clips` (names or `Clip`s, default every clip of the asset), `fps` (bake rate, default 30; poses between baked frames are interpolated), `inPlace` (default true: the root joint's horizontal travel is taken out so the member walks on the spot and the game moves the entity, like `rootMotion` with `onRootMotion` returning false), `rootJoint` (default: the first joint with a translation track), `name`. |
+| `add(opts)` | Places a member and returns its entity: the options of `scene.add` (position, rotation, scale, name, collider, body, region) plus `clip` (default the first baked), `time` (start offset in seconds: give each member its own so they do not move in unison), `speed` (default 1). |
+| `play(id, clip, { fade, speed, time, sync })` | Cross-fades to another baked clip in `fade` seconds (default 0.25; 0 cuts). `sync` starts the new clip at the current one's normalized phase. Playing the clip already playing only changes `speed`. A new `play` during a fade settles the fade first (to whichever clip weighs more). |
+| `speed(id, s)`, `state(id)`, `remove(id)` | Playback rate without a jump; what plays; remove the member. |
+| `members`, `time`, `info()`, `dispose()` | The members; the crowd's clock (the `animation` time group, so `scene.time` scale and pause apply); counts and baked size; remove every member and free the buffers. |
+
+Move members with their transforms as usual (`world.get(id, 'transform').position = ...`), for example from `nav.crowd` agents (navigation.md, Crowds). Baked size: clip seconds x fps x joints x 48 bytes (a 1 s walk of 60 joints at 30 fps is 90 KB, once for every member).
+
+Choose it over `scene.skeleton` when members only play clips. What it does not do, by design: layers and masks, additive clips, 1D blends, IK, pose hooks, attachments, clip events and root motion (each is per-character CPU work; give the few characters that need them a normal animator, `scene.add`). The cross-fade blends joint matrices, which is exact for short fades between similar poses and can shorten a limb slightly when two very different poses meet halfway; keep fades short (0.2-0.4 s). Snapshots do not save member clip times.
+
+Check with `window.engine.gpuAnimations()` (members, clips, baked frames, size) and `motor shot --frames 8 --step 0.125`. The sandbox shows it with `?gpucrowd=200`.
+
 Order of a frame: tweens (`scene.animate`, order -10), the game's systems (0), skeletal animation (order 50: clips, root motion, pose hook, IK, joint matrices, attachments). A game system that must see the final pose this frame runs after 50.

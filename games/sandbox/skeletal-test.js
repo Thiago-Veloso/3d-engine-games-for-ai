@@ -66,6 +66,18 @@ export async function addSkeletalTest(scene, kit, tex) {
     s.rootMotion = true; s.onRootMotion = () => false;
     s.play('walk', { time: rng(), speed: 0.8 + rng() * 0.4 });
   }
+
+  const g = Number(new URLSearchParams(location.search).get('gpucrowd') || 0);
+  if (g > 0) {
+    const herd = scene.gpuAnimation(walker, { clips: ['walk', 'idle'], fps: 30 }), ids = [];
+    for (let i = 0; i < g; i++) ids.push(herd.add({ position: [-30 + (i % 25) * 1.3, 0, 30 + Math.floor(i / 25) * 1.5], rotation: [0, rng() * 360, 0], name: 'gpu crowd', clip: i % 3 ? 'walk' : 'idle', time: rng(), speed: 0.8 + rng() * 0.4 }));
+    let next = 2;
+    scene.system(() => {
+      if (herd.time < next) return;
+      next += 2;
+      for (let i = 0; i < ids.length; i += 7) herd.play(ids[i], herd.state(ids[i]).clip === 'walk' ? 'idle' : 'walk', { fade: 0.4, sync: true });
+    }, 10);
+  }
 }
 
 function buildCreature(p, k) {
