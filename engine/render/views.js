@@ -103,7 +103,7 @@ export const views = {
     if (i < 0) return;
     list.splice(i, 1); v.removed = true;
     const s = v.state, own = [s.color, s.resolved, s.depth, s.refl, s.reflDepth, s.gbuf, s.linDepth, s.velTex, s.preDepth, s.aoRaw, s.aoOut, s.aoHist, s.sceneColorTex,
-      ...(s.bloom || []).map((b) => b.tex), ...(s.taaTex || []).map((t) => t.tex), s.upTarget?.tex, ...(s.fxTargets?.list || []).map((t) => t.tex), s.hzb?.tex, s.shadowCacheTex];
+      ...(s.bloom || []).flatMap((b) => [b.tex, b.up]), ...(s.taaTex || []).map((t) => t.tex), s.upTarget?.tex, ...(s.fxTargets?.list || []).map((t) => t.tex), s.hzb?.tex, s.shadowCacheTex];
     if (v.shadows === 'own') own.push(s.shadowTex);
     const out = v.out;
     (this.afterSubmit || (this.afterSubmit = [])).push(() => { for (const t of own) t?.destroy?.(); s.clusterBuffer?.destroy(); if (out) out.tex.destroy(); });

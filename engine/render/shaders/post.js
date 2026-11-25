@@ -6,40 +6,42 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 }
 `;
 
-export const BLOOM_DOWN_WGSL = FULLSCREEN + `
+export const bloomWGSL = (f16) => (f16 ? 'enable f16;\nalias S = f16;\n' : 'alias S = f32;\n') + `
+alias V = vec4<S>;
 struct P { texel: vec4f };
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> p: P;
-@fragment fn fs(in: VOut) -> @location(0) vec4f {
+@group(0) @binding(3) var dst: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(4) var base: texture_2d<f32>;
+fn tap(uv: vec2f) -> V { return V(textureSampleLevel(src, samp, uv, 0.0)); }
+@compute @workgroup_size(8, 8) fn down(@builtin(global_invocation_id) g: vec3u) {
+  let size = textureDimensions(dst);
+  if (g.x >= size.x || g.y >= size.y) { return; }
+  let uv = (vec2f(g.xy) + 0.5) / vec2f(size);
   let t = p.texel.xy;
-  var c = textureSample(src, samp, in.uv) * 0.5;
-  c += textureSample(src, samp, in.uv + vec2f(-t.x, -t.y)) * 0.125;
-  c += textureSample(src, samp, in.uv + vec2f(t.x, -t.y)) * 0.125;
-  c += textureSample(src, samp, in.uv + vec2f(-t.x, t.y)) * 0.125;
-  c += textureSample(src, samp, in.uv + vec2f(t.x, t.y)) * 0.125;
+  var c = tap(uv) * S(0.5);
+  c += tap(uv + vec2f(-t.x, -t.y)) * S(0.125);
+  c += tap(uv + vec2f(t.x, -t.y)) * S(0.125);
+  c += tap(uv + vec2f(-t.x, t.y)) * S(0.125);
+  c += tap(uv + vec2f(t.x, t.y)) * S(0.125);
   if (p.texel.w > 0.5) {
     let l = max(c.r, max(c.g, c.b));
-    c = c * max(l - p.texel.z, 0.0) / max(l, 1e-4);
-    c = min(c, vec4f(100.0));
+    c = c * (max(l - S(p.texel.z), S(0.0)) / max(l, S(1e-4)));
+    c = min(c, V(S(100.0)));
   }
-  return c;
+  textureStore(dst, g.xy, vec4f(c));
 }
-`;
-
-export const BLOOM_UP_WGSL = FULLSCREEN + `
-struct P { texel: vec4f };
-@group(0) @binding(0) var src: texture_2d<f32>;
-@group(0) @binding(1) var samp: sampler;
-@group(0) @binding(2) var<uniform> p: P;
-@fragment fn fs(in: VOut) -> @location(0) vec4f {
+@compute @workgroup_size(8, 8) fn up(@builtin(global_invocation_id) g: vec3u) {
+  let size = textureDimensions(dst);
+  if (g.x >= size.x || g.y >= size.y) { return; }
+  let uv = (vec2f(g.xy) + 0.5) / vec2f(size);
   let t = p.texel.xy;
-  var c = vec4f(0.0);
-  c += textureSample(src, samp, in.uv + vec2f(-t.x, 0.0)) * 0.25;
-  c += textureSample(src, samp, in.uv + vec2f(t.x, 0.0)) * 0.25;
-  c += textureSample(src, samp, in.uv + vec2f(0.0, -t.y)) * 0.25;
-  c += textureSample(src, samp, in.uv + vec2f(0.0, t.y)) * 0.25;
-  return c * p.texel.z;
+  var c = tap(uv + vec2f(-t.x, 0.0)) * S(0.25);
+  c += tap(uv + vec2f(t.x, 0.0)) * S(0.25);
+  c += tap(uv + vec2f(0.0, -t.y)) * S(0.25);
+  c += tap(uv + vec2f(0.0, t.y)) * S(0.25);
+  textureStore(dst, g.xy, vec4f(V(textureLoad(base, vec2i(g.xy), 0)) + c * S(p.texel.z)));
 }
 `;
 
