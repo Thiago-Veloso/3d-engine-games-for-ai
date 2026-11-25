@@ -10,6 +10,7 @@ import { SkeletalSystem } from './animation/skeletal.js';
 import { GpuAnimation } from './animation/gpu-animation.js';
 import { Wheel, Pointer, screenRay, pickGround, pickCollider } from './scene/controllers.js';
 import { toScreen } from './scene/screen.js';
+import { Outliner } from './render/outline.js';
 import { Colliders } from './scene/colliders.js';
 import { EnginePhysics } from './physics/engine-physics.js';
 import { Collider } from './physics/world.js';
@@ -431,6 +432,7 @@ export class SceneAPI {
   debugKeys(map) { this.engine.debugKeys = map === false ? null : { ...(this.engine.debugKeys || {}), ...map }; }
   get pick() { const e = this.engine; return { ray: (x, y) => screenRay(e, x, y), ground: (x, y) => pickGround(e, x, y), collider: (x, y) => pickCollider(e, x, y) }; }
   toScreen(target, opts) { return toScreen(this.engine, target, opts); }
+  outline(opts = {}) { const r = this.engine.renderer; return (r.outliner || (r.outliner = new Outliner(r))).group(opts); }
   stream(opts) { const s = new Streamer(this.engine, opts); this.engine.streams.push(s); return s; }
   navmesh(opts = {}) {
     checkKeys(opts, NAVMESH_SCHEMA, 'navmesh');

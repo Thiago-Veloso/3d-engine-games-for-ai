@@ -46,6 +46,7 @@ Costs are GPU or CPU milliseconds on the low-end reference (MacBook Air M1, Chro
 | Foliage | Translucent thin sheets, wind sway by vertex alpha, alpha-tested cards | material `translucency`, `wind`, `alphaTest` | off | `profile` `alphaTest` | rendering.md, Foliage |
 | Impostors | Far static copies as baked octahedral cards, crossfaded | `scene.impostor(asset, { distance })` | off | bake at load | rendering.md, Impostors |
 | Views and render targets | Another camera into a texture (monitor, mirror, minimap) or a screen viewport (split screen) | `scene.view` | none | 640x360 low monitor 2.9 ms GPU; `every: 2` halves it | scene.md, Cameras, views; rendering.md, Views |
+| Selection outlines | Outline chosen objects (static, instanced copies, skinned, crowd members) in any color and width, optionally through walls and with a fill; exact-width antialiased edge drawn after tone mapping | `scene.outline({ color, width, hidden, fill }).add(id)` | none | one extra draw per outlined object plus two passes over its screen rectangle; Gap: not measured | rendering.md, Selection outlines |
 
 ### Ray tracing (software, WebGPU compute)
 

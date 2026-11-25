@@ -424,6 +424,26 @@ What it costs per feature on the M1, as milliseconds per million rays (a 1280x72
 
 Not done yet (PLAN 4.8): streamed cells (bottom levels of removed meshes stay in memory), a level of detail chosen for rays, reflections of reflections (a traced reflection's hit is shaded diffuse plus a sky reflection; diffuse global illumination shades its hits from the material atlas: base textures only, Irradiance volumes above), and Safari measurements (its automation did not start here).
 
+## Selection outlines
+
+An outline around chosen objects, in any color and width the game sets: the selected unit of a strategy game, the object under the cursor, an interactable in reach, enemies seen through walls. The engine draws only what the game asks; when and why something is outlined is the game's.
+
+```js
+const hover = scene.outline({ color: '#ffd34d', width: 2 });                     // a style: one group of objects
+const team = scene.outline({ color: '#38b6ff', width: 3, hidden: 0.4, fill: 0.12 });
+hover.set({ entities: [] });                                                        // replace the whole list
+hover.add(id); hover.remove(id); hover.clear(); hover.has(id);                      // entities: placed assets, skinned characters, gpuAnimation members
+team.add([forestId, 42]);                                                           // one copy of scene.instances (entity, copy index); the entity alone outlines every copy
+hover.set({ color: '#ff5050', width: 4 });                                          // change the style at any time
+hover.enabled = false; hover.dispose();
+```
+
+`scene.outline(opts)` returns a group: `color` (`'#rrggbb'`, `'#rrggbbaa'` or `[r, g, b, a]` in display sRGB 0..1, drawn exactly, after tone mapping, so bloom and grading never change it; default `'#ffcc33'`), `width` (CSS px, default 2; the same on every display), `hidden` (0..1: opacity of the outline where the object is behind something; default 0, only the visible silhouette; 1 shows it through walls at full strength), `fill` (0..1: a tint of the color over the object itself, default 0), `enabled`, `entities`. Groups draw in creation order, a later one over an earlier one where they meet.
+
+How it works: the outlined objects are drawn once more into a coverage mask (four groups per mask, one per channel) with the scene's own depth to tell visible from hidden parts, at the render resolution with the main pass's MSAA; an exact distance field of the mask (two separable passes, as wide as the widest outline) gives a smooth outline of exact width, whose outer edge is antialiased and whose inner edge fills the object's own antialiased border; the result is composited over the final image. The main pass keeps its depth buffer while any group exists (`renderer.keepDepth`). Alpha-tested leaves are cut like in the main pass; vertex hooks, wind and skinning move the outline with the object. Only the screen rectangle the outlined objects cover is processed.
+
+Cost: one extra draw of each outlined object (two: hidden and visible parts) and two full-resolution passes over its screen rectangle, each reading 2 x (2 x width + 1) texels a pixel. Gap: not measured. Check what drew with `scene.engine.renderer.outliner.drawn` (`{ groups, items }`). Not drawn in `scene.view` render targets, debug views or HDR output.
+
 ## Costs (Chrome, M1, 1280x720)
 
 Measured with `profile` on the sandbox gallery (`games/sandbox/render-test.js`) and the stress scene; see `ENGINE.md` section 10 for the current numbers. Rough guide: TAA about the same as MSAA or cheaper (prepass plus resolve, against 4x multisampled shading), AO about 0.5 to 1 ms at half resolution, SSR 0.3 to 1.5 ms by how much glossy surface is on screen, each glass copy one draw (plus a frame copy when it refracts over another), clustered lights cheaper than any loop beyond a handful of lights, light shadows only for the tiles drawn that frame.

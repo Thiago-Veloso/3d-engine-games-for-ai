@@ -67,6 +67,11 @@ export async function addSkeletalTest(scene, kit, tex) {
     s.play('walk', { time: rng(), speed: 0.8 + rng() * 0.4 });
   }
 
+  if (new URLSearchParams(location.search).get('outline') === '1') {
+    scene.outline({ color: '#ffcc33', width: 2, hidden: 0.35 }).add(a, d);
+    scene.outline({ color: '#38b6ff', width: 4, fill: 0.15 }).add(c);
+  }
+
   const g = Number(new URLSearchParams(location.search).get('gpucrowd') || 0);
   if (g > 0) {
     const herd = scene.gpuAnimation(walker, { clips: ['walk', 'idle'], fps: 30 }), ids = [];

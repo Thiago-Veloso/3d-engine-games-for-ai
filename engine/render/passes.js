@@ -268,7 +268,7 @@ export const passes = {
     if (wq && !this.wqSet) { const d = this.device; this.wqSet = d.createQuerySet({ type: 'occlusion', count: 1 }); this.wqResolve = d.createBuffer({ size: 256, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }); this.wqRead = d.createBuffer({ size: 8, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }); }
     const begin = (first, keep, label) => enc.beginRenderPass({ label, ...(first && wq ? { occlusionQuerySet: this.wqSet } : {}),
       colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: keep ? 'store' : 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: first ? 'clear' : 'load', clearValue: clear }],
-      depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: first && !sc.sharedDepth ? 'clear' : 'load', depthStoreOp: keep ? 'store' : 'discard' },
+      depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: first && !sc.sharedDepth ? 'clear' : 'load', depthStoreOp: keep || this.keepDepth ? 'store' : 'discard' },
       timestampWrites: this.tsw(first ? 'main' : 'transparent') });
     let main = begin(true, refract, 'main');
     main.setBindGroup(0, this.frameBindGroups.main);
