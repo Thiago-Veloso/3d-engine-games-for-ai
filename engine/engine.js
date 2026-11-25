@@ -168,7 +168,7 @@ export class Engine {
     if (p.get('physics') === 'debug') this.physicsDebug.set(true);
     if (p.get('nav') === 'debug') this.navDebug(true);
     const autotune = Number(p.get('autotune')), cap = Number(p.get('cap')), perf = {};
-    if (autotune > 0) Object.assign(perf, { target: autotune, auto: true, force: true });
+    if (autotune > 0) Object.assign(perf, { target: autotune, auto: true, force: p.get('retune') === '1' });
     if (cap > 0) Object.assign(perf, { cap, ...(autotune > 0 ? {} : { target: cap }) });
     if (p.get('watch') === '1') perf.watch = true;
     if (p.get('pacing')) perf.pacing = p.get('pacing');

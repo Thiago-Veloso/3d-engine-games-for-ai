@@ -25,6 +25,8 @@ export function installDebugApi(e) {
     views() { return e.renderer?.viewsInfo?.() || []; },
     performance() { return e.perf ? { ...e.perf.stats(), result: e.perf.result || null } : null; },
     settings() { return e.scene?.settings.list() || null; },
+    async perfCalibrate() { const m = await import('../scene/perf-model.js'); return m.calibrate(e, api); },
+    async hardwareScores() { const m = await import('../scene/perf-model.js'); return m.hardwareScores(e); },
     time() { return e.clock?.info() || null; },
     levels() { return e.levels ? { levels: e.levels.info(), counts: e.levels.counts() } : null; },
     async replayCheck({ ticks = 300, rate = 60 } = {}) {
