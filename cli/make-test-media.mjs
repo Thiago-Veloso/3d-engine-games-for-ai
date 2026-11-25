@@ -272,8 +272,8 @@ write('checker-rgba-zlib.ktx2', ktx2({ vkFormat: 43, width: 128, height: 128, le
 
   const tip = [0, 0.9, 0], base = [[0.25, 0, 0], [-0.15, 0, 0.22], [-0.15, 0, -0.22]], cpos = [], ccol = [];
   const cols = [[255, 80, 80, 255], [80, 255, 120, 255], [90, 140, 255, 255], [250, 230, 90, 255]];
-  for (let i = 0; i < 3; i++) { cpos.push(...base[i], ...base[(i + 1) % 3], ...tip); for (let k = 0; k < 3; k++) ccol.push(...cols[i]); }
-  cpos.push(...base[0], ...base[2], ...base[1]); for (let k = 0; k < 3; k++) ccol.push(...cols[3]);
+  for (let i = 0; i < 3; i++) { cpos.push(...base[(i + 1) % 3], ...base[i], ...tip); for (let k = 0; k < 3; k++) ccol.push(...cols[i]); }
+  cpos.push(...base[0], ...base[1], ...base[2]); for (let k = 0; k < 3; k++) ccol.push(...cols[3]);
   g.node({ name: 'crystal', mesh: g.mesh('crystal', [{ attributes: { POSITION: g.accessor(new Float32Array(cpos), 'VEC3'), COLOR_0: g.accessor(Uint8Array.from(ccol), 'VEC4', { normalized: true }) }, material: mPaint }]),
     translation: [1.2, 0, -0.6] }, true);
   const rpos = []; for (let i = 0; i <= 8; i++) rpos.push(-0.8 + i * 0.2, 0.25 + Math.sin(i * 0.8) * 0.05, -1.1, -0.8 + i * 0.2, 0.05 + Math.sin(i * 0.8) * 0.05, -1.1);

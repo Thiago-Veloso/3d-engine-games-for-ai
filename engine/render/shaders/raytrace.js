@@ -186,7 +186,7 @@ fn loadHi(node: u32, side: u32) -> vec3f { let o = node * 16u + side * 8u + 4u; 
 }
 `;
 
-export const RT_MASK = { shadow: 1, opaque: 2, alpha: 4, transparent: 8, twoSided: 16, hooked: 32 };
+export const RT_MASK = { shadow: 1, opaque: 2, alpha: 4, transparent: 8, twoSided: 16 };
 
 export const RT_CORE_WGSL = /* wgsl */`
 @group(0) @binding(1) var<storage, read> tlas: array<vec4f>;
@@ -277,7 +277,7 @@ fn traceInstance(i: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, anyHit: bo
   let b = i * ${RT_INST_VEC4}u;
   let h = inst[b + 3u];
   let flags = bitcast<u32>(h.y);
-  if ((flags & mask & 0xffu) == 0u || ((mask & 256u) != 0u && (flags & 32u) != 0u)) { return false; }
+  if ((flags & mask & 0xffu) == 0u) { return false; }
   let r0 = inst[b]; let r1 = inst[b + 1u]; let r2 = inst[b + 2u];
   var cull = 0.0;
   if ((mask & 512u) != 0u && (flags & 16u) == 0u) { cull = select(-1.0, 1.0, dot(r0.xyz, cross(r1.xyz, r2.xyz)) >= 0.0); }
@@ -454,6 +454,58 @@ fn countRays(li: u32, traced: bool) {
     if (!valid) { col = vec3f(0.06, 0.07, 0.09); }
     textureStore(outTex, vec2u(gid.xy), vec4f(col, 1.0));
   }
+}
+`;
+
+export const rtHookWGSL = (material, hook) => /* wgsl */`
+${material}
+struct SkinJob { triBase: u32, triCount: u32, nodeBase: u32, srcVert: u32, srcTri: u32, srcParent: u32, srcLeaf: u32, leafCount: u32, palette: u32, stride: u32, jointsAt: u32, weightsAt: u32, counterBase: u32, nodeCount: u32, pad0: u32, pad1: u32 };
+struct HookParams { origin: vec4f, info: vec4u };
+@group(0) @binding(0) var<storage, read> jobs: array<SkinJob>;
+@group(0) @binding(1) var<storage, read> instances: array<mat4x4f>;
+@group(0) @binding(2) var<storage, read> verts: array<f32>;
+@group(0) @binding(3) var<storage, read> srcTris: array<vec4u>;
+@group(0) @binding(5) var<storage, read_write> tris: array<vec4f>;
+@group(0) @binding(8) var<uniform> hp: HookParams;
+fn renderOrigin() -> vec3f { return hp.origin.xyz; }
+${hook}
+fn packN(n: vec3f) -> u32 {
+  let l = abs(n.x) + abs(n.y) + abs(n.z);
+  var p = n.xy / max(l, 1e-20);
+  if (n.z < 0.0) { p = (1.0 - abs(p.yx)) * select(vec2f(-1.0), vec2f(1.0), p >= vec2f(0.0)); }
+  return pack2x16snorm(p);
+}
+struct Bent { p: vec3f, n: vec3f };
+fn bendVertex(J: SkinJob, vi: u32, m: mat4x4f, r0: vec3f, r1: vec3f, r2: vec3f) -> Bent {
+  let o = J.srcVert + vi * J.stride;
+  let p = vec3f(verts[o], verts[o + 1u], verts[o + 2u]);
+  let nn = vec3f(verts[o + 3u], verts[o + 4u], verts[o + 5u]);
+  let uv = vec2f(verts[o + 6u], verts[o + 7u]);
+  let origin = m[3].xyz;
+  let wp = userVertex((m * vec4f(p, 1.0)).xyz, p, nn, uv, origin, hp.origin.w) - origin;
+  var b: Bent;
+  b.p = vec3f(dot(r0, wp), dot(r1, wp), dot(r2, wp));
+  b.n = nn;
+  return b;
+}
+
+@compute @workgroup_size(64) fn hookTris(@builtin(global_invocation_id) gid: vec3u) {
+  let J = jobs[gid.y + hp.info.x];
+  let i = gid.x;
+  if (i >= J.triCount) { return; }
+  var m = instances[J.palette];
+  m[0].w = 0.0; m[1].w = 0.0; m[2].w = 0.0; m[3].w = 1.0;
+  let a = m[0].xyz; let bb = m[1].xyz; let c = m[2].xyz;
+  let c0 = cross(bb, c); let det = dot(a, c0);
+  if (abs(det) < 1e-30) { return; }
+  let id = 1.0 / det;
+  let r0 = c0 * id; let r1 = cross(c, a) * id; let r2 = cross(a, bb) * id;
+  let ids = srcTris[J.srcTri + i];
+  let va = bendVertex(J, ids.x, m, r0, r1, r2); let vb = bendVertex(J, ids.y, m, r0, r1, r2); let vc = bendVertex(J, ids.z, m, r0, r1, r2);
+  let k = (J.triBase + i) * 3u;
+  tris[k] = vec4f(va.p, bitcast<f32>(packN(va.n)));
+  tris[k + 1u] = vec4f(vb.p - va.p, bitcast<f32>(packN(vb.n)));
+  tris[k + 2u] = vec4f(vc.p - va.p, bitcast<f32>(packN(vc.n)));
 }
 `;
 

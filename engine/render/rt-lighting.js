@@ -6,8 +6,8 @@ const U = () => GPUTextureUsage;
 export const rtLighting = {
   initLighting() {
     this.light = { frames: 0, stats: {} };
-    this.lightParams = this.device.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, label: 'rt lighting params' });
-    this.lightData = new Float32Array(64); this.lightDataU = new Uint32Array(this.lightData.buffer);
+    this.lightParams = this.device.createBuffer({ size: 384, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, label: 'rt lighting params' });
+    this.lightData = new Float32Array(96); this.lightDataU = new Uint32Array(this.lightData.buffer);
   },
 
   lightPipes() {
@@ -75,7 +75,8 @@ export const rtLighting = {
     const sh = opt.shadows, ao = opt.ao;
     const D = this.lightData, Du = this.lightDataU, fr = this.frameNo;
     D.fill(0);
-    D.set(m4.invert(f.viewProj), 0);
+    const inv = m4.invert(f.viewProj);
+    D.set(inv, 0);
     D.set(s.prevViewProj || f.viewProj, 16);
     const fwd = f.camera.forward(), fl = Math.hypot(...fwd) || 1;
     D.set([...f.camPos, 2 * Math.tan(f.fov / 2 / Math.max(1, r.zoom || 1)) / H], 32);
@@ -89,6 +90,9 @@ export const rtLighting = {
     D.set([0, 0, 1e-4, fr], 56);
     const R2 = [(0.5 + fr * 0.7548776662) % 1, (0.5 + fr * 0.5698402910) % 1];
     D.set(sc < 1 ? R2 : [0.5, 0.5], 60);
+    const cam = [...f.camPos, 0], dir = [fwd[0] / fl, fwd[1] / fl, fwd[2] / fl, 0];
+    D.set(L.prevInv || inv, 64); D.set(L.prevCam || cam, 80); D.set(L.prevFwd || dir, 84);
+    L.prevInv = inv; L.prevCam = cam; L.prevFwd = dir;
     this.device.queue.writeBuffer(this.lightParams, 0, D);
     const g = (x) => Math.ceil(x / 8);
     let p = enc.beginComputePass({ label: 'rt trace', timestampWrites: r.tsw('rtTrace') });

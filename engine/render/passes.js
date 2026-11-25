@@ -71,7 +71,9 @@ export const passes = {
     let cascades;
     if (share) { cascades = share.cascades; this.dirShadowWanted = share.dirShadowWanted; this.dirFrame = share.dirFrame; }
     else {
-      cascades = plan(0, sunDir, Math.max(...sunCol) > 1e-6);
+      this.sunMapsSkipped = this.sunMapsReplaced(water);
+      cascades = plan(0, sunDir, Math.max(...sunCol) > 1e-6 && !this.sunMapsSkipped);
+      if (this.sunMapsSkipped) this.cascadeCache.lights[0] = [];
       let slot = 0;
       for (const d of dirs) {
         d.slot = -1;
@@ -147,6 +149,11 @@ export const passes = {
       this.shadowCacheFor = t; this.shadowCached = [];
     }
     return this.shadowCacheTex;
+  },
+  sunMapsReplaced(water) {
+    const s = this.screen;
+    if (!s?.rtShadows || this.inView || this.views?.length || water || this.transparentDrawn || this.volumeOn?.() || this.debug === 'cascades') return false;
+    return !(this.probes || []).some((p) => !p.baked);
   },
   shadowStaticKey() { return this.layoutVersion + '|' + (this.staticBoundsVersion || 0) + '|' + (this.materialVersion || 0) + '|' + this.origin.join() + '|' + [...this.skip].join() + '|' + this.qualityName; },
   movesInShadow(m) { return (m.spec.wind || 0) > 0 || !!m.spec.shader?.vertex || !!m.maxDistance; },

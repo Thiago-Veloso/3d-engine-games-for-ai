@@ -157,7 +157,7 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
   var n = normalize(in.nrm);
   ${terrain ? '' : 'if (!front && mat.extra.z <= 0.0) { n = -n; }'}
   var o: PreOut;
-  o.g = vec4f(n * 0.5 + 0.5, ${o.hooked ? '0.75' : '1.0'});
+  o.g = vec4f(n * 0.5 + 0.5, 1.0);
   o.d = vec4f(viewDepth(in.wpos), 0.0, 0.0, 0.0);${o.vel ? `
   o.vel = vec4f((in.cur.xy / in.cur.w - in.prv.xy / in.prv.w) * vec2f(0.5, -0.5), 0.0, 0.0);` : ''}
   return o;
@@ -454,7 +454,7 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 `;
 
 export const DEFAULT_HOOKS = { vertex: '', surface: '', color: '', functions: '' };
-const vertexHook = (h) => `${h.functions || ''}
+export const vertexHook = (h) => `${h.functions || ''}
 fn userVertex(wp0: vec3f, local: vec3f, nrm: vec3f, uv: vec2f, origin0: vec3f, t: f32) -> vec3f {${h.vertex ? ` let O = renderOrigin(); var wp = wp0 + O; let origin = origin0 + O; ${h.vertex}
   return wp - O; }` : ' return wp0; }'}
 `;
@@ -466,7 +466,6 @@ fn userColor(col0: vec3f, s: Surface, wpos0: vec3f, uv: vec2f, t: f32, uv2: vec2
 `;
 export const meshWGSL = (h = DEFAULT_HOOKS, o = {}) => {
   if (h.layers && !o.pre) o = { ...o, layers: h.layers };
-  if (o.pre && h?.vertex) o = { ...o, hooked: true };
   const code = FRAME + (o.ext ? FRAME_EXT : '') + MATERIAL + vertexHook(h) + surfaceHooks(h) + VERTEX(o) + FRAGMENT_COMMON + clipTest(o.clip) + (o.debug === 'cascades' ? CASCADE_TINT : o.debug === 'lights' ? LIGHTS_TINT : '')
     + (TEXTURE_VIEWS.includes(o.debug) ? DEBUG_CHANNEL_WGSL : '') + (o.layers ? layersWGSL(o.layers, LAYER_BINDING, o) : '') + meshBody(o);
   return o.meshlet ? code.replace(/@vertex fn vs\(v: VIn\) -> VOut \{/, '@vertex fn vs(@builtin(vertex_index) vid: u32) -> VOut { let v = pullVertex(vid);') : code;
