@@ -237,3 +237,21 @@ Each item above is one delivery to the person.
 ## 6. No final test game (decision, 2026-11-25)
 
 The person changed the plan: "Não precisa fazer o jogo final, só termina o engine ai". The bar game is dropped. The work ends at a finished engine: lab tests 3.3-3.9 with the engine parts they reveal, the leftovers in 4.1-4.9 and networking.
+
+## 7. Performance program (the person, 2026-11-25: capability is broadly complete, now make the engine very fast)
+
+Rule: every change is measured against the same baseline, in the same scenes, same camera paths, same window (1440x900 CSS, devicePixelRatio 2, and 1280x720), same quality levels, on AC power, machine quiet, three runs, median. Save results as JSON in `perf/baseline-<date>.json` (committed) with the commit hash, and compare with `profile --compare`.
+
+7.1 Baseline first (before any change): sandbox start, sandbox gallery, stress start, stress forest eye height, stress across the lake, bigworld 13 km flight, lab chair room at night; at medium, high, ultra, max, each with RT off and on (R key); frame p50/p95/p99, GPU ms per pass, CPU ms per system, draws, triangles, drawn pixels, memory, load time (dev and build). Save and commit.
+
+7.2 CPU: finish moving culling to the GPU path everywhere (shadows, meshlets, MSAA-only frames); render bundles for static lists; typed-array hot loops; WebAssembly (own WAT assembler, SIMD, shared memory) for measured hot paths: BVH build and refit, physics, crowd animation and IK, navmesh, mesh/LOD/bake workers, audio DSP; a real minifier that renames.
+
+7.3 GPU: visibility buffer (shade each pixel once); subgroup operations in culling, traversal and reductions; `shader-f16`; occlusion culling in shadow maps; cluster LOD for meshlets; compressed texture output from GPU recipes; cheaper post chain (merged passes for tile GPUs).
+
+7.4 Our own versions of what browsers do not expose:
+- Mesh shaders: compute-driven meshlet pipeline (per-meshlet frustum, cone and Hi-Z culling compacting visible triangles into index buffers drawn indirectly), the software path modern engines use where mesh shaders are missing.
+- Hardware ray tracing: faster software ray tracing: wide compressed BVH (8-wide, quantized nodes), stackless or short-stack traversal, ray binning and sorting for coherence, subgroup traversal, f16 nodes, BVH refit and rebuild split across frames.
+- Async compute: WebGPU has one queue; get the benefit by scheduling: independent compute (culling, GI probe updates, BVH refit, volumetric, AO) interleaved with raster passes so the GPU overlaps them, and temporal amortization (work spread across frames).
+- Variable rate shading: software coarse shading on the visibility buffer: classify screen tiles by contrast, motion and depth of field, shade low-detail tiles at half or quarter rate and reconstruct, opt-in with quality levels.
+
+7.5 After each part: rerun the baseline scenes, commit the new JSON, report the delta.
