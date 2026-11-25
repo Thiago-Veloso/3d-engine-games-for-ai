@@ -15,6 +15,7 @@ import { PhysicsDebug } from './physics/debug-draw.js';
 import { AudioSystem } from './audio/audio.js';
 import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
+import { SHIP } from './core/ship.js';
 import { Streamer } from './world/streaming.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
@@ -24,9 +25,11 @@ import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT
 export const VIEW_MODES = ['', 'wire', 'wirelod', 'wireframe'];
 
 export class Engine {
-  static async start({ canvas, game, quality = 'medium', params = new URLSearchParams(location.search), hud = true } = {}) {
+  static async start({ canvas, game, quality = 'medium', params = new URLSearchParams(location.search), hud = true, pack = null } = {}) {
     const e = new Engine();
-    window.engine = installDebugApi(e);
+    e.pack = pack;
+    const api = installDebugApi(e);
+    if (api) window.engine = api;
     try {
       await e.init(canvas, game, quality, params, hud);
     } catch (err) {
@@ -40,7 +43,9 @@ export class Engine {
     this.params = params;
     this.gameName = game;
     this.hud = new Hud(document.body, hudOn && params.get('hud') !== '0');
+    performance.mark('motor:start');
     this.gpu = await GPU.create(canvas);
+    performance.mark('motor:gpu');
     this.gpu.device.lost.then((info) => { if (info.reason !== 'destroyed') this.fail(new Error('WebGPU device lost: ' + (info.message || info.reason) + '. Reload the page.')); });
     this.textures = new TexturePool();
     this.renderer = new Renderer(this.gpu, this.textures, QUALITY[quality] ? quality : 'medium');
@@ -56,7 +61,7 @@ export class Engine {
     this.animator = new Animator(this);
     this.skeletal = new SkeletalSystem(this);
     this.controller = null;
-    this.debugKeys = { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', view: 'KeyV', quality: true };
+    this.debugKeys = SHIP ? null : { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', view: 'KeyV', quality: true };
     this.audio = new AudioSystem(this);
     if (params.get('mute') === '1') this.audio.muted = true;
     this.physics = new EnginePhysics(this);
@@ -74,9 +79,15 @@ export class Engine {
     this.env = { time: 15, clouds: 0.45, fog: { density: 0.0025, heightFalloff: 0.05, height: 0 } };
     this.assets = new AssetLibrary(this.renderer, game);
     this.assets.keepData = params.get('keepData') === '1';
+    if (this.pack) this.assets.pack = this.textures.pack = this.renderer.images.pack = this.pack;
+    if (params.get('record') === '1') {
+      const { Recorder } = await import('./debug/record.js');
+      this.recorder = this.assets.recorder = this.textures.recorder = this.renderer.images.recorder = new Recorder(this);
+    }
     this.scene = new SceneAPI(this);
     this.frames = 0;
     if (game) await this.loadGame(game);
+    performance.mark('motor:setup');
     this.applyUrl(params);
     this.renderer.prewarmList = [...this.assets.materials.values()];
     if (params.get('pipelines') === 'sync') this.renderer.asyncPipelines = false;
@@ -88,6 +99,7 @@ export class Engine {
     this.lastT = performance.now();
     this.running = params.get('paused') !== '1';
     this.ready = true;
+    performance.mark('motor:ready');
     requestAnimationFrame((t) => this.loop(t));
     if (params.get('telemetry') === '1') import('./debug/telemetry.js').then((m) => { this.telemetry = new m.Telemetry(this); });
     if (params.get('bench')) import('./debug/bench.js').then((m) => (params.get('bench') === 'diag' ? m.runDiagnosis(this) : m.runBench(this, { seconds: Number(params.get('bench')) > 1 ? Number(params.get('bench')) : 12 })));
@@ -152,6 +164,7 @@ export class Engine {
   }
 
   frame(dt) {
+    if (!this.frames) performance.mark('motor:first-frame');
     this.input.update(dt);
     this.world.update(dt, this.renderer.time);
     if (this.controller) {
@@ -221,6 +234,7 @@ export class SceneAPI {
   impostor(asset, opts = {}) { checkKeys(opts, IMPOSTOR_SCHEMA, 'impostor'); return this.engine.renderer.addImpostor(asset, opts).ready; }
   asset(name, params) { return this.engine.assets.load(name, params); }
   build(fn, params) { return this.engine.assets.load(fn, params); }
+  data(fn, params) { return this.engine.assets.data(fn, params); }
   releaseAsset(asset) { this.engine.assets.release(asset); }
 
   add(asset, opts = {}) {
@@ -322,7 +336,7 @@ export class SceneAPI {
   sound(name, opts) { return this.engine.audio.add(name, opts); }
   async terrain(t, material) {
     if (!isTerrainLayers(material.layers)) material = { mapping: 'world', lod: false, ...material };
-    const asset = this.engine.assets.fromParts({ parts: t.chunks.map((mesh) => ({ mesh, material })) }, 'terrain');
+    const asset = this.engine.assets.fromParts({ parts: t.chunks.map((c) => (c.vertices ? { data: c, material } : { mesh: c, material })) }, 'terrain');
     this.engine.heightAt = t.heightAt;
     this.engine.terrainData = t;
     this.engine.physics.terrain(t);

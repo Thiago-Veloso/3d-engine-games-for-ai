@@ -14,11 +14,15 @@ export function height(kit) {
 
 export async function addWorld(scene, kit) {
   const h = height(kit);
-  const t = kit.terrain({ size: SIZE, resolution: 640, chunks: 16, height: h, heightmapResolution: 512,
-    color: (x, z, y, n) => {
-      const slope = 1 - n[1];
-      return [Math.min(1, Math.max(0, kit.noise.fbm2(x * 0.02, z * 0.02, { seed: 3 }) * 1.5)), Math.min(1, Math.max(0, (slope - 0.18) * 5)), Math.min(1, Math.max(0, (2.5 - y) / 2))];
-    } });
+  const baked = await scene.data(function stressTerrain() {
+    const t = kit.terrain({ size: SIZE, resolution: 640, chunks: 16, height: h, heightmapResolution: 512,
+      color: (x, z, y, n) => {
+        const slope = 1 - n[1];
+        return [Math.min(1, Math.max(0, kit.noise.fbm2(x * 0.02, z * 0.02, { seed: 3 }) * 1.5)), Math.min(1, Math.max(0, (slope - 0.18) * 5)), Math.min(1, Math.max(0, (2.5 - y) / 2))];
+      } });
+    return { chunks: t.chunks.map((c) => c.toData()), heightmap: t.heightmap, grid: t.grid, size: t.size, center: t.center };
+  });
+  const t = { ...baked, heightAt: h };
   await scene.terrain(t, { name: 'terrain', layers: [tex(kit, 'grass'), tex(kit, 'grass', { color: '#6b5a3a', dry: '#8a7650', dryAmount: 0.8 }), tex(kit, 'rock'), tex(kit, 'plaster', { color: '#c8b48a', grimeAmount: 0.1 })],
     layerScales: [3, 2.5, 6, 3], variation: [0.82, 1.12], antiTiling: 0.35 });
   scene.water({ level: 0, size: SIZE, deep: '#0e2a33', shallow: '#2f6f6a' });
@@ -28,7 +32,7 @@ export async function addWorld(scene, kit) {
   const counts = {};
   const place = async (name, builder, variants, opts) => {
     const assets = await Promise.all(variants.map((v, i) => scene.build(builder, { variant: i, ...v })));
-    const spots = kit.scatter({ heightAt: h, ...opts });
+    const spots = await scene.data(function stressScatter() { return kit.scatter({ heightAt: h, ...opts }); }, { name });
     assets.forEach((a, i) => scene.instances(a, spots.filter((_, k) => k % assets.length === i), { name: name + ' ' + i }));
     counts[name] = spots.length;
   };

@@ -49,13 +49,17 @@ export class TexturePool {
       if (preview) this.previewPending = (this.previewPending || 0) + 1;
       const module = spec.module ? new URL(spec.module, location.origin + '/').href : undefined;
       const job = (async () => {
+        const packed = this.pack?.has('tex', key) ? await this.pack.get('tex', key) : null;
+        if (packed) return this.run({ type: 'mips', size: packed.size, albedo: packed.albedo.slice(), normal: packed.normal.slice(), orm: packed.orm.slice() }, [], preview);
         const dbKey = key + '#' + (await this.sourceHash(module));
         const hit = await cacheGet(this.db, STORE, dbKey);
         if (hit) {
           this.cacheHits++;
+          this.recorder?.put('tex', key, hit);
           return this.run({ type: 'mips', size: hit.size, albedo: hit.albedo, normal: hit.normal, orm: hit.orm }, [hit.albedo.buffer, hit.normal.buffer, hit.orm.buffer], preview);
         }
         const baked = await this.run({ recipe: spec.recipe, module, params: spec.params, size, seed: spec.seed ?? 1 }, [], preview);
+        this.recorder?.put('tex', key, { size: baked.size, albedo: baked.albedo[0], normal: baked.normal[0], orm: baked.orm[0] });
         cachePut(this.db, STORE, dbKey, { size: baked.size, albedo: baked.albedo[0].slice(), normal: baked.normal[0].slice(), orm: baked.orm[0].slice() });
         return baked;
       })();

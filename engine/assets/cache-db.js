@@ -1,3 +1,5 @@
+import { SHIP } from '../core/ship.js';
+
 const VERSION = 2;
 
 export const cacheEnabled = (() => { try { return new URLSearchParams(globalThis.location?.search || '').get('cache') !== '0'; } catch { return true; } })();
@@ -77,6 +79,7 @@ export async function clearCache(name, store) {
 
 const graphs = new Map();
 export async function moduleGraphHash(urls) {
+  if (SHIP) return SHIP.build;
   return fnv((await Promise.all(urls.map((u) => moduleGraph(new URL(u, globalThis.location?.href).href)))).join('\n'));
 }
 function moduleGraph(root) {

@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MIME = {
+export const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.webp': 'image/webp', '.svg': 'image/svg+xml', '.wgsl': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
@@ -11,7 +11,7 @@ const MIME = {
   '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.webm': 'audio/webm', '.avif': 'image/avif', '.gif': 'image/gif',
 };
 
-export function startServer(root, port = 0, { quiet = true, publicGame = null, routes = null, revalidate = false, onRequest = null } = {}) {
+export function startServer(root, port = 0, { quiet = true, publicGame = null, routes = null, revalidate = false, onRequest = null, onServe = null } = {}) {
   const allow = publicGame && [
     /^\/index\.html$/, /^\/engine\/.+\.js$/, /^\/tools\/.+\.js$/,
     new RegExp(`^/games/${publicGame}/((?!tasks/|memory/)[\\w/-]+\\.js|media/.+)$`),
@@ -45,6 +45,7 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null, r
       if (revalidate && req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'no-cache' }); return res.end(); }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', ...(revalidate ? { 'Cache-Control': 'no-cache', ETag: tag } : { 'Cache-Control': 'no-store' }) });
       fs.createReadStream(file).pipe(res);
+      if (onServe) onServe(p, st.size);
       if (!quiet) console.log(req.method, p);
     });
   });

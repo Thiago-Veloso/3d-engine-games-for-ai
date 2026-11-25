@@ -19,6 +19,14 @@ const HELP = `motor <command> [options]
 
   serve [--port 8080] [--public <game>]    Serve the engine at http://localhost:<port> (open /?game=<name>).
                                            --public: only the files needed to play that game (for sharing)
+  serve --site out/build/<g>/site          Serve a game build as a static host would (precompressed files, cache headers)
+  build --game <g> [--q medium]            The game as it ships to players: plays it headless once to record what it builds,
+       [--seconds 4] [--record '<js>']     then writes out/build/<g>/site (bundled, tree-shaken, minified code without the
+       [--out dir] [--bake false]          debug API, HUD and dev tools; baked content packs; hashed files; .br/.gz) and
+       [--compare] [--runs 3]              out/build/<g>/report.json (sizes per part, what was baked or built at runtime, what
+                                           to cut). --record: JS run in the recording (drive the game to content seen later);
+                                           --compare: first and repeat visits of the dev path and the build in fresh browsers
+                                           (load times, bytes, requests) and a still of each with a diff (docs/build.md)
   doctor                                   Check that headless Chrome can render with WebGPU (and which compressed
                                            texture formats it has: bc, astc, etc2)
   shot --game <g> [--out f.png]            Render a screenshot of a game
@@ -104,10 +112,27 @@ had errors; engine warnings (unknown option keys...) are printed but do not fail
 const commands = {
   help: async () => console.log(HELP),
   serve: async () => {
+    if (typeof args.site === 'string') {
+      const { startStatic } = await import('./lib/build/static.mjs');
+      const { url } = await startStatic(path.resolve(args.site), Number(args.port || 8080));
+      return console.log(`Game build served as static files at ${url.replace('127.0.0.1', 'localhost')}/ (precompressed .br/.gz, hashed files cached for a year)`);
+    }
     const publicGame = typeof args.public === 'string' ? args.public : null;
     const { url } = await startServer(ROOT, Number(args.port || 8080), { quiet: !args.verbose, publicGame });
     if (publicGame) console.log(`Public mode: only the files needed to play "${publicGame}" at ${url.replace('127.0.0.1', 'localhost')}/?game=${publicGame}`);
     else console.log(`Engine served at ${url.replace('127.0.0.1', 'localhost')}  (games: ${listGames().join(', ')})`);
+  },
+  build: async () => {
+    const game = need('game');
+    const { buildGame } = await import('./lib/build/build.mjs');
+    const out = typeof args.out === 'string' ? path.resolve(args.out) : undefined;
+    const report = await buildGame(ROOT, game, { quality: args.q || 'medium', out, seconds: Number(args.seconds ?? 4), script: typeof args.record === 'string' ? args.record : '', bake: args.bake !== 'false', log: (m) => console.error(m) });
+    if (args.compare) {
+      const { compareBuild } = await import('./lib/build/measure.mjs');
+      report.compare = await compareBuild(ROOT, game, { quality: args.q || 'medium', site: path.join(ROOT, report.out), images: path.join(ROOT, 'out', 'build', game), log: (m) => console.error(m), runs: Number(args.runs || 3) });
+      fs.writeFileSync(path.join(ROOT, 'out', 'build', game, 'report.json'), JSON.stringify(report, null, 2));
+    }
+    console.log(JSON.stringify(report, null, 2));
   },
   doctor: async () => withPage('/cli/probe.html', {}, async (page) => {
     for (let i = 0; i < 100 && !(await page.evaluate('window.probe?.done')); i++) await sleep(100);

@@ -43,7 +43,7 @@ export class ImageLoader {
     this.pending = 0;
     this.resolve = (u) => u;
   }
-  register(key, blob) { this.sources.set(key, blob); return key; }
+  register(key, blob) { this.sources.set(key, blob); if (this.recorder && blob?.data && blob.width) this.recorder.put('px', key, { width: blob.width, height: blob.height, data: blob.data }); return key; }
 
   texture(ref, mode = 'color', cap = 4096) {
     if (typeof ref === 'string') ref = { image: ref };
@@ -87,9 +87,11 @@ export class ImageLoader {
     }
     return this.loadRaster(url, mode, cap);
   }
-  url(path) { return this.sources.has(path) ? path : this.resolve(path); }
+  url(path) { return this.sources.has(path) || this.packed(path) ? path : this.resolve(path); }
+  packed(key) { return !!this.pack && this.pack.manifest.keys['px|' + key] !== undefined; }
   async blob(url) {
     if (this.sources.has(url)) return await this.sources.get(url);
+    if (this.packed(url)) return this.pack.get('px', url);
     const res = await fetch(url);
     if (!res.ok) throw new Error(`image ${url}: HTTP ${res.status}`);
     return res.blob();

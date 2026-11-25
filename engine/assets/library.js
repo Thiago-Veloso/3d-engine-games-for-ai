@@ -160,23 +160,54 @@ export class AssetLibrary {
     const key = (typeof nameOrFn === 'string' ? nameOrFn : '') + JSON.stringify(params);
     if (cache.has(key)) return cache.get(key);
     this.loading = (this.loading || 0) + 1;
+    const glb = typeof nameOrFn === 'string' && /\.(glb|gltf)$/i.test(nameOrFn), bakeKey = (this.pack || this.recorder) && !glb ? this.bakeKey(nameOrFn, params) : null;
     const p = (async () => {
-      let build = nameOrFn;
-      if (typeof nameOrFn === 'string' && /\.(glb|gltf)$/i.test(nameOrFn)) return this.loadModel(nameOrFn, params);
+      let build = nameOrFn, runtime = typeof nameOrFn === 'function' && nameOrFn.runtime;
+      if (glb) return this.loadModel(nameOrFn, params);
+      const name = typeof nameOrFn === 'string' ? nameOrFn : 'inline';
+      if (bakeKey && this.pack?.has('asset', bakeKey)) { const t0 = performance.now(), baked = await this.pack.get('asset', bakeKey); return this.fromParts(baked, name, params, performance.now() - t0); }
       if (typeof nameOrFn === 'string') {
         const mod = await import(nameOrFn.startsWith('/') ? (nameOrFn.endsWith('.js') ? nameOrFn : nameOrFn + '.js') : `/games/${this.game}/assets/${nameOrFn}.js`);
         build = mod.build || mod.default;
+        runtime = !!mod.runtime;
         if (!build) throw new Error(`asset ${nameOrFn} has no build() export`);
       }
       const t0 = performance.now();
       const res = await build(params, kit);
-      return this.fromParts(res, typeof nameOrFn === 'string' ? nameOrFn : 'inline', params, performance.now() - t0);
+      if (this.recorder && bakeKey) this.recorder.asset(bakeKey, res, { name, runtime, ms: performance.now() - t0 });
+      return this.fromParts(res, name, params, performance.now() - t0);
     })();
     p.finally(() => { this.loading--; }).catch(() => {});
     p.catch(() => { if (cache.get(key) === p) cache.delete(key); });
     p.then((a) => { a.cached = { map: cache, key, job: p }; }, () => {});
     cache.set(key, p);
     return p;
+  }
+  data(fn, params = {}) {
+    const memo = this.dataMemo || (this.dataMemo = new Map()), seen = this.dataFns || (this.dataFns = new Map());
+    const base = (fn.name || 'inline') + '|' + JSON.stringify(params), list = seen.get(base) || [];
+    let i = list.indexOf(fn);
+    if (i < 0) { i = list.length; list.push(fn); seen.set(base, list); }
+    const key = base + '|' + i;
+    if (!memo.has(key)) {
+      const job = (async () => {
+        if (this.pack?.has('data', key)) return this.pack.get('data', key);
+        const t0 = performance.now(), v = await fn(params, kit);
+        this.recorder?.data(key, v, Math.round(performance.now() - t0));
+        return v;
+      })();
+      job.catch(() => { if (memo.get(key) === job) memo.delete(key); });
+      memo.set(key, job);
+    }
+    return memo.get(key);
+  }
+  bakeKey(nameOrFn, params) {
+    const base = JSON.stringify(params);
+    if (typeof nameOrFn === 'string') return nameOrFn + '|' + base;
+    const seen = this.bakeFns || (this.bakeFns = new Map()), k = (nameOrFn.name || 'inline') + '|' + base, list = seen.get(k) || [];
+    let i = list.indexOf(nameOrFn);
+    if (i < 0) { i = list.length; list.push(nameOrFn); seen.set(k, list); }
+    return 'fn:' + k + '|' + i;
   }
   fromParts(res, name = 'inline', params = {}, ms = 0) {
     const parts = (res.parts || [res]).filter((p) => (p.mesh && p.mesh.vertexCount > 0) || (p.data && p.data.indices.length > 0));
@@ -223,11 +254,12 @@ export class AssetLibrary {
       if (info) info.lods = mesh.lods.map((l) => l.triangles);
     };
     if (!wantMeshlets && (!lodOn || data.triangles < 300)) return;
-    const pool = this.renderer.textures;
-    if (!wantMeshlets && (opts.cards || opts.method === 'cluster' || !pool?.run)) return attach(buildLods(data, opts));
+    const pool = this.renderer.textures, sync = !wantMeshlets && (opts.cards || opts.method === 'cluster' || !pool?.run);
     if (wantMeshlets) { opts.meshlets = true; if (!lodOn || opts.method === 'cluster') opts.lodOff = true; }
     const key = contentKey(data) + JSON.stringify(opts);
     this.lodShared = this.lodShared || new Map();
+    if (!this.lodShared.has(key) && this.pack?.has('lod', key)) this.lodShared.set(key, this.pack.get('lod', key));
+    if (sync && !this.lodShared.has(key)) { const levels = buildLods(data, opts); this.recorder?.put('lod', key, { levels, meshlets: null }); return attach(levels); }
     if (!this.lodShared.has(key)) {
       const copy = { vertices: data.vertices.slice(), indices: data.indices.slice(), triangles: data.triangles, stride: data.stride, attributes: data.attributes, bounds: data.bounds };
       const run = pool.run({ type: 'lods', mesh: copy, opts }, [copy.vertices.buffer, copy.indices.buffer], true);
@@ -236,6 +268,7 @@ export class AssetLibrary {
     }
     mesh.lodKey = key;
     const job = this.lodShared.get(key).then((r) => {
+      this.recorder?.put('lod', key, r);
       attach(r.levels);
       if (r.meshlets && !mesh.released) {
         mesh.meshletGPU = this.renderer.createMeshlets([{ data, meshlets: r.meshlets, error: 0 }, ...r.levels], name);
