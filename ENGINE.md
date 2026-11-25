@@ -1,5 +1,7 @@
 # Engine owner: handoff and plan
 
+> Continuing the engine? Read `STRATEGY.md` first (philosophy, how we work, current strategy), then `PLAN.md` section 0. This file is the history and reference.
+
 Read this first if you are the session that owns the engine (not a game Director). Last updated 2026-11-24 (section 10, v1 execution plan: A to J done; next K, the lake2 test project). Also read `docs/README.md` (principle and layout), `docs/roadmap.md` and `agents/knowledge/performance.md`.
 
 **The person:** Thiago, product manager (not a programmer). Talk in Brazilian Portuguese, short and objective, no em-dashes. He decides; you propose. His rules: validate the plan with him before implementing; flag destructive actions; one heavy job at a time (MacBook Air M1, 8 GB); quality first; performance through smart techniques, never by making things uglier.
