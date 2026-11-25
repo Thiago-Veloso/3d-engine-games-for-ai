@@ -172,21 +172,28 @@ const meshBody = (o) => o.pre ? preBody(o, false) : `
 @vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug?.startsWith('wire') && o.debug !== 'wirefill' ? 'o.clip.z *= 1.0005;' : ''} return o; }
 
 struct Tri { albedo: vec4f, normal: vec3f, orm: vec3f, h: f32 };
+struct TriTap { a: vec4f, o: vec4f, n: vec3f };
+fn triTap(uv: vec2f, dx: vec2f, dy: vec2f, s: f32) -> TriTap {
+  var t: TriTap;
+  t.a = textureSampleGrad(albedoTex, matSampler, uv, 0, dx, dy);
+  t.o = textureSampleGrad(ormTex, matSampler, uv, 0, dx, dy);
+  t.n = unpackN(textureSampleGrad(normalTex, matSampler, uv, 0, dx, dy), s);
+  return t;
+}
 fn sampleTriplanar(p: vec3f, n: vec3f, N: vec3f, scale: f32) -> Tri {
   var w = pow(abs(n), vec3f(4.0)); w /= (w.x + w.y + w.z);
+  w = select(vec3f(0.0), w, w > vec3f(0.01)); w /= (w.x + w.y + w.z);
   let ux = p.zy * scale; let uy = p.xz * scale; let uz = p.xy * scale;
-  var t: Tri;
-  t.albedo = textureSampleBias(albedoTex, matSampler, ux, 0, viewMipBias()) * w.x + textureSampleBias(albedoTex, matSampler, uy, 0, viewMipBias()) * w.y + textureSampleBias(albedoTex, matSampler, uz, 0, viewMipBias()) * w.z;
-  let o4 = textureSampleBias(ormTex, matSampler, ux, 0, viewMipBias()) * w.x + textureSampleBias(ormTex, matSampler, uy, 0, viewMipBias()) * w.y + textureSampleBias(ormTex, matSampler, uz, 0, viewMipBias()) * w.z;
-  t.orm = o4.xyz; t.h = o4.w;
+  let k = scale * viewMipScale();
+  let dx = dpdx(p) * k; let dy = dpdy(p) * k;
   let s = mat.pbr.z;
-  let nx = unpackN(textureSampleBias(normalTex, matSampler, ux, 0, viewMipBias()), s);
-  let ny = unpackN(textureSampleBias(normalTex, matSampler, uy, 0, viewMipBias()), s);
-  let nz = unpackN(textureSampleBias(normalTex, matSampler, uz, 0, viewMipBias()), s);
-  let ax = vec3f(nx.xy + N.zy, abs(nx.z) * N.x);
-  let ay = vec3f(ny.xy + N.xz, abs(ny.z) * N.y);
-  let az = vec3f(nz.xy + N.xy, abs(nz.z) * N.z);
-  t.normal = normalize(ax.zyx * w.x + ay.xzy * w.y + az.xyz * w.z);
+  var t: Tri;
+  var o4 = vec4f(0.0); var nrm = vec3f(0.0); t.albedo = vec4f(0.0);
+  if (w.x > 0.0) { let q = triTap(ux, dx.zy, dy.zy, s); t.albedo += q.a * w.x; o4 += q.o * w.x; nrm += vec3f(q.n.xy + N.zy, abs(q.n.z) * N.x).zyx * w.x; }
+  if (w.y > 0.0) { let q = triTap(uy, dx.xz, dy.xz, s); t.albedo += q.a * w.y; o4 += q.o * w.y; nrm += vec3f(q.n.xy + N.xz, abs(q.n.z) * N.y).xzy * w.y; }
+  if (w.z > 0.0) { let q = triTap(uz, dx.xy, dy.xy, s); t.albedo += q.a * w.z; o4 += q.o * w.z; nrm += vec3f(q.n.xy + N.xy, abs(q.n.z) * N.z) * w.z; }
+  t.orm = o4.xyz; t.h = o4.w;
+  t.normal = normalize(nrm);
   return t;
 }
 
@@ -373,13 +380,16 @@ fn cascadeTint(wpos: vec3f) -> vec3f {
 const terrainBody = (o) => o.pre ? preBody(o, true) : `
 @vertex fn vs(v: VIn) -> VOut { var o = transformVertex(v); ${o.debug?.startsWith('wire') && o.debug !== 'wirefill' ? 'o.clip.z *= 1.0005;' : ''} return o; }
 
-fn layerPlanar(uv: vec2f, l: i32, dx0: vec2f, dy0: vec2f, macroMix: f32, macroUv: vec2f) -> mat3x4f {
+struct TerrainTap { a: vec4f, n: vec3f, o: vec4f };
+fn layerPlanar(uv: vec2f, l: i32, dx0: vec2f, dy0: vec2f, macroMix: f32, macroUv: vec2f, detail: f32) -> TerrainTap {
   let dx = dx0 * viewMipScale(); let dy = dy0 * viewMipScale();
-  var a = textureSampleGrad(albedoTex, matSampler, uv, l, dx, dy);
-  if (macroMix > 0.0) { a = a * (1.0 - macroMix) + textureSampleGrad(albedoTex, matSampler, macroUv, l, dx * 0.23, dy * 0.23) * macroMix; }
-  let n = textureSampleGrad(normalTex, matSampler, uv, l, dx, dy);
-  let o = textureSampleGrad(ormTex, matSampler, uv, l, dx, dy);
-  return mat3x4f(a, n, o);
+  var t: TerrainTap;
+  t.a = textureSampleGrad(albedoTex, matSampler, uv, l, dx, dy);
+  if (macroMix > 0.0) { t.a = t.a * (1.0 - macroMix) + textureSampleGrad(albedoTex, matSampler, macroUv, l, dx * 0.23, dy * 0.23) * macroMix; }
+  t.n = vec3f(0.0, 0.0, 1.0);
+  if (detail > 0.0) { t.n = mix(t.n, unpackN(textureSampleGrad(normalTex, matSampler, uv, l, dx, dy), mat.pbr.z), detail); }
+  t.o = textureSampleGrad(ormTex, matSampler, uv, l, dx, dy);
+  return t;
 }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   ${debugFirst(o)}
@@ -395,12 +405,15 @@ fn layerPlanar(uv: vec2f, l: i32, dx0: vec2f, dy0: vec2f, macroMix: f32, macroUv
   let dx = dpdx(xz); let dy = dpdy(xz);
   let macroMix = mat.terrain.w * (1.0 - smoothstep(30.0, 80.0, distance(frame.camPos.xyz, in.wpos)));
   var wUsed = 0.0;
+  let foot = max(length(dx), length(dy)) * viewMipScale();
   for (var l = 0; l < 4; l++) {
     let wl = wts[l];
     if (wl < 0.03) { continue; }
     let sc = mat.layers[l];
-    let s = layerPlanar(worldTile(xz, sc), l, dx * sc, dy * sc, macroMix, xz * sc * 0.23 + fract(frame.origin.xz * sc * 0.23));
-    albedo += s[0].rgb * wl; tn += unpackN(s[1], mat.pbr.z) * wl; orm += s[2].xyz * wl; hgt += s[2].w * wl; wUsed += wl;
+    let small = wl < 0.08;
+    let detail = select(1.0 - smoothstep(0.0625, 0.125, foot * sc), 0.0, small);
+    let s = layerPlanar(worldTile(xz, sc), l, dx * sc, dy * sc, select(macroMix, 0.0, small), xz * sc * 0.23 + fract(frame.origin.xz * sc * 0.23), detail);
+    albedo += s.a.rgb * wl; tn += s.n * wl; orm += s.o.xyz * wl; hgt += s.o.w * wl; wUsed += wl;
   }
   albedo /= wUsed; orm /= wUsed; hgt /= wUsed;
   var N = perturb(geoN, in.wpos, xz * mat.layers[0], normalize(tn));

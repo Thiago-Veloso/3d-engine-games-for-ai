@@ -114,7 +114,8 @@ fn giSample(p: vec3f, n: vec3f, V: vec3f, R: vec3f, spec: bool) -> GISample {
       w = max(w, 1e-6);
       if (w < 0.2) { w *= w * w * 25.0; }
       w *= tri;
-      if (spec) { r += w * sqrt(max(giFetch(giTileAt(i, oR, shI, ${GI_IRR}.0, 0.0, inv)).rgb, vec3f(0.0))); } else { e += w * sqrt(max(giFetch(giTileAt(i, oN, shI, ${GI_IRR}.0, 0.0, inv)).rgb, vec3f(0.0))); }
+      e += w * sqrt(max(giFetch(giTileAt(i, oN, shI, ${GI_IRR}.0, 0.0, inv)).rgb, vec3f(0.0)));
+      if (spec) { r += w * sqrt(max(giFetch(giTileAt(i, oR, shI, ${GI_IRR}.0, 0.0, inv)).rgb, vec3f(0.0))); }
       ws += w;
     }
     if (ws <= 0.0) { continue; }
@@ -295,13 +296,15 @@ fn cascadeShadow(wpos: vec3f, n: vec3f, c: i32, layer: i32, m: mat4x4f, L: vec3f
   let k = 0.25 * width * width / (range * range);
   let g = clamp(-k * vec2f(a.x, a.y) / az * vec2f(2.0, -2.0), vec2f(-0.05), vec2f(0.05));
   var radius = S.w * texel;
+  let taa = any(frame.proj.zw != vec2f(0.0));
   if (S.y > 0.5 && S.z > 0.0) {
     let search = clamp(S.z * 3.0 / width, radius, texel * 16.0);
     let size = 1.0 / texel;
     var sum = 0.0; var found = 0.0;
     var dir = vec2f(cos(rot + 1.3), sin(rot + 1.3));
     let st = search / texel;
-    let nb = clamp(ceil(st * st * 0.75), min(4.0, S.y), S.y);
+    let maxB = select(S.y, max(ceil(S.y * 0.67), min(4.0, S.y)), taa);
+    let nb = clamp(ceil(st * st * select(0.75, 0.5, taa)), min(4.0, maxB), maxB);
     for (var i = 0.0; i < nb; i += 1.0) {
       let o = dir * sqrt((i + 0.5) / nb) * search;
       dir = GOLDEN * dir;
@@ -311,11 +314,13 @@ fn cascadeShadow(wpos: vec3f, n: vec3f, c: i32, layer: i32, m: mat4x4f, L: vec3f
     if (found < 0.5) { return 1.0; }
     let pen = (z - sum / found) * range * S.z / width;
     radius = clamp(pen, radius, texel * 24.0);
+    if (found > nb - 0.5 && nb > 7.5 && radius <= search * 0.75) { return 0.0; }
   }
   var lit = 0.0;
   var dir = vec2f(cos(rot), sin(rot));
   let rt = radius / texel;
-  let nt = clamp(ceil(rt * rt * 2.0), min(4.0, taps), taps);
+  let maxT = select(taps, max(ceil(taps * 0.5), min(4.0, taps)), taa);
+  let nt = clamp(ceil(rt * rt * select(2.0, 1.0, taa)), min(4.0, maxT), maxT);
   for (var i = 0.0; i < nt; i += 1.0) {
     let o = dir * sqrt((i + 0.5) / nt) * radius;
     dir = GOLDEN * dir;
@@ -493,7 +498,9 @@ fn localShadow(lt: Light, wpos: vec3f, n: vec3f) -> f32 {
     var lit = 0.0;
     var dir = vec2f(cos(rot), sin(rot));
     let rt = radius / texelW;
-    let nt = clamp(ceil(rt * rt * 2.0), min(4.0, S.x), S.x);
+    let taa = any(frame.proj.zw != vec2f(0.0));
+    let maxT = select(S.x, max(ceil(S.x * 0.5), min(4.0, S.x)), taa);
+    let nt = clamp(ceil(rt * rt * select(2.0, 1.0, taa)), min(4.0, maxT), maxT);
     for (var i = 0.0; i < nt; i += 1.0) {
       let o = dir * sqrt((i + 0.5) / nt) * radius;
       dir = GOLDEN * dir;
@@ -612,13 +619,14 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let F0 = mix(vec3f(0.08 * s.specular), s.albedo, s.metal);
   let diffuseCol = s.albedo * (1.0 - s.metal);
   var sunShadow = 1.0;
+  let sunFacing = (NoL > 0.0 || thin) && dot(frame.sunColor.rgb, vec3f(1.0)) > 0.0;
   if (frame.ao.z > 0.5 && screenFx > 0.5) { sunShadow = textureLoad(aoTex, vec2i(fragXY), 0).g; }
-  else {
+  else if (sunFacing) {
     sunShadow = sampleShadow(wpos, geoN);
     if (sunShadow > 0.5) { sunShadow *= mix(1.0, contactShadow(wpos, geoN, frame.sunDir.xyz), smoothstep(0.5, 1.0, sunShadow)); }
   }
   var clearSun = cloudMean();
-  if (sunShadow > 0.0 && (NoL > 0.0 || thin)) { clearSun = cloudSun(wpos); }
+  if (sunShadow > 0.0 && sunFacing) { clearSun = cloudSun(wpos); }
   let shadow = mix(sunShadow, 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow) * clearSun;
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
@@ -638,11 +646,12 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
     let dl = frame.dirs[di];
     let Ld = dl.dir.xyz;
     if (dot(dl.color.rgb, vec3f(1.0)) <= 0.0) { continue; }
+    let NoLdl = max(dot(N, Ld), 0.0);
+    if (NoLdl <= 0.0 && !thin) { continue; }
     var shD = 1.0;
     if (dl.shadow.x > 0.5) { shD = mix(sampleCascades(wpos, geoN, i32(dl.shadow.x - 0.5), Ld), 1.0, s.translucency * 0.2); }
     shD *= (1.0 - s.selfShadow) * cloudSunAt(wpos, Ld);
     let Hd = normalize(V + Ld);
-    let NoLdl = max(dot(N, Ld), 0.0);
     let Fd = F_Schlick(F0, max(dot(V, Hd), 0.0));
     let specD = D_GGX(max(dot(N, Hd), 0.0), a) * V_Smith(NoV, NoLdl, a) * Fd;
     let NoLdd = select(NoLdl, max(dot(s.N, Ld) * side, 0.0) * smoothstep(-0.2, 0.2, dot(Fv, Ld)) * (1.0 - s.translucency * 0.5), thin);
@@ -660,7 +669,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let R = reflect(-V, N);
   var gi: GISample; gi.w = 0.0;
   let giG = frame.cloudMix.w > 0.5 && screenFx > 0.5;
-  if (giG) { let gt = rtIrradiance(vec2i(fragXY)); gi.e = gt.rgb; gi.w = gt.a; } else if (giCount() > 0u) { gi = giSample(wpos, Na, V, R, false); }
+  if (giG) { let gt = rtIrradiance(vec2i(fragXY)); gi.e = gt.rgb; gi.w = gt.a; } else if (giCount() > 0u) { gi = giSample(wpos, Na, V, R, s.rough < 0.75); }
   let ks = 1.0 - gi.w;
   var rtG = vec4f(0.0);
   if (frame.localSoft2.z > 0.5 && screenFx > 0.5) { rtG = rtIrradiance(vec2i(fragXY)); if (any((bitcast<vec4u>(rtG) & vec4u(0x7f800000u)) == vec4u(0x7f800000u))) { rtG = vec4f(0.0); } }
@@ -685,7 +694,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   if (frame.counts.z > 0.5) { pr = probeEnv(wpos, R, lod); }
   if (gi.w > 0.0 && pr.a < 0.999) {
     var gr = gi.e;
-    if (s.rough < 0.75) { var gs = gi.e; if (giG) { gs = rtIrradiance(vec2i(fragXY) + vec2i(i32(frame.res.x), 0)).rgb; } else { gs = giSample(wpos, Na, V, R, true).r; } gr = mix(gs, gi.e, smoothstep(0.45, 0.75, s.rough)); }
+    if (s.rough < 0.75) { var gs = gi.r; if (giG) { gs = rtIrradiance(vec2i(fragXY) + vec2i(i32(frame.res.x), 0)).rgb; } gr = mix(gs, gi.e, smoothstep(0.45, 0.75, s.rough)); }
     env = env * ks + gr / PI * frame.sky.w;
   }
   var localW = 0.0;
@@ -718,11 +727,12 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
     let fall = clamp(1.0 - pow(d2 / (r * r), 2.0), 0.0, 1.0);
     var att = fall * fall / (d2 + 0.3);
     if (lt.params.z > 0.5) { att *= smoothstep(lt.dirCos.w, lt.params.x, dot(-Ll, lt.dirCos.xyz)); }
+    let NoLl = max(dot(N, Ll), 0.0);
+    if (att <= 0.0 || (NoLl <= 0.0 && !thin)) { continue; }
     var rtj = 4u;
     if (rtLocalOn) { for (var j = 0u; j < 4u; j++) { if (((rtPick >> (8u * j)) & 255u) == i) { rtj = j; } } }
     if (rtj < 4u) { att *= rtVis[rtj]; } else if (lt.params.y > 0.5) { att *= localShadow(lt, wpos, geoN); }
     let radiance = lt.colorInt.rgb * lt.colorInt.w * att;
-    let NoLl = max(dot(N, Ll), 0.0);
     let Hl = normalize(V + Ll);
     let Fl = F_Schlick(F0, max(dot(V, Hl), 0.0));
     let specL = D_GGX(max(dot(N, Hl), 0.0), a) * V_Smith(NoV, NoLl, a) * Fl;

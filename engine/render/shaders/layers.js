@@ -206,14 +206,23 @@ fn layerPlanar(i: i32, uv: vec2f, dx0: vec2f, dy0: vec2f, F: mat3x3f, strength: 
 fn layerTri(i: i32, p: vec3f, ln: vec3f, N: vec3f, dpx0: vec3f, dpy0: vec3f, strength: f32) -> LayerSample {
   let dpx = dpx0 * viewMipScale(); let dpy = dpy0 * viewMipScale();
   var w = pow(abs(ln), vec3f(4.0)); w /= (w.x + w.y + w.z);
+  w = select(vec3f(0.0), w, w > vec3f(0.01)); w /= (w.x + w.y + w.z);
   var r: LayerSample;
-  r.a = textureSampleGrad(albedoTex, matSampler, p.zy, i, dpx.zy, dpy.zy) * w.x + textureSampleGrad(albedoTex, matSampler, p.xz, i, dpx.xz, dpy.xz) * w.y + textureSampleGrad(albedoTex, matSampler, p.xy, i, dpx.xy, dpy.xy) * w.z;
-  r.o = textureSampleGrad(ormTex, matSampler, p.zy, i, dpx.zy, dpy.zy) * w.x + textureSampleGrad(ormTex, matSampler, p.xz, i, dpx.xz, dpy.xz) * w.y + textureSampleGrad(ormTex, matSampler, p.xy, i, dpx.xy, dpy.xy) * w.z;
-  let nx = unpackN(textureSampleGrad(normalTex, matSampler, p.zy, i, dpx.zy, dpy.zy), strength);
-  let ny = unpackN(textureSampleGrad(normalTex, matSampler, p.xz, i, dpx.xz, dpy.xz), strength);
-  let nz = unpackN(textureSampleGrad(normalTex, matSampler, p.xy, i, dpx.xy, dpy.xy), strength);
-  let ax = vec3f(nx.xy + N.zy, abs(nx.z) * N.x); let ay = vec3f(ny.xy + N.xz, abs(ny.z) * N.y); let az = vec3f(nz.xy + N.xy, abs(nz.z) * N.z);
-  r.n = normalize(ax.zyx * w.x + ay.xzy * w.y + az.xyz * w.z);
+  r.a = vec4f(0.0); r.o = vec4f(0.0);
+  var nrm = vec3f(0.0);
+  if (w.x > 0.0) {
+    r.a += textureSampleGrad(albedoTex, matSampler, p.zy, i, dpx.zy, dpy.zy) * w.x; r.o += textureSampleGrad(ormTex, matSampler, p.zy, i, dpx.zy, dpy.zy) * w.x;
+    let nx = unpackN(textureSampleGrad(normalTex, matSampler, p.zy, i, dpx.zy, dpy.zy), strength); nrm += vec3f(nx.xy + N.zy, abs(nx.z) * N.x).zyx * w.x;
+  }
+  if (w.y > 0.0) {
+    r.a += textureSampleGrad(albedoTex, matSampler, p.xz, i, dpx.xz, dpy.xz) * w.y; r.o += textureSampleGrad(ormTex, matSampler, p.xz, i, dpx.xz, dpy.xz) * w.y;
+    let ny = unpackN(textureSampleGrad(normalTex, matSampler, p.xz, i, dpx.xz, dpy.xz), strength); nrm += vec3f(ny.xy + N.xz, abs(ny.z) * N.y).xzy * w.y;
+  }
+  if (w.z > 0.0) {
+    r.a += textureSampleGrad(albedoTex, matSampler, p.xy, i, dpx.xy, dpy.xy) * w.z; r.o += textureSampleGrad(ormTex, matSampler, p.xy, i, dpx.xy, dpy.xy) * w.z;
+    let nz = unpackN(textureSampleGrad(normalTex, matSampler, p.xy, i, dpx.xy, dpy.xy), strength); nrm += vec3f(nz.xy + N.xy, abs(nz.z) * N.z) * w.z;
+  }
+  r.n = normalize(nrm);
   return r;
 }
 fn cotFrame(N: vec3f, dp1: vec3f, dp2: vec3f, du1: vec2f, du2: vec2f) -> mat3x3f {
