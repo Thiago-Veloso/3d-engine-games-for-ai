@@ -186,7 +186,7 @@ fn loadHi(node: u32, side: u32) -> vec3f { let o = node * 16u + side * 8u + 4u; 
 }
 `;
 
-export const RT_MASK = { shadow: 1, opaque: 2, alpha: 4, transparent: 8, twoSided: 16 };
+export const RT_MASK = { shadow: 1, opaque: 2, alpha: 4, transparent: 8, twoSided: 16, tint: 32, solid: 64 };
 
 export const RT_CORE_WGSL = /* wgsl */`
 @group(0) @binding(1) var<storage, read> tlas: array<vec4f>;

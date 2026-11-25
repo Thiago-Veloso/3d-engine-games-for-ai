@@ -93,7 +93,7 @@ fn geoNormal(full: vec2u, z: f32, p: vec3f, V: vec3f) -> vec3f {
     let u = rnd2(t, select(k * 2u + 101u, k * 2u, isS));
     let d = select(cosineDir2(n, u.x, u.y), coneDir(L, P.sun.w, u.x, u.y), isS);
     let reach = select(P.ao.x * sqrt(max(rnd2(t, k * 2u + 102u).x, 1e-3)), P.ao.w, isS);
-    let h = traceScene(select(oA, oS, isS), d, reach, true, select(2u, 1u | terminator, isS));
+    let h = traceScene(select(oA, oS, isS), d, reach, true, select(2u, 64u | terminator, isS));
     if (h.inst != NONE) { if (isS) { occ += 1.0; bsum += h.t; } else { aocc += 1.0; } }
   }
   if (sRays > 0u) { vis = 1.0 - occ / f32(sRays); if (occ > 0.0) { blocker = bsum / occ; } }
