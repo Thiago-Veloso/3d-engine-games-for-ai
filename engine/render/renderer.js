@@ -21,6 +21,7 @@ import { volumetric } from './volumetric.js';
 import { lightStats } from './lightstats.js';
 import { irradiance } from './irradiance.js';
 import { giGather } from './gi-gather.js';
+import { pathTraceMode } from './pathtrace-mode.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
@@ -108,7 +109,7 @@ export class Renderer {
     const frame = () => new Promise((r) => requestAnimationFrame(r));
     return this.rtPrep = this.rayTracer().then(async (rt) => {
       this.rtPreparing = true;
-      await Promise.all([rt.prepareLighting(), rt.prepareReflect(), rt.prepareGI()]);
+      await Promise.all([rt.prepareLighting(), rt.prepareReflect(), rt.prepareGI(), rt.prepareSurface()]);
       for (let i = 0; i < 600 && !rt.warm(); i++) await frame();
       return rt;
     }).finally(() => { this.rtPreparing = false; this.rtPrep = null; });
@@ -117,8 +118,9 @@ export class Renderer {
   rayTracingState() {
     const p = this.pendingFeatures, F = this.features, s = this.screen || {};
     if (p && !!p.rayTracing !== !!F.rayTracing) return p.rayTracing ? 'starting' : 'stopping';
+    if (F.pathTrace) return 'pathtrace';
     if (!F.rayTracing) return 'off';
-    return s.rtShadows || s.rtAO || s.rtRefl || s.rtGI || s.rtLocal ? [s.rtShadows && 'shadows', s.rtAO && 'ao', s.rtRefl && 'reflections', s.rtGI && 'gi', s.rtLocal && 'lights'].filter(Boolean).join('+') : 'starting';
+    return s.rtShadows || s.rtAO || s.rtRefl || s.rtGI || s.rtLocal || s.rtGlass || s.rtThin ? [s.rtShadows && 'shadows', s.rtAO && 'ao', s.rtRefl && 'reflections', s.rtGI && 'gi', s.rtLocal && 'lights', s.rtGlass && 'refraction', s.rtTint && 'coloredShadows', s.rtThin && 'translucency'].filter(Boolean).join('+') : 'starting';
   }
 
   initTimestamps() {
@@ -203,7 +205,7 @@ export class Renderer {
     this.mainPass(enc, f, world, stats);
     this.volumetricPass(enc, f);
     const image = this.taaPass(enc, f);
-    if (this.ptView && this.rt && !this.inView) this.rt.pathTrace(enc, f, image, this.screen.taa ? [this.taaTex[0].tex.width, this.taaTex[0].tex.height] : [this.w, this.h]);
+    if ((this.ptView || this.pathTraceTop()) && this.rt && !this.inView) this.rt.pathTrace(enc, f, image, this.screen.taa ? [this.taaTex[0].tex.width, this.taaTex[0].tex.height] : [this.w, this.h]);
     this.postPasses(enc, env, image);
     if (this.outputMips) this.outputMips(enc);
     if (!this.inView && this.rt && (this.rtView || this.rt.keep || this.rtPreparing)) this.rt.frame(enc, f, this.rtView);
@@ -296,5 +298,5 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views, volumetric, lightStats, irradiance, giGather);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views, volumetric, lightStats, irradiance, giGather, pathTraceMode);
 Renderer.QUALITY = QUALITY;

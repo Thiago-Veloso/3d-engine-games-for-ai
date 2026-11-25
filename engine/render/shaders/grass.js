@@ -289,7 +289,7 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
   var n = normalize(in.nrm);
   if (!front) { n = -n; }
   var o: PreOut;
-  o.g = vec4f(n * 0.5 + 0.5, 0.5);
+  o.g = vec4f(n * 0.5 + 0.5, 128.0 / 255.0);
   o.d = vec4f(viewDepth(in.wpos), 0.0, 0.0, 0.0);${o.vel ? `
   o.vel = vec4f((in.cur.xy / in.cur.w - in.prv.xy / in.prv.w) * vec2f(0.5, -0.5), 0.0, 0.0);` : ''}
   return o;

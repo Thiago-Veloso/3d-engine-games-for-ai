@@ -101,7 +101,7 @@ fn geoNormal(full: vec2u, z: f32, p: vec3f, V: vec3f) -> vec3f {
     var d = select(cosineDir2(n, u.x, u.y), coneDir(L, P.sun.w, u.x, u.y), isS);
     var reach = select(P.ao.x * sqrt(max(rnd2(t, k * 2u + 102u).x, 1e-3)), P.ao.w, isS);
     var o = select(oA, oS, isS);
-    var mask = select(2u, 1u | terminator, isS);
+    var mask = select(2u, 64u | terminator, isS);
     var li = 0u;
     if (isL) {
       li = r - sRays - aRays;

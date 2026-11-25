@@ -262,7 +262,7 @@ export const passes = {
     const opaque = [], cut = [], trans = [];
     for (const it of this.visible.main) (it.material.transparent ? trans : it.material.alpha ? cut : opaque).push(it);
     const tItems = trans.length && !raw && !this.skip.has('transparent') ? this.sortTransparent(trans, f.camPos) : [];
-    const refract = this.q.refractionCopies > 0 && tItems.some((t) => t.refract);
+    const refract = this.q.refractionCopies > 0 && !this.rtGlassOn && tItems.some((t) => t.refract);
     this.transparentDrawn = tItems.length; this.refractionCopiesUsed = 0;
     this.gpu.write(this.frameMain, new Float32Array([refract ? 1 : 0]), 222 * 4);
     const wq = f.waterOn && !raw && !this.skip.has('water') && this.q.reflection > 0 && !this.wqBusy;

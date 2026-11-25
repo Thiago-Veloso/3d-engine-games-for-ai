@@ -5,6 +5,7 @@ import { buildBVH } from './bvh-worker.js';
 import { castsShadow } from './visibility.js';
 import { rtLighting } from './rt-lighting.js';
 import { rtReflect } from './rt-reflect.js';
+import { rtSurface } from './rt-surface.js';
 import { rtGI } from './rt-gi.js';
 import { pathTracing } from './pathtrace.js';
 import { rtIrradiance } from './rt-irradiance.js';
@@ -64,6 +65,7 @@ export class RayTracer {
     this.initLighting();
     this.initReflect();
     this.initGI();
+    this.initSurface();
   }
 
   initPipelines() {
@@ -327,7 +329,9 @@ export class RayTracer {
 
   flagsOf(m) {
     let f = 0;
+    const tinted = !!this.tintShadows && (m.transparent ? m.spec.castShadow !== false : this.tintShadows === 'leaves' && castsShadow(m) && (m.spec.translucency || 0) > 0);
     if (castsShadow(m)) f |= RT_MASK.shadow;
+    if (tinted) f |= RT_MASK.tint; else if (castsShadow(m)) f |= RT_MASK.solid;
     if (!m.transparent) f |= RT_MASK.opaque; else f |= RT_MASK.transparent;
     if (m.doubleSided) f |= RT_MASK.twoSided;
     let slot = NO_SLOT;
@@ -339,7 +343,7 @@ export class RayTracer {
 
   gather() {
     const r = this.r;
-    const key = r.layoutVersion + '|' + this.entryVersion + '|' + this.slotVersion + '|' + (this.minSize || 0) + '|' + this.allMaterials + '|' + r.materialVersion + '|' + this.alphaTest;
+    const key = r.layoutVersion + '|' + this.entryVersion + '|' + this.slotVersion + '|' + (this.minSize || 0) + '|' + this.allMaterials + '|' + r.materialVersion + '|' + this.alphaTest + '|' + this.tintShadows;
     let staticChanged = false;
     if (this.staticKey !== key || this.staticGroupsRef !== r.staticGroups) {
       staticChanged = true;
@@ -746,7 +750,7 @@ export class RayTracer {
       tlas: { kind: this.tlasKind || 'none', mode: this.tlasMode, sahBuilds: s.sahBuilds, sahWorkerMs: s.sahMs, sahWallMs: s.sahWallMs || 0, rebuildEvery: this.rebuildEvery, sahEvery: this.sahEvery },
       build: { workers: this.workerCount(), workerMs: +s.workerMs.toFixed(1), wallMs: +s.wallMs.toFixed(1), readbackMs: +s.readbackMs.toFixed(1), msPerMillionTriangles: s.triangles ? +(s.workerMs / s.triangles * 1e6).toFixed(0) : 0,
         maxDepth: s.maxDepth, avgLeafTriangles: s.leaves ? +(s.triangles / s.leaves).toFixed(2) : 0 },
-      memory: this.memory(), lighting: this.lightingInfo?.() || null, reflections: this.reflectInfo?.() || null, gi: this.traceGIInfo?.() || null, ...(this.lastBench ? { bench: this.lastBench } : {}) };
+      memory: this.memory(), lighting: this.lightingInfo?.() || null, reflections: this.reflectInfo?.() || null, gi: this.traceGIInfo?.() || null, surface: this.surfaceInfo?.() || null, ...(this.lastBench ? { bench: this.lastBench } : {}) };
   }
   sceneTriangles() {
     let t = 0;
@@ -875,4 +879,4 @@ export class RayTracer {
   }
 }
 
-Object.assign(RayTracer.prototype, rtLighting, rtReflect, rtGI, pathTracing, rtIrradiance);
+Object.assign(RayTracer.prototype, rtLighting, rtReflect, rtGI, pathTracing, rtIrradiance, rtSurface);
