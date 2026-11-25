@@ -64,12 +64,24 @@ function liveLabels(e) {
 }
 
 const hud = { status: '', el: null };
+const lamps = { on: true, off: null, was: new Map() };
+async function toggleLights(e) {
+  lamps.on = !lamps.on;
+  for (const [id, , l] of e.world.query('transform', 'light')) {
+    if (!lamps.on) { lamps.was.set(id, l.enabled); l.enabled = false; }
+    else { l.enabled = lamps.was.has(id) ? lamps.was.get(id) : true; }
+  }
+  if (lamps.on) lamps.was.clear();
+  if (!lamps.off || !assetRef || assetRef.group || assetId === null) return;
+  const a = await e.scene.asset(name, lamps.on ? params : { ...params, ...lamps.off });
+  e.world.destroy(assetId); assetRef = a; assetId = e.scene.add(a);
+}
 function liveHud(e) {
   const el = hud.el = document.createElement('div');
   el.style.cssText = 'position:fixed;left:10px;bottom:10px;pointer-events:none;font:13px system-ui;color:#fff;background:rgba(0,0,0,.55);padding:5px 9px;border-radius:4px;white-space:pre';
   document.body.appendChild(el);
   const zoomBy = Number(p.get('zoom')) || 6;
-  addEventListener('keydown', (ev) => { if (ev.code === 'KeyZ' && !ev.repeat) e.camera.zoom = zoomBy; });
+  addEventListener('keydown', (ev) => { if (ev.code === 'KeyZ' && !ev.repeat) e.camera.zoom = zoomBy; if (ev.code === 'KeyL' && !ev.repeat) toggleLights(e).catch((err) => { window.viewerError = String(err.stack || err); }); });
   addEventListener('keyup', (ev) => { if (ev.code === 'KeyZ') e.camera.zoom = 1; });
   addEventListener('blur', () => { e.camera.zoom = 1; });
   setInterval(() => {
@@ -77,13 +89,14 @@ function liveHud(e) {
     const c = e.camera, d = assetRef ? Math.hypot(c.position[0] - center[0], c.position[1] - center[1], c.position[2] - center[2]) : 0;
     let lod = ''; try { lod = assetRef ? lodTag() : ''; } catch {}
     const mode = e.renderer.debug || 'lit', tris = e.renderer.stats.triangles;
-    el.textContent = hud.status || [assetRef ? `${d.toFixed(2)} m` : '', litTag, lod, `view ${mode}  ${(tris / 1e3).toFixed(1)}k tris`, `rt ${e.renderer.rayTracingState()}`, (c.zoom || 1) > 1 ? '' : `hold Z: zoom ${zoomBy}x, same LOD`, 'V: view mode', 'R: ray tracing'].filter(Boolean).join('  |  ');
+    el.textContent = hud.status || [assetRef ? `${d.toFixed(2)} m` : '', litTag, lod, `view ${mode}  ${(tris / 1e3).toFixed(1)}k tris`, `rt ${e.renderer.rayTracingState()}`, `${(e.env.time ?? 12).toFixed(2)}h`, `lights ${lamps.on ? 'on' : 'off'}`, (c.zoom || 1) > 1 ? '' : `hold Z: zoom ${zoomBy}x, same LOD`, 'V: view mode', 'R: ray tracing', '[ ]: hour', 'L: lights'].filter(Boolean).join('  |  ');
   }, 200);
 }
 
 const studio = async (scene, kit) => {
   scene.environment({ time: p.get('time') ? Number(p.get('time')) : 14, clouds: 0.25, fog: { density: 0.0005 } });
   if (texture) return textureStudio(scene, kit);
+  scene.engine.canvas.style.visibility = 'hidden';
   scene.player({ mode: 'fly' });
   scene.camera({ position: [1.7, 1.3, 1.9], target: [0, 0.45, 0] });
   const untouched = ((p0, y0, q0) => () => e.camera.position.every((v, k) => Math.abs(v - p0[k]) < 1e-6) && e.camera.yaw === y0 && e.camera.pitch === q0)(e.camera.position.slice(), e.camera.yaw, e.camera.pitch);
@@ -108,6 +121,11 @@ const studio = async (scene, kit) => {
   ];
   if (live) await live.apply(scene, untouched);
   else if (untouched()) scene.camera(window.viewer.views[0]);
+  const R = scene.engine.renderer, cv = scene.engine.canvas, t0 = performance.now();
+  R.exposureInstant = true; R.resetExposure();
+  await window.engine.idle(2);
+  while (R.lightingSettling() && performance.now() - t0 < 10000) await new Promise((res) => requestAnimationFrame(res));
+  R.exposureInstant = false; cv.style.visibility = '';
   hud.status = '';
 };
 
@@ -117,6 +135,7 @@ function liveLighting(file) {
   const L = table[want], pages = file.pages || {};
   const page = pages[L.page] || Object.values(pages).find((pg) => pg.lit === want) || pages[want] || null;
   if (page?.params && !p.get('params')) params = structuredClone(page.params);
+  if (page?.off) lamps.off = structuredClone(page.off);
   const fileViews = (file.views || []).map(({ id, lit, ...v }) => ({ ...v, label: v.label || id }));
   const viewId = p.get('view');
   const start = viewId ? (file.views || []).find((v) => v.id === viewId || v.label === viewId) : null;
@@ -126,6 +145,7 @@ function liveLighting(file) {
       const E = window.engine;
       useLighting(E, structuredClone(E.engine.env), [L]);
       if (page?.setup) await new (async () => {}).constructor('scene', 'engine', 'E', page.setup)(scene, E.engine, E);
+      E.engine.renderer.resetExposure();
       litTag = `lit ${want}`;
       if (fileViews.length) window.viewer.views = fileViews;
       const v = start || (untouched() ? fileViews[0] || window.viewer.views[0] : null);

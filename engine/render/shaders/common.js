@@ -14,7 +14,7 @@ const GI_BASE = ${MAX_VOLUMES}u;
 const GI_NONE = 0xffffffffu;
 ${GI_ACCESS}
 struct GISample { e: vec3f, r: vec3f, w: f32 };
-struct GIVol { origin: vec3f, first: u32, spacing: vec3f, intensity: f32, counts: vec3u, blend: f32, nb: f32, vb: f32, ready: f32, total: u32 };
+struct GIVol { origin: vec3f, first: u32, spacing: vec3f, intensity: f32, counts: vec3u, blend: f32, nb: f32, vb: f32, ready: f32, total: u32, scroll: vec3u, follow: f32 };
 fn giCount() -> u32 { return u32(volumes[GI_BASE].center.x); }
 fn giVol(k: u32) -> GIVol {
   let a = volumes[GI_BASE + 1u + 2u * k]; let b = volumes[GI_BASE + 2u + 2u * k];
@@ -22,13 +22,17 @@ fn giVol(k: u32) -> GIVol {
   v.origin = a.center.xyz; v.first = u32(a.center.w); v.spacing = a.half.xyz; v.intensity = a.half.w;
   v.counts = vec3u(b.center.xyz); v.blend = b.center.w; v.nb = b.half.x; v.vb = b.half.y; v.ready = b.half.z;
   v.total = v.counts.x * v.counts.y * v.counts.z;
+  v.follow = select(0.0, 1.0, b.half.w < -0.5);
+  let sc = u32(max(-b.half.w - 1.0, 0.0));
+  v.scroll = vec3u(sc % v.counts.x, (sc / v.counts.x) % v.counts.y, sc / (v.counts.x * v.counts.y));
   return v;
 }
 fn giVolOf(i: u32) -> u32 {
   for (var k = 0u; k < giCount(); k++) { let v = giVol(k); if (i >= v.first && i < v.first + v.total) { return k; } }
   return GI_NONE;
 }
-fn giCell(v: GIVol, i: u32) -> vec3u { let l = i - v.first; return vec3u(l % v.counts.x, (l / v.counts.x) % v.counts.y, l / (v.counts.x * v.counts.y)); }
+fn giCell(v: GIVol, i: u32) -> vec3u { let l = i - v.first; let s = vec3u(l % v.counts.x, (l / v.counts.x) % v.counts.y, l / (v.counts.x * v.counts.y)); return (s + v.counts - v.scroll) % v.counts; }
+fn giIndex(v: GIVol, cell: vec3u) -> u32 { let s = (cell + v.scroll) % v.counts; return v.first + s.x + v.counts.x * (s.y + v.counts.y * s.z); }
 fn giOctEnc(n: vec3f) -> vec2f {
   var p = n.xy / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-6);
   if (n.z < 0.0) { p = (1.0 - abs(p.yx)) * select(vec2f(-1.0), vec2f(1.0), p >= vec2f(0.0)); }
@@ -52,7 +56,8 @@ fn giProbe(i: u32) -> vec4f {
   let h = volumes[GI_BASE]; let w = u32(h.center.z);
   return giTexel(vec2i(i32(i & (w - 1u)), i32(h.half.w) + i32(i >> countTrailingZeros(w))));
 }
-fn giProbePos(v: GIVol, i: u32) -> vec3f { return v.origin + vec3f(giCell(v, i)) * v.spacing + giProbe(i).xyz; }
+fn giProbeBase(v: GIVol, i: u32) -> vec3f { return v.origin + vec3f(giCell(v, i)) * v.spacing; }
+fn giProbePos(v: GIVol, i: u32) -> vec3f { return giProbeBase(v, i) + giProbe(i).xyz; }
 
 fn giSample(p: vec3f, n: vec3f, V: vec3f, R: vec3f, spec: bool) -> GISample {
   var o: GISample; o.e = vec3f(0.0); o.r = vec3f(0.0); o.w = 0.0;
@@ -65,6 +70,8 @@ fn giSample(p: vec3f, n: vec3f, V: vec3f, R: vec3f, spec: bool) -> GISample {
   for (var k = 0u; k < nv; k++) {
     let v = giVol(k);
     if (v.ready < 0.5) { continue; }
+    var room = 1.0;
+    if (v.follow > 0.5) { room = 1.0 - tw; if (room < 1e-3) { continue; } }
     let lo = v.origin - v.spacing * 0.5; let hi = v.origin + (vec3f(v.counts) - 0.5) * v.spacing;
     let od = length(max(max(lo - p, p - hi), vec3f(0.0)));
     if (od > 0.0 && od >= v.blend) { continue; }
@@ -76,7 +83,7 @@ fn giSample(p: vec3f, n: vec3f, V: vec3f, R: vec3f, spec: bool) -> GISample {
     for (var c = 0u; c < 8u; c++) {
       let off = vec3u(c & 1u, (c >> 1u) & 1u, c >> 2u);
       let cell = base + off;
-      let i = v.first + cell.x + v.counts.x * (cell.y + v.counts.y * cell.z);
+      let i = giIndex(v, cell);
       let pd = giTexel(vec2i(i32(i & (dw - 1u)), dy0 + i32(i >> dsh)));
       if (pd.w > 0.5) { continue; }
       let pp = v.origin + vec3f(cell) * v.spacing + pd.xyz;
@@ -102,6 +109,7 @@ fn giSample(p: vec3f, n: vec3f, V: vec3f, R: vec3f, spec: bool) -> GISample {
     var f = 1.0;
     if (od > 0.0) { f = (1.0 - smoothstep(0.0, v.blend, od)) * smoothstep(0.05, 0.4, conf); }
     let me = e / ws; let mr = r / ws;
+    f *= room;
     o.e += me * me * v.intensity * f; o.r += mr * mr * v.intensity * f; tw += f;
   }
   if (tw > 1.0) { o.e /= tw; o.r /= tw; tw = 1.0; }

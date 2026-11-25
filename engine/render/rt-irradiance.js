@@ -26,11 +26,12 @@ export const rtIrradiance = {
     const b0 = d.createBindGroupLayout({ label: 'gi blend frame', entries: [st(8)] });
     const b1 = d.createBindGroupLayout({ label: 'gi blend', entries: [uni(0), st(9), st(10), st(12, 'storage'), st(13, 'storage'), st(14, 'storage'),
       { binding: 15, visibility: C, storageTexture: { access: 'write-only', format: 'rgba16float' } }] });
-    const r = this.r;
+    const r = this.r, blendMod = r.compile(GI_BLEND_WGSL, 'gi blend');
     this.gip = {
       f0, t1, b0, b1,
       trace: d.createComputePipeline({ label: 'gi trace', layout: d.createPipelineLayout({ bindGroupLayouts: [f0, t1] }), compute: { module: r.compile(GI_TRACE_WGSL, 'gi trace'), entryPoint: 'trace' } }),
-      blend: d.createComputePipeline({ label: 'gi blend', layout: d.createPipelineLayout({ bindGroupLayouts: [b0, b1] }), compute: { module: r.compile(GI_BLEND_WGSL, 'gi blend'), entryPoint: 'blend' } }),
+      blend: d.createComputePipeline({ label: 'gi blend', layout: d.createPipelineLayout({ bindGroupLayouts: [b0, b1] }), compute: { module: blendMod, entryPoint: 'blend' } }),
+      reset: d.createComputePipeline({ label: 'gi reset', layout: d.createPipelineLayout({ bindGroupLayouts: [b0, b1] }), compute: { module: blendMod, entryPoint: 'reset' } }),
       params: d.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, label: 'gi params' }),
     };
     return this.gip;
@@ -73,25 +74,40 @@ export const rtIrradiance = {
     return G.bgs;
   },
 
-  giUpdate(enc, f, { layout, atlas, sched, settings: S, epoch, frame }) {
-    const r = this.r, P = this.giPipes(), slots = sched.length;
-    if (!slots || !this.atlas) return false;
-    const G = this.giBuffers(layout, slots), bg = this.giBindGroups(G, atlas);
+  giUpdate(enc, f, { layout, atlas, sched, scheds, settings: S, epoch, frame }) {
+    const r = this.r, P = this.giPipes(), list = (scheds || [sched]).filter((x) => x && x.length);
+    if (!list.length || !this.atlas) return false;
+    const slots = Math.max(...list.map((x) => x.length));
+    const G = this.giBuffers(layout, slots), bg = this.giBindGroups(G, atlas), d = this.device;
     const fixed = S.relocate || S.classify ? GI_FIXED_RAYS : 0, rays = S.rays;
-    const data = new Float32Array(36), u = new Uint32Array(data.buffer);
-    data.set(rotation(frame + 1), 0);
-    u.set([this.n, slots, rays, fixed], 16);
-    data.set([S.distance, S.sharpness, 1e-4, frame], 20);
-    data.set([S.hysteresis, S.relocate ? 1 : 0, S.classify ? 1 : 0, S.lights], 24);
-    data.set([epoch, -Math.round(S.settle * 0.5), S.change, 0.2], 28);
-    data.set([S.bounce, S.bounce, 0, 0], 32);
-    this.device.queue.writeBuffer(P.params, 0, data);
-    this.device.queue.writeBuffer(G.sched, 0, sched);
-    let p = enc.beginComputePass({ label: 'gi trace', timestampWrites: r.tsw('giTrace') });
-    p.setPipeline(P.trace); p.setBindGroup(0, bg.f0); p.setBindGroup(1, bg.t1); p.dispatchWorkgroups(Math.ceil((rays + fixed) / 64), slots); p.end();
-    p = enc.beginComputePass({ label: 'gi blend', timestampWrites: r.tsw('giBlend') });
-    p.setPipeline(P.blend); p.setBindGroup(0, bg.b0); p.setBindGroup(1, bg.b1); p.dispatchWorkgroups(slots); p.end();
-    G.frames = (G.frames || 0) + 1; G.lastSlots = slots; G.lastRays = slots * (rays + fixed);
+    const params = (k, n) => {
+      const data = new Float32Array(36), u = new Uint32Array(data.buffer);
+      data.set(rotation(frame * 131 + k + 1), 0);
+      u.set([this.n, n, rays, fixed], 16);
+      data.set([S.distance, S.sharpness, 1e-4, frame * 131 + k], 20);
+      data.set([S.hysteresis, S.relocate ? 1 : 0, S.classify ? 1 : 0, S.lights], 24);
+      data.set([epoch, -Math.round(S.settle * 0.5), S.change, 0.2], 28);
+      data.set([S.bounce, S.bounce, 0, 0], 32);
+      return data;
+    };
+    const many = list.length > 1;
+    if (many) {
+      const need = list.length * 256, schedBytes = list.length * slots * 4;
+      if (!G.stage || G.stage.size < need) { G.stage?.destroy(); G.stage = d.createBuffer({ size: need, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST, label: 'gi params stage' }); }
+      if (!G.stageSched || G.stageSched.size < schedBytes) { G.stageSched?.destroy(); G.stageSched = d.createBuffer({ size: schedBytes, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST, label: 'gi schedule stage' }); }
+      list.forEach((x, k) => { d.queue.writeBuffer(G.stage, k * 256, params(k, x.length)); d.queue.writeBuffer(G.stageSched, k * slots * 4, x); });
+    } else { d.queue.writeBuffer(P.params, 0, params(0, list[0].length)); d.queue.writeBuffer(G.sched, 0, list[0]); }
+    list.forEach((x, k) => {
+      const n = x.length, last = k === list.length - 1;
+      if (many) { enc.copyBufferToBuffer(G.stage, k * 256, P.params, 0, 144); enc.copyBufferToBuffer(G.stageSched, k * slots * 4, G.sched, 0, n * 4); }
+      let p;
+      if (x.some((v) => v > 0x7fffffff)) { p = enc.beginComputePass({ label: 'gi reset' }); p.setPipeline(P.reset); p.setBindGroup(0, bg.b0); p.setBindGroup(1, bg.b1); p.dispatchWorkgroups(Math.ceil(n / 64)); p.end(); }
+      p = enc.beginComputePass({ label: 'gi trace', timestampWrites: last ? r.tsw('giTrace') : undefined });
+      p.setPipeline(P.trace); p.setBindGroup(0, bg.f0); p.setBindGroup(1, bg.t1); p.dispatchWorkgroups(Math.ceil((rays + fixed) / 64), n); p.end();
+      p = enc.beginComputePass({ label: 'gi blend', timestampWrites: last ? r.tsw('giBlend') : undefined });
+      p.setPipeline(P.blend); p.setBindGroup(0, bg.b0); p.setBindGroup(1, bg.b1); p.dispatchWorkgroups(n); p.end();
+    });
+    G.frames = (G.frames || 0) + 1; G.lastSlots = list.reduce((a, x) => a + x.length, 0); G.lastRays = G.lastSlots * (rays + fixed);
     if (!G.reading && (!G.statesAt || performance.now() - G.statesAt > 1000)) this.giReadStates(G);
     return true;
   },
