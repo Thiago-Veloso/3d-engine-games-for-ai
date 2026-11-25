@@ -47,7 +47,7 @@ export function installDebugApi(e) {
       const r = e.renderer; if (!r) return null;
       const s = r.screen || {};
       return { views: r.views?.filter((v) => v.enabled).length || 0, features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, rtShadows: !!s.rtShadows, rtAO: !!s.rtAO, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
-        lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
+        lights: { ...r.lightStats }, gi: r.giStats?.() || null, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
         grass: (r.grassFields || []).map((f) => ({ id: f.id, enabled: f.enabled, ...f.stats })),
         decals: { ...r.decalStats, active: !!r.decalsOn?.(), supported: !!r.frameExt }, impostors: r.impostorStats?.() || null,
         pipelines: r.compiles ? { async: r.compiles.async, sync: r.compiles.sync, syncAfterReady: r.compiles.syncAfterReady, pending: r.compiles.pending.size, asyncMs: Math.round(r.compiles.asyncMs), loadCompileMs: Math.round(r.compileMs || 0), lastSync: r.compiles.lastSync.slice() } : null,
@@ -82,6 +82,12 @@ export function installDebugApi(e) {
         const rt = await e.renderer.rayTracer();
         for (let i = 0; i < 4 && !rt.warm(); i++) { e.render(); await rt.idle(); }
         if (!e.running) for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
+      }
+      if (e.renderer?.giActive?.() && e.ready && !e.failed) {
+        const r = e.renderer, rt = await r.rayTracer();
+        for (let i = 0; i < 8 && !rt.warm(); i++) { e.render(); await rt.idle(); }
+        for (let i = 0; i < 3000 && !r.giSettled() && performance.now() - t0 < timeoutMs; i++) { e.render(); if (i % 8 === 7) await r.device.queue.onSubmittedWorkDone(); }
+        for (let i = 0; i < (r.probes?.length || 0) + 2; i++) e.render();
       }
       if (!e.running && e.ready && !e.failed) await e.renderer.settleExposure(() => e.render());
       return api.info();

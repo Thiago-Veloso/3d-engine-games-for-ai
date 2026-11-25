@@ -21,7 +21,7 @@ const same = (a, b) => { if (!a || a.length !== b.length) return false; for (let
 export const views = {
   bindRefs() {
     return [this.instanceBuffer, this.prevInstanceBuffer, this.lightBuffer, this.volumeBuffer, this.paletteBuffer, this.prevPaletteBuffer, this.atlasView, this.lshadowBuffer,
-      this.probeBuffer, this.probeCubeView, this.sky.texture, this.sky.irradiance, this.shadowTex, this.decalBuffer, this.decalLists, this.decalSet, this.grassTintField?.gpu?.tintView];
+      this.probeBuffer, this.probeCubeView, this.sky.texture, this.sky.irradiance, this.shadowTex, this.decalBuffer, this.decalLists, this.decalSet, this.grassTintField?.gpu?.tintView, this.giView];
   },
   checkBindRefs() {
     if (this.frameBindGroups && !same(this.frameBindRefs, this.bindRefs())) { this.frameBindGroups = null; this.clusterBG = null; }

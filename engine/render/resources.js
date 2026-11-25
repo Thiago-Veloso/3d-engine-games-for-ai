@@ -8,6 +8,7 @@ import { skyDrawWGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL, UPSCALE_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
+import { GI_ACCESS, GI_STUB } from './shaders/common.js';
 
 export const HDR = 'rgba16float', DEPTH = 'depth32float', GBUF = 'rgba8unorm', LINDEPTH = 'r32float', VELOCITY = 'rg16float';
 export const VERTEX_LAYOUT = vertexLayout([]);
@@ -24,7 +25,7 @@ export const resources = {
       { binding: 5, visibility: F, sampler: { type: 'filtering' } },
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
       { binding: 7, visibility: F, buffer: { type: 'read-only-storage' } },
-      { binding: 8, visibility: F, buffer: { type: 'read-only-storage' } },
+      { binding: 8, visibility: VF, buffer: { type: 'read-only-storage' } },
       { binding: 9, visibility: V, buffer: { type: 'read-only-storage' } },
       { binding: 10, visibility: F, texture: { sampleType: 'depth' } },
       { binding: 11, visibility: F, buffer: { type: 'read-only-storage' } },
@@ -36,7 +37,8 @@ export const resources = {
       { binding: 17, visibility: F, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
       { binding: 18, visibility: V, buffer: { type: 'read-only-storage' } },
       { binding: 19, visibility: V, buffer: { type: 'read-only-storage' } },
-      ...((this.frameExt = d.limits.maxSampledTexturesPerShaderStage >= 20 && d.limits.maxStorageBuffersPerShaderStage >= 8) ? [
+      ...((this.giBinding = d.limits.maxSampledTexturesPerShaderStage >= (d.limits.maxSampledTexturesPerShaderStage >= 20 ? 21 : 17)) ? [{ binding: 27, visibility: VF, texture: { sampleType: 'float' } }] : []),
+      ...((this.frameExt = d.limits.maxSampledTexturesPerShaderStage >= 20 + (this.giBinding ? 1 : 0) && d.limits.maxStorageBuffersPerShaderStage >= 8) ? [
         { binding: 20, visibility: F, texture: { sampleType: 'float' } }, { binding: 21, visibility: F, buffer: { type: 'read-only-storage' } },
         { binding: 22, visibility: F, buffer: { type: 'read-only-storage' } },
         { binding: 23, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } }, { binding: 24, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
@@ -50,7 +52,7 @@ export const resources = {
       ...Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, visibility: F, texture: { sampleType: 'float' } })),
       { binding: EMISSIVE_BINDING, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: LAYER_BINDING, visibility: F, buffer: { type: 'uniform' } },
-      ...((this.detailExt = d.limits.maxSampledTexturesPerShaderStage >= (this.frameExt ? 23 : 19)) ? [0, 1, 2].map((k) => ({ binding: DETAIL_BINDING + k, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } })) : [])] });
+      ...((this.detailExt = d.limits.maxSampledTexturesPerShaderStage >= (this.frameExt ? 23 : 19) + (this.giBinding ? 1 : 0)) ? [0, 1, 2].map((k) => ({ binding: DETAIL_BINDING + k, visibility: F, texture: { sampleType: 'float', viewDimension: '2d-array' } })) : [])] });
     this.shadowLayout = d.createBindGroupLayout({ label: 'shadow view', entries: [
       { binding: 0, visibility: V, buffer: { type: 'uniform' } },
       { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } },
@@ -99,6 +101,7 @@ export const resources = {
     return count;
   },
   compile(code, label) {
+    if (!this.giBinding && code.includes(GI_ACCESS)) code = code.replaceAll(GI_ACCESS, GI_STUB);
     const mod = this.device.createShaderModule({ code, label });
     mod.getCompilationInfo().then((info) => {
       const lines = code.split('\n');
@@ -388,6 +391,7 @@ export const resources = {
       { binding: 15, resource: this.sceneColorView || dm.black }, { binding: 16, resource: { buffer: this.probeBuffer || dm.storage } },
       { binding: 17, resource: (!own.probe && this.probeCubeView) || dm.cube },
       { binding: 18, resource: { buffer: this.prevInstanceBuffer || dm.storage } }, { binding: 19, resource: { buffer: this.prevPaletteBuffer || dm.storage } },
+      ...(this.giBinding ? [{ binding: 27, resource: this.giView || dm.black }] : []),
       ...(this.frameExt ? this.frameExtEntries(dm) : [])] });
   },
 };

@@ -213,6 +213,7 @@ Engine debug keys (F fly, H stats, M mute, [ ] time, 1-5 quality, V view mode) a
 scene.light({ position: [x, y, z], color: '#ffc27a', intensity: 4, range: 7, flicker: 0.15 });        // point (lamp, fire)
 scene.light({ type: 'spot', position, direction: [0, -1, 0], angle: 50, softness: 0.3, intensity: 8, range: 6, shadow: true });
 scene.ambientVolume({ center: [x, y, z], size: [w, h, d], ambient: 0.12 });   // inside a house or cave: less sky light
+scene.irradianceVolume({ min: [x0, y0, z0], max: [x1, y1, z1], spacing: 0.5 }); // bounce light inside (rendering.md, Irradiance volumes)
 ```
 
 `intensity` is the light at 1 m (the sun is about 6). Hundreds of lights can be active (clustered: each pixel adds only the lights that reach it; the nearest win over the quality's limit). `shadow: true` gives a light shadows from the shared atlas (spot: one tile, point: six; the most important lights in view get them, within the quality's budget; `shadowBias` adjusts acne or peter-panning); unshadowed lights pass through walls, so keep their `range` tight. Details, budgets and costs: rendering.md. Assets can bring their own lights (see assets.md). Turn a light off with `scene.world.get(id, 'light').enabled = false`. Every interior needs an ambient volume, or it is lit like the outdoors. At night the outdoors is as dark as the game's sky and directional lights make it (Sky tools above).

@@ -1,5 +1,114 @@
 export const FRAME_FLOATS = 432;
 export const MAX_VOLUMES = 16;
+export const MAX_GI_VOLUMES = 8;
+export const GI_IRR = 8, GI_DIST = 16;
+
+export const GI_ACCESS = `@group(0) @binding(27) var giTex: texture_2d<f32>;
+fn giTexel(c: vec2i) -> vec4f { return textureLoad(giTex, c, 0); }
+fn giFetch(uv: vec2f) -> vec4f { return textureSampleLevel(giTex, skySampler, uv, 0.0); }`;
+export const GI_STUB = `fn giTexel(c: vec2i) -> vec4f { return vec4f(0.0); }
+fn giFetch(uv: vec2f) -> vec4f { return vec4f(0.0); }`;
+
+const GI_WGSL = `
+const GI_BASE = ${MAX_VOLUMES}u;
+const GI_NONE = 0xffffffffu;
+${GI_ACCESS}
+struct GISample { e: vec3f, r: vec3f, w: f32 };
+struct GIVol { origin: vec3f, first: u32, spacing: vec3f, intensity: f32, counts: vec3u, blend: f32, nb: f32, vb: f32, ready: f32, total: u32 };
+fn giCount() -> u32 { return u32(volumes[GI_BASE].center.x); }
+fn giVol(k: u32) -> GIVol {
+  let a = volumes[GI_BASE + 1u + 2u * k]; let b = volumes[GI_BASE + 2u + 2u * k];
+  var v: GIVol;
+  v.origin = a.center.xyz; v.first = u32(a.center.w); v.spacing = a.half.xyz; v.intensity = a.half.w;
+  v.counts = vec3u(b.center.xyz); v.blend = b.center.w; v.nb = b.half.x; v.vb = b.half.y; v.ready = b.half.z;
+  v.total = v.counts.x * v.counts.y * v.counts.z;
+  return v;
+}
+fn giVolOf(i: u32) -> u32 {
+  for (var k = 0u; k < giCount(); k++) { let v = giVol(k); if (i >= v.first && i < v.first + v.total) { return k; } }
+  return GI_NONE;
+}
+fn giCell(v: GIVol, i: u32) -> vec3u { let l = i - v.first; return vec3u(l % v.counts.x, (l / v.counts.x) % v.counts.y, l / (v.counts.x * v.counts.y)); }
+fn giOctEnc(n: vec3f) -> vec2f {
+  var p = n.xy / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-6);
+  if (n.z < 0.0) { p = (1.0 - abs(p.yx)) * select(vec2f(-1.0), vec2f(1.0), p >= vec2f(0.0)); }
+  return p;
+}
+fn giOctDec(e: vec2f) -> vec3f {
+  var n = vec3f(e, 1.0 - abs(e.x) - abs(e.y));
+  let t = max(-n.z, 0.0);
+  n.x += select(t, -t, n.x >= 0.0); n.y += select(t, -t, n.y >= 0.0);
+  return normalize(n);
+}
+fn giTileAt(i: u32, oct: vec2f, sh: u32, inner: f32, y0: f32, inv: vec2f) -> vec2f {
+  let tile = inner + 2.0;
+  let corner = vec2f(f32(i & ((1u << sh) - 1u)) * tile + 1.0, y0 + f32(i >> sh) * tile + 1.0);
+  return (corner + (oct * 0.5 + 0.5) * inner) * inv;
+}
+fn giTileUV(i: u32, d: vec3f, sh: u32, inner: f32, y0: f32) -> vec2f { return giTileAt(i, giOctEnc(d), sh, inner, y0, 1.0 / volumes[GI_BASE].center.zw); }
+fn giIrrUV(i: u32, d: vec3f) -> vec2f { return giTileUV(i, d, u32(volumes[GI_BASE].half.x), ${GI_IRR}.0, 0.0); }
+fn giDistUV(i: u32, d: vec3f) -> vec2f { let h = volumes[GI_BASE]; return giTileUV(i, d, u32(h.half.y), ${GI_DIST}.0, h.half.z); }
+fn giProbe(i: u32) -> vec4f {
+  let h = volumes[GI_BASE]; let w = u32(h.center.z);
+  return giTexel(vec2i(i32(i & (w - 1u)), i32(h.half.w) + i32(i >> countTrailingZeros(w))));
+}
+fn giProbePos(v: GIVol, i: u32) -> vec3f { return v.origin + vec3f(giCell(v, i)) * v.spacing + giProbe(i).xyz; }
+
+fn giSample(p: vec3f, n: vec3f, V: vec3f, R: vec3f, spec: bool) -> GISample {
+  var o: GISample; o.e = vec3f(0.0); o.r = vec3f(0.0); o.w = 0.0;
+  let nv = giCount();
+  let h = volumes[GI_BASE];
+  let inv = 1.0 / h.center.zw; let shI = u32(h.half.x); let shD = u32(h.half.y); let dy = h.half.z;
+  let dw = u32(h.center.z); let dsh = countTrailingZeros(dw); let dy0 = i32(h.half.w);
+  let oN = giOctEnc(n); let oR = giOctEnc(R);
+  var tw = 0.0;
+  for (var k = 0u; k < nv; k++) {
+    let v = giVol(k);
+    if (v.ready < 0.5) { continue; }
+    let lo = v.origin - v.spacing * 0.5; let hi = v.origin + (vec3f(v.counts) - 0.5) * v.spacing;
+    let od = length(max(max(lo - p, p - hi), vec3f(0.0)));
+    if (od > 0.0 && od >= v.blend) { continue; }
+    let pb = p + n * v.nb + V * v.vb;
+    let g = clamp((pb - v.origin) / v.spacing, vec3f(0.0), vec3f(v.counts - 1u));
+    let base = min(vec3u(floor(g)), v.counts - 2u);
+    let a = g - vec3f(base);
+    var e = vec3f(0.0); var r = vec3f(0.0); var ws = 0.0; var conf = 0.0;
+    for (var c = 0u; c < 8u; c++) {
+      let off = vec3u(c & 1u, (c >> 1u) & 1u, c >> 2u);
+      let cell = base + off;
+      let i = v.first + cell.x + v.counts.x * (cell.y + v.counts.y * cell.z);
+      let pd = giTexel(vec2i(i32(i & (dw - 1u)), dy0 + i32(i >> dsh)));
+      if (pd.w > 0.5) { continue; }
+      let pp = v.origin + vec3f(cell) * v.spacing + pd.xyz;
+      let t3 = select(1.0 - a, a, off == vec3u(1u));
+      let tri = t3.x * t3.y * t3.z;
+      let toP = normalize(pp - p);
+      var w = (dot(toP, n) + 1.0) * 0.5;
+      w = w * w + 0.2;
+      let bp = pb - pp;
+      let dist = length(bp);
+      let m = giFetch(giTileAt(i, giOctEnc(bp / max(dist, 1e-5)), shD, ${GI_DIST}.0, dy, inv)).xy;
+      var cheb = 1.0;
+      if (dist > m.x) { let va = abs(m.x * m.x - m.y); let dd = dist - m.x; cheb = va / (va + dd * dd); cheb = cheb * cheb * cheb; }
+      conf += tri * cheb;
+      w *= max(0.05, cheb);
+      w = max(w, 1e-6);
+      if (w < 0.2) { w *= w * w * 25.0; }
+      w *= tri;
+      if (spec) { r += w * sqrt(max(giFetch(giTileAt(i, oR, shI, ${GI_IRR}.0, 0.0, inv)).rgb, vec3f(0.0))); } else { e += w * sqrt(max(giFetch(giTileAt(i, oN, shI, ${GI_IRR}.0, 0.0, inv)).rgb, vec3f(0.0))); }
+      ws += w;
+    }
+    if (ws <= 0.0) { continue; }
+    var f = 1.0;
+    if (od > 0.0) { f = (1.0 - smoothstep(0.0, v.blend, od)) * smoothstep(0.05, 0.4, conf); }
+    let me = e / ws; let mr = r / ws;
+    o.e += me * me * v.intensity * f; o.r += mr * mr * v.intensity * f; tw += f;
+  }
+  if (tw > 1.0) { o.e /= tw; o.r /= tw; tw = 1.0; }
+  o.w = tw;
+  return o;
+}
+`;
 
 export const FRAME = `
 const PI = 3.14159265;
@@ -78,7 +187,7 @@ fn ambientFactor(p: vec3f) -> f32 {
   }
   return f;
 }
-
+${GI_WGSL}
 fn renderOrigin() -> vec3f { return frame.origin.xyz; }
 fn worldTile(p: vec2f, scale: f32) -> vec2f { return p * scale + fract(frame.origin.xz * scale); }
 
@@ -408,22 +517,38 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   var localAO = s.ao;
   if (frame.features.x > 0.5 && screenFx > 0.5) { let sao = screenAO(diffuseCol); skyAO *= sao; localAO *= sao; }
   let Na = select(N, s.N, thin);
-  col += diffuseCol * skyIrradiance(Na) / PI * skyAO * select(1.0, 1.0 - s.translucency * 0.5, thin);
-  if (thin) { col += tCol * skyIrradiance(-N) / PI * skyAO * 0.65; }
+  let R = reflect(-V, N);
+  var gi: GISample; gi.w = 0.0;
+  if (giCount() > 0u) { gi = giSample(wpos, Na, V, R, false); }
+  let ks = 1.0 - gi.w;
+  col += diffuseCol * skyIrradiance(Na) / PI * skyAO * ks * select(1.0, 1.0 - s.translucency * 0.5, thin);
+  if (thin) { col += tCol * skyIrradiance(-N) / PI * skyAO * 0.65 * ks; }
   var dirDown = frame.sunColor.rgb * max(L.y, 0.0);
   for (var di = 0u; di < u32(frame.dirInfo.x); di++) { dirDown += frame.dirs[di].color.rgb * max(frame.dirs[di].dir.y, 0.0); }
   let groundRad = frame.sunDir.w * (dirDown * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
-  col += diffuseCol * groundRad * (0.5 - 0.5 * Na.y) * skyAO;
-  let R = reflect(-V, N);
+  col += diffuseCol * groundRad * (0.5 - 0.5 * Na.y) * skyAO * ks;
+  if (gi.w > 0.0) {
+    col += diffuseCol * gi.e / PI * localAO * select(1.0, 1.0 - s.translucency * 0.5, thin);
+    if (thin) { col += tCol * gi.e / PI * localAO * 0.65; }
+  }
+  if (volumes[GI_BASE].center.y > 0.5 && volumes[GI_BASE].center.y < 1.5) { return (skyIrradiance(Na) / PI + groundRad * (0.5 - 0.5 * Na.y)) * amb * ks + gi.e / PI; }
   let lod = s.rough * 6.0;
   var env = skyRadiance(normalize(vec3f(R.x, max(R.y, 0.0), R.z)), lod) * frame.sky.w * amb;
   env *= mix(0.35, 1.0, smoothstep(-0.3, 0.15, R.y));
+  var pr = vec4f(0.0);
+  if (frame.counts.z > 0.5) { pr = probeEnv(wpos, R, lod); }
+  if (gi.w > 0.0 && pr.a < 0.999) {
+    var gr = gi.e;
+    if (s.rough < 0.75) { gr = mix(giSample(wpos, Na, V, R, true).r, gi.e, smoothstep(0.45, 0.75, s.rough)); }
+    env = env * ks + gr / PI * frame.sky.w;
+  }
   var localW = 0.0;
-  if (frame.counts.z > 0.5) { let pr = probeEnv(wpos, R, lod); env = mix(env, pr.rgb * frame.sky.w, pr.a); localW = pr.a; }
+  if (frame.counts.z > 0.5) { env = mix(env, pr.rgb * frame.sky.w, pr.a); localW = pr.a; }
   if (frame.features.y > 0.5 && screenFx > 0.5 && s.rough < 0.6) { let r = traceSSR(wpos, R, V, s.rough); env = mix(env, r.rgb, r.a); localW = mix(localW, 1.0, r.a); }
-  let occ = mix(skyAO, localAO, localW);
+  let lw = max(localW, gi.w);
+  let occ = mix(skyAO, localAO, lw);
   let specOcc = clamp(pow(NoV + occ, exp2(-16.0 * a - 1.0)) - 1.0 + occ, 0.0, 1.0);
-  col += env * envBRDF(F0, s.rough, NoV) * specOcc * mix(mix(0.6, 1.0, shadow), 1.0, localW);
+  col += env * envBRDF(F0, s.rough, NoV) * specOcc * mix(mix(0.6, 1.0, shadow), 1.0, lw);
   let clustered = frame.features.z > 0.5;
   var lightN = min(u32(frame.counts.x), 64u);
   var cbase = 0u;

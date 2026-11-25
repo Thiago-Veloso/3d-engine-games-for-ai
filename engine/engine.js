@@ -27,7 +27,7 @@ import { StateStore } from './core/state.js';
 import { Levels } from './scene/levels.js';
 import { matrixOf } from './render/renderer.js';
 import { isTerrainLayers } from './render/shaders/layers.js';
-import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, NAVMESH_SCHEMA, warn } from './core/validate.js';
+import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GI_VOLUME_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, NAVMESH_SCHEMA, warn } from './core/validate.js';
 
 export const VIEW_MODES = ['', 'wire', 'wirelod', 'wireframe'];
 
@@ -144,6 +144,8 @@ export class Engine {
     if (p.get('rt')) { const v = p.get('rt').split(','), on = (k) => v.includes(k) || v.includes('1'); fx.rayTracing = p.get('rt') === '0' ? false : { shadows: on('shadows'), ao: on('ao') }; }
     if (p.get('ptsamples')) this.renderer.ptSamples = Number(p.get('ptsamples'));
     if (p.get('rtscale') && fx.rayTracing !== false) fx.rayTracing = { ...(fx.rayTracing || {}), scale: Number(p.get('rtscale')) };
+    if (p.get('gi')) fx.gi = p.get('gi') !== '0';
+    if (fx.gi !== false && (p.get('girays') || p.get('giprobes'))) fx.gi = { ...(p.get('girays') ? { rays: Number(p.get('girays')) } : {}), ...(p.get('giprobes') ? { probes: Number(p.get('giprobes')) } : {}) };
     const res = p.get('res'), upscale = p.get('upscale');
     if (res || upscale) { const v = String(res || ''), n = parseFloat(v); fx.resolution = { ...(!res ? {} : v.endsWith('ms') ? { frameMs: n } : n > 4 ? { pixels: n } : { scale: n }), ...(upscale ? { upscale } : {}) }; }
     if (p.get('shadows')) { const [samples, blockers, softness] = p.get('shadows').split(',').map(Number); fx.shadows = { samples, ...(blockers >= 0 ? { blockers } : {}), ...(softness >= 0 ? { softness } : {}) }; }
@@ -244,6 +246,7 @@ export class SceneAPI {
   }
   rendering(opts) { checkKeys(opts, RENDER_SCHEMA, 'rendering'); return this.engine.renderer.setFeatures(opts, { defer: !!this.engine.running && !!this.engine.ready }); }
   reflectionProbe(opts) { checkKeys(opts, PROBE_SCHEMA, 'reflectionProbe'); return this.engine.renderer.addProbe(opts); }
+  irradianceVolume(opts = {}) { checkKeys(opts, GI_VOLUME_SCHEMA, 'irradianceVolume'); return this.engine.renderer.addIrradianceVolume(opts); }
   grass(opts = {}) {
     const check = (o) => { checkKeys(o, GRASS_SCHEMA, 'grass'); (o.kinds || []).forEach((k, i) => checkKeys(k, GRASS_KIND_SCHEMA, 'grass kind ' + i)); };
     check(opts);

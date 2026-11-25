@@ -1,6 +1,6 @@
 import { warn, reportError } from '../core/validate.js';
 
-const TRACK = new Set(['add', 'instances', 'light', 'ambientVolume', 'water', 'terrain', 'addCollider', 'sound', 'view', 'grass', 'decal', 'navmesh', 'stream', 'reflectionProbe', 'system', 'asset', 'build', 'data', 'impostor']);
+const TRACK = new Set(['add', 'instances', 'light', 'ambientVolume', 'water', 'terrain', 'addCollider', 'sound', 'view', 'grass', 'decal', 'navmesh', 'stream', 'reflectionProbe', 'irradianceVolume', 'system', 'asset', 'build', 'data', 'impostor']);
 const LOADS = new Set(['asset', 'build', 'data']);
 
 export class Level {

@@ -11,7 +11,7 @@ scene.rendering({
 });
 ```
 
-Call it in `setup` (pipelines compile behind the loading screen); called while the game runs, the new choices take effect once their pipelines have compiled in the background, a fraction of a second later, with no hitch (Pipelines, below). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1`, `contact=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame) and the probes.
+Call it in `setup` (pipelines compile behind the loading screen); called while the game runs, the new choices take effect once their pipelines have compiled in the background, a fraction of a second later, with no hitch (Pipelines, below). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1`, `contact=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame), the reflection probes and the irradiance volumes (`gi`). Bounce light (diffuse global illumination) comes from irradiance volumes the game places (below).
 
 ## Quality levels
 
@@ -96,7 +96,7 @@ Debug view `ao` shows the AO buffer (white open, dark occluded).
 
 Lights (`scene.light`, asset `lights`) are assigned to a 16x9x24 grid of froxels over the view (exponential depth slices) by a compute pass each frame, and each pixel adds only the lights of its froxel, in the same order a plain loop would (identical result, far less work with many lights). The nearest lights are kept up to the quality's `maxLights` (low 128, medium 256, high and ultra 1024), and each froxel holds up to `lightsPerCluster` (low 32, medium and high 64, ultra 96; nearest first). Views other than the main one (the water's reflection, reflection probes) loop the nearest 64. Debug view `lights` tints the scene by how many lights reach each pixel (blue none, green few, yellow, red 16 or more).
 
-**Shadows of local lights:** `scene.light({ ..., shadow: true, shadowBias })` gives a spot light one tile and a point light six (a cube) in one shadow atlas. Each frame the shadowed lights in view are ranked by size on screen; the most important ones up to the quality's count get tiles sized to it (powers of two, kept while within 2x so resolution does not flicker; halved for the least important when the atlas is full), filtered 3x3. A tile is drawn again only when its light moved, its tile moved, or a moving model is within the light's range; a budget of tile draws per frame (oldest first) spreads the rest. Static lights over static scenes cost nothing after their first frame. Transparent materials cast no shadow unless `castShadow: true`.
+**Shadows of local lights:** `scene.light({ ..., shadow: true, shadowBias })` gives a spot light one tile and a point light six (a cube) in one shadow atlas. Each frame the shadowed lights in view are ranked by size on screen; the most important ones up to the quality's count get tiles sized to it (powers of two, kept while within 2x so resolution does not flicker; halved for the least important when the atlas is full), filtered 3x3. A tile is drawn again only when its light moved, its tile moved, or a moving model is within the light's range; a budget of tile draws per frame (oldest first) spreads the rest. Static lights over static scenes cost nothing after their first frame. A tile some of whose casters could not be drawn yet (their shadow pipeline still compiling in the background) is drawn again on the next frame; before, such a tile stayed empty of them for good, which left a lamp shade without its shadow when the light was made after the scene had loaded. Transparent materials cast no shadow unless `castShadow: true`.
 
 | Quality | Shadowed lights | Atlas | Largest tile | Tile draws per frame |
 |---|---|---|---|---|
@@ -252,6 +252,60 @@ Cost (Chrome, MacBook Air M1, 1280x720, medium, scale 0.5, one shadow and one AO
 
 Limits: geometry the ray world does not hold casts no traced shadow: grass blades (they receive shadows), particles, water; wind and vertex hooks are traced at rest (a swaying crown's shadow does not sway); normal maps do not bend shadow rays. Extra directional lights and local lights keep their shadow maps.
 
+## Irradiance volumes (dynamic diffuse global illumination)
+
+Light that bounces: the sun patch on a floor lighting the room around it, a lamp's cone warming the walls and ceiling, colored light bleeding from a red wall, an interior lit by its windows. A game places irradiance volumes (DDGI, Majercik et al. 2019) where bounce light matters; each is a grid of probes that trace rays into the ray world every frame (or once, as a bake) and store the light arriving from every direction and how far the nearest surface is. Surfaces inside a volume take their diffuse indirect light from it instead of the sky ambient; outside they keep the sky ambient (and ambient volumes) as before.
+
+```js
+const gi = scene.irradianceVolume({
+  min: [-2.4, 0, -1.6], max: [1.3, 2.6, 2.8],  // or center + size: the box the probes fill (make it the room's inside)
+  spacing: 0.5,          // meters between probes (or counts: [nx, ny, nz]); each axis gets at least 2
+  blend: 0.5,            // meters of fade outside the box (default: the spacing)
+  intensity: 1,          // scales the bounce light (an artistic control; 1 is physical)
+  bias: 0.3,             // self-shadow bias, a fraction of the spacing (raise it if surfaces show dark blotches)
+  update: 'dynamic',     // 'dynamic': probes keep updating (time of day, moving lights); 'once': bake, then freeze
+  iterations: 48,        // updates per probe for a bake ('once')
+});
+gi.bake();          // bake again (after the scene or the lights changed), or reconverge a dynamic volume at once
+gi.set({ intensity: 1.2 }); gi.enabled = false; gi.remove(); gi.stats();   // counts, probes, inside, relocated, updates
+scene.rendering({ gi: { rays: 128, probes: 256, hysteresis: 0.98, distance: 40, lights: 8, bounce: 1 } });   // or false: off
+```
+
+| `rendering.gi` | Meaning | Default |
+|---|---|---|
+| `rays` | rays per probe per update (16 to 224), plus 32 fixed rays for relocation and classification | quality |
+| `probes` | probes updated per frame, round robin over every volume | quality |
+| `hysteresis` | how much of the last value each update keeps (0.98: an average of about 100 updates; after a restart updates average evenly until they reach it) | 0.98 |
+| `change` | a probe whose average light changes by more than this fraction in one update keeps half the history, and one whose light changes more than 4x drops it (fast reaction to a switched light) | 0.5 |
+| `distance` | the longest probe ray in meters (beyond it the sky is seen) | 40 |
+| `sharpness` | exponent of the distance moments' lobe | 50 |
+| `lights` | local lights traced with shadow rays at each hit; more lights in range are sampled at random | 8 |
+| `bounce` | how much of the volumes' own light feeds the next bounce (1 physical, 0 one bounce only) | 1 |
+| `relocate`, `classify` | move probes out of walls and away from surfaces; turn off probes stuck inside geometry or enclosed (a lamp shade) | true |
+| `settle` | full sweeps after a restart: the first half replace the probes' light outright (so stale light, a day's sun at night, cannot linger in the bounces), the second half average; screenshots and `engine.idle()` wait for them | 32 |
+
+| Quality | `rays` | `probes` per frame |
+|---|---|---|
+| low | 64 | 64 |
+| medium | 96 | 128 |
+| high | 128 | 256 |
+| ultra | 192 | 512 |
+| max | 224 | 4096 |
+
+How it works:
+
+- **Probes** sit at the centers of the volume's cells. Each update a probe traces `rays` rays in a spherical Fibonacci pattern rotated at random every frame, closest hit, through the same ray world as ray-traced shadows (`engine/render/raytrace.js`; it loads and builds on its own: no ray tracing setting is needed, and it runs at every quality). A hit is lit like the path tracer lights it: the sun and the extra directional lights with a shadow ray, local lights in range (point and spot, their falloff and cone) with a shadow ray each, the material's emissive, the albedo from the material atlas, and the light the volumes already hold at that point (multiple bounces converge over updates; outside the volumes the sky ambient). A ray that escapes sees the sky (scaled like the raster sky light) or the ground bounce below the horizon. Two-sided materials (`doubleSided`) are lit on both faces; a back face of a one-sided surface means the probe is inside something.
+- **Blend:** one workgroup per probe turns its rays into an 8x8 octahedral map of irradiance (cosine-weighted) and a 16x16 map of the mean distance and squared distance to the nearest surface (a lobe of `sharpness`), each texel blended with its history by `hysteresis` (after a restart, see Updates). History lives in storage buffers (f32); an rgba16f atlas with a one-texel border per tile is what shading samples.
+- **Relocation and classification:** 32 fixed rays per update find back faces and close surfaces: a probe whose rays see more than a quarter back faces is inside a wall and moves through the nearest one; one closer than a fifth of the spacing to a surface moves away; offsets stay within 0.45 of the spacing. A probe still inside, or enclosed (more than half its rays hit within half the spacing, the inside of a lamp shade), is turned off and shading ignores it.
+- **Shading:** each pixel inside a volume (and in its `blend` margin) takes the 8 probes around it, weighted by trilinear position, a smooth backface term and a Chebyshev visibility test against the distance moments (so light does not leak through walls: the probes on the other side of a wall see it close), from a point biased along the normal and toward the viewer by `bias`; the probes' irradiance is blended in square-root space (a very bright probe, inside a lamp, cannot dominate), then multiplied by the material's AO and the AO in use (GTAO or ray-traced). Rough reflections take the volume's irradiance in the reflected direction where no reflection probe or SSR answers. Diffuse indirect light inside volumes does not use ambient volumes (the probes already hold the room's darkness). The same code runs at every quality and with ray-traced shadows and AO, so the tiers agree on the light; only the AO differs.
+- **Updates:** `probes` per frame, round robin. A new volume, `bake()` and any jump in the light (lights added or removed, the sun turning more than 8 degrees or changing brightness by 2x, the sky light by 1.5x) restart every probe: `settle / 2` sweeps that replace the stored light (each one adds a bounce, so the field converges geometrically and old light dies out), then even averaging up to `hysteresis`; screenshots and `engine.idle()` wait until every probe has had `settle` sweeps; reflection probes are baked again once the volumes have settled after such a change. With `update: 'once'` a volume stops after `iterations` updates per probe and costs nothing more until `bake()`.
+
+Tools: debug views `gi` (each surface's indirect diffuse light alone, on white) and `giprobes` (the lit scene with every probe as a small sphere shaded by its irradiance; probes turned off are red, relocated ones drawn where they moved), `?debug=gi`, `engine.debugView('gi')`. `engine.rendering().gi` (also `info().rendering.gi`): settings, probes, rays per frame, atlas, memory, `settled`, and per volume counts, spacing, `updates` (sweeps since the last restart), `active`, `inside` (turned off), `relocated`, `maxOffset`. `profile` lists `giTrace` and `giBlend`. URL parameters `gi=0|1`, `girays=128`, `giprobes=256` override the game's choice for A/B comparisons (`shot --query "gi=0"`).
+
+Cost (Chrome, MacBook Air M1, 1280x720, a 3.7 x 2.6 x 4.4 m room, spacing 0.5: 315 probes, sun through the window): medium (96 rays, 128 probes a frame, 16 k rays) trace 0.6 to 0.8 ms and blend 0.35 ms; high (128 rays, 256 probes, 41 k rays) trace 2.2 ms and blend 0.9 ms; all 315 probes with 224 rays a frame (81 k rays) trace 3.8 ms and blend 1.7 ms. Shading reads the volumes in the main pass for about 1.8 to 1.9 ms more at either quality (8 probes, 24 texture reads per pixel). Whole frame: medium 5.3 to 7.8 ms, high 6.4 to 10.6 ms. Rays cost what diffuse rays cost (Ray tracing, below): larger or denser scenes trace slower, and the cost follows `rays` times `probes`, so a game lowers `probes` (the light then follows changes over more frames) or bakes once. Memory: 3 MB for the room (atlas 512 x 512, history, ray buffer); about 9 KB per probe plus 4 KB per probe updated per frame. Up to 8 volumes and 32768 probes.
+
+Limits: a probe grid does not see detail smaller than its spacing (contact darkening under a chair is the AO's job); thin walls need probes on both sides and a spacing larger than the wall is thick; probe noise from small bright openings (a window seen from far) shows as slow, soft blotches on smooth walls: more `rays`, a higher `hysteresis` or a bake with more `iterations` smooth it. Geometry the ray world does not hold (grass blades, particles, water, transparent surfaces) neither blocks nor reflects bounce light. Devices with fewer than 17 sampled textures per shader stage cannot bind the atlas; there surfaces keep the sky ambient and `stats().supported` is false.
+
 ## Path-traced reference view
 
 A progressive path tracer of the same scene, for agents to compare the real-time image with ground truth and judge lighting and materials (offline, not for play): `?debug=pathtrace` (live: one sample per pixel each frame, starting over when the view, the sun, the lights or the scene change), `motor shot --pathtrace 256 [--bounces 4] [--split 0.5]` (raster on the left of the split), `motor view ... --pathtrace 256` (every picture of a sheet traced), and `await window.engine.pathTrace({ samples, bounces, split, clean })` (pauses the game, returns `{ samples, msPerSample, clean, convergence }`; also `info().pathTrace`).
@@ -287,7 +341,7 @@ WebGPU has no hardware ray tracing, so rays are traced in compute shaders over b
 
 What it costs per feature on the M1, as milliseconds per million rays (a 1280x720 frame is 0.92 M pixels, 0.23 M at half resolution; secondary rays start only from pixels with geometry): sun shadows 4.4 to 8.8 ms in the sandbox and 12 to 20 in the stress scene; AO of 1 m 5 to 8.3 and 9 to 15; mirror reflections about the primary cost (6.7 to 9.2 and 10 to 20) over the reflective pixels, glossy ones nearer the diffuse rate (11 to 18 and 59 to 83), plus hit shading; diffuse global illumination with probes at the diffuse rate, so 128 k probe rays a frame cost 1.5 to 2.5 ms in the sandbox and 8 to 10 ms in the stress scene; a path-traced reference with three bounces about 60 ms per sample in the sandbox and 250 ms in the stress scene (256 samples in 15 s to a minute: fine offline). Denoising is not measured yet (a spatiotemporal denoiser of this size usually costs 1 to 2 ms). Software ray tracing is bound by compute and memory latency, so it scales roughly with a GPU's FP32 throughput and bandwidth: an M1 Pro about 2 times, an M1 Max, M3 Max or RTX 3060 4 to 5 times, an RTX 4080 12 to 15 times (estimates from those figures, not measured). WebGPU cannot reach RT cores, so the hardware ray tracing speedup does not apply.
 
-Not done yet (PLAN 4.8): streamed cells (bottom levels of removed meshes stay in memory), a level of detail chosen for rays, hit shading for reflections and global illumination (the material atlas is a start: base textures only), denoising, and Safari measurements (its automation did not start here).
+Not done yet (PLAN 4.8): streamed cells (bottom levels of removed meshes stay in memory), a level of detail chosen for rays, hit shading for reflections (diffuse global illumination shades its hits from the material atlas: base textures only, Irradiance volumes above), and Safari measurements (its automation did not start here).
 
 ## Costs (Chrome, M1, 1280x720)
 
