@@ -8,7 +8,7 @@ function octPack(x, y, z) {
   return (qu | (qv << 16)) >>> 0;
 }
 
-export function buildBVH(vertexBytes, stride, indices, { maxLeaf = 4 } = {}) {
+export function buildBVH(vertexBytes, stride, indices, { maxLeaf = 4, skin = false } = {}) {
   const t0 = performance.now();
   const vf = new Float32Array(vertexBytes, 0, vertexBytes.byteLength >> 2), sw = stride >> 2;
   const n = (indices.length / 3) | 0;
@@ -27,6 +27,7 @@ export function buildBVH(vertexBytes, stride, indices, { maxLeaf = 4 } = {}) {
   let used = 1, depthMax = 0, leaves = 0;
   const bc = new Uint32Array(BINS), bb = new Float32Array(BINS * 6), rArea = new Float32Array(BINS), rCount = new Uint32Array(BINS);
   const stack = [[0, 0, n, 0]];
+  const parentOf = skin ? new Uint32Array(cap) : null;
   const area = (x0, y0, z0, x1, y1, z1) => { const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0; return dx < 0 ? 0 : dx * dy + dy * dz + dz * dx; };
   while (stack.length) {
     const [node, start, count, depth] = stack.pop();
@@ -101,12 +102,19 @@ export function buildBVH(vertexBytes, stride, indices, { maxLeaf = 4 } = {}) {
     }
     const left = used; used += 2;
     nu[nb + 3] = left; nu[nb + 7] = 0;
+    if (skin) { parentOf[left] = node; parentOf[left + 1] = node; }
     stack.push([left + 1, mid, start + count - mid, depth + 1]);
     stack.push([left, start, mid - start, depth + 1]);
   }
   const triBuf = new ArrayBuffer(n * 48), tf = new Float32Array(triBuf), tu = new Uint32Array(triBuf);
+  const attrBuf = new ArrayBuffer(n * 24), af = new Float32Array(attrBuf), au = new Uint32Array(attrBuf);
+  const skinTris = skin ? new Uint32Array(n * 4) : null;
   for (let i = 0; i < n; i++) {
-    const t = order[i], a = indices[t * 3] * sw, b = indices[t * 3 + 1] * sw, c = indices[t * 3 + 2] * sw, o = i * 12;
+    const t = order[i], a = indices[t * 3] * sw, b = indices[t * 3 + 1] * sw, c = indices[t * 3 + 2] * sw, o = i * 12, q = i * 6;
+    af[q] = vf[a + 6]; af[q + 1] = vf[a + 7];
+    au[q + 2] = half2(vf[b + 6] - vf[a + 6], vf[b + 7] - vf[a + 7]); au[q + 3] = half2(vf[c + 6] - vf[a + 6], vf[c + 7] - vf[a + 7]);
+    au[q + 4] = rgba8((vf[a + 8] + vf[b + 8] + vf[c + 8]) / 3, (vf[a + 9] + vf[b + 9] + vf[c + 9]) / 3, (vf[a + 10] + vf[b + 10] + vf[c + 10]) / 3, (vf[a + 11] + vf[b + 11] + vf[c + 11]) / 3);
+    if (skin) { skinTris[i * 4] = indices[t * 3]; skinTris[i * 4 + 1] = indices[t * 3 + 1]; skinTris[i * 4 + 2] = indices[t * 3 + 2]; }
     tf[o] = vf[a]; tf[o + 1] = vf[a + 1]; tf[o + 2] = vf[a + 2];
     tf[o + 4] = vf[b] - vf[a]; tf[o + 5] = vf[b + 1] - vf[a + 1]; tf[o + 6] = vf[b + 2] - vf[a + 2];
     tf[o + 8] = vf[c] - vf[a]; tf[o + 9] = vf[c + 1] - vf[a + 1]; tf[o + 10] = vf[c + 2] - vf[a + 2];
@@ -114,13 +122,86 @@ export function buildBVH(vertexBytes, stride, indices, { maxLeaf = 4 } = {}) {
     tu[o + 7] = octPack(vf[b + 3], vf[b + 4], vf[b + 5]);
     tu[o + 11] = octPack(vf[c + 3], vf[c + 4], vf[c + 5]);
   }
-  return { nodes: nodeBuf.slice(0, used * 32), tris: triBuf, nodeCount: used, triCount: n, depth: depthMax, leaves, ms: performance.now() - t0 };
+  const out = { nodes: nodeBuf.slice(0, used * 32), tris: triBuf, attrs: attrBuf, nodeCount: used, triCount: n, depth: depthMax, leaves, ms: performance.now() - t0 };
+  if (skin) {
+    const leafList = [];
+    for (let k = 0; k < used; k++) if (nu[k * 8 + 7]) leafList.push(k);
+    out.skin = { tris: skinTris.buffer, parents: parentOf.slice(0, used).buffer, leaves: Uint32Array.from(leafList).buffer };
+  }
+  return out;
+}
+
+const f16 = new Float32Array(1), f16u = new Uint32Array(f16.buffer);
+function toHalf(v) {
+  f16[0] = v; const x = f16u[0], sign = (x >>> 16) & 0x8000, e = ((x >>> 23) & 0xff) - 112, m = x & 0x7fffff;
+  if (e <= 0) return sign;
+  if (e >= 31) return sign | 0x7bff;
+  return sign | (e << 10) | ((m + 0x1000) >>> 13);
+}
+const half2 = (a, b) => (toHalf(a) | (toHalf(b) << 16)) >>> 0;
+const u8 = (v) => Math.max(0, Math.min(255, Math.round((Number.isFinite(v) ? v : 1) * 255)));
+const rgba8 = (r, g, b, a) => (u8(r) | (u8(g) << 8) | (u8(b) << 16) | (u8(a) << 24)) >>> 0;
+
+const SAH_BINS = 32;
+export function sahTree(boxes, n) {
+  const cen = new Float32Array(n * 3), order = new Uint32Array(n);
+  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) cen[i * 3 + k] = (boxes[i * 6 + k] + boxes[i * 6 + 3 + k]) * 0.5; order[i] = i; }
+  const child = new Uint32Array(Math.max(1, n - 1) * 2), nodeParent = new Uint32Array(n), leafParent = new Uint32Array(n), leafOrder = new Uint32Array(n);
+  const bc = new Uint32Array(SAH_BINS), bb = new Float32Array(SAH_BINS * 6), rA = new Float64Array(SAH_BINS), rC = new Uint32Array(SAH_BINS);
+  const area = (b) => { const x = b[3] - b[0], y = b[4] - b[1], z = b[5] - b[2]; return x < 0 ? 0 : x * y + y * z + z * x; };
+  const acc = new Float32Array(6), lo = new Float64Array(3), hi = new Float64Array(3);
+  const reset = (b, o = 0) => { b[o] = b[o + 1] = b[o + 2] = Infinity; b[o + 3] = b[o + 4] = b[o + 5] = -Infinity; };
+  const grow = (b, bo, src, o) => { for (let k = 0; k < 3; k++) { if (src[o + k] < b[bo + k]) b[bo + k] = src[o + k]; if (src[o + 3 + k] > b[bo + 3 + k]) b[bo + 3 + k] = src[o + 3 + k]; } };
+  let nextNode = 1, nextLeaf = 0;
+  const stack = [0, 0, n];
+  while (stack.length) {
+    const count = stack.pop(), start = stack.pop(), node = stack.pop();
+    lo.fill(Infinity); hi.fill(-Infinity);
+    for (let i = start; i < start + count; i++) for (let k = 0; k < 3; k++) { const c = cen[order[i] * 3 + k]; if (c < lo[k]) lo[k] = c; if (c > hi[k]) hi[k] = c; }
+    let best = Infinity, bestAx = -1, bestBin = 0;
+    for (let ax = 0; ax < 3; ax++) {
+      const ext = hi[ax] - lo[ax]; if (!(ext > 0)) continue;
+      const sc = SAH_BINS / ext;
+      bc.fill(0); for (let b = 0; b < SAH_BINS; b++) reset(bb, b * 6);
+      for (let i = start; i < start + count; i++) { const t = order[i]; let b = ((cen[t * 3 + ax] - lo[ax]) * sc) | 0; if (b >= SAH_BINS) b = SAH_BINS - 1; bc[b]++; grow(bb, b * 6, boxes, t * 6); }
+      reset(acc); let cnt = 0;
+      for (let b = SAH_BINS - 1; b > 0; b--) { if (bc[b]) grow(acc, 0, bb, b * 6); cnt += bc[b]; rC[b] = cnt; rA[b] = area(acc); }
+      reset(acc); cnt = 0;
+      for (let b = 0; b < SAH_BINS - 1; b++) {
+        if (bc[b]) grow(acc, 0, bb, b * 6); cnt += bc[b];
+        if (!cnt || !rC[b + 1]) continue;
+        const cost = cnt * area(acc) + rC[b + 1] * rA[b + 1];
+        if (cost < best) { best = cost; bestAx = ax; bestBin = b + 1; }
+      }
+    }
+    let mid = start + (count >> 1);
+    if (bestAx >= 0) {
+      const sc = SAH_BINS / (hi[bestAx] - lo[bestAx]);
+      let i = start, j = start + count - 1;
+      while (i <= j) { let b = ((cen[order[i] * 3 + bestAx] - lo[bestAx]) * sc) | 0; if (b >= SAH_BINS) b = SAH_BINS - 1; if (b < bestBin) i++; else { const s = order[i]; order[i] = order[j]; order[j] = s; j--; } }
+      if (i > start && i < start + count) mid = i;
+    }
+    for (let side = 1; side >= 0; side--) {
+      const s = side ? mid : start, c = side ? start + count - mid : mid - start;
+      if (c === 1) { const inst = order[s], pos = nextLeaf++; leafOrder[pos] = inst; leafParent[pos] = (node << 1) | side; child[node * 2 + side] = (0x80000000 | inst) >>> 0; }
+      else { const k = nextNode++; nodeParent[k] = (node << 1) | side; child[node * 2 + side] = k; stack.push(k, s, c); }
+    }
+  }
+  return { child, nodeParent, leafParent, leafOrder };
 }
 
 if (typeof self !== 'undefined' && typeof window === 'undefined') {
   self.onmessage = (e) => {
-    const { id, vertices, stride, indices, maxLeaf } = e.data;
-    const r = buildBVH(vertices, stride, new Uint32Array(indices), { maxLeaf });
-    self.postMessage({ id, ...r }, [r.nodes, r.tris]);
+    const m = e.data;
+    if (m.tlas) {
+      const t0 = performance.now(), t = sahTree(new Float32Array(m.boxes), m.n);
+      self.postMessage({ id: m.id, tlas: true, ms: performance.now() - t0, child: t.child.buffer, nodeParent: t.nodeParent.buffer, leafParent: t.leafParent.buffer, leafOrder: t.leafOrder.buffer },
+        [t.child.buffer, t.nodeParent.buffer, t.leafParent.buffer, t.leafOrder.buffer]);
+      return;
+    }
+    const r = buildBVH(m.vertices, m.stride, new Uint32Array(m.indices), { maxLeaf: m.maxLeaf, skin: m.skin });
+    const keep = m.skin ? [m.vertices] : [];
+    if (m.skin) r.vertices = m.vertices;
+    self.postMessage({ id: m.id, ...r }, [r.nodes, r.tris, r.attrs, ...keep, ...(r.skin ? [r.skin.tris, r.skin.parents, r.skin.leaves] : [])]);
   };
 }

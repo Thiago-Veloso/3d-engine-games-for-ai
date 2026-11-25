@@ -6,4 +6,6 @@ Your purpose is mood and form: light that shows the shape of things, shadows tha
 
 Before relighting a surface that looks too dark or too bright, look at its albedo (`--debug albedo`): a wrong albedo is the asset's to fix, not the light's.
 
+Ray-traced sun shadows and ambient occlusion are a rendering choice too (`rayTracing`, `docs/rendering.md`): soft shadows from the sun's real size, AO that sees what the screen does not; offer them as a setting players can turn on, with shadow maps and GTAO as the fallback, and choose defaults from what `profile` measures. To know whether light is right, compare with ground truth: `motor shot --pathtrace 256` (or `view --pathtrace`) renders the same view path traced with the same materials and light; where your image and the reference disagree (bounce light under a table, the strength of the sky in a room, the softness of a shadow), your setup or the engine's approximation is wrong, and you can tell which.
+
 Judge in the views that matter (the start, a wide view, an eye-level close-up) at medium quality, and look for what cheapens light: burnt highlights, crushed shadows, a sky brighter than everything, heavy bloom, a foreground swallowed by shadow at low sun.

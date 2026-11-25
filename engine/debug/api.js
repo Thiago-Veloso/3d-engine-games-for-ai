@@ -17,8 +17,8 @@ export function installDebugApi(e) {
         game: e.gameName, quality: e.renderer?.qualityName, fps: Math.round(e.fps || 0), frames: e.frames,
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer), meshlets: e.renderer?.mlBatches?.length ? { active: e.renderer.meshletsActive(), ...(e.renderer.meshletStats || {}) } : null, gpuCulling: e.renderer?.gc?.list.length ? { active: e.renderer.gpuCullActive(), occlusion: !!e.renderer.gcRes?.views[0]?.hz, ...(e.renderer.gpuCullStats || {}) } : null,
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
-        errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.rtView || e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
-        physics: e.physics ? physicsStats(e.physics) : null, navmesh: e.navmeshes?.length ? e.navmeshes.map((n) => n.summary()) : null, rendering: api.rendering(), memory: api.memory(),
+        errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.rtView || (e.renderer?.ptView ? 'pathtrace' : '') || e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
+        physics: e.physics ? physicsStats(e.physics) : null, navmesh: e.navmeshes?.length ? e.navmeshes.map((n) => n.summary()) : null, rendering: api.rendering(), memory: api.memory(), rayTracing: e.renderer?.rt ? e.renderer.rt.info() : null, pathTrace: e.renderer?.rt?.pathInfo?.() || null,
         origin: e.renderer?.origin?.slice(), streaming: e.streams?.length ? e.streams.map((s) => s.summary()) : null, views: e.renderer?.views?.length ? e.renderer.viewsInfo() : null,
       };
     },
@@ -46,7 +46,7 @@ export function installDebugApi(e) {
     rendering() {
       const r = e.renderer; if (!r) return null;
       const s = r.screen || {};
-      return { views: r.views?.filter((v) => v.enabled).length || 0, features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
+      return { views: r.views?.filter((v) => v.enabled).length || 0, features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, rtShadows: !!s.rtShadows, rtAO: !!s.rtAO, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
         lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
         grass: (r.grassFields || []).map((f) => ({ id: f.id, enabled: f.enabled, ...f.stats })),
         decals: { ...r.decalStats, active: !!r.decalsOn?.(), supported: !!r.frameExt }, impostors: r.impostorStats?.() || null,
@@ -77,6 +77,11 @@ export function installDebugApi(e) {
         await settle();
         for (let i = 0; i < frames; i++) { await new Promise((r) => requestAnimationFrame(r)); if (!e.running && e.ready && !e.failed) e.render(); }
         if (!e.textures.busy && !(e.assets?.loading > 0)) break;
+      }
+      if (e.renderer?.features?.rayTracing && e.ready && !e.failed) {
+        const rt = await e.renderer.rayTracer();
+        for (let i = 0; i < 4 && !rt.warm(); i++) { e.render(); await rt.idle(); }
+        if (!e.running) for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
       }
       if (!e.running && e.ready && !e.failed) await e.renderer.settleExposure(() => e.render());
       return api.info();
@@ -110,6 +115,29 @@ export function installDebugApi(e) {
       rt.keep = true;
       if (wait) { for (let i = 0; i < 3; i++) { e.render(); await rt.idle(); } e.render(); }
       return rt.info();
+    },
+    async pathTrace({ samples = 256, bounces = 4, timeoutMs = 600000, split = 0, clean = false } = {}) {
+      const r = e.renderer, rt = await r.rayTracer(), was = e.running;
+      r.setDebugView('pathtrace'); rt.keep = true;
+      const pt = rt.pt || (rt.pt = { samples: 0, bounces, clamp: 1e5, split: 0, key: '', log: [] });
+      pt.bounces = bounces; pt.target = samples; rt.split = split;
+      e.running = false;
+      const t0 = performance.now();
+      try {
+        for (let i = 0; i < 4; i++) { e.render(); await rt.idle(); }
+        if (rt.pt.capFor !== rt.pt.key || !rt.pt.key) { rt.capturePrimary(() => e.render()); e.render(); }
+        while ((rt.pt.samples < samples || (clean && !rt.pt.clean)) && performance.now() - t0 < timeoutMs) {
+          const f0 = performance.now();
+          e.render();
+          await r.device.queue.onSubmittedWorkDone();
+          const dt = performance.now() - f0, p = rt.pt;
+          if (dt < 50 && p.perFrame < 64) p.perFrame *= 2; else if (dt > 120 && p.perFrame > 1) p.perFrame /= 2;
+          if (clean && p.samples >= samples * 16) break;
+        }
+        await r.device.queue.onSubmittedWorkDone();
+        for (let i = 0; i < 3 && rt.pt.reading; i++) { e.render(); await new Promise((res) => setTimeout(res, 50)); }
+        return rt.pathInfo();
+      } finally { e.running = was; }
     },
     async rayBench(opts = {}) {
       const rt = await e.renderer.rayTracer(), was = e.running;
@@ -149,6 +177,7 @@ export function installDebugApi(e) {
         api.setCamera(views[i]);
         await e.renderer.settleExposure(() => e.render());
         for (let k = 0, n = Math.max(3, e.renderer.settleFrames()); k < n; k++) e.render();
+        if (e.renderer.ptView) { await api.pathTrace({ samples: e.renderer.ptSamples || 64, bounces: e.renderer.ptBounces || 4 }); e.render(); }
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (annotate) { g.save(); annotate(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height); g.restore(); }
         if (e.physicsDebug?.on) e.physicsDebug.drawAll(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);

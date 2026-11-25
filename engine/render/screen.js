@@ -8,8 +8,10 @@ function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % 
 export const AA_MODES = ['msaa', 'taa', 'none'];
 export const UPSCALE_MODES = ['sharp', 'browser', 'temporal'];
 export const RESOLUTION_KEYS = ['scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness'];
-export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
+export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, rayTracing: false, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
 export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'];
+export const RT_KEYS = ['shadows', 'ao', 'scale', 'history'];
+const RT_SHADOW_DEFAULTS = { rays: null, softness: null, distance: 10000 }, RT_AO_DEFAULTS = { rays: null, radius: 1, intensity: 1 };
 const AO_DEFAULTS = { intensity: 1, radius: 1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.02 };
 
 function resolutionOf(v, prev) {
@@ -60,6 +62,18 @@ export const screen = {
       f.shadows = { ...f.shadows, ...opts.shadows };
     }
     if (opts.resolution !== undefined) f.resolution = resolutionOf(opts.resolution, f.resolution);
+    if (opts.rayTracing !== undefined) {
+      const v = opts.rayTracing, prev = f.rayTracing || {};
+      if (!v) f.rayTracing = false;
+      else {
+        const o = v === true ? { shadows: true, ao: true } : v;
+        for (const k of Object.keys(o)) if (!RT_KEYS.includes(k)) warn(`rendering.rayTracing: unknown key "${k}" (use ${RT_KEYS.join(', ')})`);
+        const part = (x, old, defs) => (x === undefined ? old ?? false : x === false ? false : { ...defs, ...(typeof old === 'object' ? old : {}), ...(x === true ? {} : x) });
+        f.rayTracing = { shadows: part(o.shadows, prev.shadows, RT_SHADOW_DEFAULTS), ao: part(o.ao, prev.ao, RT_AO_DEFAULTS), scale: o.scale ?? prev.scale ?? null, history: o.history ?? prev.history ?? 24 };
+        if (!f.rayTracing.shadows && !f.rayTracing.ao) f.rayTracing = false;
+      }
+      if (f.rayTracing) this.rayTracer?.();
+    }
     const defs = { ao: AO_DEFAULTS, ssr: SSR_DEFAULTS, contactShadows: CONTACT_DEFAULTS };
     for (const k of ['ao', 'ssr', 'contactShadows']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...defs[k], ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
     const apply = () => {
@@ -86,10 +100,12 @@ export const screen = {
   screenState(env, viewProjNJ, camPos) {
     const F = this.features, Q = this.q, raw = this.debugRaw?.(), prev = this.screen || {};
     const taa = this.taaWanted() && !this.skip.has('taa') && !raw, tu = taa && this.upscaleMode === 'temporal';
-    const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw);
+    const RT = F.rayTracing && !this.skip.has('rayTracing') && !raw && !this.inView ? F.rayTracing : null, rtOn = !!(RT && this.rt?.warm());
+    const rtShadows = rtOn && !!RT.shadows, rtAO = rtOn && !!RT.ao;
+    const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw && !rtAO);
     const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw && !this.ortho);
     const contact = !!(F.contactShadows && !this.skip.has('contactShadows') && !raw);
-    const s = { taa, ao, ssr, contact, prepass: taa || ao || ssr || contact, velocity: taa, singleSample: this.mainSamples() === 1 };
+    const s = { taa, ao, ssr, contact, rtShadows, rtAO, rt: RT, prepass: taa || ao || ssr || contact || !!RT, velocity: taa, singleSample: this.mainSamples() === 1 };
     s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
     s.jitter = [0, 0];
     if (taa) { const n = tu ? Math.min(32, Math.max(8, Math.round(8 / (this.resScale * this.resScale)))) : 8, h = HALTON[(this.frameNo || 0) % n]; s.jitter = [(2 * h[0]) / this.w, (2 * h[1]) / this.h]; }
@@ -101,7 +117,7 @@ export const screen = {
     s.prevViewProj = cut || !prev.viewProjNJ ? viewProjNJ : prev.viewProjNJ;
     s.prevTime = prev.time ?? this.time; s.time = this.time;
     if (ssr) { const o = F.ssr; s.ssrParams = [o.intensity, o.maxDistance, o.thickness, Q.ssr]; }
-    if (ao) s.aoParams = [F.ao.intensity, F.ao.radius, 0, 0];
+    if (ao || rtAO || rtShadows) s.aoParams = [rtAO ? RT.ao.intensity : ao ? F.ao.intensity : 0, rtAO ? RT.ao.radius : ao ? F.ao.radius : 0, rtShadows ? 1 : 0, 0];
     s.contactParams = contact ? [F.contactShadows.length, F.contactShadows.thickness] : [0, 0];
     s.colorMips = this.sceneColorMips || 1;
     this.screen = s;
@@ -243,13 +259,21 @@ export const screen = {
     this.taaOut = dst.tex; this.taaOutView = dst.view;
     return dst.view;
   },
-  settleFrames() { const s = this.screen || {}; return (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
+  settleFrames() { const s = this.screen || {}; if (this.ptView) return 1; return s.rtShadows || s.rtAO ? Math.max(s.upscale ? 32 : 0, (s.rt?.history || 24) + 4) : (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
+  rtLightingPass(enc, f) {
+    const s = this.screen, RT = this.features.rayTracing;
+    if (!RT || !this.rt || this.inView) { if (this.rtLightView) { this.rtLightView = null; this.frameBindGroups = null; } return; }
+    if (!(s.rtShadows || s.rtAO)) { this.rt.update(enc, f); if (this.rtLightView) { this.rtLightView = null; this.frameBindGroups = null; } return; }
+    const sh = s.rtShadows ? { ...RT.shadows, softness: RT.shadows.softness ?? this.shadowFilter().softness, rays: Math.max(1, Math.round(RT.shadows.rays ?? this.q.rtRays ?? 1)) } : null;
+    const ao = s.rtAO ? { ...RT.ao, rays: Math.max(1, Math.round(RT.ao.rays ?? this.q.rtRays ?? 1)) } : null;
+    this.rt.lighting(enc, f, { shadows: sh, ao, scale: RT.scale ?? this.q.rtScale ?? 0.5, history: RT.history });
+  },
 
   screenDebug(enc, view, format = this.gpu.format) {
-    const dbg = this.debug, mode = { ao: 0, velocity: 1, atlas: 2, gbuffer: 3, scenecolor: 4 }[dbg];
+    const dbg = this.debug, mode = { ao: 0, velocity: 1, atlas: 2, gbuffer: 3, scenecolor: 4, sunshadow: 5 }[dbg];
     if (mode === undefined) return false;
     const dm = this.dummies();
-    const tex = mode === 0 ? this.aoView : mode === 1 ? this.velView : mode === 3 ? this.gbufView : mode === 4 ? this.sceneColorLevels?.[0] : null;
+    const tex = mode === 0 ? this.rtLightView || this.aoView : mode === 5 ? this.rtLightView : mode === 1 ? this.velView : mode === 3 ? this.gbufView : mode === 4 ? this.sceneColorLevels?.[0] : null;
     this.gpu.write(this.dbgBuf, new Float32Array([mode, 1, 0, 0]));
     const bg = this.device.createBindGroup({ layout: this.dbgLayout, entries: [{ binding: 0, resource: tex || dm.gbuf }, { binding: 1, resource: this.atlasView || dm.atlas },
       { binding: 2, resource: this.samplerPoint }, { binding: 3, resource: { buffer: this.dbgBuf } }] });

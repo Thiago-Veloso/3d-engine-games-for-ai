@@ -1,62 +1,42 @@
-import { RT_BUILD_WGSL, RT_TRACE_WGSL, RT_BLIT_WGSL, RT_INST_VEC4 } from './shaders/raytrace.js';
-import { vertexLayout } from './layouts.js';
+import { RT_BUILD_WGSL, RT_TRACE_WGSL, RT_BLIT_WGSL, RT_SKIN_WGSL, RT_INST_VEC4, RT_MASK } from './shaders/raytrace.js';
+import { vertexLayout, VERTEX_BASE, VERTEX_EXTRA, MATERIAL_FIELDS } from './layouts.js';
 import { buildBVH } from './bvh-worker.js';
+import { castsShadow } from './visibility.js';
+import { rtLighting } from './rt-lighting.js';
+import { pathTracing } from './pathtrace.js';
 
 export const RT_VIEWS = { rt: 0, rtdepth: 1, rtheat: 2, rtao: 3, rtshadow: 4 };
 const KIND = { primary: 0, diffuse: 1, ao: 2, shadow: 3 };
 const SU = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
 const READBACK_BYTES = 48 * 1024 * 1024;
 const PARAM_STRIDE = 256;
+const JOB_STRIDE = 64;
+const NO_SLOT = 0xffff;
 const nextPow2 = (x) => { let p = 512; while (p < x) p *= 2; return p; };
+const sameList = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
 
-const SAH_BINS = 32;
-export function sahTree(boxes, n) {
-  const cen = new Float32Array(n * 3), order = new Uint32Array(n);
-  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) cen[i * 3 + k] = (boxes[i * 6 + k] + boxes[i * 6 + 3 + k]) * 0.5; order[i] = i; }
-  const child = new Uint32Array(Math.max(1, n - 1) * 2), nodeParent = new Uint32Array(n), leafParent = new Uint32Array(n), leafOrder = new Uint32Array(n);
-  const bc = new Uint32Array(SAH_BINS), bb = new Float32Array(SAH_BINS * 6), rA = new Float64Array(SAH_BINS), rC = new Uint32Array(SAH_BINS);
-  const area = (b) => { const x = b[3] - b[0], y = b[4] - b[1], z = b[5] - b[2]; return x < 0 ? 0 : x * y + y * z + z * x; };
-  const acc = new Float32Array(6);
-  const reset = (b) => { b[0] = b[1] = b[2] = Infinity; b[3] = b[4] = b[5] = -Infinity; };
-  const grow = (b, src, o) => { for (let k = 0; k < 3; k++) { if (src[o + k] < b[k]) b[k] = src[o + k]; if (src[o + 3 + k] > b[3 + k]) b[3 + k] = src[o + 3 + k]; } };
-  let nextNode = 1, nextLeaf = 0;
-  const stack = [[0, 0, n]];
-  while (stack.length) {
-    const [node, start, count] = stack.pop();
-    let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = start; i < start + count; i++) for (let k = 0; k < 3; k++) { const c = cen[order[i] * 3 + k]; if (c < lo[k]) lo[k] = c; if (c > hi[k]) hi[k] = c; }
-    let best = Infinity, bestAx = -1, bestBin = 0;
-    for (let ax = 0; ax < 3; ax++) {
-      const ext = hi[ax] - lo[ax]; if (!(ext > 0)) continue;
-      const sc = SAH_BINS / ext;
-      bc.fill(0); for (let b = 0; b < SAH_BINS; b++) reset(bb.subarray(b * 6, b * 6 + 6));
-      for (let i = start; i < start + count; i++) { const t = order[i]; let b = ((cen[t * 3 + ax] - lo[ax]) * sc) | 0; if (b >= SAH_BINS) b = SAH_BINS - 1; bc[b]++; grow(bb.subarray(b * 6, b * 6 + 6), boxes, t * 6); }
-      reset(acc); let cnt = 0;
-      for (let b = SAH_BINS - 1; b > 0; b--) { if (bc[b]) grow(acc, bb, b * 6); cnt += bc[b]; rC[b] = cnt; rA[b] = area(acc); }
-      reset(acc); cnt = 0;
-      for (let b = 0; b < SAH_BINS - 1; b++) {
-        if (bc[b]) grow(acc, bb, b * 6); cnt += bc[b];
-        if (!cnt || !rC[b + 1]) continue;
-        const cost = cnt * area(acc) + rC[b + 1] * rA[b + 1];
-        if (cost < best) { best = cost; bestAx = ax; bestBin = b + 1; }
-      }
-    }
-    let mid = start + (count >> 1);
-    if (bestAx >= 0) {
-      const sc = SAH_BINS / (hi[bestAx] - lo[bestAx]);
-      let i = start, j = start + count - 1;
-      while (i <= j) { let b = ((cen[order[i] * 3 + bestAx] - lo[bestAx]) * sc) | 0; if (b >= SAH_BINS) b = SAH_BINS - 1; if (b < bestBin) i++; else { const s = order[i]; order[i] = order[j]; order[j] = s; j--; } }
-      if (i > start && i < start + count) mid = i;
-    }
-    const parts = [[start, mid - start], [mid, start + count - mid]];
-    for (let side = 1; side >= 0; side--) {
-      const [s, c] = parts[side];
-      if (c === 1) { const inst = order[s], pos = nextLeaf++; leafOrder[pos] = inst; leafParent[pos] = (node << 1) | side; child[node * 2 + side] = (0x80000000 | inst) >>> 0; }
-      else { const k = nextNode++; nodeParent[k] = (node << 1) | side; child[node * 2 + side] = k; stack.push([k, s, c]); }
-    }
-  }
-  return { child, nodeParent, leafParent, leafOrder };
+const ATLAS_WGSL = /* wgsl */`
+struct Fill { lod: vec4f };
+@group(0) @binding(0) var albedoTex: texture_2d_array<f32>;
+@group(0) @binding(1) var ormTex: texture_2d_array<f32>;
+@group(0) @binding(2) var emissiveTex: texture_2d_array<f32>;
+@group(0) @binding(3) var samp: sampler;
+@group(0) @binding(4) var<uniform> F: Fill;
+struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  var o: VO; o.pos = vec4f(p * 2.0 - 1.0, 0.0, 1.0); o.uv = vec2f(p.x, 1.0 - p.y); return o;
 }
+struct FO { @location(0) albedo: vec4f, @location(1) surf: vec4f };
+@fragment fn fs(v: VO) -> FO {
+  var o: FO;
+  o.albedo = textureSampleLevel(albedoTex, samp, v.uv, 0, F.lod.x);
+  let orm = textureSampleLevel(ormTex, samp, v.uv, 0, F.lod.y);
+  let e = textureSampleLevel(emissiveTex, samp, v.uv, 0, F.lod.z).rgb;
+  o.surf = vec4f(orm.x, orm.y, orm.z, max(e.r, max(e.g, e.b)));
+  return o;
+}
+`;
 
 export class RayTracer {
   constructor(r) {
@@ -64,42 +44,61 @@ export class RayTracer {
     this.blas = new Map(); this.entries = []; this.queue = []; this.pending = 0; this.waiters = [];
     this.nodes = { buf: null, used: 0, cap: 0, stride: 32, label: 'rt blas nodes' };
     this.tris = { buf: null, used: 0, cap: 0, stride: 48, label: 'rt triangles' };
-    this.table = new Uint32Array(8 * 64); this.tableF = new Float32Array(this.table.buffer);
+    this.attrs = { buf: null, used: 0, cap: 0, stride: 24, label: 'rt triangle attributes' };
+    this.skinVerts = { buf: null, used: 0, cap: 0, stride: 4, label: 'rt skin vertices' };
+    this.skinTris = { buf: null, used: 0, cap: 0, stride: 16, label: 'rt skin triangles' };
+    this.skinLinks = { buf: null, used: 0, cap: 0, stride: 4, label: 'rt skin links' };
+    this.table = new Uint32Array(8 * 64); this.tableF = new Float32Array(this.table.buffer); this.tableCount = 0;
     this.blasVersion = 0; this.metaVersion = -1;
     this.list = new Uint32Array(0); this.n = 0; this.prevList = null; this.framesSinceBuild = 0;
-    this.stats = { blasBuilt: 0, workerMs: 0, wallMs: 0, triangles: 0, firstQueued: 0, lastDone: 0, maxDepth: 0, leaves: 0, readbackMs: 0 };
-    this.rebuildEvery = 30; this.frameNo = 0;
+    this.stats = { blasBuilt: 0, workerMs: 0, wallMs: 0, triangles: 0, firstQueued: 0, lastDone: 0, maxDepth: 0, leaves: 0, readbackMs: 0, sahMs: 0, sahBuilds: 0, skinned: 0, skinTriangles: 0 };
+    this.rebuildEvery = 30; this.frameNo = 0; this.tlasMode = 'auto'; this.sahEvery = 120;
     this.workers = [];
+    this.skinCopies = new Map(); this.skinJobs = [];
+    this.matSlots = new Map(); this.slotMats = []; this.slotVersion = 0; this.atlasSize = 256; this.allMaterials = false;
     this.initPipelines();
+    this.initLighting();
   }
 
   initPipelines() {
-    const d = this.device, C = GPUShaderStage.COMPUTE, F = GPUShaderStage.FRAGMENT;
+    const d = this.device, C = GPUShaderStage.COMPUTE;
     const st = (b, type = 'storage') => ({ binding: b, visibility: C, buffer: { type } });
     this.buildLayout = d.createBindGroupLayout({ label: 'rt build', entries: [
       { binding: 0, visibility: C, buffer: { type: 'uniform', hasDynamicOffset: true } },
-      st(1, 'read-only-storage'), st(2, 'read-only-storage'), st(3), st(4), st(5), st(6), st(7)] });
+      st(1, 'read-only-storage'), st(2, 'read-only-storage'), st(3), st(4), st(5), st(6), st(7), st(8, 'read-only-storage')] });
+    this.coreEntries = [st(1, 'read-only-storage'), st(2, 'read-only-storage'), st(3, 'read-only-storage'), st(4, 'read-only-storage'), st(5, 'read-only-storage'), st(6, 'read-only-storage'),
+      { binding: 7, visibility: C, texture: { sampleType: 'float', viewDimension: '2d-array' } }, { binding: 8, visibility: C, sampler: { type: 'filtering' } }];
     this.traceLayout = d.createBindGroupLayout({ label: 'rt trace', entries: [
-      { binding: 0, visibility: C, buffer: { type: 'uniform' } },
-      st(1, 'read-only-storage'), st(2, 'read-only-storage'), st(3, 'read-only-storage'), st(4, 'read-only-storage'), st(5),
-      { binding: 6, visibility: C, storageTexture: { access: 'write-only', format: 'rgba8unorm' } }, st(7)] });
-    const bm = this.r.compile(RT_BUILD_WGSL, 'rt build'), tm = this.r.compile(RT_TRACE_WGSL, 'rt trace');
-    const bpl = d.createPipelineLayout({ bindGroupLayouts: [this.buildLayout] }), tpl = d.createPipelineLayout({ bindGroupLayouts: [this.traceLayout] });
+      { binding: 0, visibility: C, buffer: { type: 'uniform' } }, ...this.coreEntries, st(9),
+      { binding: 10, visibility: C, storageTexture: { access: 'write-only', format: 'rgba8unorm' } }, st(11)] });
+    this.skinLayout = d.createBindGroupLayout({ label: 'rt skin', entries: [
+      st(0, 'read-only-storage'), st(1, 'read-only-storage'), st(2, 'read-only-storage'), st(3, 'read-only-storage'), st(4, 'read-only-storage'), st(5), st(6), st(7)] });
+    const bm = this.r.compile(RT_BUILD_WGSL, 'rt build'), tm = this.r.compile(RT_TRACE_WGSL, 'rt trace'), sm = this.r.compile(RT_SKIN_WGSL, 'rt skin');
+    const bpl = d.createPipelineLayout({ bindGroupLayouts: [this.buildLayout] }), tpl = d.createPipelineLayout({ bindGroupLayouts: [this.traceLayout] }), spl = d.createPipelineLayout({ bindGroupLayouts: [this.skinLayout] });
     this.pipes = {};
     for (const e of ['bounds', 'morton', 'sortLocal', 'sortGlobal', 'hierarchy', 'refit']) this.pipes[e] = d.createComputePipeline({ label: 'rt ' + e, layout: bpl, compute: { module: bm, entryPoint: e } });
     for (const e of ['primary', 'secondary']) this.pipes[e] = d.createComputePipeline({ label: 'rt ' + e, layout: tpl, compute: { module: tm, entryPoint: e } });
+    for (const e of ['skinTris', 'skinRefit']) this.pipes[e] = d.createComputePipeline({ label: 'rt ' + e, layout: spl, compute: { module: sm, entryPoint: e } });
     const blit = this.r.compile(RT_BLIT_WGSL, 'rt blit');
     this.blitPipe = d.createRenderPipeline({ label: 'rt blit', layout: 'auto', vertex: { module: blit, entryPoint: 'vs' }, fragment: { module: blit, entryPoint: 'fs', targets: [{ format: this.r.gpu.format }] }, primitive: { topology: 'triangle-list' } });
+    const am = this.r.compile(ATLAS_WGSL, 'rt material atlas');
+    this.fillPipe = d.createRenderPipeline({ label: 'rt material atlas', layout: 'auto', vertex: { module: am, entryPoint: 'vs' },
+      fragment: { module: am, entryPoint: 'fs', targets: [{ format: 'rgba8unorm-srgb' }, { format: 'rgba8unorm' }] }, primitive: { topology: 'triangle-list' } });
+    this.fillBuf = this.r.gpu.uniform(16, 'rt atlas fill');
     this.traceParams = this.r.gpu.uniform(112, 'rt trace params');
     this.blitBuf = this.r.gpu.uniform(16, 'rt blit');
     this.rayCount = d.createBuffer({ size: 16, usage: SU, label: 'rt ray count' });
     this.sampler = this.r.gpu.sampler({ magFilter: 'linear', minFilter: 'linear' });
+    this.atlasSampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
+    this.jobBuf = d.createBuffer({ size: JOB_STRIDE * 64, usage: SU, label: 'rt skin jobs' });
+    this.matBuf = d.createBuffer({ size: 64 * 64, usage: SU, label: 'rt materials' });
+    this.ensureAtlas(16);
   }
 
   worker(i) {
     if (!this.workers[i]) {
       const w = new Worker(new URL('./bvh-worker.js', import.meta.url), { type: 'module' });
-      w.onmessage = (e) => this.built(e.data);
+      w.onmessage = (e) => (e.data.tlas ? this.tlasBuilt(e.data) : this.built(e.data));
       w.onerror = (e) => { console.error('bvh worker', e.message); };
       this.workers[i] = w;
     }
@@ -107,11 +106,11 @@ export class RayTracer {
   }
   workerCount() { return Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2)); }
 
-  entryFor(mesh) {
+  entryFor(mesh, skin = false) {
     const e = this.blas.get(mesh);
     if (e) return e.ready ? e : null;
     if (!mesh || mesh.destroyed || !mesh.indexCount || !mesh.vb) return null;
-    this.blas.set(mesh, { mesh, ready: false });
+    this.blas.set(mesh, { mesh, ready: false, skin });
     this.queue.push(mesh);
     if (!this.stats.firstQueued) this.stats.firstQueued = performance.now();
     return null;
@@ -127,7 +126,7 @@ export class RayTracer {
       const stride = vertexLayout(mesh.attributes)[0].arrayStride, vbytes = mesh.vb.size, ibytes = mesh.indexCount * 4;
       const vs = d.createBuffer({ size: vbytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), is = d.createBuffer({ size: Math.ceil(ibytes / 4) * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       enc.copyBufferToBuffer(mesh.vb, 0, vs, 0, vbytes); enc.copyBufferToBuffer(mesh.ib, 0, is, 0, ibytes);
-      jobs.push({ mesh, stride, vs, is, ibytes }); bytes += vbytes + ibytes;
+      jobs.push({ mesh, stride, vs, is, ibytes, skin: !!this.blas.get(mesh)?.skin }); bytes += vbytes + ibytes;
     }
     if (!jobs.length) return;
     d.queue.submit([enc.finish()]);
@@ -139,29 +138,47 @@ export class RayTracer {
         j.vs.destroy(); j.is.destroy();
         this.stats.readbackMs = Math.max(this.stats.readbackMs, performance.now() - t0);
         const id = this.nextId = (this.nextId || 0) + 1;
-        (this.jobs || (this.jobs = new Map())).set(id, j.mesh);
-        if (this.inline) { const r = buildBVH(vertices, j.stride, new Uint32Array(indices), { maxLeaf: 4 }); this.built({ id, ...r }); return; }
-        this.worker(id % this.workerCount()).postMessage({ id, vertices, stride: j.stride, indices, maxLeaf: 4 }, [vertices, indices]);
+        (this.jobs || (this.jobs = new Map())).set(id, { mesh: j.mesh, stride: j.stride });
+        if (this.inline) { const r = buildBVH(vertices, j.stride, new Uint32Array(indices), { maxLeaf: 4, skin: j.skin }); if (j.skin) r.vertices = vertices; this.built({ id, ...r }); return; }
+        this.worker(id % this.workerCount()).postMessage({ id, vertices, stride: j.stride, indices, maxLeaf: 4, skin: j.skin }, [vertices, indices]);
       }).catch((err) => { this.pending--; this.blas.delete(j.mesh); console.error('rt readback', err); this.settle(); });
     }
   }
 
+  tableEntry(index, nf, root, triCount) {
+    if (this.table.length < (index + 1) * 8) { const t = new Uint32Array(Math.max(this.table.length * 2, (index + 1) * 8)); t.set(this.table); this.table = t; this.tableF = new Float32Array(t.buffer); }
+    const o = index * 8;
+    this.tableF[o] = nf[0]; this.tableF[o + 1] = nf[1]; this.tableF[o + 2] = nf[2]; this.table[o + 3] = root;
+    this.tableF[o + 4] = nf[4]; this.tableF[o + 5] = nf[5]; this.tableF[o + 6] = nf[6]; this.table[o + 7] = triCount;
+  }
+
+  appendBlas(nodesRel, trisData, attrsData, nodeCount, triCount, at = null) {
+    const nb = at ? at.nodeBase : this.nodes.used, tb = at ? at.triBase : this.tris.used;
+    const nodes = nodesRel.slice(0), nu = new Uint32Array(nodes);
+    for (let k = 0; k < nodeCount; k++) nu[k * 8 + 3] += nu[k * 8 + 7] ? tb : nb;
+    if (at) {
+      this.device.queue.writeBuffer(this.nodes.buf, nb * 32, nodes);
+      this.device.queue.writeBuffer(this.tris.buf, tb * 48, trisData);
+    } else {
+      this.append(this.nodes, nodes, nodeCount);
+      this.append(this.tris, trisData, triCount);
+      this.append(this.attrs, attrsData, triCount);
+    }
+    return { nodeBase: nb, triBase: tb };
+  }
+
   built(msg) {
-    const mesh = this.jobs.get(msg.id); this.jobs.delete(msg.id);
+    const job = this.jobs.get(msg.id); this.jobs.delete(msg.id);
+    const mesh = job.mesh;
     this.pending--;
     const e = this.blas.get(mesh);
     if (!e || mesh.destroyed) { this.settle(); return; }
-    const nb = this.nodes.used, tb = this.tris.used;
-    const nu = new Uint32Array(msg.nodes), nf = new Float32Array(msg.nodes);
-    for (let k = 0; k < msg.nodeCount; k++) nu[k * 8 + 3] += nu[k * 8 + 7] ? tb : nb;
-    this.append(this.nodes, msg.nodes, msg.nodeCount);
-    this.append(this.tris, msg.tris, msg.triCount);
-    const index = this.entries.length;
-    if (this.table.length < (index + 1) * 8) { const t = new Uint32Array(this.table.length * 2); t.set(this.table); this.table = t; this.tableF = new Float32Array(t.buffer); }
-    const o = index * 8;
-    this.tableF[o] = nf[0]; this.tableF[o + 1] = nf[1]; this.tableF[o + 2] = nf[2]; this.table[o + 3] = nb;
-    this.tableF[o + 4] = nf[4]; this.tableF[o + 5] = nf[5]; this.tableF[o + 6] = nf[6]; this.table[o + 7] = msg.triCount;
-    Object.assign(e, { ready: true, index, root: nb, nodeCount: msg.nodeCount, triCount: msg.triCount, ms: msg.ms, depth: msg.depth });
+    const { nodeBase } = this.appendBlas(msg.nodes, msg.tris, msg.attrs, msg.nodeCount, msg.triCount);
+    const index = this.tableCount++;
+    const nf = new Float32Array(msg.nodes);
+    this.tableEntry(index, nf, nodeBase, msg.triCount);
+    Object.assign(e, { ready: true, index, root: nodeBase, nodeCount: msg.nodeCount, triCount: msg.triCount, ms: msg.ms, depth: msg.depth, box: nf.slice(0, 8) });
+    if (msg.skin) this.skinSource(e, msg, job.stride);
     this.entries.push(e);
     this.blasVersion++;
     const s = this.stats;
@@ -182,12 +199,12 @@ export class RayTracer {
     const buf = this.device.createBuffer({ size: Math.ceil(cap / 16) * 16, usage: SU, label: store.label });
     if (store.buf) {
       const enc = this.device.createCommandEncoder();
-      enc.copyBufferToBuffer(store.buf, 0, buf, 0, store.used * store.stride);
+      enc.copyBufferToBuffer(store.buf, 0, buf, 0, Math.ceil(store.used * store.stride / 4) * 4);
       this.device.queue.submit([enc.finish()]);
       store.buf.destroy();
     }
     store.buf = buf; store.cap = buf.size;
-    this.traceBG = null;
+    this.bindVersion = (this.bindVersion || 0) + 1;
   }
   append(store, data, count) {
     this.grow(store, count);
@@ -195,35 +212,162 @@ export class RayTracer {
     store.used += count;
   }
 
+  skinSource(e, msg, stride) {
+    const sw = stride / 4, attrs = e.mesh.attributes || [];
+    let off = VERTEX_BASE.reduce((a, x) => a + x.floats, 0), jointsAt = -1, weightsAt = -1;
+    for (const name of attrs) { if (name === 'joints') jointsAt = off; if (name === 'weights') weightsAt = off; off += VERTEX_EXTRA[name].floats; }
+    if (jointsAt < 0 || weightsAt < 0) return;
+    const verts = new Float32Array(msg.vertices), tris = new Uint32Array(msg.skin.tris), parents = new Uint32Array(msg.skin.parents), leaves = new Uint32Array(msg.skin.leaves);
+    const srcVert = this.skinVerts.used, srcTri = this.skinTris.used, srcParent = this.skinLinks.used;
+    this.append(this.skinVerts, verts, verts.length);
+    this.append(this.skinTris, tris, msg.triCount);
+    this.append(this.skinLinks, parents, parents.length);
+    const srcLeaf = this.skinLinks.used;
+    this.append(this.skinLinks, leaves, leaves.length);
+    e.skinSrc = { nodesRel: msg.nodes, trisData: msg.tris, attrsData: msg.attrs, srcVert, srcTri, srcParent, srcLeaf, leafCount: leaves.length, stride: sw, jointsAt, weightsAt, free: [] };
+  }
+
+  skinCopy(e, base) {
+    const key = e.mesh.id + ':' + base;
+    let c = this.skinCopies.get(key);
+    if (!c) {
+      const s = e.skinSrc, reuse = s.free.pop();
+      let at;
+      if (reuse) { at = this.appendBlas(s.nodesRel, s.trisData, s.attrsData, e.nodeCount, e.triCount, reuse); at.index = reuse.index; }
+      else { at = this.appendBlas(s.nodesRel, s.trisData, s.attrsData, e.nodeCount, e.triCount); at.index = this.tableCount++; }
+      this.tableEntry(at.index, e.box, at.nodeBase, e.triCount);
+      c = { e, base, key, ...at };
+      this.skinCopies.set(key, c);
+      this.blasVersion++;
+    }
+    c.seen = this.frameNo;
+    return c;
+  }
+  releaseSkins() {
+    for (const [key, c] of this.skinCopies) if (this.frameNo - c.seen > 60) { c.e.skinSrc.free.push({ nodeBase: c.nodeBase, triBase: c.triBase, index: c.index }); this.skinCopies.delete(key); }
+  }
+
+  ensureAtlas(layers) {
+    const max = this.device.limits.maxTextureArrayLayers || 256;
+    layers = Math.min(max, layers);
+    if (this.atlas && this.atlas.layers >= layers) return;
+    const S = this.atlasSize, d = this.device, U = GPUTextureUsage;
+    const mk = (format, label) => d.createTexture({ size: [S, S, layers], format, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC | U.COPY_DST, label });
+    const albedo = mk('rgba8unorm-srgb', 'rt material albedo'), surf = mk('rgba8unorm', 'rt material surface');
+    if (this.atlas) {
+      const enc = d.createCommandEncoder(), n = this.atlas.layers;
+      enc.copyTextureToTexture({ texture: this.atlas.albedo }, { texture: albedo }, [S, S, n]);
+      enc.copyTextureToTexture({ texture: this.atlas.surf }, { texture: surf }, [S, S, n]);
+      d.queue.submit([enc.finish()]);
+      this.atlas.albedo.destroy(); this.atlas.surf.destroy();
+    }
+    this.atlas = { albedo, surf, layers, view: albedo.createView({ dimension: '2d-array' }), surfView: surf.createView({ dimension: '2d-array' }) };
+    this.bindVersion = (this.bindVersion || 0) + 1;
+  }
+
+  matSlot(mat) {
+    let rec = this.matSlots.get(mat);
+    if (rec) return rec.slot;
+    const max = Math.min(NO_SLOT, this.device.limits.maxTextureArrayLayers || 256);
+    if (this.slotMats.length >= max) return NO_SLOT;
+    rec = { slot: this.slotMats.length, src: null };
+    this.slotMats.push(mat); this.matSlots.set(mat, rec);
+    this.ensureAtlas(Math.max(16, 2 ** Math.ceil(Math.log2(rec.slot + 1))));
+    this.slotVersion++; this.matsVersion = -1;
+    return rec.slot;
+  }
+
+  updateMaterials() {
+    const r = this.r;
+    if (this.matsVersion === r.materialVersion && !this.slotDirty) return;
+    this.matsVersion = r.materialVersion; this.slotDirty = false;
+    const n = this.slotMats.length, data = new Float32Array(Math.max(1, n) * 16);
+    const views = [];
+    this.slotMats.forEach((m, i) => {
+      if (m.destroyed) return;
+      let o = i * 16;
+      for (const f of MATERIAL_FIELDS.slice(0, 4)) { data.set(f.pack(m.spec, m), o); o += 4; }
+      const im = m.images || {}, src = [im.albedo || m.base?.[0], im.orm || m.base?.[2], im.emissive || r.defaults.albedo];
+      const rec = this.matSlots.get(m);
+      if (src[0] && (!rec.src || rec.src.some((t, k) => t !== src[k]))) { rec.src = src; views.push([i, src]); }
+    });
+    if (this.matBuf.size < data.byteLength) { this.matBuf.destroy(); this.matBuf = this.device.createBuffer({ size: data.byteLength * 2, usage: SU, label: 'rt materials' }); this.bindVersion = (this.bindVersion || 0) + 1; }
+    this.device.queue.writeBuffer(this.matBuf, 0, data);
+    if (views.length) this.fillAtlas(views);
+  }
+
+  fillAtlas(list) {
+    const d = this.device, S = this.atlasSize, enc = d.createCommandEncoder({ label: 'rt material atlas' });
+    const view = (t) => t.createView({ dimension: '2d-array', ...(t.viewFormat ? { format: t.viewFormat } : {}) });
+    const lod = (t) => Math.max(0, Math.log2(Math.max(t.width, t.height) / S));
+    for (const [slot, [a, o, e]] of list) {
+      const buf = this.r.gpu.uniform(16, 'rt atlas fill');
+      d.queue.writeBuffer(buf, 0, new Float32Array([lod(a), lod(o), lod(e), 0]));
+      const bg = d.createBindGroup({ layout: this.fillPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: view(a) }, { binding: 1, resource: view(o) }, { binding: 2, resource: view(e) },
+        { binding: 3, resource: this.sampler }, { binding: 4, resource: { buffer: buf } }] });
+      const layer = (t) => t.createView({ dimension: '2d', baseArrayLayer: slot, arrayLayerCount: 1 });
+      const pass = enc.beginRenderPass({ label: 'rt atlas layer', colorAttachments: [{ view: layer(this.atlas.albedo), loadOp: 'clear', storeOp: 'store', clearValue: [1, 1, 1, 1] }, { view: layer(this.atlas.surf), loadOp: 'clear', storeOp: 'store', clearValue: [1, 1, 0, 0] }] });
+      pass.setPipeline(this.fillPipe); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+      (this.fillBufs || (this.fillBufs = [])).push(buf);
+    }
+    d.queue.submit([enc.finish()]);
+    const bufs = this.fillBufs; this.fillBufs = [];
+    d.queue.onSubmittedWorkDone().then(() => bufs.forEach((b) => b.destroy()));
+    this.stats.atlasFills = (this.stats.atlasFills || 0) + list.length;
+  }
+
+  flagsOf(m) {
+    let f = 0;
+    if (castsShadow(m)) f |= RT_MASK.shadow;
+    if (!m.transparent) f |= RT_MASK.opaque; else f |= RT_MASK.transparent;
+    let slot = NO_SLOT;
+    const textured = !!(m.hasTexture && m.baseTexture !== false) || !!m.images?.albedo;
+    if (m.alpha && textured && this.alphaTest !== false) { slot = this.matSlot(m); if (slot !== NO_SLOT) f |= RT_MASK.alpha; }
+    else if (this.allMaterials) slot = this.matSlot(m);
+    return (f | (slot << 16)) >>> 0;
+  }
+
   gather() {
     const r = this.r;
-    if (this.staticKey !== r.layoutVersion || this.staticVersion !== this.blasVersion || this.staticGroupsRef !== r.staticGroups || this.staticMin !== (this.minSize || 0)) {
-      this.staticMin = this.minSize || 0;
+    const key = r.layoutVersion + '|' + this.blasVersion + '|' + this.slotVersion + '|' + (this.minSize || 0) + '|' + this.allMaterials + '|' + r.materialVersion + '|' + this.alphaTest;
+    if (this.staticKey !== key || this.staticGroupsRef !== r.staticGroups) {
       const out = [];
       for (const g of r.staticGroups || []) {
         if (g.impPart || g.skin) continue;
         const e = this.entryFor(g.mesh); if (!e || this.small(e, g)) continue;
-        for (let s = g.first; s < g.first + g.count; s++) out.push(s, e.index);
+        const flags = this.flagsOf(g.material);
+        for (let s = g.first; s < g.first + g.count; s++) out.push(s, e.index, flags);
       }
       this.staticList = Uint32Array.from(out);
-      this.staticKey = r.layoutVersion; this.staticVersion = this.blasVersion; this.staticGroupsRef = r.staticGroups;
+      this.staticKey = r.layoutVersion + '|' + this.blasVersion + '|' + this.slotVersion + '|' + (this.minSize || 0) + '|' + this.allMaterials + '|' + r.materialVersion + '|' + this.alphaTest; this.staticGroupsRef = r.staticGroups;
     }
-    const dyn = [];
+    const dyn = this.dynScratch || (this.dynScratch = []);
+    dyn.length = 0;
+    this.skinJobs.length = 0;
+    let dynamic = 0;
     for (const g of r.dynamicGroups || []) {
-      if (g.skin) continue;
+      if (g.skin) {
+        const e = this.entryFor(g.mesh, true); if (!e || !e.skinSrc) continue;
+        const c = this.skinCopy(e, g.base);
+        this.skinJobs.push(c);
+        dyn.push(g.first, c.index, this.flagsOf(g.material)); dynamic++;
+        continue;
+      }
       const e = this.entryFor(g.mesh); if (!e || this.small(e, g)) continue;
-      for (let s = g.first; s < g.first + g.count; s++) dyn.push(s, e.index);
+      dyn.push(g.first, e.index, this.flagsOf(g.material)); dynamic++;
     }
+    this.dynamicCount = dynamic;
     const sl = this.staticList;
-    let n = (sl.length + dyn.length) >> 1;
-    const words = n === 1 ? 4 : n * 2;
+    let n = (sl.length + dyn.length) / 3;
+    const words = n === 1 ? 6 : n * 3;
     if (this.list.length !== words) this.list = new Uint32Array(words);
-    this.list.set(sl); this.list.set(dyn, sl.length);
-    if (n === 1) { this.list[2] = this.list[0]; this.list[3] = this.list[1]; n = 2; }
+    this.list.set(sl); for (let i = 0; i < dyn.length; i++) this.list[sl.length + i] = dyn[i];
+    if (n === 1) { this.list.copyWithin(3, 0, 3); n = 2; }
     this.n = n;
-    const changed = !this.prevList || this.prevList.length !== this.list.length || this.prevList.some((v, i) => v !== this.list[i]);
+    const changed = !sameList(this.prevList, this.list);
     if (changed) this.prevList = this.list.slice();
     this.listChanged = changed;
+    this.updateMaterials();
     this.writeMeta();
   }
 
@@ -232,7 +376,7 @@ export class RayTracer {
     if (!this.meta || this.meta.size < words * 4 || this.metaTableWords !== tableWords) {
       this.meta?.destroy();
       this.meta = this.device.createBuffer({ size: Math.max(256, Math.ceil(words * 1.5) * 4), usage: SU, label: 'rt meta' });
-      this.metaTableWords = tableWords; this.metaVersion = -1; this.buildBG = null; this.paramsM = 0;
+      this.metaTableWords = tableWords; this.metaVersion = -1; this.buildBG = null; this.paramsM = 0; this.listWritten = -1;
     }
     if (this.metaVersion !== this.blasVersion) { this.device.queue.writeBuffer(this.meta, 0, this.table); this.metaVersion = this.blasVersion; }
     if (this.listChanged || this.listWritten !== this.list.length) { this.device.queue.writeBuffer(this.meta, tableWords * 4, this.list); this.listWritten = this.list.length; }
@@ -245,7 +389,7 @@ export class RayTracer {
       if (b && b.size >= bytes) return;
       b?.destroy();
       this[key] = d.createBuffer({ size: Math.max(256, Math.ceil(bytes * 1.25 / 16) * 16), usage: SU, label });
-      this.buildBG = null; this.traceBG = null;
+      this.buildBG = null; this.bindVersion = (this.bindVersion || 0) + 1;
     };
     need('instBuf', n * RT_INST_VEC4 * 16, 'rt instances');
     need('sortBuf', m * 8, 'rt sort');
@@ -262,10 +406,10 @@ export class RayTracer {
       this.paramEntries = entries; this.paramsM = m; this.paramsN = n;
     }
     const inst = this.r.instanceBuffer;
-    if (!this.buildBG || this.buildBG.inst !== inst) {
+    if (!this.buildBG || this.buildBG.inst !== inst || this.buildBG.version !== this.bindVersion) {
       const B = (b, buffer, size) => ({ binding: b, resource: { buffer, ...(size ? { size } : {}) } });
-      this.buildBG = d.createBindGroup({ layout: this.buildLayout, entries: [B(0, this.paramBuf, 32), B(1, inst), B(2, this.meta), B(3, this.instBuf), B(4, this.sortBuf), B(5, this.tlasBuf), B(6, this.parentBuf), B(7, this.counterBuf)] });
-      this.buildBG.inst = inst;
+      this.buildBG = d.createBindGroup({ layout: this.buildLayout, entries: [B(0, this.paramBuf, 32), B(1, inst), B(2, this.meta), B(3, this.instBuf), B(4, this.sortBuf), B(5, this.tlasBuf), B(6, this.parentBuf), B(7, this.counterBuf), B(8, this.nodes.buf)] });
+      this.buildBG.inst = inst; this.buildBG.version = this.bindVersion;
     }
   }
 
@@ -292,6 +436,108 @@ export class RayTracer {
     this.built_n = n;
   }
 
+  encodeSkin(enc, ts = null) {
+    const jobs = this.skinJobs;
+    if (!jobs.length) return;
+    const d = this.device;
+    if (this.jobBuf.size < jobs.length * JOB_STRIDE) { this.jobBuf.destroy(); this.jobBuf = d.createBuffer({ size: jobs.length * 2 * JOB_STRIDE, usage: SU, label: 'rt skin jobs' }); this.skinBG = null; }
+    let counters = 0;
+    const data = new Uint32Array(jobs.length * JOB_STRIDE / 4);
+    jobs.forEach((c, i) => {
+      const s = c.e.skinSrc;
+      data.set([c.triBase, c.e.triCount, c.nodeBase, s.srcVert, s.srcTri, s.srcParent, s.srcLeaf, s.leafCount, c.base, s.stride, s.jointsAt, s.weightsAt, counters, c.e.nodeCount], i * JOB_STRIDE / 4);
+      counters += c.e.nodeCount;
+    });
+    d.queue.writeBuffer(this.jobBuf, 0, data);
+    if (!this.skinCounters || this.skinCounters.size < counters * 4) { this.skinCounters?.destroy(); this.skinCounters = d.createBuffer({ size: Math.max(256, Math.ceil(counters * 1.5) * 4), usage: SU, label: 'rt skin counters' }); this.skinBG = null; }
+    const pal = this.r.paletteBuffer;
+    if (!this.skinBG || this.skinBG.version !== this.bindVersion || this.skinBG.pal !== pal) {
+      const B = (b, buffer, size) => ({ binding: b, resource: { buffer, ...(size ? { size } : {}) } });
+      this.skinBG = d.createBindGroup({ layout: this.skinLayout, entries: [B(0, this.jobBuf), B(1, pal), B(2, this.skinVerts.buf), B(3, this.skinTris.buf), B(4, this.skinLinks.buf), B(5, this.tris.buf), B(6, this.nodes.buf), B(7, this.skinCounters)] });
+      this.skinBG.version = this.bindVersion; this.skinBG.pal = pal;
+    }
+    enc.clearBuffer(this.skinCounters, 0, Math.ceil(counters * 4 / 4) * 4);
+    const p = enc.beginComputePass({ label: 'rt skin', timestampWrites: ts?.('skin') });
+    let maxTri = 0, maxLeaf = 0;
+    for (const c of jobs) { maxTri = Math.max(maxTri, c.e.triCount); maxLeaf = Math.max(maxLeaf, c.e.skinSrc.leafCount); }
+    p.setBindGroup(0, this.skinBG);
+    p.setPipeline(this.pipes.skinTris); p.dispatchWorkgroups(Math.ceil(maxTri / 64), jobs.length);
+    p.setPipeline(this.pipes.skinRefit); p.dispatchWorkgroups(Math.ceil(maxLeaf / 64), jobs.length);
+    p.end();
+    this.stats.skinned = jobs.length; this.stats.skinTriangles = jobs.reduce((a, c) => a + c.e.triCount, 0);
+  }
+
+  update(enc, f) {
+    if (this.updatedFrame === this.r.frameNo) return this.ready();
+    this.updatedFrame = this.r.frameNo;
+    this.frameNo++;
+    this.pump();
+    this.gather();
+    this.releaseSkins();
+    this.lastCam = this.camera(f);
+    if (!this.ready()) return false;
+    this.encodeSkin(enc);
+    let full;
+    const fresh = this.tlasMode !== 'lbvh' && sameList(this.topo, this.list) && this.topoN === this.n;
+    if (fresh) {
+      full = false;
+      if (this.dynamicCount && ++this.topoAge >= this.sahEvery) this.requestTopology();
+    } else {
+      full = this.listChanged || this.built_n !== this.n || ++this.framesSinceBuild >= this.rebuildEvery;
+      if (full) this.framesSinceBuild = 0;
+      if (this.tlasMode !== 'lbvh' && (this.listChanged || !this.topoBusy)) this.requestTopology();
+    }
+    this.encodeBuild(enc, { full });
+    this.tlasKind = fresh ? 'sah' : 'lbvh';
+    return true;
+  }
+
+  requestTopology() {
+    if (this.topoBusy || this.n < 3) return;
+    this.topoBusy = true; this.topoAge = 0;
+    const list = this.list.slice(), n = this.n;
+    (this.r.afterSubmit || (this.r.afterSubmit = [])).push(() => this.readTopology(list, n));
+  }
+  async readTopology(list, n) {
+    const d = this.device, bytes = n * RT_INST_VEC4 * 16;
+    const rb = d.createBuffer({ size: bytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    try {
+      const enc = d.createCommandEncoder();
+      enc.copyBufferToBuffer(this.instBuf, 0, rb, 0, bytes);
+      d.queue.submit([enc.finish()]);
+      await rb.mapAsync(GPUMapMode.READ);
+      const f = new Float32Array(rb.getMappedRange()), boxes = new Float32Array(n * 6);
+      for (let i = 0; i < n; i++) { const o = i * RT_INST_VEC4 * 4; boxes.set(f.subarray(o + 16, o + 19), i * 6); boxes.set(f.subarray(o + 20, o + 23), i * 6 + 3); }
+      rb.unmap();
+      if (!sameList(this.list, list)) { this.topoBusy = false; return; }
+      this.topoReq = { list, n, t0: performance.now() };
+      const id = this.nextId = (this.nextId || 0) + 1;
+      this.topoReq.id = id;
+      this.worker(0).postMessage({ id, tlas: true, boxes: boxes.buffer, n }, [boxes.buffer]);
+    } catch (err) { this.topoBusy = false; console.error('rt top level', err); }
+    finally { rb.destroy(); }
+  }
+  tlasBuilt(msg) {
+    const req = this.topoReq; this.topoBusy = false;
+    if (!req || req.id !== msg.id || !sameList(this.list, req.list) || this.n !== req.n) return;
+    const d = this.device, n = req.n, m = nextPow2(n);
+    this.ensureBuild();
+    const child = new Uint32Array(msg.child), words = new Uint32Array((n - 1) * 16);
+    for (let i = 0; i < n - 1; i++) { words[i * 16 + 3] = child[i * 2]; words[i * 16 + 7] = child[i * 2 + 1]; }
+    d.queue.writeBuffer(this.tlasBuf, 0, words);
+    d.queue.writeBuffer(this.sortBuf, m * 4, new Uint32Array(msg.leafOrder));
+    d.queue.writeBuffer(this.parentBuf, 0, new Uint32Array(msg.leafParent));
+    d.queue.writeBuffer(this.parentBuf, n * 4, new Uint32Array(msg.nodeParent));
+    this.topo = req.list; this.topoN = n; this.built_n = n;
+    this.stats.sahMs = +msg.ms.toFixed(1); this.stats.sahWallMs = +(performance.now() - req.t0).toFixed(1); this.stats.sahBuilds++;
+  }
+
+  coreBindings() {
+    const B = (b, buffer) => ({ binding: b, resource: { buffer } });
+    return [B(1, this.tlasBuf), B(2, this.instBuf), B(3, this.nodes.buf), B(4, this.tris.buf), B(5, this.attrs.buf), B(6, this.matBuf),
+      { binding: 7, resource: this.atlas.view }, { binding: 8, resource: this.atlasSampler }];
+  }
+
   ensureTarget(w, h) {
     if (this.target && this.target.w === w && this.target.h === h) return this.target;
     this.target?.tex.destroy(); this.target?.hits.destroy();
@@ -314,10 +560,10 @@ export class RayTracer {
   }
 
   traceBindGroup() {
-    if (this.traceBG && this.traceBG.target === this.target) return this.traceBG;
+    if (this.traceBG && this.traceBG.target === this.target && this.traceBG.version === this.bindVersion) return this.traceBG;
     const B = (b, buffer) => ({ binding: b, resource: { buffer } });
-    this.traceBG = this.device.createBindGroup({ layout: this.traceLayout, entries: [B(0, this.traceParams), B(1, this.tlasBuf), B(2, this.instBuf), B(3, this.nodes.buf), B(4, this.tris.buf), B(5, this.target.hits), { binding: 6, resource: this.target.view }, B(7, this.rayCount)] });
-    this.traceBG.target = this.target;
+    this.traceBG = this.device.createBindGroup({ layout: this.traceLayout, entries: [B(0, this.traceParams), ...this.coreBindings(), B(9, this.target.hits), { binding: 10, resource: this.target.view }, B(11, this.rayCount)] });
+    this.traceBG.target = this.target; this.traceBG.version = this.bindVersion;
     return this.traceBG;
   }
 
@@ -340,22 +586,8 @@ export class RayTracer {
   ready() { return !!(this.nodes.buf && this.tris.buf && this.n > 0); }
 
   frame(enc, f, view) {
-    this.frameNo++;
-    this.pump();
-    this.gather();
-    this.lastCam = this.camera(f);
     const r = this.r, w = r.w, h = r.h, mode = RT_VIEWS[view] ?? 0;
-    if (!view || !this.ready()) return;
-    let full;
-    if (this.tlasMode === 'sah') {
-      const fresh = this.topo && this.topo.length === this.list.length && this.topo.every((v, i) => v === this.list[i]);
-      if (!fresh && !this.topoBusy) this.sahTopology();
-      full = !fresh;
-    } else {
-      full = this.listChanged || this.built_n !== this.n || ++this.framesSinceBuild >= this.rebuildEvery;
-      if (full) this.framesSinceBuild = 0;
-    }
-    this.encodeBuild(enc, { full });
+    if (!this.update(enc, f) || !view) return;
     this.ensureTarget(w, h);
     const kind = mode === 3 ? KIND.ao : mode === 4 ? KIND.shadow : KIND.primary;
     this.writeTrace(this.lastCam, w, h, { mode, kind, rays: mode === 3 ? 4 : 1, aoRadius: this.aoRadius || 1, frame: this.frameNo });
@@ -374,22 +606,28 @@ export class RayTracer {
 
   memory() {
     const tri = this.tris.used, mb = (b) => +(b / 1048576).toFixed(2);
-    const blasBytes = this.nodes.used * 32 + tri * 48, tlasBytes = Math.max(0, this.n - 1) * 64 + this.n * (RT_INST_VEC4 * 16 + 8 + 8 + 4) + nextPow2(this.n) * 8;
-    return { blasMB: mb(blasBytes), nodesMB: mb(this.nodes.used * 32), trianglesMB: mb(tri * 48), tlasMB: mb(tlasBytes), totalMB: mb(blasBytes + tlasBytes),
-      perMillionTrianglesMB: tri ? +((blasBytes / tri) * 1e6 / 1048576).toFixed(1) : 0, nodesPerTriangle: tri ? +(this.nodes.used / tri).toFixed(3) : 0 };
+    const blasBytes = this.nodes.used * 32 + tri * 48 + this.attrs.used * 24, tlasBytes = Math.max(0, this.n - 1) * 64 + this.n * (RT_INST_VEC4 * 16 + 8 + 12 + 4) + nextPow2(this.n) * 8;
+    const skinBytes = this.skinVerts.used * 4 + this.skinTris.used * 16 + this.skinLinks.used * 4, atlasBytes = this.atlas ? this.atlasSize * this.atlasSize * 8 * this.atlas.layers : 0;
+    return { blasMB: mb(blasBytes), nodesMB: mb(this.nodes.used * 32), trianglesMB: mb(tri * 48), attributesMB: mb(this.attrs.used * 24), tlasMB: mb(tlasBytes), skinMB: mb(skinBytes), materialAtlasMB: mb(atlasBytes),
+      totalMB: mb(blasBytes + tlasBytes + skinBytes + atlasBytes), perMillionTrianglesMB: tri ? +((blasBytes / tri) * 1e6 / 1048576).toFixed(1) : 0, nodesPerTriangle: tri ? +(this.nodes.used / tri).toFixed(3) : 0 };
   }
 
   info() {
     const s = this.stats;
+    let alpha = 0, shadowless = 0;
+    for (let i = 2; i < this.list.length; i += 3) { if (this.list[i] & RT_MASK.alpha) alpha++; if (!(this.list[i] & RT_MASK.shadow)) shadowless++; }
     return { meshes: this.entries.length, pending: this.pending + this.queue.length, instances: this.n, triangles: s.triangles, nodes: this.nodes.used,
-      sceneTriangles: this.sceneTriangles(),
+      sceneTriangles: this.sceneTriangles(), alphaTested: alpha, noShadow: shadowless, materials: this.slotMats.length,
+      skinned: { copies: this.skinCopies.size, triangles: s.skinTriangles },
+      tlas: { kind: this.tlasKind || 'none', mode: this.tlasMode, sahBuilds: s.sahBuilds, sahWorkerMs: s.sahMs, sahWallMs: s.sahWallMs || 0, rebuildEvery: this.rebuildEvery, sahEvery: this.sahEvery },
       build: { workers: this.workerCount(), workerMs: +s.workerMs.toFixed(1), wallMs: +s.wallMs.toFixed(1), readbackMs: +s.readbackMs.toFixed(1), msPerMillionTriangles: s.triangles ? +(s.workerMs / s.triangles * 1e6).toFixed(0) : 0,
         maxDepth: s.maxDepth, avgLeafTriangles: s.leaves ? +(s.triangles / s.leaves).toFixed(2) : 0 },
-      memory: this.memory(), rebuildEvery: this.rebuildEvery };
+      memory: this.memory(), lighting: this.lightingInfo?.() || null, ...(this.lastBench ? { bench: this.lastBench } : {}) };
   }
   sceneTriangles() {
     let t = 0;
-    for (let i = 0; i < this.list.length; i += 2) { const e = this.entries[this.list[i + 1]]; if (e) t += e.triCount; }
+    const tri = this.table;
+    for (let i = 0; i < this.list.length; i += 3) t += tri[this.list[i + 1] * 8 + 7] || 0;
     return t;
   }
 
@@ -402,9 +640,12 @@ export class RayTracer {
         const names = [], enc = d.createCommandEncoder();
         const ts = (label) => { if (names.length >= 120) return undefined; const k = names.length; names.push(label); return { querySet: this.tq, beginningOfPassWriteIndex: k * 2, endOfPassWriteIndex: k * 2 + 1 }; };
         fn(enc, ts);
-        enc.resolveQuerySet(this.tq, 0, names.length * 2, this.tqResolve, 0);
-        enc.copyBufferToBuffer(this.tqResolve, 0, this.tqRead, 0, names.length * 16);
+        if (names.length) {
+          enc.resolveQuerySet(this.tq, 0, names.length * 2, this.tqResolve, 0);
+          enc.copyBufferToBuffer(this.tqResolve, 0, this.tqRead, 0, names.length * 16);
+        }
         d.queue.submit([enc.finish()]);
+        if (!names.length) { await d.queue.onSubmittedWorkDone(); samples.push(0); continue; }
         await this.tqRead.mapAsync(GPUMapMode.READ);
         const t = new BigInt64Array(this.tqRead.getMappedRange().slice(0, names.length * 16));
         this.tqRead.unmap();
@@ -428,12 +669,10 @@ export class RayTracer {
     const d = this.device, n = this.n, enc = d.createCommandEncoder();
     this.encodeBuild(enc, { full });
     const tb = Math.max(1, n - 1) * 64, ib = n * RT_INST_VEC4 * 16;
-    const a = d.createBuffer({ size: tb, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), b = d.createBuffer({ size: ib, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), sb = d.createBuffer({ size: n * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-    enc.copyBufferToBuffer(this.tlasBuf, 0, a, 0, tb); enc.copyBufferToBuffer(this.instBuf, 0, b, 0, ib); enc.copyBufferToBuffer(this.sortBuf, 0, sb, 0, n * 4);
+    const a = d.createBuffer({ size: tb, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), b = d.createBuffer({ size: ib, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    enc.copyBufferToBuffer(this.tlasBuf, 0, a, 0, tb); enc.copyBufferToBuffer(this.instBuf, 0, b, 0, ib);
     d.queue.submit([enc.finish()]);
-    await Promise.all([a.mapAsync(GPUMapMode.READ), b.mapAsync(GPUMapMode.READ), sb.mapAsync(GPUMapMode.READ)]);
-    const keys = new Uint32Array(sb.getMappedRange().slice(0)); sb.destroy();
-    let unsorted = 0; for (let i = 1; i < n; i++) if (keys[i] < keys[i - 1]) unsorted++;
+    await Promise.all([a.mapAsync(GPUMapMode.READ), b.mapAsync(GPUMapMode.READ)]);
     const tf = new Float32Array(a.getMappedRange().slice(0)), tu = new Uint32Array(tf.buffer), inf = new Float32Array(b.getMappedRange().slice(0));
     a.destroy(); b.destroy();
     const box = (node, side) => { const o = node * 16 + side * 8; return [tf[o], tf[o + 1], tf[o + 2], tf[o + 4], tf[o + 5], tf[o + 6]]; };
@@ -449,34 +688,17 @@ export class RayTracer {
     const area = (q) => { const x = q[3] - q[0], y = q[4] - q[1], z = q[5] - q[2]; return x < 0 ? 0 : 2 * (x * y + y * z + z * x); };
     const r0 = box(0, 0), r1 = box(0, 1), root = area([Math.min(r0[0], r1[0]), Math.min(r0[1], r1[1]), Math.min(r0[2], r1[2]), Math.max(r0[3], r1[3]), Math.max(r0[4], r1[4]), Math.max(r0[5], r1[5])]);
     let sah = 0; for (let i = 0; i < n - 1; i++) sah += area(box(i, 0)) + area(box(i, 1));
-    return { nodes: n - 1, leaves, distinctLeaves: seen.size, badBoxes: bad, unsortedKeys: unsorted, sahCost: +(sah / root).toFixed(1) };
+    return { nodes: n - 1, leaves, distinctLeaves: seen.size, badBoxes: bad, sahCost: +(sah / root).toFixed(1) };
   }
 
-  async sahTopology() {
-    this.topoBusy = true;
-    try {
-      this.ensureBuild();
-      const d = this.device, n = this.n, m = this.paramsM, list = this.list.slice(), enc = d.createCommandEncoder();
-      enc.clearBuffer(this.counterBuf, 0, (8 + n) * 4);
-      const p = enc.beginComputePass({ label: 'rt instances' }); p.setBindGroup(0, this.buildBG, [0]); p.setPipeline(this.pipes.bounds); p.dispatchWorkgroups(Math.ceil(n / 64)); p.end();
-      const rb = d.createBuffer({ size: n * RT_INST_VEC4 * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-      enc.copyBufferToBuffer(this.instBuf, 0, rb, 0, n * RT_INST_VEC4 * 16);
-      d.queue.submit([enc.finish()]);
-      await rb.mapAsync(GPUMapMode.READ);
-      const f = new Float32Array(rb.getMappedRange()), boxes = new Float32Array(n * 6);
-      for (let i = 0; i < n; i++) { const o = i * RT_INST_VEC4 * 4; boxes.set(f.subarray(o + 16, o + 19), i * 6); boxes.set(f.subarray(o + 20, o + 23), i * 6 + 3); }
-      rb.unmap(); rb.destroy();
-      if (this.n !== n || this.list.length !== list.length || this.list.some((v, i) => v !== list[i])) return;
-      const t0 = performance.now(), t = sahTree(boxes, n);
-      this.stats.sahMs = +(performance.now() - t0).toFixed(1);
-      const words = new Uint32Array((n - 1) * 16);
-      for (let i = 0; i < n - 1; i++) { words[i * 16 + 3] = t.child[i * 2]; words[i * 16 + 7] = t.child[i * 2 + 1]; }
-      d.queue.writeBuffer(this.tlasBuf, 0, words);
-      d.queue.writeBuffer(this.sortBuf, m * 4, t.leafOrder);
-      d.queue.writeBuffer(this.parentBuf, 0, t.leafParent);
-      d.queue.writeBuffer(this.parentBuf, n * 4, t.nodeParent);
-      this.topo = list; this.built_n = n;
-    } finally { this.topoBusy = false; }
+  async waitTopology(timeoutMs = 20000) {
+    const t0 = performance.now();
+    while (!(sameList(this.topo, this.list) && this.topoN === this.n) && performance.now() - t0 < timeoutMs) {
+      if (!this.topoBusy) this.requestTopology();
+      const cbs = this.r.afterSubmit || []; this.r.afterSubmit = []; cbs.forEach((fn) => fn());
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    return sameList(this.topo, this.list);
   }
 
   async countRays(fn) {
@@ -491,23 +713,26 @@ export class RayTracer {
     return n;
   }
 
-  async bench({ width = 1280, height = 720, reps = 9, aoRadius = 1, rays = 1, tlas = this.tlasMode || 'lbvh', minSize = this.minSize || 0 } = {}) {
+  async bench({ width = 1280, height = 720, reps = 9, aoRadius = 1, rays = 1, tlas = this.tlasMode === 'lbvh' ? 'lbvh' : 'sah', minSize = this.minSize || 0 } = {}) {
     this.minSize = minSize;
+    if (!this.lastCam) return { error: 'no frame rendered yet' };
     this.gather();
     await this.idle();
     this.gather();
     if (!this.ready()) return { error: 'nothing to trace' };
     const cam = this.lastCam;
-    if (!cam) return { error: 'no frame rendered yet' };
     this.ensureTarget(width, height);
-    const out = { size: [width, height], instances: this.n, sceneTriangles: this.sceneTriangles(), blasTriangles: this.stats.triangles };
+    const out = { size: [width, height], instances: this.n, sceneTriangles: this.sceneTriangles(), blasTriangles: this.stats.triangles, alphaTested: this.info().alphaTested };
+    const skin = this.skinJobs.length ? await this.time((enc, ts) => this.encodeSkin(enc, ts), reps) : null;
     const full = await this.time((enc, ts) => this.encodeBuild(enc, { full: true, ts }), reps);
     const refit = await this.time((enc, ts) => this.encodeBuild(enc, { full: false, ts }), reps);
-    out.tlas = { mode: tlas, rebuildMs: full.ms, refitMs: refit.ms, rebuildPasses: full.passes, method: full.method, check: await this.validate() };
-    if (tlas === 'sah') {
-      await this.sahTopology();
-      out.tlas.sahTopologyMs = this.stats.sahMs;
-      out.tlas.check = await this.validate(false);
+    out.tlas = { mode: tlas, lbvhRebuildMs: full.ms, refitMs: refit.ms, rebuildPasses: full.passes, method: full.method, lbvhCheck: await this.validate() };
+    if (skin) out.skinRefitMs = skin.ms;
+    if (tlas !== 'lbvh') {
+      this.topo = null; this.topoBusy = false; this.requestTopology();
+      const ok = await this.waitTopology();
+      out.tlas.sahWorkerMs = this.stats.sahMs; out.tlas.sahWallMs = this.stats.sahWallMs;
+      out.tlas.check = ok ? await this.validate(false) : { error: 'top level not built' };
     }
     const kinds = [['primary', KIND.primary, 'primary'], ['diffuse', KIND.diffuse, 'secondary'], ['ao', KIND.ao, 'secondary'], ['shadow', KIND.shadow, 'secondary']];
     out.rays = {};
@@ -521,6 +746,9 @@ export class RayTracer {
     if (aoRadius) out.rays.ao.radius = aoRadius;
     out.memory = this.memory();
     out.build = this.info().build;
+    this.lastBench = out;
     return out;
   }
 }
+
+Object.assign(RayTracer.prototype, rtLighting, pathTracing);

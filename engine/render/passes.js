@@ -305,7 +305,7 @@ export const passes = {
     }
   },
   debugRaw() { return ['normals', 'uv', 'lod', 'overdraw', 'wireframe', 'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers'].includes(this.debug); },
-  debugScreen() { return ['ao', 'velocity', 'atlas', 'gbuffer', 'scenecolor'].includes(this.debug); },
+  debugScreen() { return ['ao', 'velocity', 'atlas', 'gbuffer', 'scenecolor', 'sunshadow'].includes(this.debug); },
 
   drawWire(pass, list, samples, mode = 'wire') {
     let lastPipe = null, lastMat = null, lastMesh = null;
@@ -530,12 +530,12 @@ export const passes = {
     f.set(opts.main && sc.viewProjNJ ? sc.viewProjNJ : viewProj, 176);
     const P = opts.proj || viewProj;
     f.set([P[0], P[5], sc.jitter?.[0] || 0, sc.jitter?.[1] || 0], 192);
-    f.set([opts.main && sc.ao ? 1 : 0, opts.main && sc.ssr ? 1 : 0, opts.main && this.clustersOn() ? 1 : 0, this.frameNo || 0], 196);
+    f.set([opts.main && (sc.ao || sc.rtAO) ? 1 : 0, opts.main && sc.ssr ? 1 : 0, opts.main && this.clustersOn() ? 1 : 0, this.frameNo || 0], 196);
     f.set([sc.prevTime ?? this.time, this.staticCount || 0, ...(opts.main && sc.contact ? sc.contactParams : [0, 0])], 200);
     const cp = this.clusterParams();
     f.set(cp.grid, 204); f.set(cp.z, 208);
     f.set(sc.ssrParams || [0, 0, 0, 0], 212);
-    f.set(sc.aoParams || [0, 0, 0, 0], 216);
+    f.set(opts.main && sc.aoParams ? sc.aoParams : [0, 0, 0, 0], 216);
     f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, opts.main ? Math.log2(this.zoom || 1) + (sc.upscale ? Math.log2(this.resScale) : 0) : 0], 220);
     f.set([...this.origin, opts.main && this.ortho ? 1 : 0], 224);
     const gt = this.grassTintField;

@@ -34,6 +34,7 @@ const HELP = `motor <command> [options]
        [--time 17.5] [--q low|medium|high|ultra|max] [--size 1280x720] [--env '{json}']
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
        [--paused]                          Deterministic picture: no game time passes (same scene, same pixels)
+       [--pathtrace 256] [--bounces 4] [--split 0.5]  Path-traced reference of the same view (samples per pixel; split: raster left)
        [--debug normals|uv|wire|overdraw|lod|cascades|lights|atlas|ao|velocity|gbuffer|scenecolor]  Debug view
        [--sweep] [--cams auto:6 | '[json]' | @cams.json] [--hours 7,12,18] [--qualities low,high] [--cell 480x270]
                                            Sweep: one labeled sheet, a row per camera (auto: eye-height viewpoints spread over the
@@ -150,13 +151,14 @@ const commands = {
       if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
       if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
       await page.evaluate('window.engine.idle(6)');
+      if (args.pathtrace) await page.evaluate(`window.engine.pathTrace(${JSON.stringify({ samples: Number(args.pathtrace) > 1 ? Number(args.pathtrace) : 256, bounces: Number(args.bounces || 4), split: Number(args.split || 0) })})`, { timeout: 1800000 });
       let labels = null;
       const png = args.labels && !args.frames ? await page.evaluate(`window.engine.labeledScreenshot(${JSON.stringify({ parts: args.labels === 'parts', max: Number(args['max-labels'] || 40) })})`, { timeout: 600000 }).then((r) => { labels = r.labels; return r.image; })
         : args.frames ? await page.evaluate(`window.engine.filmstrip(${JSON.stringify({ frames: Number(args.frames), step: Number(args.step || 0.2), cols: Number(args.cols || Math.min(4, Number(args.frames))), title: game + ' every ' + (args.step || 0.2) + ' s' })})`, { timeout: 600000 })
         : await page.evaluate('window.engine.screenshot()');
       fs.writeFileSync(out, Buffer.from(png.split(',')[1], 'base64'));
       console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...summary(await page.evaluate('window.engine.info()')), loadInfo: info.loadMs + ' ms', ...(labels ? { labels } : {}) }, null, 2));
-    }, { mutates: !!(args.before || args.env || args.frames) });
+    }, { mutates: !!(args.before || args.env || args.frames || args.pathtrace) });
   },
   view: async () => {
     const assets = need('asset').split(',').map((x) => x.trim()).filter(Boolean), files = assets.map(assetFile), file = files[0], asset = assets[0];
@@ -165,14 +167,15 @@ const commands = {
     const q = new URLSearchParams({ game, asset: assets.map((a, i) => (files[i] ? '/' + path.relative(ROOT, files[i]).split(path.sep).join('/') : a)).join(','), params: args.params || '{}', q: args.q || 'high' });
     if (browser() === 'safari') q.set('capture', '1');
     if (args.inspect || args.uv) q.set('inspect', '1');
+    if (args.pathtrace) q.set('ptsamples', String(Number(args.pathtrace) > 1 ? Number(args.pathtrace) : 64));
     if (args.compress) q.set('compress', args.compress === 'false' ? '0' : '1');
     const [cw, ch] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [0, 0];
     const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv, views: viewsArg(args.views), lens: num(args.lens), fov: num(args.fov),
-      figure: figureArg(args.figure), debug: typeof args.debug === 'string' ? args.debug : '', cols: Number(args.cols || 0), width: cw, height: ch,
+      figure: figureArg(args.figure), debug: args.pathtrace ? 'pathtrace' : typeof args.debug === 'string' ? args.debug : '', cols: Number(args.cols || 0), width: cw, height: ch,
       env: jsonArg(args.env), lights: jsonArg(args.lights), lighting: jsonArg(args.lighting), lit: typeof args.lit === 'string' ? args.lit : null, rendering: jsonArg(args.rendering), lod: args.lod === 'all' ? 'all' : num(args.lod) ?? null, zoom: num(args.zoom) ?? null };
     await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {
       await readyPage(page);
-      const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: 180000 });
+      const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: args.pathtrace ? 3600000 : 180000 });
       fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
       console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...r.info }, null, 2));
     }, { mutates: true });
