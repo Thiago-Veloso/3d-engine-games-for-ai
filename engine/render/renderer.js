@@ -241,9 +241,11 @@ export class Renderer {
       let prevEnd = t[0];
       names.forEach((n, i) => { const a = t[i * 2], b = t[i * 2 + 1]; if (a < t0n) t0n = a; if (b > t1n) t1n = b; const from = a > prevEnd ? a : prevEnd; per[n] = (per[n] || 0) + (b > from ? Number(b - from) / 1e6 : 0); if (b > prevEnd) prevEnd = b; });
       const total = Number(t1n - t0n) / 1e6;
+      this.stats.passSpans = names.map((n, i) => [n, +(Number(t[i * 2] - t0n) / 1e6).toFixed(3), +(Number(t[i * 2 + 1] - t0n) / 1e6).toFixed(3)]);
       if (total > 0 && total < 1000) {
         this.stats.gpuMs = this.stats.gpuMs * 0.9 + total * 0.1;
         const gs = this.gpuSamples || (this.gpuSamples = []); gs.push(total); if (gs.length > 240) gs.shift();
+        for (const n of Object.keys(this.stats.passes)) if (!(n in per)) per[n] = 0;
         for (const [n, ms] of Object.entries(per)) this.stats.passes[n] = (this.stats.passes[n] ?? ms) * 0.9 + ms * 0.1;
       }
       this.tsRead.unmap(); this.tsBusy = false;

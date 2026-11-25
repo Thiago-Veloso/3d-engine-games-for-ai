@@ -304,7 +304,7 @@ const commands = {
         const passes = Object.fromEntries(Object.entries(s.passes || {}).map(([k, v]) => [k, r2(v)]));
         const top = Object.values(s.byMaterial || {}).sort((a, b) => b.triangles - a.triangles).slice(0, 12);
         return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], pixels: s.pixels, output: s.output, display: s.display, upscale: s.upscale, fps: Math.round(e.fps), gpuMs: ${timed} ? r2(s.gpuMs) : null, cpuMs: r2(s.cpuMs),
-          passes, draws: s.draws, triangles: s.triangles, instances: s.instances, lights: e.renderer.lightCount, rendering: window.engine.rendering(), textures: e.textures.done, camera: window.engine.getCamera(), top };
+          passes, passSpans: s.passSpans || null, draws: s.draws, triangles: s.triangles, instances: s.instances, lights: e.renderer.lightCount, rendering: window.engine.rendering(), textures: e.textures.done, camera: window.engine.getCamera(), top };
       })()`);
       r.browser = browser(); r.timing = timed ? 'gpu' : 'frame'; r.frameMs = frame;
       if (!timed) r.note = 'no GPU timestamps in this browser: cost is in ms of frame time (vsync caps it near 16.7 ms)';
