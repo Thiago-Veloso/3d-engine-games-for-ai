@@ -283,9 +283,10 @@ export const screen = {
   screenSettle(s) { return s.rtShadows || s.rtAO || s.rtRefl || s.rtGI || s.rtLocal ? Math.max(s.upscale ? 32 : 0, Math.max(s.rt?.history || 24, s.rtGI ? s.rt.gi.history : 0) + 4) : (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
   rtLightingPass(enc, f) {
     const s = this.screen, RT = this.features.rayTracing;
-    if (!RT || !this.rt || this.inView) { if (this.rtLightView || this.rtReflView || this.rtGIView || this.rtLocalView) { this.rtLightView = this.rtReflView = this.rtGIView = this.rtLocalView = null; this.frameBindGroups = null; } return; }
-    if (s.rtRefl) this.rt.reflect(enc, f, { ...RT.reflections, rays: RT.reflections.rays ?? this.q.rtReflRays ?? 1 });
-    else if (this.rtReflView) { this.rtReflView = null; this.frameBindGroups = null; }
+    if (!RT || !this.rt || this.inView) { if (!this.inView) this.rtWaterView = null;
+      if (this.rtLightView || this.rtReflView || this.rtGIView || this.rtLocalView) { this.rtLightView = this.rtReflView = this.rtGIView = this.rtLocalView = null; this.frameBindGroups = null; } return; }
+    if (s.rtRefl) this.rt.reflect(enc, f, { ...RT.reflections, water: RT.reflections.water !== false, rays: RT.reflections.rays ?? this.q.rtReflRays ?? 1 });
+    else { this.rtWaterView = null; if (this.rtReflView) { this.rtReflView = null; this.frameBindGroups = null; } }
     if (s.rtGI) this.rt.traceGI(enc, f, { ...RT.gi, rays: Math.max(1, Math.round(RT.gi.rays)), scale: RT.gi.scale ?? this.q.rtGIScale ?? 0.25 });
     else if (this.rtGIView) { this.rtGIView = null; this.frameBindGroups = null; }
     if (!(s.rtShadows || s.rtAO || s.rtLocal)) { this.rt.update(enc, f); if (this.rtLightView || this.rtLocalView) { this.rtLightView = this.rtLocalView = null; this.frameBindGroups = null; } return; }

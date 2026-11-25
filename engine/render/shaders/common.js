@@ -223,8 +223,8 @@ fn exposed(c: vec3f) -> vec3f { return min(c * frame.exposure.x, vec3f(6e4)); }
 fn unexposed(c: vec3f) -> vec3f { return c * frame.exposure.y; }
 fn skyIrradiance(n: vec3f) -> vec3f { return textureSampleLevel(irrTex, skySampler, dirToEquirect(n), 0.0).rgb * frame.sky.z; }
 
-fn applyFog(col: vec3f, wpos: vec3f) -> vec3f {
-  let cam = frame.camPos.xyz;
+fn applyFog(col: vec3f, wpos: vec3f) -> vec3f { return exposed(fogBetween(col, frame.camPos.xyz, wpos)); }
+fn fogBetween(col: vec3f, cam: vec3f, wpos: vec3f) -> vec3f {
   let d = wpos - cam;
   let dist = length(d);
   let V = d / max(dist, 1e-4);
@@ -237,7 +237,7 @@ fn applyFog(col: vec3f, wpos: vec3f) -> vec3f {
   let f = min(1.0 - exp(-amount), frame.fog.w);
   let mu = max(dot(V, frame.sunDir.xyz), 0.0);
   let fogCol = mix(skyRadiance(normalize(vec3f(V.x, max(V.y, 0.02), V.z)), 4.0) + frame.sunColor.rgb * 0.04 * pow(mu, 10.0), frame.fogColor.rgb, frame.fogColor.w);
-  return exposed(mix(col, fogCol, f));
+  return mix(col, fogCol, f);
 }
 
 fn viewDepth(wpos: vec3f) -> f32 { return -(frame.view * vec4f(wpos, 1.0)).z; }

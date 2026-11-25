@@ -155,7 +155,11 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
     if (a < mat.color.a || (in.imp > 0.0 && screenDither(in.clip.xy) < in.imp)) { discard; }
   }` : ''}
   var n = normalize(in.nrm);
-  ${terrain ? '' : 'if (!front && mat.extra.z <= 0.0) { n = -n; }'}
+  ${terrain ? '' : 'if (!front && mat.extra.z <= 0.0) { n = -n; }'}${terrain ? '' : `
+  if (mat.emissive.w > 0.5 && mat.extra.x < 0.5 && mat.pbr.x < 0.5 && mat.pbr.z > 0.0) {
+    let tn = unpackN(textureSampleBias(normalTex, matSampler, in.uv * mat.pbr.w, 0, viewMipBias()), mat.pbr.z);
+    n = normalize(${has(o, 'tangent') ? 'tbn(n, in.tan, tn)' : 'perturb(n, in.wpos, in.uv * mat.pbr.w, tn)'});
+  }`}
   var o: PreOut;
   o.g = vec4f(n * 0.5 + 0.5, 1.0 - 0.5 * ${terrain ? 'clamp(mat.pbr.x, 0.0, 1.0)' : 'clamp(mat.pbr.x * textureSampleBias(ormTex, matSampler, in.uv * mat.pbr.w, 0, viewMipBias()).y, 0.0, 1.0)'});
   o.d = vec4f(viewDepth(in.wpos), 0.0, 0.0, 0.0);${o.vel ? `

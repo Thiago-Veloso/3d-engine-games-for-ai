@@ -1,5 +1,5 @@
 import { m4 } from '../core/math.js';
-import { RT_REFLECT_TRACE_WGSL, RT_REFLECT_TEMPORAL_WGSL, RT_REFLECT_RESOLVE_WGSL } from './shaders/rt-reflect.js';
+import { RT_REFLECT_TRACE_WGSL, RT_REFLECT_TEMPORAL_WGSL, RT_REFLECT_RESOLVE_WGSL, RT_WATER_WGSL } from './shaders/rt-reflect.js';
 
 const U = () => GPUTextureUsage;
 
@@ -11,12 +11,12 @@ export const rtReflect = {
   },
 
   reflDescs(mk) {
-    return [mk(RT_REFLECT_TRACE_WGSL, 'trace', 'rt reflection trace'), mk(RT_REFLECT_TEMPORAL_WGSL, 'temporal', 'rt reflection temporal'), mk(RT_REFLECT_RESOLVE_WGSL, 'resolve', 'rt reflection resolve')];
+    return [mk(RT_REFLECT_TRACE_WGSL, 'trace', 'rt reflection trace'), mk(RT_REFLECT_TEMPORAL_WGSL, 'temporal', 'rt reflection temporal'), mk(RT_REFLECT_RESOLVE_WGSL, 'resolve', 'rt reflection resolve'), mk(RT_WATER_WGSL, 'water', 'rt water reflection')];
   },
   reflPipes() {
     if (this.rpipes) return this.rpipes;
-    const d = this.device, [trace, temporal, resolve] = this.reflDescs((code, entry, label) => d.createComputePipeline({ label, layout: 'auto', compute: { module: this.r.compile(code, label), entryPoint: entry } }));
-    this.rpipes = { trace, temporal, resolve };
+    const d = this.device, [trace, temporal, resolve, water] = this.reflDescs((code, entry, label) => d.createComputePipeline({ label, layout: 'auto', compute: { module: this.r.compile(code, label), entryPoint: entry } }));
+    this.rpipes = { trace, temporal, resolve, water };
     return this.rpipes;
   },
   prepareReflect() {
@@ -24,8 +24,8 @@ export const rtReflect = {
     return this.rprep || (this.rprep = this.compileReflect());
   },
   async compileReflect() {
-    const d = this.device, [trace, temporal, resolve] = await Promise.all(this.reflDescs((code, entry, label) => d.createComputePipelineAsync({ label, layout: 'auto', compute: { module: this.r.compile(code, label), entryPoint: entry } })));
-    return this.rpipes || (this.rpipes = { trace, temporal, resolve });
+    const d = this.device, [trace, temporal, resolve, water] = await Promise.all(this.reflDescs((code, entry, label) => d.createComputePipelineAsync({ label, layout: 'auto', compute: { module: this.r.compile(code, label), entryPoint: entry } })));
+    return this.rpipes || (this.rpipes = { trace, temporal, resolve, water });
   },
 
   reflTargets(W, H) {
@@ -40,7 +40,9 @@ export const rtReflect = {
     R.hit = mk('r32float', 'rt reflection hit distance');
     R.out = mk('rgba16float', 'rt reflection');
     R.outView = R.out.createView();
-    R.textures = [R.raw, ...R.geo, ...R.hist, R.hit, R.out];
+    R.water = d.createTexture({ size: [Math.max(1, W >> 1), Math.max(1, H >> 1)], format: 'rgba16float', usage: S, label: 'rt water reflection' });
+    R.waterView = R.water.createView();
+    R.textures = [R.raw, ...R.geo, ...R.hist, R.hit, R.out, R.water];
     R.key = key; R.k = 0; R.reset = true; R.bgs = null;
     return R;
   },
@@ -55,6 +57,8 @@ export const rtReflect = {
       f0,
       t1: d.createBindGroup({ layout: P.trace.getBindGroupLayout(1), entries: [B(0, this.reflParams), ...this.coreBindings(), T(9, r.linDepthView), T(10, r.gbufView), T(11, this.atlas.surfView), T(12, v(R.raw)), T(13, v(R.geo[k]))] }),
       temporal: d.createBindGroup({ layout: P.temporal.getBindGroupLayout(0), entries: [B(0, this.reflParams), T(13, v(R.raw)), T(14, v(R.geo[k])), T(15, v(R.geo[k ^ 1])), T(16, v(R.hist[k ^ 1])), T(18, v(R.hist[k])), T(24, v(R.hit))] }),
+      w1: d.createBindGroup({ layout: P.water.getBindGroupLayout(1), entries: [B(0, this.reflParams), ...this.coreBindings(), T(9, r.linDepthView), T(11, this.atlas.surfView), T(14, R.waterView)] }),
+      w0: d.createBindGroup({ layout: P.water.getBindGroupLayout(0), entries: [B(0, r.frameMain), T(3, sky.texture.createView()), T(4, sky.irradiance.createView()), { binding: 5, resource: r.samplerSky }, B(7, r.lightBuffer), B(8, r.volumeBuffer)] }),
       resolve: d.createBindGroup({ layout: P.resolve.getBindGroupLayout(0), entries: [B(0, this.reflParams), T(14, v(R.geo[k])), T(19, v(R.hist[k])), T(20, v(R.hit)), T(22, R.outView)] }),
     }));
     R.bgKey = key;
@@ -84,6 +88,8 @@ export const rtReflect = {
     const cam = [...f.camPos, 0];
     D.set(R.prevInv || inv, 64); D.set(R.prevCam || cam, 80); D.set(R.prevFwd || dir, 84);
     R.prevInv = inv; R.prevCam = cam; R.prevFwd = dir;
+    const wt = opt.water && f.waterOn && f.water ? f.water : null, O = r.origin || [0, 0, 0];
+    if (wt) { D.set([f.waterLevel, (wt.center?.[0] || 0) - O[0], (wt.center?.[1] || 0) - O[2], (wt.size || 2000) / 2], 88); Du[93] = 1; }
     this.device.queue.writeBuffer(this.reflParams, 0, D);
     const g = (x) => Math.ceil(x / 8);
     let p = enc.beginComputePass({ label: 'rt reflections', timestampWrites: r.tsw('rtReflect') });
@@ -92,6 +98,11 @@ export const rtReflect = {
     p.setPipeline(P.temporal); p.setBindGroup(0, bg.temporal); p.dispatchWorkgroups(g(W), g(H));
     p.setPipeline(P.resolve); p.setBindGroup(0, bg.resolve); p.dispatchWorkgroups(g(W), g(H));
     p.end();
+    if (wt) {
+      p = enc.beginComputePass({ label: 'rt water reflection', timestampWrites: r.tsw('rtWater') });
+      p.setPipeline(P.water); p.setBindGroup(0, bg.w0); p.setBindGroup(1, bg.w1); p.dispatchWorkgroups(g(Math.max(1, W >> 1)), g(Math.max(1, H >> 1))); p.end();
+    }
+    r.rtWaterView = wt ? R.waterView : null;
     R.k ^= 1; R.reset = false; R.frames++;
     R.stats = { rays: Math.max(1, Math.round(opt.rays || 1)), roughness: opt.roughness, distance: opt.distance, intensity: opt.intensity, history: opt.history };
     if (r.rtReflView !== R.outView) { r.rtReflView = R.outView; r.frameBindGroups = null; }

@@ -64,6 +64,47 @@ fn envAt(p: vec3f, d: vec3f, lod: f32) -> vec3f {
 }
 
 ${RT_DIRECT_WGSL}
+fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> f32 {
+  if (P.localN.y == 0u || abs(d.y) < 1e-5) { return -1.0; }
+  let lvl = bitcast<f32>(P.local.x);
+  let tw = (lvl - o.y) / d.y;
+  if (tw <= 1e-3 || tw >= tmax) { return -1.0; }
+  let wp = o + d * tw;
+  let hs = bitcast<f32>(P.local.w);
+  if (abs(wp.x - bitcast<f32>(P.local.y)) > hs || abs(wp.z - bitcast<f32>(P.local.z)) > hs) { return -1.0; }
+  return tw;
+}
+fn waterColor(wp: vec3f, d: vec3f) -> vec3f {
+  let up = select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, -1.0, 0.0), d.y > 0.0);
+  let NoV = max(dot(up, -d), 0.0);
+  let fres = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
+  let body = vec3f(0.02, 0.05, 0.06) * skyIrradiance(vec3f(0.0, 1.0, 0.0)) / PI;
+  return mix(body, envAt(wp, reflect(d, up), 0.5), fres);
+}
+fn surfaceColor(o: vec3f, d: vec3f, tmax: f32) -> vec4f {
+  var h = traceScene(o, d, tmax, false, 10u);
+  var tint = vec3f(1.0); var add = vec3f(0.0); var oo = o;
+  if (h.inst != NONE && (instFlags(h.inst) & 8u) != 0u) {
+    let slot = instFlags(h.inst) >> 16u;
+    var a = 0.15; var base = vec3f(1.0);
+    if (slot != 0xffffu) { let c = rtMats[slot * 4u]; a = clamp(c.a, 0.0, 1.0); base = c.rgb; }
+    let hp = o + d * h.t;
+    var gn = geomNormal(h);
+    if (dot(gn, d) > 0.0) { gn = -gn; }
+    let fr = 0.04 + 0.96 * pow(1.0 - max(dot(gn, -d), 0.0), 5.0);
+    add = envAt(hp, reflect(d, gn), 0.2) * fr + hitColor(h, o, d) * a * (1.0 - fr);
+    tint = mix(base, vec3f(1.0), 0.5) * (1.0 - a) * (1.0 - fr);
+    oo = hp + d * 2e-3;
+    h = traceScene(oo, d, tmax - h.t, false, 2u);
+  }
+  let tl = select(60000.0, h.t, h.inst != NONE);
+  let tw = waterHit(oo, d, tl);
+  var c: vec3f; var t = -1.0;
+  if (tw > 0.0) { let wp = oo + d * tw; c = fogBetween(waterColor(wp, d), o, wp); t = tw + length(oo - o); }
+  else if (h.inst == NONE) { c = envAt(oo, d, 0.0); }
+  else { c = fogBetween(hitColor(h, oo, d), o, oo + d * h.t); t = h.t + length(oo - o); }
+  return vec4f(add + tint * c, t);
+}
 fn hitColor(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   let hp = o + d * h.t;
   let g0 = geomNormal(h);
@@ -130,10 +171,9 @@ fn hitColor(h: Hit, o: vec3f, d: vec3f) -> vec3f {
       let dr = reflect(-V, Hm);
       if (dot(dr, n) > 0.0) { d = dr; }
     }
-    let h = traceScene(o, d, P.ao.y, false, 2u);
-    var c: vec3f;
-    if (h.inst == NONE) { c = envAt(p, Rm, rough * 6.0); }
-    else { c = hitColor(h, o, d); ts += h.t; th += 1.0; }
+    let sc = surfaceColor(o, d, P.ao.y);
+    var c = sc.rgb;
+    if (sc.w < 0.0) { c = envAt(p, Rm, rough * 6.0); } else { ts += sc.w; th += 1.0; }
     if (any(c != c)) { c = vec3f(0.0); }
     col += c;
   }
@@ -141,6 +181,34 @@ fn hitColor(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   let t = select(60000.0, ts / max(th, 1.0), th > f32(rays) * 0.5);
   textureStore(rawOut, q, vec4f(min(col * P.ao.z, vec3f(6e4)), t));
   textureStore(geoOut, q, vec4f(z, bitcast<f32>(packN(n)), rough, 1.0));
+}
+`;
+
+export const RT_WATER_WGSL = RT_REFLECT_TRACE_WGSL + /* wgsl */`
+@group(1) @binding(14) var waterOut: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8, 8) fn water(@builtin(global_invocation_id) gid: vec3u) {
+  let ow = textureDimensions(waterOut);
+  if (gid.x >= ow.x || gid.y >= ow.y) { return; }
+  let q = gid.xy;
+  let full = min(vec2u((vec2f(q) + 0.5) * P.size.xy / vec2f(ow)), vec2u(u32(P.size.x) - 1u, u32(P.size.y) - 1u));
+  let ndc = vec2f((f32(full.x) + 0.5) / P.size.x * 2.0 - 1.0, 1.0 - (f32(full.y) + 0.5) / P.size.y * 2.0);
+  let a = P.invViewProj * vec4f(ndc, 1.0, 1.0);
+  let cam = P.camPos.xyz;
+  let dir = normalize(a.xyz / a.w - cam);
+  let lvl = bitcast<f32>(P.local.x);
+  if (dir.y >= -1e-5 || cam.y <= lvl) { textureStore(waterOut, q, vec4f(0.0)); return; }
+  let tw = (lvl - cam.y) / dir.y;
+  let wp = cam + dir * tw;
+  let zw = tw * max(dot(dir, P.fwd.xyz), 1e-4);
+  let zs = textureLoad(rzTex, full, 0).r;
+  if (zs > 0.0 && zs < 60000.0 && zs < zw * 0.995) { textureStore(waterOut, q, vec4f(0.0)); return; }
+  let R = reflect(dir, vec3f(0.0, 1.0, 0.0));
+  let o = wp + vec3f(0.0, 0.01, 0.0);
+  let h = traceScene(o, R, P.ao.y, false, 2u);
+  var col: vec3f;
+  if (h.inst == NONE) { col = envAt(wp, R, 0.0); } else { col = fogBetween(hitColor(h, o, R), wp, o + R * h.t); }
+  if (any(col != col)) { col = vec3f(0.0); }
+  textureStore(waterOut, q, vec4f(exposed(col / max(frame.sky.w, 1e-4)), 1.0));
 }
 `;
 

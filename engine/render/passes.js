@@ -130,7 +130,8 @@ export const passes = {
     f.waterRect = water ? this.waterRect(water, viewProj, planes, camera.position) : null;
     f.waterOn = !!f.waterRect;
     const wr = f.waterRect, wpx = wr ? (wr[2] - wr[0]) * (wr[3] - wr[1]) * this.w * this.h / 4 : 0;
-    f.reflOn = !!(f.waterOn && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection') && wpx >= 64 && !this.waterHidden());
+    f.rtWater = !!(f.waterOn && this.rtWaterView && this.screen?.rtRefl && !this.inView);
+    f.reflOn = !!(f.waterOn && !f.rtWater && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection') && wpx >= 64 && !this.waterHidden());
     f.waterLevel = water ? water.level - this.origin[1] : 0;
     if (f.reflOn) {
       const R = m4.reflectY(f.waterLevel);
@@ -287,7 +288,7 @@ export const passes = {
     this.drawGrass(main, sc.sharedDepth ? 'equal' : 'main', S, stats);
     if (dbg.startsWith('wire')) this.drawWire(main, this.visible.main, S, dbg);
     if (!raw) {
-      if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats, wq);
+      if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn || f.rtWater, stats, wq, f.rtWater ? this.rtWaterView : null);
       if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.setBindGroup(1, this.skyBG); main.draw(3); }
       if (this.gi.debug) this.drawGIProbes(main, S);
       if (tItems.length) {
@@ -430,7 +431,7 @@ export const passes = {
     const p = c.position, fw = c.forward();
     return Math.hypot(p[0] - r.pos[0], p[1] - r.pos[1], p[2] - r.pos[2]) < 1 && fw[0] * r.fwd[0] + fw[1] * r.fwd[1] + fw[2] * r.fwd[2] > 0.9986;
   },
-  drawWater(pass, water, samples, reflOn, stats, query = false) {
+  drawWater(pass, water, samples, reflOn, stats, query = false, rtRefl = null) {
     if (!water.gpu) {
       const g = this.gpu;
       const size = water.size || 2000, n = 64;
@@ -453,11 +454,11 @@ export const passes = {
     const wg = water.gpu;
     const deep = linearColor(water.deep || '#0e2a33'), shallow = linearColor(water.shallow || '#2f6f6a');
     this.gpu.write(wg.buf, new Float32Array([...deep, water.level, ...shallow, water.clarity ?? 1.2, ...wg.area, water.waveScale ?? 1, water.waveStrength ?? 0.35, reflOn ? 1 : 0, water.foam ?? 0.6]));
-    const reflKey = this.reflView;
+    const reflKey = rtRefl || this.reflView;
     if (!wg.bg || wg.bgRefl !== reflKey || wg.bgSize !== this.size.join()) {
       wg.bg = this.device.createBindGroup({ layout: this.waterLayout, entries: [
         { binding: 0, resource: { buffer: wg.buf } }, { binding: 1, resource: (wg.waveTex || this.defaults.normal).createView() },
-        { binding: 2, resource: wg.height.createView() }, { binding: 3, resource: this.reflView }, { binding: 4, resource: this.samplerRepeatClampless() }] });
+        { binding: 2, resource: wg.height.createView() }, { binding: 3, resource: reflKey }, { binding: 4, resource: this.samplerRepeatClampless() }] });
       wg.bgRefl = reflKey; wg.bgSize = this.size.join();
     }
     pass.setBindGroup(1, wg.bg);
