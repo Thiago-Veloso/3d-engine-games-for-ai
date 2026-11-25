@@ -1,4 +1,4 @@
-import { add, sub, scale, cross, dot, len, qrot, qinvrot, m3q, m3rot, m3inv, m3v, qof, qnorm } from './vec.js';
+import { add, sub, scale, cross, dot, len, qrot, qinvrot, m3q, m3rot, m3inv, m3v, qof, qnorm, m3qTo, m3rotTo } from './vec.js';
 
 export class Body {
   constructor(world, o) {
@@ -54,11 +54,16 @@ export class Body {
     const s = this.massOverride ? this.massOverride / m : 1;
     this.mass = m * s; this.invMass = 1 / this.mass;
     this.localCenter = com;
+    this.extent = undefined;
     this.invI = this.lockRotation ? [0, 0, 0, 0, 0, 0, 0, 0, 0] : m3inv(I.map((x) => x * s));
     this.syncCenter();
   }
-  syncCenter() { this.c = add(this.p, qrot(this.q, this.localCenter)); this.invIw = m3rot(m3q(this.q), this.invI); }
-  syncOrigin() { this.p = sub(this.c, qrot(this.q, this.localCenter)); }
+  syncCenter() {
+    const r = qrot(this.q, this.localCenter), c = this.c, p = this.p;
+    c[0] = p[0] + r[0]; c[1] = p[1] + r[1]; c[2] = p[2] + r[2];
+    m3rotTo(this.invIw, m3qTo(this.R || (this.R = [1, 0, 0, 0, 1, 0, 0, 0, 1]), this.q), this.invI);
+  }
+  syncOrigin() { const r = qrot(this.q, this.localCenter), c = this.c, p = this.p; p[0] = c[0] - r[0]; p[1] = c[1] - r[1]; p[2] = c[2] - r[2]; }
 
   teleport(position, rotation) {
     if (position) this.p = position.slice();
@@ -85,7 +90,7 @@ export class Body {
   wake() {
     if (this.awake && !this.group) return;
     const g = this.group || [this];
-    for (const b of g) { b.awake = true; b.sleepTime = 0; b.group = null; }
+    for (const b of g) { b.awake = true; b.sleepTime = 0; b.group = null; this.world.touch?.(b); }
   }
   sleep() { this.awake = false; this.v = [0, 0, 0]; this.w = [0, 0, 0]; }
   toWorld(local) { return add(this.p, qrot(this.q, local)); }

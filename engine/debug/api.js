@@ -278,7 +278,7 @@ export function installDebugApi(e) {
   return api;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function physicsStats(p) { const s = p.stats; return { bodies: p.bodies.size, awake: s.awake || 0, contacts: s.contacts || 0, points: s.points || 0, stepMs: +(s.ms || 0).toFixed(3), colliders: p.colliders.size }; }
+function physicsStats(p) { const s = p.stats; return { bodies: p.bodies.size, awake: s.awake || 0, contacts: s.contacts || 0, points: s.points || 0, stepMs: +(s.ms || 0).toFixed(3), broadMs: +(s.broadMs || 0).toFixed(3), narrowMs: +(s.narrowMs || 0).toFixed(3), solveMs: +(s.solveMs || 0).toFixed(3), islandsMs: +(s.islandsMs || 0).toFixed(3), colliders: p.colliders.size }; }
 function visibleCounts(r) {
   const v = r?.visible; if (!v) return null;
   return { main: v.main?.length || 0, reflection: v.reflection?.length || 0, shadows: (v.shadows || []).reduce((n, l) => n + (l?.length || 0), 0) };
