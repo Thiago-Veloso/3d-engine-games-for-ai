@@ -116,28 +116,34 @@ export function installDebugApi(e) {
       if (wait) { for (let i = 0; i < 3; i++) { e.render(); await rt.idle(); } e.render(); }
       return rt.info();
     },
-    async pathTrace({ samples = 256, bounces = 4, timeoutMs = 600000, split = 0, clean = false } = {}) {
+    async pathTrace({ samples = 256, bounces = 8, timeoutMs = 600000, split = 0, clean = false, clamp = 0, denoise = true, emissive = true, sky = true } = {}) {
       const r = e.renderer, rt = await r.rayTracer(), was = e.running;
       r.setDebugView('pathtrace'); rt.keep = true;
-      const pt = rt.pt || (rt.pt = { samples: 0, bounces, clamp: 1e5, split: 0, key: '', log: [] });
-      pt.bounces = bounces; pt.target = samples; rt.split = split;
+      const pt = rt.ptState();
+      Object.assign(pt, { bounces, clamp: Math.max(0, Number(clamp) || 0), denoise: denoise === false || denoise === 0 ? false : typeof denoise === 'number' ? denoise : true, emissive: emissive !== false, sky: sky !== false, target: samples });
+      rt.split = split;
       e.running = false;
       const t0 = performance.now();
+      const frame = async () => { const f0 = performance.now(); e.render(); await r.device.queue.onSubmittedWorkDone(); return performance.now() - f0; };
       try {
+        pt.busy = true;
         for (let i = 0; i < 4; i++) { e.render(); await rt.idle(); }
         if (rt.pt.capFor !== rt.pt.key || !rt.pt.key) { rt.capturePrimary(() => e.render()); e.render(); }
         while ((rt.pt.samples < samples || (clean && !rt.pt.clean)) && performance.now() - t0 < timeoutMs) {
-          const f0 = performance.now();
-          e.render();
-          await r.device.queue.onSubmittedWorkDone();
-          const dt = performance.now() - f0, p = rt.pt;
+          const dt = await frame(), p = rt.pt;
           if (dt < 50 && p.perFrame < 64) p.perFrame *= 2; else if (dt > 120 && p.perFrame > 1) p.perFrame /= 2;
           if (clean && p.samples >= samples * 16) break;
+          if (clean && !p.clean && p.samples >= p.target && p.row === 0) p.target *= 2;
         }
         await r.device.queue.onSubmittedWorkDone();
-        for (let i = 0; i < 3 && rt.pt.reading; i++) { e.render(); await new Promise((res) => setTimeout(res, 50)); }
+        if (pt.reading) { e.render(); await pt.checking; }
+        if (pt.checked !== pt.samples && pt.samples > 1) { pt.checked = pt.samples; const c = rt.ptCheck(pt.samples); e.render(); await c; }
+        const base = await frame();
+        pt.busy = false; pt.denAt = -1;
+        const withDen = await frame();
+        pt.denoiseMs = pt.denoise ? Math.max(0, Math.round(withDen - base)) : null;
         return rt.pathInfo();
-      } finally { e.running = was; }
+      } finally { pt.busy = false; e.running = was; }
     },
     async rayBench(opts = {}) {
       const rt = await e.renderer.rayTracer(), was = e.running;
@@ -185,14 +191,14 @@ export function installDebugApi(e) {
       const g = sheet.getContext('2d');
       g.fillStyle = '#111'; g.fillRect(0, 0, sheet.width, sheet.height);
       g.font = '14px system-ui'; g.fillStyle = '#ddd'; g.fillText(title, 10, 19);
-      const prevSize = e.renderer.fixedSize, prevCam = api.getCamera(), L = light ? await import('./light.js') : null, stats = [];
+      const prevSize = e.renderer.fixedSize, prevCam = api.getCamera(), L = light ? await import('./light.js') : null, stats = [], ptRuns = [];
       e.renderer.fixedSize = [width, height];
       for (let i = 0; i < views.length; i++) {
         if (views[i].before) await views[i].before();
         api.setCamera(views[i]);
         await e.renderer.settleExposure(() => e.render());
         for (let k = 0, n = Math.max(3, e.renderer.settleFrames()); k < n - 1; k++) e.render();
-        if (e.renderer.ptView) { await api.pathTrace({ samples: e.renderer.ptSamples || 64, bounces: e.renderer.ptBounces || 4 }); }
+        if (e.renderer.ptView) { const pi = await api.pathTrace({ samples: e.renderer.ptSamples || 64, bounces: e.renderer.ptBounces || 8, ...(e.renderer.ptOptions || {}) }), lb = typeof views[i].label === 'function' ? views[i].label() : views[i].label; ptRuns.push({ view: lb || `view ${i + 1}`, samples: pi.samples, ms: pi.elapsedMs, msPerSample: pi.msPerSample, noise: pi.noise, image: pi.image, denoiseMs: pi.denoiseMs, sampling: pi.sampling }); }
         const pending = L ? e.renderer.armLightStats() : null;
         e.render();
         const th = light === true ? {} : light || {}, display = L ? L.grabDisplay(e, th) : null;
@@ -206,6 +212,7 @@ export function installDebugApi(e) {
       }
       e.renderer.fixedSize = prevSize;
       api.setCamera(prevCam);
+      e.renderer.ptSheet = ptRuns.length ? ptRuns : null;
       return L ? { image: sheet.toDataURL('image/png'), light: stats } : sheet.toDataURL('image/png');
     },
     async pickPixel(x, y, opts = {}) { const { pickPixel } = await import('./pick.js'); return pickPixel(e, x, y, opts); },
