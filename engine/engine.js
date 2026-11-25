@@ -68,7 +68,7 @@ export class Engine {
     this.animator = new Animator(this);
     this.skeletal = new SkeletalSystem(this);
     this.controller = null;
-    this.debugKeys = SHIP ? null : { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', view: 'KeyV', quality: true };
+    this.debugKeys = SHIP ? null : { fly: 'KeyF', hud: 'KeyH', mute: 'KeyM', timeForward: 'BracketRight', timeBack: 'BracketLeft', view: 'KeyV', rayTracing: 'KeyR', quality: true };
     this.audio = new AudioSystem(this);
     if (params.get('mute') === '1') this.audio.muted = true;
     this.physics = new EnginePhysics(this);
@@ -171,14 +171,22 @@ export class Engine {
   }
 
   onKey(ev) {
-    const d = this.debugKeys; if (!d) return;
+    const d = this.debugKeys; if (!d || this.input.boundKeys.has(ev.code)) return;
     if (ev.code === d.fly && !this.controller) { this.player.mode = this.player.mode === 'fly' ? 'walk' : 'fly'; this.player.vel = [0, 0, 0]; }
     if (ev.code === d.hud) this.hud.toggle();
     if (ev.code === d.mute) this.audio.muted = !this.audio.muted;
     if (ev.code === d.view) { const modes = VIEW_MODES, i = modes.indexOf(this.renderer.debug || ''); this.renderer.setDebugView(modes[(i + 1) % modes.length]); }
+    if (ev.code === d.rayTracing && !ev.repeat) this.toggleRayTracing();
     if (ev.code === d.timeForward) this.env.time = (this.env.time ?? 12) + 0.25;
     if (ev.code === d.timeBack) this.env.time = (this.env.time ?? 12) - 0.25;
     if (d.quality) { const q = { Digit1: 'low', Digit2: 'medium', Digit3: 'high', Digit4: 'ultra', Digit5: 'max' }[ev.code]; if (q) this.renderer.setQuality(q, { defer: true }); }
+  }
+
+  toggleRayTracing() {
+    const r = this.renderer, cur = (r.pendingFeatures || r.features).rayTracing;
+    if (cur) this.rtLast = cur;
+    r.setFeatures({ rayTracing: cur ? false : this.rtLast || { shadows: true, ao: true } }, { defer: !!this.running && !!this.ready });
+    return !cur;
   }
 
   loop(t) {

@@ -94,11 +94,11 @@ export const screen = {
     };
     this.pendingFeatures = f;
     if (!defer || !this.pipelinesReady || !this.prewarmList || this.asyncPipelines === false) { apply(); if (this.prewarmList) this.prewarm(this.prewarmList); return f; }
-    const f0 = this.features;
+    const f0 = this.features, rt = f.rayTracing && !f0.rayTracing && !(this.rt?.warm() && this.rt.lpipes) ? this.prepareRayTracing() : null;
     this.features = f;
     const ready = this.warm(() => this.prewarm(this.prewarmList));
     this.features = f0;
-    if (!this.pipelinesPending()) apply(); else ready.then(apply);
+    if (!this.pipelinesPending() && !rt) apply(); else Promise.all([ready, rt]).then(apply, apply);
     return f;
   },
   taaWanted() { return this.features.antialias === 'taa' || this.features.resolution?.upscale === 'temporal'; },

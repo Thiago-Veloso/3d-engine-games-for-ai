@@ -16,6 +16,12 @@ export const rtLighting = {
     this.lpipes = { trace: mk(RT_LIGHT_TRACE_WGSL, 'trace', 'rt light trace'), temporal: mk(RT_LIGHT_TEMPORAL_WGSL, 'temporal', 'rt light temporal'), resolve: mk(RT_LIGHT_RESOLVE_WGSL, 'resolve', 'rt light resolve') };
     return this.lpipes;
   },
+  async prepareLighting() {
+    if (this.lpipes) return this.lpipes;
+    const d = this.device, mk = (code, entry, label) => d.createComputePipelineAsync({ label, layout: 'auto', compute: { module: this.r.compile(code, label), entryPoint: entry } });
+    const [trace, temporal, resolve] = await Promise.all([mk(RT_LIGHT_TRACE_WGSL, 'trace', 'rt light trace'), mk(RT_LIGHT_TEMPORAL_WGSL, 'temporal', 'rt light temporal'), mk(RT_LIGHT_RESOLVE_WGSL, 'resolve', 'rt light resolve')]);
+    return this.lpipes || (this.lpipes = { trace, temporal, resolve });
+  },
 
   warm() {
     if (this.isWarm) return true;

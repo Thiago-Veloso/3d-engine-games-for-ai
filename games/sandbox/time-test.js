@@ -20,6 +20,7 @@ export async function addTimeTest(scene, kit) {
   scene.state.register('time-test', { save: () => ({ n, live: live.slice() }), load: (s) => { n = s.n; live.length = 0; live.push(...s.live); } });
   scene.system((w, h, tick) => { if (tick % 150 === 0) drop(); }, 0, { fixed: true });
 
+  scene.debugKeys({ rayTracing: null });
   const ring = [], keep = 50;
   let rewinding = false, slow = null;
   scene.system(() => {

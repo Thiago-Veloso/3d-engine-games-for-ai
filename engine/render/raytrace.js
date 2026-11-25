@@ -57,7 +57,7 @@ export class RayTracer {
     this.workers = [];
     this.skinCopies = new Map(); this.skinJobs = [];
     this.matSlots = new Map(); this.slotMats = []; this.slotVersion = 0; this.atlasSize = 256; this.allMaterials = false;
-    this.initPipelines();
+    this.compiled = this.initPipelines();
     this.initLighting();
   }
 
@@ -76,14 +76,16 @@ export class RayTracer {
       st(0, 'read-only-storage'), st(1, 'read-only-storage'), st(2, 'read-only-storage'), st(3, 'read-only-storage'), st(4, 'read-only-storage'), st(5), st(6), st(7)] });
     const bm = this.r.compile(RT_BUILD_WGSL, 'rt build'), tm = this.r.compile(RT_TRACE_WGSL, 'rt trace'), sm = this.r.compile(RT_SKIN_WGSL, 'rt skin');
     const bpl = d.createPipelineLayout({ bindGroupLayouts: [this.buildLayout] }), tpl = d.createPipelineLayout({ bindGroupLayouts: [this.traceLayout] }), spl = d.createPipelineLayout({ bindGroupLayouts: [this.skinLayout] });
+    const r = this.r, later = r.asyncPipelines !== false && r.pipelinesReady && r.live?.() && !r.toolRender, waits = [];
+    const make = (set, kind, desc) => { if (!later) return set(d[`create${kind}Pipeline`](desc)); waits.push(d[`create${kind}PipelineAsync`](desc).then(set)); };
     this.pipes = {};
-    for (const e of ['bounds', 'morton', 'sortLocal', 'sortGlobal', 'hierarchy', 'refit']) this.pipes[e] = d.createComputePipeline({ label: 'rt ' + e, layout: bpl, compute: { module: bm, entryPoint: e } });
-    for (const e of ['primary', 'secondary']) this.pipes[e] = d.createComputePipeline({ label: 'rt ' + e, layout: tpl, compute: { module: tm, entryPoint: e } });
-    for (const e of ['skinTris', 'skinRefit']) this.pipes[e] = d.createComputePipeline({ label: 'rt ' + e, layout: spl, compute: { module: sm, entryPoint: e } });
+    for (const e of ['bounds', 'morton', 'sortLocal', 'sortGlobal', 'hierarchy', 'refit']) make((p) => (this.pipes[e] = p), 'Compute', { label: 'rt ' + e, layout: bpl, compute: { module: bm, entryPoint: e } });
+    for (const e of ['primary', 'secondary']) make((p) => (this.pipes[e] = p), 'Compute', { label: 'rt ' + e, layout: tpl, compute: { module: tm, entryPoint: e } });
+    for (const e of ['skinTris', 'skinRefit']) make((p) => (this.pipes[e] = p), 'Compute', { label: 'rt ' + e, layout: spl, compute: { module: sm, entryPoint: e } });
     const blit = this.r.compile(RT_BLIT_WGSL, 'rt blit');
-    this.blitPipe = d.createRenderPipeline({ label: 'rt blit', layout: 'auto', vertex: { module: blit, entryPoint: 'vs' }, fragment: { module: blit, entryPoint: 'fs', targets: [{ format: this.r.gpu.format }] }, primitive: { topology: 'triangle-list' } });
+    make((p) => (this.blitPipe = p), 'Render', { label: 'rt blit', layout: 'auto', vertex: { module: blit, entryPoint: 'vs' }, fragment: { module: blit, entryPoint: 'fs', targets: [{ format: this.r.gpu.format }] }, primitive: { topology: 'triangle-list' } });
     const am = this.r.compile(ATLAS_WGSL, 'rt material atlas');
-    this.fillPipe = d.createRenderPipeline({ label: 'rt material atlas', layout: 'auto', vertex: { module: am, entryPoint: 'vs' },
+    make((p) => (this.fillPipe = p), 'Render', { label: 'rt material atlas', layout: 'auto', vertex: { module: am, entryPoint: 'vs' },
       fragment: { module: am, entryPoint: 'fs', targets: [{ format: 'rgba8unorm-srgb' }, { format: 'rgba8unorm' }] }, primitive: { topology: 'triangle-list' } });
     this.fillBuf = this.r.gpu.uniform(16, 'rt atlas fill');
     this.traceParams = this.r.gpu.uniform(112, 'rt trace params');
@@ -94,6 +96,7 @@ export class RayTracer {
     this.jobBuf = d.createBuffer({ size: JOB_STRIDE * 64, usage: SU, label: 'rt skin jobs' });
     this.matBuf = d.createBuffer({ size: 64 * 64, usage: SU, label: 'rt materials' });
     this.ensureAtlas(16);
+    return Promise.all(waits);
   }
 
   worker(i) {

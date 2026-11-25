@@ -98,7 +98,25 @@ export class Renderer {
   }
 
   rayTracer() {
-    return this.rtLoad || (this.rtLoad = import(RAYTRACE_MODULE).then((m) => (this.rt = new m.RayTracer(this))));
+    return this.rtLoad || (this.rtLoad = import(RAYTRACE_MODULE).then(async (m) => { const rt = new m.RayTracer(this); await rt.compiled; return (this.rt = rt); }));
+  }
+
+  prepareRayTracing() {
+    if (this.rtPrep) return this.rtPrep;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    return this.rtPrep = this.rayTracer().then(async (rt) => {
+      this.rtPreparing = true;
+      await rt.prepareLighting();
+      for (let i = 0; i < 600 && !rt.warm(); i++) await frame();
+      return rt;
+    }).finally(() => { this.rtPreparing = false; this.rtPrep = null; });
+  }
+
+  rayTracingState() {
+    const p = this.pendingFeatures, F = this.features, s = this.screen || {};
+    if (p && !!p.rayTracing !== !!F.rayTracing) return p.rayTracing ? 'starting' : 'stopping';
+    if (!F.rayTracing) return 'off';
+    return s.rtShadows || s.rtAO ? [s.rtShadows && 'shadows', s.rtAO && 'ao'].filter(Boolean).join('+') : 'starting';
   }
 
   initTimestamps() {
@@ -185,7 +203,7 @@ export class Renderer {
     if (this.ptView && this.rt && !this.inView) this.rt.pathTrace(enc, f, image, this.screen.taa ? [this.taaTex[0].tex.width, this.taaTex[0].tex.height] : [this.w, this.h]);
     this.postPasses(enc, env, image);
     if (this.outputMips) this.outputMips(enc);
-    if (!this.inView && this.rt && (this.rtView || this.rt.keep)) this.rt.frame(enc, f, this.rtView);
+    if (!this.inView && this.rt && (this.rtView || this.rt.keep || this.rtPreparing)) this.rt.frame(enc, f, this.rtView);
     this.device.queue.submit([enc.finish()]);
     return stats;
   }
