@@ -289,6 +289,7 @@ export const screen = {
     this.taaOut = dst.tex; this.taaOutView = dst.view;
     return dst.view;
   },
+  async renderPaced(render, n) { for (let i = 0; i < n; i++) { render(); if ((i & 1) || i === n - 1) await this.device.queue.onSubmittedWorkDone(); } },
   settleFrames() { const s = this.screen || {}; if (this.ptView) return 1; return Math.max(this.giSettleFrames?.() || 0, this.screenSettle(s)); },
   screenSettle(s) { return s.rtShadows || s.rtAO || s.rtRefl || s.rtGI || s.rtLocal ? Math.max(s.upscale ? 32 : 0, Math.max(s.rt?.history || 24, s.rtGI ? s.rt.gi.history : 0) + 4) : (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
   rtLightingPass(enc, f) {

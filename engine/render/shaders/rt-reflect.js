@@ -5,7 +5,7 @@ import { RT_LIGHT_PARAMS, RT_LIGHT_COMMON } from './rt-lighting.js';
 export const RT_DIRECT_WGSL = /* wgsl */`
 fn seen(o: vec3f, d: vec3f, tmax: f32) -> bool { return traceScene(o, d, tmax, true, 1u).inst == NONE; }
 
-fn directAt(p: vec3f, po: vec3f, N: vec3f, Ng: vec3f) -> vec3f {
+fn directAt(p: vec3f, po: vec3f, N: vec3f, Ng: vec3f, seed0: u32) -> vec3f {
   var E = vec3f(0.0);
   let L = frame.sunDir.xyz;
   let sl = dot(N, L);
@@ -15,12 +15,18 @@ fn directAt(p: vec3f, po: vec3f, N: vec3f, Ng: vec3f) -> vec3f {
     let dn = dot(N, dl.dir.xyz);
     if (dn > 0.0 && dot(Ng, dl.dir.xyz) > 0.0 && dot(dl.color.rgb, vec3f(1.0)) > 0.0) { if (seen(po, dl.dir.xyz, INF)) { E += dl.color.rgb * dn * cloudSunAt(p, dl.dir.xyz); } }
   }
-  var shadowed = 0u;
-  for (var i = 0u; i < min(u32(frame.counts.x), 64u); i++) {
+  let nl = min(u32(frame.counts.x), 64u);
+  var cand = 0u;
+  for (var i = 0u; i < nl; i++) { let t = lights[i].posRange; let q = t.xyz - p; if (dot(q, q) < t.w * t.w && lights[i].colorInt.w > 0.0) { cand += 1u; } }
+  if (cand == 0u) { return E; }
+  let keep = select(1.0, 2.0 / f32(cand), cand > 2u);
+  var seed = seed0;
+  for (var i = 0u; i < nl; i++) {
     let lt = lights[i];
     let toL = lt.posRange.xyz - p;
     let d2 = dot(toL, toL); let r = lt.posRange.w;
     if (d2 >= r * r || lt.colorInt.w <= 0.0) { continue; }
+    if (cand > 2u && rand(&seed) > keep) { continue; }
     let Ll = toL * inverseSqrt(max(d2, 1e-8));
     let nd = dot(N, Ll);
     if (nd <= 0.0 || dot(Ng, Ll) <= 0.0) { continue; }
@@ -28,8 +34,8 @@ fn directAt(p: vec3f, po: vec3f, N: vec3f, Ng: vec3f) -> vec3f {
     var att = fall * fall / (d2 + 0.3);
     if (lt.params.z > 0.5) { att *= smoothstep(lt.dirCos.w, lt.params.x, dot(-Ll, lt.dirCos.xyz)); }
     if (att <= 0.0) { continue; }
-    if (shadowed < 8u) { shadowed += 1u; if (!seen(po, Ll, sqrt(d2) - 0.02)) { continue; } }
-    E += lt.colorInt.rgb * lt.colorInt.w * att * nd;
+    if (!seen(po, Ll, sqrt(d2) - 0.02)) { continue; }
+    E += lt.colorInt.rgb * lt.colorInt.w * att * nd / keep;
   }
   return E;
 }
@@ -131,7 +137,7 @@ fn hitColor(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   let F0 = mix(vec3f(0.04), base, metal);
   let po = hp + Ng * (2e-3 + h.t * 2e-4);
   let amb = ambientFactor(hp);
-  var col = diffuse / PI * directAt(hp, po, N, Ng) + diffuse * skyIrradiance(N) / PI * amb + glow;
+  var col = diffuse / PI * directAt(hp, po, N, Ng, hash(bitcast<u32>(hp.x) ^ (bitcast<u32>(hp.z) * 19349663u) ^ (u32(P.view.w) * 83492791u))) + diffuse * skyIrradiance(N) / PI * amb + glow;
   col += F0 * envAt(hp, reflect(d, N), rough * 6.0) * 0.8;
   return col;
 }
@@ -179,7 +185,7 @@ fn hitColor(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   }
   col /= f32(rays);
   let t = select(60000.0, ts / max(th, 1.0), th > f32(rays) * 0.5);
-  textureStore(rawOut, q, vec4f(min(col * P.ao.z, vec3f(6e4)), t));
+  textureStore(rawOut, q, finite4(vec4f(min(col * P.ao.z, vec3f(6e4)), t)));
   textureStore(geoOut, q, vec4f(z, bitcast<f32>(packN(n)), rough, 1.0));
 }
 `;
@@ -247,7 +253,7 @@ fn prevUVOf(c: vec4f) -> vec2f { return vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y /
   let mean = s1 / max(sw, 1.0);
   let sd = sqrt(max(s2 / max(sw, 1.0) - mean * mean, vec3f(0.0)));
   let hitT = select(60000.0, hs / max(hw, 1.0), hw > sw * 0.5);
-  textureStore(hitOut, t, vec4f(hitT, 0.0, 0.0, 0.0));
+  textureStore(hitOut, t, finite4(vec4f(hitT, 0.0, 0.0, 0.0)));
   let cap = mix(1.0, P.fwd.w, smoothstep(0.01, 0.12, rough));
   var out = vec4f(raw, 1.0);
   if ((P.misc.w & 8u) == 0u && cap > 1.0) {
@@ -272,7 +278,7 @@ fn prevUVOf(c: vec4f) -> vec2f { return vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y /
         if (planeW(p, n, prevWorldAt(vec2f(q) + 0.5, gp.x), tol * (1.0 + 4.0 * wv)) <= 0.0) { continue; }
         let w = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1);
         if (w <= 0.0) { continue; }
-        hist += textureLoad(histPrev, q, 0) * w; wsum += w;
+        hist += finite4(textureLoad(histPrev, q, 0)) * w; wsum += w;
       }
       if (wsum > 0.05) {
         hist /= wsum;
@@ -284,7 +290,7 @@ fn prevUVOf(c: vec4f) -> vec2f { return vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y /
       }
     }
   }
-  textureStore(histOut, t, out);
+  textureStore(histOut, t, clamp(finite4(out), vec4f(0.0), vec4f(6e4)));
 }
 `;
 
@@ -311,7 +317,7 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
   let lobe = a * spread / max(P.camPos.w, 1e-6) * 0.5;
   let noise = smoothstep(0.02, 0.12, rough) * 3.0 / sqrt(max(center.w, 1.0));
   let radius = min(lobe + noise, 20.0);
-  if (radius < 0.75) { textureStore(reflOut, t, vec4f(center.rgb, 1.0)); return; }
+  if (radius < 0.75) { textureStore(reflOut, t, clamp(finite4(vec4f(center.rgb, 1.0)), vec4f(0.0), vec4f(6e4))); return; }
   let n = octN(bitcast<u32>(g.y));
   let p = worldAt(vec2f(t) + 0.5, g.x);
   let tol = 1.5 * g.x * P.camPos.w + 0.002;
@@ -329,6 +335,6 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
     if (w <= 0.0) { continue; }
     acc += textureLoad(histTex, q, 0).rgb * w; wsum += w;
   }
-  textureStore(reflOut, t, vec4f(acc / wsum, 1.0));
+  textureStore(reflOut, t, clamp(finite4(vec4f(acc / wsum, 1.0)), vec4f(0.0), vec4f(6e4)));
 }
 `;

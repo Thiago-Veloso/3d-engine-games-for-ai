@@ -26,6 +26,7 @@ fn prevWorldAt(full: vec2f, z: f32) -> vec3f {
   return P.prevCam.xyz + dir * (z / max(dot(dir, P.prevFwd.xyz), 1e-4));
 }
 fn planeW(p: vec3f, n: vec3f, q: vec3f, tol: f32) -> f32 { return max(0.0, 1.0 - abs(dot(q - p, n)) / tol); }
+fn finite4(v: vec4f) -> vec4f { return select(vec4f(0.0), v, (bitcast<vec4u>(v) & vec4u(0x7f800000u)) != vec4u(0x7f800000u)); }
 `;
 
 export const RT_LIGHT_TRACE_WGSL = /* wgsl */`
@@ -198,7 +199,7 @@ ${RT_LIGHT_COMMON}
     out = vec4f(mix(hc, raw.xy, a), hist.z, len);
     if (raw.z >= 0.0) { out.z = select(mix(hist.z, raw.z, max(a, 0.25)), raw.z, hist.z < 0.0); }
   }
-  textureStore(histOut, t, out);
+  textureStore(histOut, t, finite4(out));
 }
 `;
 
@@ -284,6 +285,6 @@ fn gather(tc: vec2f, z: f32, n: vec3f, radius: f32, ch: u32, rot: f32, tw: i32, 
     let s = gather(tc, z, n, radius, 0u, rot + 1.7, tw, th, pq, tolR);
     ao = select(center.x, s.x / s.y, s.y > 1e-4);
   }
-  textureStore(lightOut, q, vec4f(clamp(ao, 0.0, 1.0), clamp(vis, 0.0, 1.0), 0.0, 1.0));
+  textureStore(lightOut, q, finite4(vec4f(clamp(ao, 0.0, 1.0), clamp(vis, 0.0, 1.0), 0.0, 1.0)));
 }
 `;

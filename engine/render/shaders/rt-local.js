@@ -58,7 +58,7 @@ ${RT_LIGHT_COMMON}
     let len = max(textureLoad(lenTex, t, 0).w, 1.0);
     out = mix(clamp(hist, lo - 0.15, hi + 0.15), raw, 1.0 / len);
   }
-  textureStore(histOut, t, clamp(out, vec4f(0.0), vec4f(1.0)));
+  textureStore(histOut, t, clamp(finite4(out), vec4f(0.0), vec4f(1.0)));
 }
 `;
 
@@ -104,6 +104,6 @@ ${RT_LIGHT_COMMON}
   }
   var v = textureLoad(histTex, ci, 0);
   if (wsum > 1e-4) { v = acc / wsum; }
-  textureStore(visOut, q, clamp(v, vec4f(0.0), vec4f(1.0)));
+  textureStore(visOut, q, clamp(finite4(v), vec4f(0.0), vec4f(1.0)));
 }
 `;

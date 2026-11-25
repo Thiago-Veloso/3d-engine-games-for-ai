@@ -82,13 +82,13 @@ export function installDebugApi(e) {
       if (e.renderer?.features?.rayTracing && e.ready && !e.failed) {
         const rt = await e.renderer.rayTracer();
         for (let i = 0; i < 4 && !rt.warm(); i++) { e.render(); await rt.idle(); }
-        if (!e.running) for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
+        if (!e.running) await e.renderer.renderPaced(() => e.render(), e.renderer.settleFrames());
       }
       if (e.renderer?.giActive?.() && e.ready && !e.failed) {
         const r = e.renderer, rt = await r.rayTracer();
         for (let i = 0; i < 8 && !rt.warm(); i++) { e.render(); await rt.idle(); }
         r.giBoost = true;
-        try { for (let i = 0; i < 3000 && !r.giSettled() && performance.now() - t0 < timeoutMs; i++) { e.render(); if (i % 8 === 7) await r.device.queue.onSubmittedWorkDone(); } }
+        try { for (let i = 0; i < 3000 && !r.giSettled() && performance.now() - t0 < timeoutMs; i++) { e.render(); if ((i + 1) % (r.features?.rayTracing ? 2 : 8) === 0) await r.device.queue.onSubmittedWorkDone(); } }
         finally { r.giBoost = false; }
         for (let i = 0; i < (r.probes?.length || 0) + 2; i++) e.render();
       }
@@ -172,7 +172,7 @@ export function installDebugApi(e) {
     pause(p = true) { e.running = !p; return e.running; },
     exposure() { return e.renderer.exposureInfo(); },
     screenshot({ type = 'image/png', quality } = {}) {
-      for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
+      for (let i = 0, n = Math.min(e.renderer.settleFrames(), e.renderer.features?.rayTracing ? 8 : Infinity); i < n; i++) e.render();
       if (!e.physicsDebug?.on) return e.canvas.toDataURL(type, quality);
       const c = document.createElement('canvas'); c.width = e.canvas.width; c.height = e.canvas.height;
       const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.drawAll(g, 0, 0, c.width, c.height);
@@ -180,7 +180,7 @@ export function installDebugApi(e) {
     },
     async capture({ type = 'image/png', quality, light = true } = {}) {
       const { grabDisplay, analyze } = await import('./light.js'), th = light === true || !light ? {} : light;
-      for (let i = 0, n = e.renderer.settleFrames(); i < n - 1; i++) e.render();
+      await e.renderer.renderPaced(() => e.render(), e.renderer.settleFrames() - 1);
       const pending = light ? e.renderer.armLightStats() : null;
       e.render();
       const t0 = performance.now(), display = light ? grabDisplay(e, th) : null, t1 = performance.now();
@@ -206,7 +206,7 @@ export function installDebugApi(e) {
         if (views[i].before) await views[i].before();
         api.setCamera(views[i]);
         await e.renderer.settleExposure(() => e.render());
-        for (let k = 0, n = Math.max(3, e.renderer.settleFrames()); k < n - 1; k++) e.render();
+        await e.renderer.renderPaced(() => e.render(), Math.max(3, e.renderer.settleFrames()) - 1);
         if (e.renderer.ptView) { const pi = await api.pathTrace({ samples: e.renderer.ptSamples || 64, bounces: e.renderer.ptBounces || 8, ...(e.renderer.ptOptions || {}) }), lb = typeof views[i].label === 'function' ? views[i].label() : views[i].label; ptRuns.push({ view: lb || `view ${i + 1}`, samples: pi.samples, ms: pi.elapsedMs, msPerSample: pi.msPerSample, noise: pi.noise, image: pi.image, denoiseMs: pi.denoiseMs, sampling: pi.sampling }); }
         const pending = L ? e.renderer.armLightStats() : null;
         e.render();

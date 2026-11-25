@@ -6,7 +6,7 @@ export const GI_MAX_PROBES = 32768;
 export const GI_FIXED_RAYS = 32;
 export const GI_MAX_RAYS = 256;
 export const GI_DEFAULTS = { rays: null, probes: null, hysteresis: 0.98, distance: 40, sharpness: 50, lights: 8, bounce: 1, relocate: true, classify: true, change: 0.5, settle: 32, camera: true };
-const GI_FORCED_MAX = 4096, GI_BOOST = 4096, GI_CONVERGE = 65536;
+const GI_FORCED_MAX = 4096, GI_BOOST = 4096, GI_CONVERGE = 65536, GI_RAY_BUDGET = 3e6;
 export const GI_KEYS = Object.keys(GI_DEFAULTS);
 export const GI_UPDATES = ['dynamic', 'once'];
 const TILE_I = GI_IRR + 2, TILE_D = GI_DIST + 2;
@@ -289,7 +289,8 @@ export const irradiance = {
     const G = this.gi, act = G.volumes.filter((v) => v.enabled && (v.update === 'dynamic' || !v.baked)), total = act.reduce((n, v) => n + v.total, 0);
     if (!total || total > 2 * GI_FORCED_MAX) { G.converge = false; return null; }
     const left = Math.max(...act.map((v) => Math.ceil(Math.max(0, v.total * (v.update === 'once' ? v.iterations : S.settle) - v.sinceReset) / v.total)));
-    const k = Math.max(1, Math.min(left, Math.floor(GI_CONVERGE / total)));
+    const work = total * (S.rays || 96) * (1 + Math.min(this.lightCount || 0, S.lights ?? 8)), budget = this.features.rayTracing ? GI_RAY_BUDGET / 2 : GI_RAY_BUDGET;
+    const k = Math.max(1, Math.min(left, Math.floor(GI_CONVERGE / total), Math.floor(budget / work)));
     if (k >= left) G.converge = false;
     const out = [];
     for (let i = 0; i < k; i++) { const s = this.giSchedule(total); if (s) out.push(s); }
