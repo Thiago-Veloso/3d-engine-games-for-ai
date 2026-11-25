@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './lib/server.mjs';
@@ -79,6 +80,12 @@ const HELP = `motor <command> [options]
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
+  baseline [--plan perf/baseline-plan.json] The performance baseline: fixed scenes and camera paths at every quality, ray tracing off
+       [--scenes a,b] [--qualities a,b]    and on, each window, several runs (median): frame p50/p95/p99, GPU ms per pass, CPU ms per
+       [--rt off,on] [--windows 1280x720]  system and renderer step, draws, triangles, pixels, memory, load time (dev and build).
+       [--runs 3] [--load false]           Writes perf/baseline-<date>.json and .md (--out); --compare <old.json> adds the delta
+       [--compare old.json] [--out f.json] (geometric mean and the largest changes). Hours for the whole plan: see docs/tools.md
+  baseline diff <before.json> <after.json> The delta between two baselines as a Markdown table
   audio --module <file.js> [--export x]    Render a sound recipe in Node (no browser) to a WAV, a sheet (waveform and
        [--params '{json}'] [--seed 1]      spectrogram, PNG) and numbers (JSON): peak, true peak, RMS, loudness (LUFS
        [--variants 4] [--repeat 2]         integrated, momentary and short-term max, range), crest, attack, decay times,
@@ -300,6 +307,44 @@ const commands = {
       if (args.out) fs.writeFileSync(outPath(args.out, 'profile.json'), JSON.stringify(out, null, 2));
       console.log(JSON.stringify(out, null, 2));
     }, { mutates: true });
+  },
+  baseline: async () => {
+    const B = await import('./lib/baseline.mjs');
+    const log = (m) => console.error(m);
+    if (args._[0] === 'diff') {
+      const [a, b] = args._.slice(1).map((f) => path.resolve(f));
+      if (!a || !b) throw new Error('usage: baseline diff <before.json> <after.json>');
+      const cmp = B.compareRuns(JSON.parse(fs.readFileSync(a, 'utf8')), JSON.parse(fs.readFileSync(b, 'utf8')), path.relative(ROOT, a));
+      console.log(B.compareMarkdown(cmp));
+      return;
+    }
+    const plan = JSON.parse(fs.readFileSync(path.resolve(ROOT, typeof args.plan === 'string' ? args.plan : 'perf/baseline-plan.json'), 'utf8'));
+    const list = (k) => (typeof args[k] === 'string' ? args[k].split(',').map((x) => x.trim()).filter(Boolean) : null);
+    if (list('scenes')) plan.scenes = plan.scenes.filter((s) => list('scenes').includes(s.id));
+    if (list('qualities')) { plan.qualities = list('qualities'); for (const w of plan.windows) if (w.qualities) w.qualities = w.qualities.filter((q) => plan.qualities.includes(q)); }
+    if (list('rt')) { plan.rayTracing = Object.fromEntries(Object.entries(plan.rayTracing).filter(([k]) => list('rt').includes(k))); for (const w of plan.windows) if (w.rayTracing) w.rayTracing = w.rayTracing.filter((r) => r in plan.rayTracing); }
+    if (list('windows')) plan.windows = list('windows').map((s) => plan.windows.find((w) => w.size === s) || { size: s });
+    if (args.runs) plan.runs = Number(args.runs);
+    if (args['max-load']) plan.maxLoad = Number(args['max-load']);
+    if (list('load-games')) plan.loadGames = list('load-games');
+    if (!plan.scenes.length) throw new Error('no scenes left after --scenes');
+    const date = new Date().toISOString().slice(0, 10);
+    const out = path.resolve(typeof args.out === 'string' ? args.out : path.join(ROOT, 'perf', `baseline-${date}.json`));
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const res = await B.runBaseline(ROOT, plan, { log, out, stills: path.join(ROOT, 'out', 'perf', date) });
+    if (args.load !== 'false') for (const g of plan.loadGames || []) {
+      try { Object.assign(res.load.build, await B.measureLoads(ROOT, [g], { log, runs: Number(args['load-runs'] || 3) })); }
+      catch (err) { res.load.build[g] = { error: String(err.message || err).slice(0, 400) }; log(`load ${g}: ${err.message}`); }
+    }
+    res.conditions.loadAvgEnd = os.loadavg().map((x) => +x.toFixed(2));
+    if (typeof args.compare === 'string') res.compare = B.compareRuns(JSON.parse(fs.readFileSync(path.resolve(args.compare), 'utf8')), res, path.relative(ROOT, path.resolve(args.compare)));
+    const counts = {}; for (const c of res.cases) counts[c.error ? 'error' : c.bound] = (counts[c.error ? 'error' : c.bound] || 0) + 1;
+    const final = { kind: res.kind, version: res.version, summary: { file: path.basename(out, '.json') + '.md', topCosts: B.topCosts(res.cases), bound: counts, totalMinutes: res.totalMinutes, cases: res.cases.length, ...(res.compare ? { compare: res.compare.geomeanPct } : {}) }, conditions: res.conditions, plan: res.plan, load: res.load, cases: res.cases, compare: res.compare,
+      runs: res.runs.map(({ passes, cpu, memory, features, rayTracing, pixels, ...r }) => r) };
+    fs.writeFileSync(out, JSON.stringify(final, null, 1));
+    fs.writeFileSync(out.replace(/\.json$/, '.md'), B.summaryMarkdown(final) + '\n');
+    try { fs.rmSync(out + '.partial.json'); } catch {}
+    console.log(JSON.stringify({ out: path.relative(process.cwd(), out), summary: path.relative(process.cwd(), out.replace(/\.json$/, '.md')), stills: path.relative(process.cwd(), path.join(ROOT, 'out', 'perf', date)), ...final.summary }, null, 2));
   },
   audit: async () => {
     const asset = typeof args.asset === 'string' ? args.asset : null, file = asset ? assetFile(asset) : null;
