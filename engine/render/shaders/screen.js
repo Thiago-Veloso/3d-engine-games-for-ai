@@ -77,6 +77,9 @@ fn viewPos(px: vec2f, d: f32) -> vec3f {
   return vec3f(ndc.x * k / U.proj.x, ndc.y * k / U.proj.y, -d);
 }
 fn depthAt(px: vec2f) -> f32 { return textureLoad(depthTex, clamp(vec2i(px), vec2i(0), vec2i(U.res.xy) - 1), 0).r; }
+fn acosFast(x: f32) -> f32 { let a = abs(x); let r = (-0.156583 * a + 1.5707963) * sqrt(max(1.0 - a, 0.0)); return select(r, PI - r, x < 0.0); }
+fn arcArea(h: f32, n: f32, sn: f32, cn: f32) -> f32 { return 0.25 * (-cos(2.0 * h - n) + cn + 2.0 * h * sn); }
+fn arcCum(h: f32, aLo: f32, n: f32, sn: f32, cn: f32) -> f32 { return select(aLo + arcArea(h, n, sn, cn), aLo - arcArea(h, n, sn, cn), h < 0.0); }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   let scale = U.res.x / U.res.z;
   let px = floor(floor(in.pos.xy) * scale) + 0.5;
@@ -94,6 +97,7 @@ fn depthAt(px: vec2f) -> f32 { return textureLoad(depthTex, clamp(vec2i(px), vec
   let n1 = fract(52.9829189 * fract(dot(ip + fr * vec2f(5.588238, 5.588238), vec2f(0.06711056, 0.00583715))));
   let n2 = fract(n1 * 1.6180339 + fr * 0.7548777);
   let slices = i32(U.p.y); let steps = i32(U.p.z);
+  let thick = U.q.y;
   var vis = 0.0;
   for (var s = 0; s < slices; s++) {
     let phi = (f32(s) + n1) * PI / f32(slices);
@@ -106,26 +110,41 @@ fn depthAt(px: vec2f) -> f32 { return textureLoad(depthTex, clamp(vec2i(px), vec
     if (pl < 1e-4) { continue; }
     let cosN = clamp(dot(pn / pl, V), -1.0, 1.0);
     let n = sign(dot(pn, ortho)) * acos(cosN);
-    var hc = vec2f(-1.0);
+    let sn = sin(n);
+    let lo = n - PI * 0.5; let hi = n + PI * 0.5;
+    let aLo = arcArea(lo, n, sn, cosN); let total = aLo + arcArea(hi, n, sn, cosN);
+    let reach = radius * sqrt(fract(n2 * 0.7548777 + f32(s) * 0.618034 + n1 * 0.3) * 0.98 + 0.02);
+    var mask = 0u;
     for (var side = 0; side < 2; side++) {
       let sd = select(-1.0, 1.0, side == 1);
+      var prevS = P; var prevH = 0.0; var prevPx = 0.0; var linked = false;
       for (var j = 0; j < steps; j++) {
         let t = (f32(j) + n2) / f32(steps);
         let o = dir * sd * max(t * t * rpx, f32(j + 1));
         let sp = floor(px + o) + 0.5;
         if (any(sp < vec2f(0.0)) || any(sp >= U.res.xy)) { break; }
-        let sdp = depthAt(sp);
-        let S = viewPos(sp, sdp);
-        let D = S - P; let l2 = dot(D, D);
-        let fall = clamp(1.0 - l2 / (radius * radius), 0.0, 1.0);
-        let ch = mix(-1.0, dot(D, V) * inverseSqrt(max(l2, 1e-8)), fall);
-        hc[side] = max(hc[side], ch);
+        let sdep = depthAt(sp);
+        let S = viewPos(sp, sdep);
+        let D = S - P; let l = length(D);
+        if (l > reach || l < 1e-5) { linked = false; continue; }
+        let away = select(normalize(S), vec3f(0.0, 0.0, -1.0), U.q.x > 0.5);
+        let B = S + away * thick - P;
+        let hf = sd * acosFast(clamp(dot(D, V) / l, -1.0, 1.0));
+        let hb = sd * acosFast(clamp(dot(B, V) * inverseSqrt(max(dot(B, B), 1e-10)), -1.0, 1.0));
+        let span = length(o) - prevPx;
+        let pxSize = 2.0 * select(sdep, 1.0, U.q.x > 0.5) / (U.proj.y * U.res.y);
+        let joined = linked && abs(S.z - prevS.z) < thick + span * pxSize * 4.0;
+        var lo2 = min(hf, hb); var hi2 = max(hf, hb);
+        if (joined) { lo2 = min(lo2, prevH); hi2 = max(hi2, prevH); }
+        prevS = S; prevH = hf; prevPx = length(o); linked = true;
+        let a = clamp(lo2, lo, hi); let b = clamp(hi2, lo, hi);
+        if (b <= a) { continue; }
+        let ca = arcCum(a, aLo, n, sn, cosN) / total; let cb = arcCum(b, aLo, n, sn, cosN) / total;
+        let i0 = u32(clamp(floor(ca * 32.0 + 0.5), 0.0, 32.0)); let i1 = u32(clamp(floor(cb * 32.0 + 0.5), 0.0, 32.0));
+        if (i1 > i0) { mask |= select((1u << (i1 - i0)) - 1u, 0xffffffffu, i1 - i0 >= 32u) << i0; }
       }
     }
-    var h0 = -acos(clamp(hc.x, -1.0, 1.0)); var h1 = acos(clamp(hc.y, -1.0, 1.0));
-    h0 = n + max(h0 - n, -PI * 0.5); h1 = n + min(h1 - n, PI * 0.5);
-    let sn = sin(n);
-    vis += pl * 0.25 * ((cosN + 2.0 * h0 * sn - cos(2.0 * h0 - n)) + (cosN + 2.0 * h1 * sn - cos(2.0 * h1 - n)));
+    vis += pl * total * (1.0 - f32(countOneBits(mask)) / 32.0);
   }
   return vec4f(clamp(vis / f32(slices), 0.0, 1.0), d, 0.0, 1.0);
 }

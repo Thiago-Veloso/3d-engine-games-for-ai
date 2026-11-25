@@ -80,7 +80,7 @@ export const resources = {
       { binding: 0, visibility: F, buffer: { type: 'uniform' } },
       { binding: 1, visibility: F, texture: { sampleType: 'float' } }] });
     this.skyPL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.skyLayout] });
-    this.skyUser = this.gpu.uniform(304, 'sky user');
+    this.skyUser = this.gpu.uniform(320, 'sky user');
     this.skyBG = d.createBindGroup({ layout: this.skyLayout, entries: [{ binding: 0, resource: { buffer: this.skyUser } }, { binding: 1, resource: this.sky.transmittance.createView() }] });
     this.particleLayout = d.createBindGroupLayout({ label: 'emitter', entries: [{ binding: 0, visibility: VF, buffer: { type: 'uniform' } }] });
     this.particlePL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.particleLayout] });

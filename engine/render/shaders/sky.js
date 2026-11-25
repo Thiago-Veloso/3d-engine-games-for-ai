@@ -1,9 +1,10 @@
 import { FRAME } from './common.js';
+import { SUN_SHARE } from '../sky.js';
 
 const ATMOSPHERE = `
 const PI = 3.14159265;
 const TW = 256.0; const TH = 64.0; const MSN = 32.0;
-struct Atmo { radius: vec4f, ray: vec4f, mie: vec4f, absorb: vec4f, absorbShape: vec4f, misc: vec4f, light: array<vec4f, 8>, user: array<vec4f, 16> };
+struct Atmo { radius: vec4f, ray: vec4f, mie: vec4f, absorb: vec4f, absorbShape: vec4f, misc: vec4f, light: array<vec4f, 8>, user: array<vec4f, 16>, cloud: vec4f, cloudTint: vec4f };
 @group(0) @binding(0) var<uniform> A: Atmo;
 fn raySphere(o: vec3f, d: vec3f, r: f32) -> vec2f {
   let b = dot(o, d); let c = dot(o, o) - r * r; let h = b * b - c;
@@ -173,13 +174,56 @@ ${glow}
   }
   return col;
 }
+@group(0) @binding(5) var<storage, read> cloudIn: array<vec4f, 2>;
+@group(0) @binding(6) var<storage, read_write> cloudOut: array<vec4f, 2>;
+const SUN_SHARE = ${SUN_SHARE};
+fn clearSky(d: vec3f) -> vec3f { return atmosphere(d) + max(userGlow(d), vec3f(0.0)) * A.misc.y; }
+fn cloudDiffuse(tau: f32) -> f32 { return 1.0 / (1.0 + 0.1125 * tau); }
+fn cloudFade(mu: f32) -> f32 { return mix(smoothstep(0.0, 0.12, mu), 1.0, A.cloud.x * A.cloud.x); }
+fn withClouds(d: vec3f, clear: vec3f) -> vec3f {
+  let m = A.cloud.x;
+  if (A.cloud.w < 0.5 || m <= 0.0) { return clear; }
+  let T = cloudDiffuse(A.cloud.y);
+  let beam = exp(-A.cloud.y / max(A.light[0].y, 0.05));
+  let Ed = max(T * cloudIn[0].rgb - beam * cloudIn[1].rgb, vec3f(0.0)) / (1.0 - (1.0 - T) * A.misc.z);
+  var deck = Ed * A.cloudTint.rgb * (3.0 / (7.0 * PI)) * (1.0 + 2.0 * max(d.y, 0.0));
+  if (d.y < 0.0) { deck *= mix(0.55, 0.15, clamp(-d.y * 4.0, 0.0, 1.0)); }
+  let dim = clear * (1.0 - m * (1.0 - T));
+  let air = mix(dim, vec3f(dot(dim, vec3f(0.2126, 0.7152, 0.0722))), m);
+  return mix(air, deck, m * cloudFade(d.y));
+}
+var<workgroup> cloudAcc: array<vec3f, 64>;
+@compute @workgroup_size(64) fn cloudLight(@builtin(local_invocation_index) li: u32) {
+  var e = vec3f(0.0);
+  for (var k = li; k < 256u; k += 64u) {
+    let mu = (f32(k / 16u) + 0.5) / 16.0; let phi = (f32(k % 16u) + 0.5) / 16.0 * 2.0 * PI;
+    let s = sqrt(max(1.0 - mu * mu, 0.0));
+    e += clearSky(vec3f(s * cos(phi), mu, s * sin(phi))) * mu * (2.0 * PI / 256.0);
+  }
+  cloudAcc[li] = e;
+  workgroupBarrier();
+  for (var s = 32u; s > 0u; s >>= 1u) {
+    if (li < s) { cloudAcc[li] += cloudAcc[li + s]; }
+    workgroupBarrier();
+  }
+  if (li == 0u) {
+    let o = vec3f(0.0, A.radius.x + 10.0, 0.0);
+    var dir = vec3f(0.0); var sun = vec3f(0.0);
+    for (var k = 0; k < i32(A.misc.x); k++) {
+      let L = A.light[k * 2].xyz;
+      let E = A.light[k * 2 + 1].rgb * SUN_SHARE * transmittance(o, L) * planetVisible(o, L) * max(L.y, 0.0);
+      dir += E; if (k == 0) { sun = E; }
+    }
+    cloudOut[0] = vec4f(cloudAcc[0] + dir, 1.0); cloudOut[1] = vec4f(sun, 1.0);
+  }
+}
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
   let size = textureDimensions(outTex);
   if (id.x >= size.x || id.y >= size.y) { return; }
   let uv = (vec2f(id.xy) + 0.5) / vec2f(size);
   let phi = (uv.x - 0.5) * 2.0 * PI; let theta = uv.y * PI;
   let d = vec3f(cos(phi) * sin(theta), cos(theta), sin(phi) * sin(theta));
-  textureStore(outTex, id.xy, vec4f(min(atmosphere(d) + max(userGlow(d), vec3f(0.0)) * A.misc.y, vec3f(6e4)), 1.0));
+  textureStore(outTex, id.xy, vec4f(min(withClouds(d, clearSky(d)), vec3f(6e4)), 1.0));
 }
 `;
 
@@ -197,7 +241,7 @@ export const SKY_MIP_WGSL = `
     let w = select(1.0, 2.0, x >= 0 && x <= 1 && y >= 0 && y <= 1);
     c += textureLoad(src, px, 0) * w;
   } }
-  textureStore(dst, id.xy, c / 24.0);
+  textureStore(dst, id.xy, c / 20.0);
 }
 `;
 
@@ -225,7 +269,8 @@ fn dirOf(uv: vec2f) -> vec3f { let phi = (uv.x - 0.5) * 2.0 * PI; let th = uv.y 
 
 export function skyDrawWGSL(hook = {}) {
   return FRAME + `
-struct SkyUser { user: array<vec4f, 16>, planet: vec4f, cloud: vec4f, cloudTint: vec4f };
+struct SkyUser { user: array<vec4f, 16>, planet: vec4f, cloud: vec4f, cloudTint: vec4f, cloudLight: vec4f };
+var<private> skyDisks: vec3f;
 @group(1) @binding(0) var<uniform> sky: SkyUser;
 @group(1) @binding(1) var transTex: texture_2d<f32>;
 fn skyTransmittance(V: vec3f) -> vec3f {
@@ -269,9 +314,14 @@ fn clouds(V: vec3f, base: vec3f) -> vec3f {
     let dl = frame.dirs[i];
     direct += dl.color.rgb * (0.11 + pow(max(dot(V, dl.dir.xyz), 0.0), 6.0) * sky.cloudTint.w);
   }
-  let lit = (direct * (1.0 - thick * 0.55) + skyRadiance(vec3f(0.0, 1.0, 0.0), 5.0) * sky.cloud.w) * sky.cloudTint.rgb;
-  let fade = smoothstep(0.0, 0.12, V.y);
-  return mix(base, lit, d * fade * sky.cloud.z);
+  let deck = clamp(sky.cloudLight.x / max(sky.cloud.z, 1e-3), 0.0, 1.0);
+  let heap = direct * (1.0 - thick * 0.55) + skyRadiance(vec3f(0.0, 1.0, 0.0), 5.0) * sky.cloud.w;
+  let layer = skyRadiance(V, 0.0) * mix(1.35, 0.65, thick) + direct * pow(max(dot(V, frame.sunDir.xyz), 0.0), 6.0) * sky.cloudTint.w * exp(-sky.cloudLight.y * d * 0.25);
+  let lit = mix(heap * sky.cloudTint.rgb, layer, deck);
+  let fade = mix(smoothstep(0.0, 0.12, V.y), 1.0, sky.cloudLight.x * sky.cloudLight.x);
+  let a = d * fade * sky.cloud.z;
+  let through = 1.0 - sky.cloud.z * fade * d * (1.0 - exp(-sky.cloudLight.y / max(V.y, 0.05)));
+  return mix(base - skyDisks * (1.0 - through), lit, a);
 }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   let w = frame.invViewProj * vec4f(in.ndc, 1e-6, 1.0);
@@ -279,11 +329,13 @@ fn clouds(V: vec3f, base: vec3f) -> vec3f {
   var col = skyRadiance(V, 0.0);
   let t = frame.camPos.w;
   let px = 2.0 / (frame.proj.y * frame.res.y);
-  if (V.y > -0.01 && frame.dirInfo.w > 0.0) { col += frame.sunColor.rgb * 3000.0 * frame.dirInfo.w * skyDisk(V, frame.sunDir.xyz, frame.dirInfo.y, frame.dirInfo.z); }
+  skyDisks = vec3f(0.0);
+  if (V.y > -0.01 && frame.dirInfo.w > 0.0) { skyDisks += frame.sunColor.rgb * 3000.0 * frame.dirInfo.w * skyDisk(V, frame.sunDir.xyz, frame.dirInfo.y, frame.dirInfo.z); }
   for (var i = 0u; i < u32(frame.dirInfo.x); i++) {
     let dl = frame.dirs[i];
-    if (V.y > -0.01 && dl.disk.z > 0.0) { col += dl.color.rgb * 3000.0 * dl.disk.z * skyDisk(V, dl.dir.xyz, dl.disk.x, dl.disk.y); }
+    if (V.y > -0.01 && dl.disk.z > 0.0) { skyDisks += dl.color.rgb * 3000.0 * dl.disk.z * skyDisk(V, dl.dir.xyz, dl.disk.x, dl.disk.y); }
   }
+  col += skyDisks;
   {
 ${hook.code || ''}
   }

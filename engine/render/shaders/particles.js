@@ -76,7 +76,7 @@ fn h3(n: f32) -> vec3f { return vec3f(h1(n), h1(n + 17.31), h1(n + 41.77)); }
   let d = length(in.uv * 2.0 - 1.0);
   var a = in.alpha * smoothstep(1.0, 0.25, d);
   ${h.color ? '' : 'if (a < 0.003) { discard; }'}
-  let lit = E.c.rgb * (skyIrradiance(vec3f(0.0, 1.0, 0.0)) / PI + frame.sunColor.rgb * max(frame.sunDir.y, 0.0) / PI * 0.6) * ambientFactor(in.wpos);
+  let lit = E.c.rgb * (skyIrradiance(vec3f(0.0, 1.0, 0.0)) / PI + frame.sunColor.rgb * max(frame.sunDir.y, 0.0) * cloudSun(in.wpos) / PI * 0.6) * ambientFactor(in.wpos);
   var col = mix(lit, E.c.rgb * 4.0, E.e.y);
   ${h.color ? `{ let uv = in.uv; let wpos = in.wpos + frame.origin.xyz; let age = in.age; let rnd = in.rnd; let t = frame.camPos.w; ${h.color} }` : ''}
   ${h.color ? 'if (a < 0.003) { discard; }' : ''}

@@ -88,7 +88,7 @@ scene.environment({
   sunDisk: { size: 1.15, edge: 0.37, intensity: 1 },               // degrees across, soft fraction of the radius, brightness; false: no disk
   directional: [{ elevation: 30, azimuth: 120, color: '#c8d4ff', intensity: 0.02, // more directional lights (up to 3): moons, a second sun
     atmosphere: true, shadow: true, disk: { size: 0.5, edge: 0.1, intensity: 1 } }], // scatter in the air, cascaded shadows (2 lights at most), their own disk
-  cloud: { height: 1800, scale: 0.00035, opacity: 0.95, skyLight: 0.9, color: '#ffffff', silver: 0.25 },
+  cloud: { height: 1800, scale: 0.00035, opacity: 0.95, skyLight: 0.36, color: '#ffffff', silver: 0.25, thickness: 16, pattern: 1 }, // the layer's light and the sun's shadow under it: rendering.md, Sky light under clouds
   fog: { color: '#20303a' },                                       // the fog's own color instead of the sky's
 });
 scene.engine.renderer.setSky({ functions: '...', code: 'col += ...;', clouds: '...', after: '...', params: [/* up to 64 floats */] });

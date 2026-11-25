@@ -1,5 +1,6 @@
 import { linearColor } from '../core/math.js';
 import { skyDrawWGSL } from './shaders/sky.js';
+import { CLOUD_DEFAULTS } from './sky.js';
 import { meshWGSL, terrainWGSL, shadowWGSL } from './shaders/mesh.js';
 import { impostorWGSL } from './shaders/impostor.js';
 import { effectWGSL } from './shaders/effects.js';
@@ -136,11 +137,12 @@ export const pipelines = {
     return hook;
   },
   writeSkyParams() {
-    const h = this.skyHook, v = this.skyParamData || (this.skyParamData = new Float32Array(76));
+    const h = this.skyHook, v = this.skyParamData || (this.skyParamData = new Float32Array(80));
     v.fill(0); if (h?.params) v.set(Array.from(h.params).slice(0, 64));
     const A = this.atmosphere; if (A) v.set([A.planet, A.top, 0, 0], 64);
-    const env = this.lastEnv || {}, c = env.cloud || {}, tint = typeof c.color === 'string' ? linearColor(c.color) : (c.color || [1, 1, 1]);
-    v.set([c.height ?? 1800, c.scale ?? 0.00035, c.opacity ?? 0.95, c.skyLight ?? 0.9, ...tint, c.silver ?? 0.25], 68);
+    const env = this.lastEnv || {}, c = { ...CLOUD_DEFAULTS, ...(env.cloud || {}) }, tint = typeof c.color === 'string' ? linearColor(c.color) : c.color, cs = this.cloudState;
+    v.set([c.height, c.scale, c.opacity, c.skyLight, ...tint, c.silver], 68);
+    v.set([cs?.mean || 0, cs?.tau || 0, 0, 0], 76);
     this.gpu.write(this.skyUser, v);
   },
   waterPipeline(samples) {

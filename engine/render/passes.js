@@ -1,6 +1,6 @@
 import { m4, v3, frustumPlanes, linearColor, DEG } from '../core/math.js';
 import { FRAME_FLOATS } from './shaders/common.js';
-import { sunDirection, sunColor, directionalColor, atmosphereParams, dirFromAngles, SKY_INTENSITY, SUN_SHARE, MAX_DIRECTIONAL } from './sky.js';
+import { sunDirection, sunColor, directionalColor, atmosphereParams, dirFromAngles, cloudStats, CLOUD_DEFAULTS, SKY_INTENSITY, SUN_SHARE, MAX_DIRECTIONAL } from './sky.js';
 import { toHalf } from '../gpu/gpu.js';
 
 const skinKey = (mesh) => mesh.skinKey || (mesh.skinKey = { layout: mesh.layout + '+skin', lodLevel: mesh.lodLevel });
@@ -23,7 +23,8 @@ export const passes = {
     const sunCol = env.sun === false ? [0, 0, 0] : sunColor(sunDir, A).map((x) => x * (env.sunIntensity ?? 1));
     const dirs = this.directionalLights(env, A);
     const P = this.exposureFrame(env, this.frameDt || 0);
-    this.sky.update(enc, sunDir, A, { scale: P, user: this.skyHook?.glow ? this.skyHook.glowParams || null : null, energy: env.sun === false ? 0 : SKY_INTENSITY * skyI, albedo: env.groundAlbedo ?? 0.22,
+    const cs = this.cloudState = this.cloudsFor(env, sunDir);
+    this.sky.update(enc, sunDir, A, { scale: P, cloud: cs, user: this.skyHook?.glow ? this.skyHook.glowParams || null : null, energy: env.sun === false ? 0 : SKY_INTENSITY * skyI, albedo: env.groundAlbedo ?? 0.22,
       lights: dirs.filter((d) => d.atmosphere).map((d) => ({ dir: d.dir, energy: d.rgb.map((v) => (v * skyI) / SUN_SHARE) })) });
 
     const aspect = this.w / this.h, fov0 = camera.fov || 60 * DEG, zoom = Math.max(1, camera.zoom || 1), fov = zoom > 1 ? 2 * Math.atan(Math.tan(fov0 / 2) / zoom) : fov0;
@@ -504,6 +505,13 @@ export const passes = {
     return { list, splits };
   },
 
+  cloudsFor(env, sunDir) {
+    const c = { ...CLOUD_DEFAULTS, ...(env.cloud || {}) }, color = typeof c.color === 'string' ? linearColor(c.color) : c.color;
+    const key = [env.clouds ?? 0.45, c.thickness, c.opacity, sunDir[1].toFixed(3)].join('|'), memo = this.cloudMemo;
+    const st = memo && memo.key === key ? memo.st : (this.cloudMemo = { key, st: cloudStats(env, sunDir) }).st;
+    return { ...st, color, height: c.height, scale: c.scale, pattern: Math.max(0, Math.min(1, c.pattern)) };
+  },
+
   frameData(env, viewProj, view, camPos, sunDir, sunCol, cascades, clip, opts = {}) {
     const pool = this.frameDataPool || (this.frameDataPool = { i: 0, list: [] });
     const f = pool.list[pool.i & 3] || (pool.list[pool.i & 3] = new Float32Array(FRAME_FLOATS));
@@ -552,6 +560,9 @@ export const passes = {
     f.set(this.skip.has('shadowFilter') ? [1, 0, 0, 0] : [sf.samples, sf.blockers, 2 * Math.tan(sf.softness * Math.PI / 360), sf.minRadius], 424);
     const pe = this.preExposure || 1;
     f.set([pe, 1 / pe, 1 / this.sky.scale, 0], 428);
+    const cl = this.cloudsFor(env, sunDir);
+    f.set([cl.height, cl.scale, cl.tau, cl.pattern], 432);
+    f.set([cl.sun, cl.opacity, cl.on ? 1 : 0, 0], 436);
     return f;
   },
 };

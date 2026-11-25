@@ -13,7 +13,7 @@ export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharp
 export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'];
 export const RT_KEYS = ['shadows', 'ao', 'scale', 'history'];
 const RT_SHADOW_DEFAULTS = { rays: null, softness: null, distance: 10000 }, RT_AO_DEFAULTS = { rays: null, radius: 1, intensity: 1 };
-const AO_DEFAULTS = { intensity: 1, radius: 1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.02 };
+const AO_DEFAULTS = { intensity: 1, radius: 1, thickness: 0.1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.02 };
 
 function resolutionOf(v, prev) {
   if (v === null || v === false || v === 'quality') return prev ? { ...prev, mode: 'quality' } : null;
@@ -229,7 +229,7 @@ export const screen = {
     const Q = this.q.ao, [aw, ah] = this.aoSize, o = this.features.ao;
     const u = new Float32Array(32);
     u.set(f.view, 0); u.set([f.proj[0], f.proj[5], s.jitter[0], s.jitter[1]], 16); u.set([this.w, this.h, aw, ah], 20);
-    u.set([o.radius, Q.slices, Q.steps, (this.frameNo || 0) % 64], 24); u.set([this.ortho ? 1 : 0, 0, 0, 0], 28);
+    u.set([o.radius, Q.slices, Q.steps, (this.frameNo || 0) % 64], 24); u.set([this.ortho ? 1 : 0, o.thickness ?? AO_DEFAULTS.thickness, 0, 0], 28);
     this.gpu.write(this.gtaoBuf, u);
     if (!this.gtaoBG) this.gtaoBG = this.device.createBindGroup({ layout: this.gtaoLayout, entries: [{ binding: 0, resource: this.gbufView }, { binding: 1, resource: { buffer: this.gtaoBuf } }, { binding: 2, resource: this.linDepthView }] });
     let pass = enc.beginRenderPass({ label: 'gtao', colorAttachments: [{ view: this.aoRawView, loadOp: 'clear', storeOp: 'store', clearValue: [1, 0, 0, 1] }], timestampWrites: this.tsw('ao') });

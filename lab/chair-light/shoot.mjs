@@ -6,13 +6,17 @@ import { startServer } from '../../cli/lib/server.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const HERE = path.join(ROOT, 'lab/chair-light');
-const OUT = path.join(ROOT, 'out/lab/chair-light');
+const arg0 = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
+const OUT = path.join(ROOT, 'out/lab/chair-light', arg0('dir', ''));
+fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const TIERS = {
   medium: { label: 'raster medium: shadow maps, no AO', quality: 'medium', rendering: { antialias: 'taa', ao: false, rayTracing: false } },
   high: { label: 'raster high: PCSS + GTAO + contact', quality: 'high', rendering: { antialias: 'taa', ao: { intensity: 1, radius: 0.8 }, rayTracing: false } },
   rt: { label: 'ray traced sun shadows + AO', quality: 'high', rendering: { antialias: 'taa', ao: { intensity: 1, radius: 0.8 }, rayTracing: { shadows: true, ao: { radius: 0.8 } } } },
+  'ao-high': { label: 'GTAO buffer (raster high)', quality: 'high', rendering: { antialias: 'taa', ao: { intensity: 1, radius: 0.8 }, rayTracing: false }, debug: 'ao' },
+  'ao-rt': { label: 'ray-traced AO buffer', quality: 'high', rendering: { antialias: 'taa', ao: { intensity: 1, radius: 0.8 }, rayTracing: { shadows: true, ao: { radius: 0.8 } } }, debug: 'ao' },
   pt: { label: 'path traced reference', quality: 'high', rendering: { antialias: 'taa', ao: false, rayTracing: false }, pathtrace: true },
 };
 
@@ -58,11 +62,12 @@ try {
     if (pageDef.setup) await page.evaluate(`(async () => { const E = window.engine, engine = E.engine, scene = engine.scene; ${applyEnv} ${pageDef.setup}; await E.idle(8); })()`, { timeout: 300000 });
     for (const t of tiers) {
       const T = TIERS[t], t0 = Date.now();
-      const views = cells.map(({ id, lit, ...v }) => ({ ...v, ...(T.pathtrace ? { debug: 'pathtrace' } : {}) }));
+      const views = cells.map(({ id, lit, ...v }) => ({ ...v, ...(T.pathtrace ? { debug: 'pathtrace' } : T.debug ? { debug: T.debug } : {}) }));
       await page.evaluate(`(async () => { const E = window.engine; ${applyEnv} E.setQuality(${JSON.stringify(T.quality)}); E.setRendering(${JSON.stringify(T.rendering)}); await E.idle(10); })()`, { timeout: 300000 });
       const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify({ views, lighting: plan.lighting, cols: 1, width: cw, height: ch })})`, { timeout: 3600000 });
       const file = path.join(OUT, `${arg('plan', 'patio')}-${pname}-${t}.png`);
       fs.writeFileSync(file, Buffer.from(r.image.split(',')[1], 'base64'));
+      if (r.info.light) fs.writeFileSync(file.replace(/\.png$/, '.light.json'), JSON.stringify(r.info.light.map((x, i) => ({ cell: i, label: cells[i]?.label, line: x.line, regions: x.scene?.regions, ev: x.scene?.ev, display: x.display?.regions })), null, 1));
       strips.push({ page: pname, tier: t, label: T.label, file, n: views.length });
       console.error(`${pname} ${t}: ${views.length} cells in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     }

@@ -45,6 +45,32 @@ export function transmittanceFromGround(dir, A) {
   }
   return [0, 1, 2].map((k) => Math.exp(-(A.rayleigh[k] * odR + A.mie[k] * A.mieExtinction * odM + A.absorption[k] * odO)));
 }
+export const CLOUD_DEFAULTS = { height: 1800, scale: 0.00035, opacity: 0.95, skyLight: 0.36, color: [1, 1, 1], silver: 0.25, thickness: 16, pattern: 1 };
+const fract = (x) => x - Math.floor(x);
+function hash21(x, y) { let a = fract(x * 123.34), b = fract(y * 456.21); const k = a * (a + 45.32) + b * (b + 45.32); a += k; b += k; return fract(a * b); }
+function vnoise(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const a = hash21(ix, iy), b = hash21(ix + 1, iy), c = hash21(ix, iy + 1), d = hash21(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+function fbm(x, y, oct) { let s = 0, a = 0.5; for (let i = 0; i < oct; i++) { s += a * vnoise(x, y); x = x * 2.03 + 17.1; y = y * 2.03 + 9.2; a *= 0.5; } return s; }
+let cloudField = null;
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export function cloudDensity(n, cover) { return smooth(1 - cover - 0.05, 1 - cover + 0.35, n); }
+export function cloudStats(env, sunDir) {
+  const cover = Math.max(0, Math.min(1, env.clouds ?? 0.45)), c = { ...CLOUD_DEFAULTS, ...(env.cloud || {}) };
+  const tau = Math.max(0, c.thickness), op = Math.max(0, Math.min(1, c.opacity)), mu = Math.max(sunDir[1], 0.05);
+  if (!(cover > 0) || !(op > 0)) return { cover: 0, mean: 0, sun: 1, tau, opacity: op, on: false };
+  if (!cloudField) {
+    cloudField = new Float32Array(48 * 48);
+    for (let j = 0; j < 48; j++) for (let i = 0; i < 48; i++) { const x = i * 1.37 + 0.31, y = j * 1.73 + 0.57; cloudField[j * 48 + i] = fbm(x + fbm(x * 0.5, y * 0.5, 2) * 0.6, y + fbm(x * 0.5, y * 0.5, 2) * 0.6, 4); }
+  }
+  let m = 0, t = 0;
+  for (const n of cloudField) { const d = cloudDensity(n, cover); m += d; t += d * (1 - Math.exp(-tau / mu)); }
+  m /= cloudField.length; t /= cloudField.length;
+  return { cover, mean: op * m, sun: 1 - op * t, tau, opacity: op, on: true };
+}
+
 function horizonFade(dir) { return Math.min(1, Math.max(0, (dir[1] + 0.02) / 0.06)); }
 
 export function sunColor(dir, A) {
@@ -68,12 +94,14 @@ export class Sky {
     this.transmittance = d.createTexture({ size: [TW, TH], format: 'rgba16float', usage: U.TEXTURE_BINDING | U.STORAGE_BINDING, label: 'sky transmittance' });
     this.multiscatter = d.createTexture({ size: [MSN, MSN], format: 'rgba16float', usage: U.TEXTURE_BINDING | U.STORAGE_BINDING, label: 'sky multiple scattering' });
     this.sampler = gpu.sampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
-    this.params = gpu.uniform(120 * 4, 'atmosphere');
+    this.params = gpu.uniform(128 * 4, 'atmosphere');
+    this.cloudBuf = d.createBuffer({ size: 32, usage: GPUBufferUsage.STORAGE, label: 'sky cloud light' });
     const make = (code, label) => d.createComputePipeline({ label, layout: 'auto', compute: { module: d.createShaderModule({ code, label }), entryPoint: 'main' } });
     this.transPipe = make(TRANSMITTANCE_WGSL, 'sky transmittance');
     this.msPipe = make(MULTISCATTER_WGSL, 'sky multiple scattering');
     this.make = make; this.glow = '';
     this.lutPipe = make(skyLutWGSL(), 'sky');
+    this.cloudPipe = this.makeCloud(skyLutWGSL());
     this.mipPipe = make(SKY_MIP_WGSL, 'sky mips');
     this.irrPipe = make(IRRADIANCE_WGSL, 'sky irradiance');
     this.transBG = d.createBindGroup({ layout: this.transPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.params } }, { binding: 1, resource: this.transmittance.createView() }] });
@@ -91,33 +119,41 @@ export class Sky {
       { binding: 1, resource: this.irradiance.createView() }] });
     this.lastKey = ''; this.tableKey = ''; this.updates = 0; this.scale = 1;
   }
+  makeCloud(code) {
+    return this.gpu.device.createComputePipeline({ label: 'sky cloud light', layout: 'auto', compute: { module: this.gpu.device.createShaderModule({ code, label: 'sky cloud light' }), entryPoint: 'cloudLight' } });
+  }
   lutBindGroup() {
+    this.cloudBG = this.gpu.device.createBindGroup({ layout: this.cloudPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.params } },
+      { binding: 2, resource: this.transmittance.createView() }, { binding: 3, resource: this.multiscatter.createView() }, { binding: 4, resource: this.sampler }, { binding: 6, resource: { buffer: this.cloudBuf } }] });
     this.lutBG = this.gpu.device.createBindGroup({ layout: this.lutPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.params } },
       { binding: 1, resource: this.texture.createView({ baseMipLevel: 0, mipLevelCount: 1 }) }, { binding: 2, resource: this.transmittance.createView() },
-      { binding: 3, resource: this.multiscatter.createView() }, { binding: 4, resource: this.sampler }] });
+      { binding: 3, resource: this.multiscatter.createView() }, { binding: 4, resource: this.sampler }, { binding: 5, resource: { buffer: this.cloudBuf } }] });
   }
   setGlow(code = '', functions = '') {
     const key = code ? code + '\u0000' + functions : '';
     if (key === this.glow) return;
     this.glow = key;
     this.lutPipe = this.make(skyLutWGSL(code, code ? functions : ''), code ? 'sky with glow' : 'sky');
+    this.cloudPipe = this.makeCloud(skyLutWGSL(code, code ? functions : ''));
     this.lutBindGroup(); this.lastKey = '';
   }
-  update(encoder, sunDir, A, { energy = SKY_INTENSITY, lights = [], albedo = 0.22, tolerance = 0.99999986, scale = 1, user = null } = {}) {
+  update(encoder, sunDir, A, { energy = SKY_INTENSITY, lights = [], albedo = 0.22, tolerance = 0.99999986, scale = 1, user = null, cloud = null } = {}) {
     if (!(Math.abs(Math.log2(scale / this.scale)) <= 1)) this.scale = scale;
     const tkey = JSON.stringify(A) + albedo.toFixed(4);
     const all = [{ dir: sunDir, energy: [energy, energy, energy] }, ...lights.slice(0, MAX_DIRECTIONAL)];
     const userKey = this.glow && user ? Array.from(user).join() : '';
-    const key = tkey + '|' + this.scale + '|' + userKey + '|' + all.map((l) => l.energy.map((v) => v.toPrecision(4)).join()).join(';');
+    const cl = cloud && cloud.on && cloud.mean > 0 ? cloud : null, cloudKey = cl ? [cl.mean, cl.tau, ...cl.color].map((v) => v.toPrecision(4)).join() : '';
+    const key = tkey + '|' + this.scale + '|' + userKey + '|' + cloudKey + '|' + all.map((l) => l.energy.map((v) => v.toPrecision(4)).join()).join(';');
     const moved = !this.lastDirs || this.lastDirs.length !== all.length || all.some((l, i) => l.dir[0] * this.lastDirs[i][0] + l.dir[1] * this.lastDirs[i][1] + l.dir[2] * this.lastDirs[i][2] < tolerance);
     if (key === this.lastKey && !moved) return false;
     this.lastKey = key; this.lastDirs = all.map((l) => l.dir.slice());
     this.updates++;
-    const p = new Float32Array(120);
+    const p = new Float32Array(128);
     p.set([A.planet, A.top, A.rayleighHeight, A.mieHeight, ...A.rayleigh, 0, ...A.mie, A.mieAnisotropy, ...A.absorption, A.mieExtinction,
       A.absorptionHeight, A.absorptionWidth, 0, 0, all.length, this.scale, albedo, 0], 0);
     if (this.glow && user) p.set(Array.from(user).slice(0, 64), 56);
     all.forEach((l, i) => { p.set([...l.dir, 0], 24 + i * 8); p.set([...l.energy.map((v) => v * this.scale), 0], 28 + i * 8); });
+    if (cl) { p.set([cl.mean, cl.tau, 0, 1], 120); p.set([...cl.color, 0], 124); }
     this.gpu.write(this.params, p);
     const pass = encoder.beginComputePass({ label: 'sky' });
     if (tkey !== this.tableKey) {
@@ -125,6 +161,7 @@ export class Sky {
       pass.setPipeline(this.transPipe); pass.setBindGroup(0, this.transBG); pass.dispatchWorkgroups(TW / 8, TH / 8);
       pass.setPipeline(this.msPipe); pass.setBindGroup(0, this.msBG); pass.dispatchWorkgroups(MSN, MSN);
     }
+    if (cl) { pass.setPipeline(this.cloudPipe); pass.setBindGroup(0, this.cloudBG); pass.dispatchWorkgroups(1); }
     pass.setPipeline(this.lutPipe); pass.setBindGroup(0, this.lutBG);
     pass.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8));
     pass.setPipeline(this.mipPipe);
