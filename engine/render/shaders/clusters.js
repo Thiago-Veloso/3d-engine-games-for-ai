@@ -21,7 +21,8 @@ struct CF { view: mat4x4f, p: vec4f, grid: vec4f, z: vec4f };
   for (var k = 0u; k < 8u; k++) {
     let d = select(zn, zf, (k & 4u) != 0u);
     let nx = select(x0, x1, (k & 1u) != 0u); let ny = select(y0, y1, (k & 2u) != 0u);
-    let v = vec3f(nx * d / cf.p.x, ny * d / cf.p.y, -d);
+    let k = select(d, 1.0, cf.z.w > 0.5);
+    let v = vec3f(nx * k / cf.p.x, ny * k / cf.p.y, -d);
     mn = min(mn, v); mx = max(mx, v);
   }
   let base = c * (per + 1u);

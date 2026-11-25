@@ -3,6 +3,8 @@ import { v3, sphereInFrustum, frustumPlanes } from '../core/math.js';
 export const castsShadow = (m) => (m.transparent ? m.spec.castShadow === true : m.spec.castShadow !== false);
 
 export const visibility = {
+  pxPerRad() { return this.ortho ? this.ortho.pxPerM : ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2); },
+  lodNear(d) { return this.ortho ? (d > 0 ? 1 : 0) : d; },
   collectVisible(f) {
     const vis = { main: null, reflection: null, shadows: [] };
     (this.gcPending || (this.gcPending = [])).length = 0;
@@ -32,8 +34,8 @@ export const visibility = {
     } : (group, material, mesh, first, count, skin, indirect) => out.push(indirect ? { group, material, mesh, first, count, skin, indirect } : { group, material, mesh, first, count, skin });
     const lists = groups || (this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups]);
     const lodBias = pass === 'main' || pass === 'capture' ? 1 : 2, q = this.q, skip = this.skip;
-    const pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2);
-    const occlusion = pass === 'main' && this.occluder && !skip.has('occlusion') ? new Map() : null;
+    const pxPerRad = this.pxPerRad(), O3 = !!this.ortho;
+    const occlusion = pass === 'main' && this.occluder && !skip.has('occlusion') && !O3 ? new Map() : null;
     const gpuCulled = pass === 'main' && this.mlBatches?.length && this.meshletsActive();
     const gpu = gpuView !== undefined && !groups && this.gpuCullActive() ? this.gpuBatches() : null;
     for (const groups of lists) for (const g of groups) {
@@ -44,13 +46,13 @@ export const visibility = {
       if (gpu && g.gpu) continue;
       if (skip.size && (((skip.has('alphaTest') || skip.has('foliage')) && m.alpha) || ((skip.has('maxDistance') || skip.has('grass')) && m.maxDistance) || (skip.has('terrain') && m.kind === 'terrain') || (skip.has('opaque') && !m.alpha && m.kind !== 'terrain'))) continue;
       if (!sphereInFrustum(planes, g.center, g.radius)) continue;
-      const near = Math.max(0, v3.dist(camPos, g.center) - g.radius);
+      const near = Math.max(0, v3.dist(camPos, g.center) - g.radius), ln = O3 ? (near > 0 ? 1 : 0) : near;
       if (m.maxDistance && near > m.maxDistance * distanceScale) continue;
       if (g.imp && pass !== 'shadows' && pass !== 'capture') {
         if (g.impPart ? near + 2 * g.radius < g.imp.distance * (1 - g.imp.fade) : near > g.imp.distance) continue;
       } else if (g.impPart) continue;
       const r = g.mesh.bounds.radius;
-      if (!skip.has('tiny') && near > 0 && (r / near) * pxPerRad < q.tinyPx * lodBias) continue;
+      if (!skip.has('tiny') && ln > 0 && (r / ln) * pxPerRad < q.tinyPx * lodBias) continue;
       if (occlusion && g.cell && near > 30) {
         let hidden = occlusion.get(g.cell);
         if (hidden === undefined) { hidden = this.hiddenByTerrain(camPos, g.min, g.max); occlusion.set(g.cell, hidden); }
@@ -58,9 +60,9 @@ export const visibility = {
       }
       let mesh = g.mesh;
       if (mesh.lods && this.lodForce != null) { const k = Math.min(this.lodForce, mesh.lods.length); if (k > 0) mesh = mesh.lods[k - 1].mesh; }
-      else if (mesh.lods && !skip.has('lod') && near > 0) {
-        const pxPerUnit = pxPerRad * (g.scale || 1) / near, limit = lodBias / q.lodScale;
-        for (const l of mesh.lods) if (l.error !== undefined ? l.error * pxPerUnit <= limit : near * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
+      else if (mesh.lods && !skip.has('lod') && ln > 0) {
+        const pxPerUnit = pxPerRad * (g.scale || 1) / ln, limit = lodBias / q.lodScale;
+        for (const l of mesh.lods) if (l.error !== undefined ? l.error * pxPerUnit <= limit : ln * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
       }
       put(g, m, mesh, g.first, g.count, g.skin, undefined);
     }

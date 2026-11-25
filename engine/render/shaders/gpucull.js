@@ -108,14 +108,15 @@ fn hiddenByTerrain(wc: vec3f, r: f32) -> bool {
     if ((flags & 8u) != 0u) { if (near + 2.0 * wr < b.extra.y * (1.0 - b.extra.z)) { return; } }
     else if (near > b.extra.y) { return; }
   }
-  if (V.lod.w > 0.0 && near > 0.0 && wr / near * V.cam.w < V.lod.w) { return; }
+  let ln = select(near, min(near, 1.0), V.misc.w > 0.5);
+  if (V.lod.w > 0.0 && ln > 0.0 && wr / ln * V.cam.w < V.lod.w) { return; }
   if (V.flags.z != 0u && near > V.misc.z && hiddenByTerrain(wc, wr)) { return; }
   var level = 0u;
-  if (near > 0.0 && V.flags.y == 0u) {
-    let pxPerUnit = V.cam.w * sc / near;
+  if (ln > 0.0 && V.flags.y == 0u) {
+    let pxPerUnit = V.cam.w * sc / ln;
     for (var l = 1u; l < b.info.x; l++) {
       let e = lvErr(b, l);
-      if (select(near * V.lod.y > lvDist(b, l) * b.extra.w * V.lod.z, e * pxPerUnit <= V.lod.x, e >= 0.0)) { level = l; }
+      if (select(ln * V.lod.y > lvDist(b, l) * b.extra.w * V.lod.z, e * pxPerUnit <= V.lod.x, e >= 0.0)) { level = l; }
     }
   }
   level = clamp(level, range.x, range.y);

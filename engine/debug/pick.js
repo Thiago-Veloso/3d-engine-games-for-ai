@@ -66,11 +66,8 @@ function slab(box, o, d) {
 const dirTo = (M, d) => [M[0] * d[0] + M[4] * d[1] + M[8] * d[2], M[1] * d[0] + M[5] * d[1] + M[9] * d[2], M[2] * d[0] + M[6] * d[1] + M[10] * d[2]];
 
 export function rayFromPixel(e, x, y, { width, height } = {}) {
-  const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height;
-  const inv = m4.invert(m4.mul(m4.perspective(c.viewFov ? c.viewFov() : c.fov, w / h, c.near || 0.1, 1e5), m4.lookAt([0, 0, 0], c.forward())));
-  const nx = ((x + 0.5) / w) * 2 - 1, ny = 1 - ((y + 0.5) / h) * 2, a = m4.point(inv, [nx, ny, 0]), b = m4.point(inv, [nx, ny, 1]);
-  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d);
-  return { origin: c.position.slice(), dir: d.map((v) => v / l) };
+  const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height, [vx, vy, vw, vh] = c.rect ? c.rect(w, h) : [0, 0, w, h];
+  return c.ray(((x + 0.5 - vx) / vw) * 2 - 1, 1 - ((y + 0.5 - vy) / vh) * 2, vw / vh);
 }
 
 export async function pickRay(e, origin, dir, { list = objects(e), maxDist = 1e5, skinned = true } = {}) {
@@ -121,8 +118,8 @@ function lodOf(e, o, p) {
   if (!mesh.lods) return { level: 0, levels, triangles: mesh.triangles };
   if (r.lodForce != null) { const k = Math.min(r.lodForce, mesh.lods.length); return { level: k, levels, triangles: k ? mesh.lods[k - 1].triangles : mesh.triangles, forced: true }; }
   const b = mesh.bounds, c = m4.point(o.M, [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2]), rad = b.radius ?? Math.hypot(...b.max.map((v, k) => v - b.min[k])) / 2;
-  const cam = e.camera.position, near = Math.max(0, Math.hypot(cam[0] - c[0], cam[1] - c[1], cam[2] - c[2]) - rad * o.scale);
-  const pxPerRad = (r.h / 2) / Math.tan((r.fov || 1.1) / 2), limit = 1 / r.q.lodScale;
+  const cam = e.camera.position, near = r.lodNear(Math.max(0, Math.hypot(cam[0] - c[0], cam[1] - c[1], cam[2] - c[2]) - rad * o.scale));
+  const pxPerRad = r.pxPerRad(), limit = 1 / r.q.lodScale;
   let level = 0, tris = mesh.triangles;
   if (near > 0) mesh.lods.forEach((l, i) => { if (l.error !== undefined ? l.error * (pxPerRad * o.scale / near) <= limit : near > l.distance * rad * r.q.lodScale) { level = i + 1; tris = l.triangles; } });
   return { level, levels, triangles: tris };

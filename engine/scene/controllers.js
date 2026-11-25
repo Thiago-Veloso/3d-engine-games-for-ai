@@ -16,14 +16,10 @@ export class Pointer {
   take() { const r = [this.dx, this.dy]; this.dx = 0; this.dy = 0; return r; }
 }
 
-export function screenRay(e, clientX, clientY) {
-  const r = e.canvas.getBoundingClientRect();
-  const nx = ((clientX - r.left) / r.width) * 2 - 1, ny = 1 - ((clientY - r.top) / r.height) * 2;
-  const c = e.camera, aspect = r.width / r.height;
-  const view = m4.lookAt([0, 0, 0], c.forward());
-  const inv = m4.invert(m4.mul(m4.perspective(c.viewFov ? c.viewFov() : c.fov, aspect, c.near, 5000), view));
-  const near = m4.point(inv, [nx, ny, 0]), far = m4.point(inv, [nx, ny, 1]);
-  return { origin: v3.add(c.position, near), dir: v3.norm(v3.sub(far, near)) };
+export function screenRay(e, clientX, clientY, camera = e.camera) {
+  const r = e.canvas.getBoundingClientRect(), [vx, vy, vw, vh] = camera.rect ? camera.rect(r.width, r.height) : [0, 0, r.width, r.height];
+  const nx = ((clientX - r.left - vx) / vw) * 2 - 1, ny = 1 - ((clientY - r.top - vy) / vh) * 2;
+  return camera.ray(nx, ny, vw / vh);
 }
 export function pickGround(e, clientX, clientY, maxDist = 2000) {
   const { origin, dir } = screenRay(e, clientX, clientY);

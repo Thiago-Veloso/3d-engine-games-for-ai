@@ -87,7 +87,7 @@ export const screen = {
     const F = this.features, Q = this.q, raw = this.debugRaw?.(), prev = this.screen || {};
     const taa = this.taaWanted() && !this.skip.has('taa') && !raw, tu = taa && this.upscaleMode === 'temporal';
     const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw);
-    const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw);
+    const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw && !this.ortho);
     const contact = !!(F.contactShadows && !this.skip.has('contactShadows') && !raw);
     const s = { taa, ao, ssr, contact, prepass: taa || ao || ssr || contact, velocity: taa, singleSample: this.mainSamples() === 1 };
     s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
@@ -206,14 +206,14 @@ export const screen = {
     const Q = this.q.ao, [aw, ah] = this.aoSize, o = this.features.ao;
     const u = new Float32Array(32);
     u.set(f.view, 0); u.set([f.proj[0], f.proj[5], s.jitter[0], s.jitter[1]], 16); u.set([this.w, this.h, aw, ah], 20);
-    u.set([o.radius, Q.slices, Q.steps, (this.frameNo || 0) % 64], 24); u.set([0, 0, 0, 0], 28);
+    u.set([o.radius, Q.slices, Q.steps, (this.frameNo || 0) % 64], 24); u.set([this.ortho ? 1 : 0, 0, 0, 0], 28);
     this.gpu.write(this.gtaoBuf, u);
     if (!this.gtaoBG) this.gtaoBG = this.device.createBindGroup({ layout: this.gtaoLayout, entries: [{ binding: 0, resource: this.gbufView }, { binding: 1, resource: { buffer: this.gtaoBuf } }, { binding: 2, resource: this.linDepthView }] });
     let pass = enc.beginRenderPass({ label: 'gtao', colorAttachments: [{ view: this.aoRawView, loadOp: 'clear', storeOp: 'store', clearValue: [1, 0, 0, 1] }], timestampWrites: this.tsw('ao') });
     pass.setPipeline(this.screenPipeline('gtao', 'rg16float', this.gtaoLayout)); pass.setBindGroup(0, this.gtaoBG); pass.draw(3); pass.end();
     const b = new Float32Array(44);
     b.set(m4.invert(f.view), 0); b.set(s.prevViewProj, 16); b.set([f.proj[0], f.proj[5], s.jitter[0], s.jitter[1]], 32);
-    b.set([aw, ah, 1 / aw, 1 / ah], 36); b.set([0.85, s.reset ? 1 : 0, 0, 0], 40);
+    b.set([aw, ah, 1 / aw, 1 / ah], 36); b.set([0.85, s.reset || this.ortho ? 1 : 0, 0, 0], 40);
     this.gpu.write(this.aoBlurBuf, b);
     if (!this.aoBlurBG) this.aoBlurBG = this.device.createBindGroup({ layout: this.aoBlurLayout, entries: [{ binding: 0, resource: this.aoRawView }, { binding: 1, resource: this.aoHistView },
       { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.aoBlurBuf } }] });

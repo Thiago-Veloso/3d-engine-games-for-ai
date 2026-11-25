@@ -19,13 +19,14 @@ export function installDebugApi(e) {
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
         errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.rtView || e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
         physics: e.physics ? physicsStats(e.physics) : null, navmesh: e.navmeshes?.length ? e.navmeshes.map((n) => n.summary()) : null, rendering: api.rendering(), memory: api.memory(),
-        origin: e.renderer?.origin?.slice(), streaming: e.streams?.length ? e.streams.map((s) => s.summary()) : null,
+        origin: e.renderer?.origin?.slice(), streaming: e.streams?.length ? e.streams.map((s) => s.summary()) : null, views: e.renderer?.views?.length ? e.renderer.viewsInfo() : null,
       };
     },
+    views() { return e.renderer?.viewsInfo?.() || []; },
     rendering() {
       const r = e.renderer; if (!r) return null;
       const s = r.screen || {};
-      return { features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
+      return { views: r.views?.filter((v) => v.enabled).length || 0, features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
         lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
         grass: (r.grassFields || []).map((f) => ({ id: f.id, enabled: f.enabled, ...f.stats })),
         decals: { ...r.decalStats, active: !!r.decalsOn?.(), supported: !!r.frameExt }, impostors: r.impostorStats?.() || null,
@@ -154,10 +155,8 @@ export function installDebugApi(e) {
     async sweep(opts = {}) { const { sweep } = await import('./sweep.js'); return sweep(e, api, opts); },
     async audit(opts = {}) { const { audit } = await import('./audit.js'); return audit(e, api, opts); },
     project(p, { width, height } = {}) {
-      const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height, d = [p[0] - c.position[0], p[1] - c.position[1], p[2] - c.position[2]];
-      const M = m4.mul(m4.perspective(c.viewFov ? c.viewFov() : c.fov, w / h, c.near || 0.1, 1e5), m4.lookAt([0, 0, 0], c.forward()));
-      const x = M[0] * d[0] + M[4] * d[1] + M[8] * d[2] + M[12], y = M[1] * d[0] + M[5] * d[1] + M[9] * d[2] + M[13], ww = M[3] * d[0] + M[7] * d[1] + M[11] * d[2] + M[15];
-      return ww <= 1e-6 ? null : [+((x / ww * 0.5 + 0.5) * w).toFixed(1), +((0.5 - y / ww * 0.5) * h).toFixed(1), +ww.toFixed(3)];
+      const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height, [vx, vy, vw, vh] = c.rect(w, h), q = c.project(p, vw / vh);
+      return q ? [+(vx + (q[0] * 0.5 + 0.5) * vw).toFixed(1), +(vy + (0.5 - q[1] * 0.5) * vh).toFixed(1), +q[2].toFixed(3)] : null;
     },
     list() {
       const out = [];

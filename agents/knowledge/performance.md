@@ -20,6 +20,7 @@ Compare qualities where people stand: `shot --sweep --qualities low,high` shows 
 ## Where the cost comes from
 
 - **Pixels**: shaded pixels times overdraw times shader work. Overlapping alpha-tested cards (foliage) are the usual suspect.
+- **Views** (`scene.view`: monitors, mirrors, minimaps, split screen) each render the scene again at their own size: a 640x360 monitor at low quality about 2.9 ms each time it renders on an M1. Render them as rarely (`every`), as small and as plainly (`quality`, `rendering`, `shadows: 'main'`) as their place on screen allows, and disable them when nothing shows them.
 - **Extra passes**: shadows render the scene again per cascade, water reflection once more; shadowed local lights draw their atlas tiles again whenever something moves in their range, and TAA, AO or SSR add a prepass (`docs/rendering.md` has each feature's cost). What does not show in them stays out of them (`castShadow: false`, `reflect: false`).
 - **Draw calls**: one per mesh, material and 24 m cell, except static (mesh, material) pairs placed 16 times or more, which take one indirect draw per level of detail wherever their copies are (GPU culling, `docs/rendering.md`). Fewer distinct materials and meshes, more instancing.
 - **Triangles** matter less than pixels until the millions; far and repeated things stay simple.

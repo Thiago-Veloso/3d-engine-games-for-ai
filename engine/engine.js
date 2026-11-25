@@ -219,6 +219,11 @@ export class SceneAPI {
   get density() { return this.engine.renderer.q.density; }
 
   environment(env, opts) { checkKeys(env, ENV_SCHEMA, 'environment'); return applyEnv(this.engine.env, env, opts); }
+  view(opts = {}) {
+    const cam = opts.camera instanceof Camera ? opts.camera : new Camera({ fov: 60, ...(opts.camera || {}) });
+    return this.engine.renderer.addView(cam, { ...opts, camera: undefined });
+  }
+  get views() { return this.engine.renderer.views || []; }
   rendering(opts) { checkKeys(opts, RENDER_SCHEMA, 'rendering'); return this.engine.renderer.setFeatures(opts, { defer: !!this.engine.running && !!this.engine.ready }); }
   reflectionProbe(opts) { checkKeys(opts, PROBE_SCHEMA, 'reflectionProbe'); return this.engine.renderer.addProbe(opts); }
   grass(opts = {}) {
@@ -400,13 +405,7 @@ export class SceneAPI {
     if (opts.origin) r.setOrigin(opts.origin);
     return { origin: r.origin.slice(), auto: r.originAuto };
   }
-  camera({ position, target, yaw, pitch }) {
-    const c = this.engine.camera;
-    if (position) c.position = position.slice();
-    if (target) c.lookAt(target);
-    if (yaw !== undefined) c.yaw = yaw * DEG;
-    if (pitch !== undefined) c.pitch = pitch * DEG;
-  }
+  camera(o = {}) { return this.engine.camera.set(o); }
   system(fn, order = 0) { this.engine.world.addSystem(fn, order); }
   get world() { return this.engine.world; }
 

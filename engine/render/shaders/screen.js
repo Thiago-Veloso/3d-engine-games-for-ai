@@ -73,7 +73,8 @@ struct P { view: mat4x4f, proj: vec4f, res: vec4f, p: vec4f, q: vec4f };
 const PI = 3.14159265;
 fn viewPos(px: vec2f, d: f32) -> vec3f {
   let ndc = vec2f(px.x / U.res.x * 2.0 - 1.0, 1.0 - px.y / U.res.y * 2.0) - U.proj.zw;
-  return vec3f(ndc.x * d / U.proj.x, ndc.y * d / U.proj.y, -d);
+  let k = select(d, 1.0, U.q.x > 0.5);
+  return vec3f(ndc.x * k / U.proj.x, ndc.y * k / U.proj.y, -d);
 }
 fn depthAt(px: vec2f) -> f32 { return textureLoad(depthTex, clamp(vec2i(px), vec2i(0), vec2i(U.res.xy) - 1), 0).r; }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
@@ -84,9 +85,9 @@ fn depthAt(px: vec2f) -> f32 { return textureLoad(depthTex, clamp(vec2i(px), vec
   if (d > 60000.0 || g.a < 0.5) { return vec4f(1.0, d, 0.0, 1.0); }
   let P = viewPos(px, d);
   let N = normalize((U.view * vec4f(g.xyz * 2.0 - 1.0, 0.0)).xyz);
-  let V = normalize(-P);
+  let V = select(normalize(-P), vec3f(0.0, 0.0, 1.0), U.q.x > 0.5);
   let radius = U.p.x;
-  let rpx = radius * U.proj.y * 0.5 * U.res.y / d;
+  let rpx = radius * U.proj.y * 0.5 * U.res.y / select(d, 1.0, U.q.x > 0.5);
   if (rpx < 1.0) { return vec4f(1.0, d, 0.0, 1.0); }
   let ip = floor(in.pos.xy);
   let fr = U.p.w;

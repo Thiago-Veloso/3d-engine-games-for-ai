@@ -264,9 +264,10 @@ export const resources = {
     const SLOTS = { albedo: 'albedo', normal: 'normal', orm: 'data', emissive: 'color' };
     const jobs = Object.entries(SLOTS).filter(([slot]) => mat.spec[slot + 'Map']).map(([slot, mode]) => {
       const ref = mat.spec[slot + 'Map'];
-      return this.slotTexture(ref, mode, mat.spec).then(({ tex, release }) => {
+      return this.slotTexture(ref, mode, mat.spec).then(({ tex, release, view }) => {
         if (!this.hold(mat, release)) return;
-        mat.images[slot] = tex;
+        if (view) view.users.add(mat);
+        mat.images[slot] = view ? view.texture : tex;
         if (slot !== 'emissive') mat.hasTexture = true;
         this.writeMaterial(mat);
         this.bindMaterial(mat, ...mat.base);
@@ -275,6 +276,10 @@ export const resources = {
     return Promise.all(jobs);
   },
   slotTexture(ref, mode, spec) {
+    if (ref.isRenderView) {
+      if (!ref.texture) return Promise.reject(new Error(`view "${ref.name}" draws to the screen, not a texture`));
+      return Promise.resolve({ tex: ref.texture, view: ref, release: () => {} });
+    }
     if (ref.image || ref.orm || typeof ref === 'string') return this.images.texture(ref, mode, this.imageCap(spec)).then((tex) => ({ tex, release: () => this.images.release(tex) }));
     const size = Math.min(spec.textureSize || this.q.textureSize, this.q.textureSize * 2);
     const key = ref.map || ({ albedo: 'albedo', color: 'albedo', normal: 'normal', data: 'orm' })[mode];
@@ -288,15 +293,16 @@ export const resources = {
     mat.maps = [];
     list.slice(0, MATERIAL_MAPS).forEach((ref, i) => {
       const mode = ref.as || (ref.srgb ? 'color' : (ref.image || ref.orm) ? 'data' : ({ normal: 'normal', orm: 'data' })[ref.map] || 'data');
-      this.slotTexture((ref.image || ref.orm) ? ref : { ...ref, map: ref.map || 'albedo' }, mode, mat.spec)
-        .then(({ tex, release }) => { if (!this.hold(mat, release)) return; mat.maps[i] = tex; this.bindMaterial(mat, ...mat.base); })
+      this.slotTexture((ref.image || ref.orm || ref.isRenderView) ? ref : { ...ref, map: ref.map || 'albedo' }, mode, mat.spec)
+        .then(({ tex, release, view }) => { if (!this.hold(mat, release)) return; if (view) view.users.add(mat); mat.maps[i] = view ? view.texture : tex; this.bindMaterial(mat, ...mat.base); })
         .catch((e) => console.error('texture failed for material map', mat.spec.name, i, e));
     });
   },
 
   fitResolution(canvas) {
     const dpr = window.devicePixelRatio || 1, R = this.features.resolution || { mode: 'quality' };
-    const [dw, dh] = this.fixedSize || [Math.max(1, Math.round(canvas.clientWidth * dpr)), Math.max(1, Math.round(canvas.clientHeight * dpr))];
+    const [fw, fh] = this.fixedSize || [Math.max(1, Math.round(canvas.clientWidth * dpr)), Math.max(1, Math.round(canvas.clientHeight * dpr))];
+    const vr = this.viewRect, dw = vr ? Math.max(1, Math.round(fw * vr[2])) : fw, dh = vr ? Math.max(1, Math.round(fh * vr[3])) : fh;
     let scale = R.mode === 'pixels' ? Math.sqrt(R.pixels / (dw * dh)) : R.mode === 'scale' ? R.scale : R.mode === 'frameMs' ? 1 : this.fixedSize ? 1 : Math.min(1, (this.q.pixelDensity ?? 1) / dpr);
     if (this.dynScale) scale *= this.dynScale;
     scale = Math.min(1, Math.max(1 / 16, scale));
@@ -304,17 +310,19 @@ export const resources = {
     this.w = w; this.h = h; this.display = [dw, dh]; this.resScale = scale;
     this.upscaleMode = up === 'temporal' && this.taaWanted() ? (w === dw && h === dh ? 'none' : 'temporal') : w === dw && h === dh ? 'none' : up === 'browser' ? 'browser' : 'sharp';
     const full = this.upscaleMode === 'sharp' || this.upscaleMode === 'temporal' || (up === 'temporal' && this.taaWanted());
-    [this.ow, this.oh] = full ? [dw, dh] : [w, h];
+    [this.ow, this.oh] = full ? [fw, fh] : vr ? [Math.max(1, Math.round(fw * scale)), Math.max(1, Math.round(fh * scale))] : [w, h];
+    const cw = this.outCanvas ? this.outCanvas.width : this.ow, ch = this.outCanvas ? this.outCanvas.height : this.oh;
+    this.outRect = vr ? [Math.round(vr[0] * cw), Math.round(vr[1] * ch), Math.max(1, Math.min(cw - Math.round(vr[0] * cw), Math.round(vr[2] * cw))), Math.max(1, Math.min(ch - Math.round(vr[1] * ch), Math.round(vr[3] * ch)))] : null;
     [this.pw, this.ph] = this.upscaleMode === 'temporal' || (up === 'temporal' && this.taaWanted()) ? [dw, dh] : [w, h];
     this.detailH = this.ph;
   },
   ensureTargets(canvas) {
     this.fitResolution(canvas);
-    if (canvas.width !== this.ow || canvas.height !== this.oh) { canvas.width = this.ow; canvas.height = this.oh; }
+    if (!this.inView && (canvas.width !== this.ow || canvas.height !== this.oh)) { canvas.width = this.ow; canvas.height = this.oh; this.fitResolution(canvas); }
     const d = this.device, U = GPUTextureUsage;
     const tex = (w2, h2, format, usage, samples = 1, label) => d.createTexture({ size: [w2, h2], format, usage, sampleCount: samples, label });
     const layers = Math.max(1, this.q.cascades) * (1 + Math.min(2, this.dirShadowWanted || 0)), ss = this.q.shadowSize;
-    if (!this.shadowTex || this.shadowLayers.length !== layers || this.shadowTex.width !== ss) {
+    if (!this.shadowShare && (!this.shadowTex || this.shadowLayers.length !== layers || this.shadowTex.width !== ss)) {
       this.shadowTex?.destroy();
       this.shadowTex = d.createTexture({ size: [ss, ss, layers], format: DEPTH, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC | U.COPY_DST, label: 'shadows' });
       this.shadowLayers = Array.from({ length: layers }, (_, i) => this.shadowTex.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
@@ -361,6 +369,7 @@ export const resources = {
     const d = this.device, dm = this.dummies();
     const mk = (buf, own = {}) => this.frameBindGroup(buf, own);
     this.frameBindGroups = { main: mk(this.frameMain), pre: mk(this.frameMain, { pre: true }), refl: mk(this.frameRefl), probe: mk(this.frameProbe, { probe: true }) };
+    this.frameBindRefs = this.bindRefs();
     this.shadowBindGroups = this.shadowViews.map((buf) => d.createBindGroup({ layout: this.shadowLayout, entries: [
       { binding: 0, resource: { buffer: buf } }, { binding: 6, resource: { buffer: this.instanceBuffer } }, { binding: 9, resource: { buffer: this.paletteBuffer } }] }));
   },

@@ -17,6 +17,7 @@ import { addSurfaceTest } from './surface-test.js';
 import { addVegetationTest } from './vegetation-test.js';
 import { addNightTest } from './night-test.js';
 import { addNavTest } from './nav-test.js';
+import { addViewTest } from './view-test.js';
 
 export async function setup(scene, kit) {
   if (new URLSearchParams(location.search).get('compress') === '1') scene.rendering({ textures: { compress: true } });
@@ -68,4 +69,5 @@ export async function setup(scene, kit) {
   await addNavTest(scene, kit);
 
   scene.player({ position: [0, 6], yaw: 0 });
+  await addViewTest(scene, kit, tex);
 }
