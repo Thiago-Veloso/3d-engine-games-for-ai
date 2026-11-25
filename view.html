@@ -312,6 +312,7 @@ window.viewer = {
       image = sheet.toDataURL('image/png');
     }
     const out = { ...info };
+    if (e.renderer.ptSheet) { out.pathTrace = e.renderer.ptSheet; e.renderer.ptSheet = null; }
     if (light) out.light = made.light;
     if (assetRef?.group) { await E.idle(1); out.assets = placed.map((pl) => ({ asset: pl.label, triangles: pl.asset.triangles, textures: E.assetTextures(pl.asset) })); }
     else if (assetRef) { await E.idle(1); out.textures = E.assetTextures(assetRef); }

@@ -173,11 +173,11 @@ export class RayTracer {
     this.pending--;
     const e = this.blas.get(mesh);
     if (!e || mesh.destroyed) { this.settle(); return; }
-    const { nodeBase } = this.appendBlas(msg.nodes, msg.tris, msg.attrs, msg.nodeCount, msg.triCount);
+    const { nodeBase, triBase } = this.appendBlas(msg.nodes, msg.tris, msg.attrs, msg.nodeCount, msg.triCount);
     const index = this.tableCount++;
     const nf = new Float32Array(msg.nodes);
     this.tableEntry(index, nf, nodeBase, msg.triCount);
-    Object.assign(e, { ready: true, index, root: nodeBase, nodeCount: msg.nodeCount, triCount: msg.triCount, ms: msg.ms, depth: msg.depth, box: nf.slice(0, 8) });
+    Object.assign(e, { ready: true, index, root: nodeBase, triBase, nodeCount: msg.nodeCount, triCount: msg.triCount, ms: msg.ms, depth: msg.depth, box: nf.slice(0, 8) });
     if (msg.skin) this.skinSource(e, msg, job.stride);
     this.entries.push(e);
     this.blasVersion++;

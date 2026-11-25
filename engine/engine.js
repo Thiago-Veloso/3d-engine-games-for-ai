@@ -143,6 +143,12 @@ export class Engine {
     if (p.get('contact')) fx.contactShadows = p.get('contact') !== '0';
     if (p.get('rt')) { const v = p.get('rt').split(','), on = (k) => v.includes(k) || v.includes('1'); fx.rayTracing = p.get('rt') === '0' ? false : { shadows: on('shadows'), ao: on('ao') }; }
     if (p.get('ptsamples')) this.renderer.ptSamples = Number(p.get('ptsamples'));
+    if (p.get('ptbounces')) this.renderer.ptBounces = Number(p.get('ptbounces'));
+    const pto = {};
+    if (p.get('ptclamp')) pto.clamp = Number(p.get('ptclamp'));
+    if (p.get('ptdenoise')) pto.denoise = p.get('ptdenoise') === '0' ? false : Number(p.get('ptdenoise')) || true;
+    for (const k of ['emissive', 'sky']) if (p.get('pt' + k)) pto[k] = p.get('pt' + k) !== '0';
+    if (Object.keys(pto).length) this.renderer.ptOptions = pto;
     if (p.get('rtscale') && fx.rayTracing !== false) fx.rayTracing = { ...(fx.rayTracing || {}), scale: Number(p.get('rtscale')) };
     const res = p.get('res'), upscale = p.get('upscale');
     if (res || upscale) { const v = String(res || ''), n = parseFloat(v); fx.resolution = { ...(!res ? {} : v.endsWith('ms') ? { frameMs: n } : n > 4 ? { pixels: n } : { scale: n }), ...(upscale ? { upscale } : {}) }; }

@@ -34,7 +34,7 @@ const HELP = `motor <command> [options]
        [--time 17.5] [--q low|medium|high|ultra|max] [--size 1280x720] [--env '{json}']
        [--before '<js>']                   JS run before the picture (engine and scene are in scope): set state, effects, UI...
        [--paused]                          Deterministic picture: no game time passes (same scene, same pixels)
-       [--pathtrace 256] [--bounces 4] [--split 0.5]  Path-traced reference of the same view (samples per pixel; split: raster left)
+       [--pathtrace 256] [--bounces 8] [--split 0.5] [--clamp 0] [--denoise 1|0] [--raw]  Path-traced reference of the same view (samples per pixel; split: raster left; denoised unless --raw)
        [--debug normals|uv|wire|overdraw|lod|cascades|lights|atlas|ao|velocity|gbuffer|scenecolor]  Debug view
        [--sweep] [--cams auto:6 | '[json]' | @cams.json] [--hours 7,12,18] [--qualities low,high] [--cell 480x270]
                                            Sweep: one labeled sheet, a row per camera (auto: eye-height viewpoints spread over the
@@ -151,7 +151,8 @@ const commands = {
       if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
       if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
       await page.evaluate('window.engine.idle(6)');
-      if (args.pathtrace) await page.evaluate(`window.engine.pathTrace(${JSON.stringify({ samples: Number(args.pathtrace) > 1 ? Number(args.pathtrace) : 256, bounces: Number(args.bounces || 4), split: Number(args.split || 0) })})`, { timeout: 1800000 });
+      let pathInfo = null;
+      if (args.pathtrace) await page.evaluate(`window.engine.pathTrace(${JSON.stringify(ptArgs(256))})`, { timeout: 1800000 }).then((r) => { pathInfo = r; });
       let labels = null, light = null;
       const lightOpt = lightArg();
       const png = args.labels && !args.frames ? await page.evaluate(`window.engine.labeledScreenshot(${JSON.stringify({ parts: args.labels === 'parts', max: Number(args['max-labels'] || 40), light: lightOpt })})`, { timeout: 600000 }).then((r) => { labels = r.labels; light = r.light || null; return r.image; })
@@ -159,7 +160,7 @@ const commands = {
         : await page.evaluate(`window.engine.capture(${JSON.stringify({ light: lightOpt })})`, { timeout: 600000 }).then((r) => { light = r.light; return r.image; });
       fs.writeFileSync(out, Buffer.from(png.split(',')[1], 'base64'));
       const lightFile = light ? writeLight(out, light) : null;
-      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...(light ? { light: light.line, lightStats: lightFile } : {}), ...summary(await page.evaluate('window.engine.info()')), loadInfo: info.loadMs + ' ms', ...(labels ? { labels } : {}) }, null, 2));
+      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...(light ? { light: light.line, lightStats: lightFile } : {}), ...summary(await page.evaluate('window.engine.info()')), ...(pathInfo ? { pathTrace: pathInfo } : {}), loadInfo: info.loadMs + ' ms', ...(labels ? { labels } : {}) }, null, 2));
     }, { mutates: !!(args.before || args.env || args.frames || args.pathtrace) });
   },
   view: async () => {
@@ -170,6 +171,7 @@ const commands = {
     if (browser() === 'safari') q.set('capture', '1');
     if (args.inspect || args.uv) q.set('inspect', '1');
     if (args.pathtrace) q.set('ptsamples', String(Number(args.pathtrace) > 1 ? Number(args.pathtrace) : 64));
+    if (args.pathtrace) { const o = ptArgs(64); q.set('ptbounces', String(o.bounces)); q.set('ptclamp', String(o.clamp)); q.set('ptdenoise', o.denoise === false ? '0' : String(o.denoise === true ? 1 : o.denoise)); }
     if (args.compress) q.set('compress', args.compress === 'false' ? '0' : '1');
     const [cw, ch] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [0, 0];
     const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv, views: viewsArg(args.views), lens: num(args.lens), fov: num(args.fov),
@@ -444,6 +446,10 @@ function gameUrl(game, { paused = false } = {}) {
   if (args.size) q.set('size', args.size);
   if (typeof args.query === 'string') for (const [k, v] of new URLSearchParams(args.query)) q.set(k, v);
   return '/?' + q;
+}
+function ptArgs(dflt) {
+  const den = args.raw ? false : args.denoise === undefined || args.denoise === true ? true : args.denoise === 'false' || Number(args.denoise) === 0 ? false : Number(args.denoise);
+  return { samples: Number(args.pathtrace) > 1 ? Number(args.pathtrace) : dflt, bounces: Number(args.bounces || 8), split: Number(args.split || 0), clamp: Number(args.clamp || 0), denoise: den };
 }
 function summary(i) { const { env, ...rest } = i; return { ...rest, time: env?.time }; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

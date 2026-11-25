@@ -107,7 +107,7 @@ Outdoors the chair matches the path-traced reference (contact, sun shadows, spec
 - [ ] Local-light shadows evenly blurred: light size, contact hardening and contact shadows for spot and point (joins 4.1f).
 - [ ] At medium a lamp shade casts no shadow in the wide view.
 - [ ] GTAO too dark under the seat (ray-traced AO is right).
-- [ ] Path tracer: fireflies from small emissives, noisy indoors at 1024 samples (clamp, next-event estimation on emissive meshes, a denoiser for the reference).
+- [x] Path tracer: fireflies from small emissives, noisy indoors at 1024 samples (clamp, next-event estimation on emissive meshes, a denoiser for the reference). (light sampling of emissive triangles by power and of the sky by a 64x32 table, both with MIS; indirect `clamp`, off by default; 8 bounces by default (4 left rooms 6-7% dark); edge-aware a-trous denoiser on albedo, normal and distance, direct and indirect filtered apart, on by default, raw kept (`denoise: false`, `--raw`); noise percentiles per shot. Lab 640x400 M1, before to after per sample: sky room 48 to 97 ms, sun room 58 to 111, lamp room 58 to 159, lantern patio 13 to 26; every denoised view clean at 1024; sheet `out/lab/chair-light/pt/pt-before-after.png` from `lab/chair-light/ptref.mjs`. Left: raw lamp room keeps fireflies from light off the inside of the shade (no path guiding); blotches on plain walls at 256; per-sample cost about 2 to 2.7 times; noise median unreliable where fireflies dominate)
 
 ### 4.1f Shadow quality (the person: better shadows are important)
 - [~] Soft, clean sun shadows: quality filtering (rotated disk, TAA-friendly), contact-hardening penumbra (PCSS) from a light size the game sets, texel density near the camera, no shimmer; quality levels with measured cost.
