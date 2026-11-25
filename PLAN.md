@@ -2,6 +2,16 @@
 
 Written 2026-11-24 by the engine owner from the person's decisions. This is the working plan for the engine after the v1 checklist in `ENGINE.md` section 10. Read it with `ENGINE.md` sections 0-2. Keep it current: mark each part when done, add what each part reveals, never delete a decision without the person.
 
+## 0. Where we are (handoff, 2026-11-24 evening)
+
+Done since v1, all in main: tests and comments removed; lake2 deleted; lab tests 3.1 (model the chair) and 3.2 (texture it) with every engine fix they revealed (4.1b-4.1f: modeling, baking, LOD shading, texturing, viewer, shadows, view modes V/Z); sky 4.2 (twilight, auto exposure, night via hooks); observation tools 4.3 parts 1-4 (audit, session, pickPixel, sweep); performance 4.4 (render resolution, quality `max`, TAAU, async pipelines, GPU culling, Hi-Z occlusion, shadow skip, water reflection, frame pacing, physics 6.5 to 2.8 ms with 300 bodies); audio 4.5 (synthesis, processing, mixing, spatial, live check in Chrome); game build 4.9; navigation 4.6; ray tracing 4.8 (spike, alpha/skinned geometry, RT sun shadows and AO with denoiser, path-traced reference); 4.6 cameras/render targets, time control and snapshots, scene lifecycle.
+
+In flight when the session ended (resume these first):
+- 4.6 part 4, continuous collision for fast bodies: uncommitted edits in `engine/physics/body.js`, `engine/physics/world.js`, `games/sandbox/game.js` in the main checkout, unverified. Review, finish and commit (or discard), then part 5, volumetric fog and light as a tool.
+- Lab test 3.3, light the chair: started in worktree `.claude/worktrees/agent-aa8e3c97bf3d6a8b9` (branch with only a merge of the ray tracing work, no lab files yet). Restart it from main.
+
+Next after that: remaining lab tests 3.4-3.9 (usable chair, rock/tree/ground, character, sounds, water, night), each followed by the engine parts it reveals; leftovers listed in 4.1-4.9; networking last. The person's standing rules: work in small parts with an image each, critical review always, at most two agents in parallel when the machine is light, refresh the viewer (`serve` on 8131 from a `git archive HEAD` snapshot) after each visible part.
+
 ## 1. Target and philosophy (the person's words, condensed)
 
 - **Target:** an engine at the level of a modern AAA open world (the person said GTA 6) in texturing, modeling, animation, lighting, audio, game configuration and logic tools. Do not economize on capability.
