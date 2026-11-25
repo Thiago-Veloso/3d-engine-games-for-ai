@@ -1,4 +1,4 @@
-import { bloomWGSL } from './shaders/post.js';
+import { HDR } from './resources.js';
 
 export const post = {
   postPasses(enc, env, input = this.resolvedView) {
@@ -11,24 +11,17 @@ export const post = {
     if (this.debugScreen() && this.screenDebug(enc, final, finalFormat)) { if (up) this.upscalePass(enc, screen); return; }
     if (this.viewGrading) env = { ...env, ...this.viewGrading };
     const bloomOn = !this.skip.has('bloom') && !raw && !hdrOut && !this.debug?.startsWith('wire');
-    const meter = raw ? null : this.meterExposure(enc, renderSized);
-    if (bloomOn || meter) {
-      const pass = enc.beginComputePass({ label: bloomOn ? 'bloom' : 'exposure histogram', timestampWrites: this.tsw(bloomOn ? 'bloom' : 'exposure') });
-      meter?.dispatch(pass);
-      if (bloomOn) this.bloomDispatches(pass, env, renderSized);
-      pass.end();
-      meter?.finish();
-    }
+    if (!raw) this.meterExposure(enc, renderSized);
+    if (bloomOn) this.drawBloom(enc, env, renderSized);
     this.gpu.write(this.toneBuf, new Float32Array([
       hdrOut ? 1 / (this.preExposure ?? 1) : (this.displayExposure ?? 1) / (this.preExposure ?? 1), bloomOn ? (env.bloom ?? 0.06) : 0, env.vignette ?? 0, env.saturation ?? 1,
       env.contrast ?? 1, env.warmth ?? 0, this.time % 100, hdrOut ? 2 : raw ? 1 : 0, ...this.nightVisionParams(env, raw), env.toe ?? 0.45, 0, 0, 0]));
-    const bloomView = this.bloom[0].upView || this.bloom[0].view;
-    if (!this.toneBG || this.toneBG.bloom !== bloomView) this.toneBG = { bloom: bloomView, map: new Map() };
+    if (!this.toneBG || this.toneBG.bloom !== this.bloom[0].view) this.toneBG = { bloom: this.bloom[0].view, map: new Map() };
     let toneBG = this.toneBG.map.get(input);
     if (!toneBG) {
       if (this.toneBG.map.size > 3) this.toneBG.map.clear();
       toneBG = this.device.createBindGroup({ layout: this.toneLayout, entries: [
-        { binding: 0, resource: input }, { binding: 1, resource: bloomView }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
+        { binding: 0, resource: input }, { binding: 1, resource: this.bloom[0].view }, { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.toneBuf } }] });
       this.toneBG.map.set(input, toneBG);
     }
     const effects = raw || hdrOut ? [] : (this.effects || []).filter((fx) => fx.enabled !== false);
@@ -69,38 +62,28 @@ export const post = {
     pass.setPipeline(this.postPipeline('upscale', this.outputFormat || this.gpu.format)); pass.setBindGroup(0, this.upBG); pass.draw(3); pass.end();
   },
 
-  bloomPipelines() {
-    if (this.bloomPipes) return this.bloomPipes;
-    const d = this.device, f16 = d.features.has('shader-f16');
-    const module = d.createShaderModule({ code: bloomWGSL(f16), label: 'bloom' + (f16 ? ' f16' : '') });
-    const make = (entryPoint) => d.createComputePipeline({ label: 'bloom ' + entryPoint, layout: 'auto', compute: { module, entryPoint } });
-    this.bloomPipes = { down: make('down'), up: make('up'), f16 };
-    return this.bloomPipes;
-  },
-  bloomDispatches(pass, env, input) {
-    const levels = this.bloom, P = this.bloomPipelines(), d = this.device;
-    const params = (lv, key, buf, values) => { const k = values.join(); if (lv[key] !== k) { this.gpu.write(buf, new Float32Array(values)); lv[key] = k; } };
-    const group = (pipe, src, dst, buf, base) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
-      { binding: 0, resource: src }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: buf } }, { binding: 3, resource: dst },
-      ...(base ? [{ binding: 4, resource: base }] : [])] });
-    const run = (pipe, bg, lv) => { pass.setPipeline(pipe); pass.setBindGroup(0, bg); pass.dispatchWorkgroups(Math.ceil(lv.w / 8), Math.ceil(lv.h / 8)); };
-    const first = levels[0];
-    params(first, 'paramKey', first.buf, [0.5 / first.w, 0.5 / first.h, env.bloomThreshold ?? 1.2, 1]);
-    const cache = first.inputBGs || (first.inputBGs = new Map());
-    if (cache.size > 3 && !cache.has(input)) cache.clear();
-    if (!cache.has(input)) cache.set(input, group(P.down, input, first.view, first.buf));
-    run(P.down, cache.get(input), first);
-    for (let i = 1; i < levels.length; i++) {
-      const lv = levels[i], src = levels[i - 1];
-      params(lv, 'paramKey', lv.buf, [1 / src.w, 1 / src.h, 0, 0]);
-      run(P.down, lv.downBG || (lv.downBG = group(P.down, src.view, lv.view, lv.buf)), lv);
-    }
-    const spread = Math.min(1, Math.max(0, env.bloomRadius ?? 0.6));
+  drawBloom(enc, env, input) {
+    const levels = this.bloom;
+    const run = (pipeline, src, dst, params, load = 'clear') => {
+      const pk = params.join();
+      if (dst.paramKey !== pk) { this.gpu.write(dst.buf, new Float32Array(params)); dst.paramKey = pk; }
+      const cache = dst.downBGs || (dst.downBGs = new Map());
+      if (cache.size > 3 && !cache.has(src)) cache.clear();
+      const bg = cache.get(src) || cache.set(src, this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: src }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.buf } }] })).get(src);
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: load, storeOp: 'store', clearValue: [0, 0, 0, 0] }], timestampWrites: this.tsw('bloom') });
+      pass.setPipeline(pipeline); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+    };
+    const down = this.postPipeline('down', HDR), up = this.postPipeline('up', HDR, true);
+    run(down, input, levels[0], [0.5 / levels[0].w, 0.5 / levels[0].h, env.bloomThreshold ?? 1.2, 1]);
+    for (let i = 1; i < levels.length; i++) run(down, levels[i - 1].view, levels[i], [1 / levels[i - 1].w, 1 / levels[i - 1].h, 0, 0]);
     for (let i = levels.length - 1; i > 0; i--) {
-      const dst = levels[i - 1], src = levels[i], srcView = src.upView || src.view;
+      const dst = levels[i - 1];
+      const spread = Math.min(1, Math.max(0, env.bloomRadius ?? 0.6));
       if (!dst.upBuf) dst.upBuf = this.gpu.uniform(16);
-      params(dst, 'upKey', dst.upBuf, [1 / src.w, 1 / src.h, spread, 0]);
-      run(P.up, dst.upBG || (dst.upBG = group(P.up, srcView, dst.upView, dst.upBuf, dst.view)), dst);
+      if (dst.upKey !== spread + '|' + levels[i].w) { dst.upKey = spread + '|' + levels[i].w; this.gpu.write(dst.upBuf, new Float32Array([1 / levels[i].w, 1 / levels[i].h, spread, 0])); }
+      const bg = dst.upBG || (dst.upBG = this.device.createBindGroup({ layout: this.postLayout, entries: [{ binding: 0, resource: levels[i].view }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: { buffer: dst.upBuf } }] }));
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: 'load', storeOp: 'store' }], timestampWrites: this.tsw('bloom') });
+      pass.setPipeline(up); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
     }
   },
 

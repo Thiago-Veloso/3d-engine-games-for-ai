@@ -47,7 +47,7 @@ export function installDebugApi(e) {
       const r = e.renderer; if (!r) return null;
       const s = r.screen || {};
       return { views: r.views?.filter((v) => v.enabled).length || 0, features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, localContact: !!s.localContact, rtShadows: !!s.rtShadows, rtAO: !!s.rtAO, rtReflections: !!s.rtRefl, rtGI: !!s.rtGI, rtLocalShadows: !!s.rtLocal, sunShadowMaps: !r.sunMapsSkipped, fogCulling: r.fogCullDist ? +r.fogCullDist.toFixed(1) : false, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
-        device: { shaderF16: r.device.features.has('shader-f16'), postF16: !!r.bloomPipes?.f16, transientAttachments: !!r.transientTargets, keptTargets: !!r.keptTargets },
+        device: { shaderF16: r.device.features.has('shader-f16'), transientAttachments: !!r.transientTargets, keptTargets: !!r.keptTargets },
         lights: { ...r.lightStats }, gi: r.giStats?.() || null, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
         grass: (r.grassFields || []).map((f) => ({ id: f.id, enabled: f.enabled, ...f.stats })),
         decals: { ...r.decalStats, active: !!r.decalsOn?.(), supported: !!r.frameExt }, impostors: r.impostorStats?.() || null,
