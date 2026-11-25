@@ -186,6 +186,7 @@ export async function runBaseline(root, plan, { log = (m) => console.error(m), o
         result.conditions.browser ||= await page.evaluate(`(async () => { const a = await navigator.gpu?.requestAdapter(); const i = a?.info || {}; return { userAgent: navigator.userAgent, adapter: { vendor: i.vendor, architecture: i.architecture, description: i.description }, features: a ? [...a.features].filter((f) => /timestamp|f16|subgroup|compression/.test(f)) : [] }; })()`);
         for (let run = 1; run <= plan.runs; run++) {
           for (const sc of scenes) {
+            await page.navigate('about:blank').catch(() => {});
             const quiet = await waitQuiet(plan.maxLoad ?? 8, log);
             let opened;
             try { opened = await openScene(page, base, sc, log); }
