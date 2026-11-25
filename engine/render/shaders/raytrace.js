@@ -186,7 +186,7 @@ fn loadHi(node: u32, side: u32) -> vec3f { let o = node * 16u + side * 8u + 4u; 
 }
 `;
 
-export const RT_MASK = { shadow: 1, opaque: 2, alpha: 4, transparent: 8, twoSided: 16 };
+export const RT_MASK = { shadow: 1, opaque: 2, alpha: 4, transparent: 8, twoSided: 16, hooked: 32 };
 
 export const RT_CORE_WGSL = /* wgsl */`
 @group(0) @binding(1) var<storage, read> tlas: array<vec4f>;
@@ -222,7 +222,7 @@ fn opaqueAt(k: u32, u: f32, v: f32, slot: u32) -> bool {
   return textureSampleLevel(rtAtlas, rtSamp, uv, slot, 0.0).a >= rtMats[slot * 4u].w;
 }
 
-fn traceBlas(root: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, ii: u32, anyHit: bool, alphaSlot: u32) -> bool {
+fn traceBlas(root: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, ii: u32, anyHit: bool, alphaSlot: u32, cull: f32) -> bool {
   let id = safeInv(d); let oid = o * id;
   var stack: array<u32, 48>;
   var sp = 0u;
@@ -235,7 +235,7 @@ fn traceBlas(root: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, ii: u32, an
       for (var k = first; k < first + count; k++) {
         let v0 = tris[k * 3u]; let e1 = tris[k * 3u + 1u].xyz; let e2 = tris[k * 3u + 2u].xyz;
         let pv = cross(d, e2); let det = dot(e1, pv);
-        if (det == 0.0) { continue; }
+        if (det == 0.0 || det * cull < 0.0) { continue; }
         let inv = 1.0 / det;
         let s = o - v0.xyz;
         let u = dot(s, pv) * inv;
@@ -277,13 +277,15 @@ fn traceInstance(i: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, anyHit: bo
   let b = i * ${RT_INST_VEC4}u;
   let h = inst[b + 3u];
   let flags = bitcast<u32>(h.y);
-  if ((flags & mask) == 0u) { return false; }
+  if ((flags & mask & 0xffu) == 0u || ((mask & 256u) != 0u && (flags & 32u) != 0u)) { return false; }
   let r0 = inst[b]; let r1 = inst[b + 1u]; let r2 = inst[b + 2u];
+  var cull = 0.0;
+  if ((mask & 512u) != 0u && (flags & 16u) == 0u) { cull = select(-1.0, 1.0, dot(r0.xyz, cross(r1.xyz, r2.xyz)) >= 0.0); }
   let root = bitcast<u32>(h.x);
   let lo = vec3f(dot(r0.xyz, o) + r0.w, dot(r1.xyz, o) + r1.w, dot(r2.xyz, o) + r2.w);
   let ld = vec3f(dot(r0.xyz, d), dot(r1.xyz, d), dot(r2.xyz, d));
   let slot = select(NONE, flags >> 16u, (flags & 4u) != 0u && (flags >> 16u) != 0xffffu);
-  return traceBlas(root, lo, ld, hit, i, anyHit, slot);
+  return traceBlas(root, lo, ld, hit, i, anyHit, slot, cull);
 }
 
 fn traceScene(o: vec3f, d: vec3f, tmax: f32, anyHit: bool, mask: u32) -> Hit {

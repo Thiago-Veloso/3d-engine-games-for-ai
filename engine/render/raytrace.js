@@ -325,6 +325,7 @@ export class RayTracer {
     if (castsShadow(m)) f |= RT_MASK.shadow;
     if (!m.transparent) f |= RT_MASK.opaque; else f |= RT_MASK.transparent;
     if (m.doubleSided) f |= RT_MASK.twoSided;
+    if (m.spec?.shader?.vertex) f |= RT_MASK.hooked;
     let slot = NO_SLOT;
     const textured = !!(m.hasTexture && m.baseTexture !== false) || !!m.images?.albedo;
     if (m.alpha && textured && this.alphaTest !== false) { slot = this.matSlot(m); if (slot !== NO_SLOT) f |= RT_MASK.alpha; }

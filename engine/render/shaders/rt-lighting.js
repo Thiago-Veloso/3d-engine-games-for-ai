@@ -36,6 +36,23 @@ fn rnd2(t: vec2u, k: u32) -> vec2f {
   return fract(base + f * vec2f(0.7548776662, 0.5698402910));
 }
 
+fn geoNormal(full: vec2u, z: f32, p: vec3f, V: vec3f) -> vec3f {
+  let mx = vec2i(i32(P.size.x) - 1, i32(P.size.y) - 1);
+  let c = vec2i(full);
+  let xa = clamp(c + vec2i(-1, 0), vec2i(0), mx); let xb = clamp(c + vec2i(1, 0), vec2i(0), mx);
+  let ya = clamp(c + vec2i(0, -1), vec2i(0), mx); let yb = clamp(c + vec2i(0, 1), vec2i(0), mx);
+  let zxa = textureLoad(linDepth, xa, 0).r; let zxb = textureLoad(linDepth, xb, 0).r;
+  let zya = textureLoad(linDepth, ya, 0).r; let zyb = textureLoad(linDepth, yb, 0).r;
+  let ux = select(xb, xa, abs(zxa - z) < abs(zxb - z)); let uz = select(zxb, zxa, abs(zxa - z) < abs(zxb - z));
+  let vy = select(yb, ya, abs(zya - z) < abs(zyb - z)); let vz = select(zyb, zya, abs(zya - z) < abs(zyb - z));
+  let dx = (worldAt(vec2f(ux) + 0.5, uz) - p) * f32(ux.x - c.x);
+  let dy = (worldAt(vec2f(vy) + 0.5, vz) - p) * f32(vy.y - c.y);
+  var g = cross(dy, dx);
+  if (dot(g, g) < 1e-20) { return vec3f(0.0); }
+  g = normalize(g);
+  return select(-g, g, dot(g, V) >= 0.0);
+}
+
 @compute @workgroup_size(8, 8) fn trace(@builtin(global_invocation_id) gid: vec3u) {
   let tw = u32(P.size.z); let th = u32(P.size.w);
   if (gid.x >= tw || gid.y >= th) { return; }
@@ -47,7 +64,8 @@ fn rnd2(t: vec2u, k: u32) -> vec2f {
     textureStore(geoOut, t, vec4f(-1.0, 0.0, f32(full.x), f32(full.y)));
     return;
   }
-  let n = normalize(textureLoad(gbuf, full, 0).xyz * 2.0 - 1.0);
+  let gb = textureLoad(gbuf, full, 0);
+  let n = normalize(gb.xyz * 2.0 - 1.0);
   let p = worldAt(vec2f(full) + 0.5, z);
   let pw = z * P.camPos.w;
   let V = normalize(P.camPos.xyz - p);
@@ -55,6 +73,9 @@ fn rnd2(t: vec2u, k: u32) -> vec2f {
   let flags = P.misc.w;
   let L = P.sun.xyz;
   let side = select(-1.0, 1.0, dot(n, L) >= 0.0);
+  let ng = geoNormal(full, z, p, V);
+  let hooked = select(0u, 256u, gb.w < 0.9);
+  let terminator = select(0u, 512u, side > 0.0 && dot(ng, L) < 0.05);
   let oS = p + n * side * (pw * 1.5 + 0.002) + V * pw * 0.5;
   let oA = p + n * (pw * 1.5 + 0.002) + V * pw * 0.5;
   let sRays = select(0u, max(P.misc.y, 1u), (flags & 1u) != 0u);
@@ -66,7 +87,7 @@ fn rnd2(t: vec2u, k: u32) -> vec2f {
     let u = rnd2(t, select(k * 2u + 101u, k * 2u, isS));
     let d = select(cosineDir2(n, u.x, u.y), coneDir(L, P.sun.w, u.x, u.y), isS);
     let reach = select(P.ao.x * sqrt(max(rnd2(t, k * 2u + 102u).x, 1e-3)), P.ao.w, isS);
-    let h = traceScene(select(oA, oS, isS), d, reach, true, select(2u, 1u, isS));
+    let h = traceScene(select(oA, oS, isS), d, reach, true, select(2u | hooked, 1u | hooked | terminator, isS));
     if (h.inst != NONE) { if (isS) { occ += 1.0; bsum += h.t; } else { aocc += 1.0; } }
   }
   if (sRays > 0u) { vis = 1.0 - occ / f32(sRays); if (occ > 0.0) { blocker = bsum / occ; } }
@@ -116,14 +137,20 @@ ${COMMON}
     }
   }
   var lo = raw.xy; var hi = raw.xy;
+  var sm = vec3f(0.0); var sw = 0.0; var bs = 0.0; var bw = 0.0;
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
     let q = clamp(t + vec2i(x, y), vec2i(0), vec2i(tw - 1, th - 1));
     let rq = textureLoad(rawTex, q, 0);
     if (rq.w <= 0.0) { continue; }
     lo = min(lo, rq.xy); hi = max(hi, rq.xy);
+    let gq = textureLoad(geoCur, q, 0);
+    let w = max(0.0, 1.0 - abs(gq.x - g.x) / (0.02 * g.x + 0.02)) * pow(max(dot(octN(bitcast<u32>(gq.y)), n), 0.0), 8.0);
+    sm += vec3f(rq.xy, 1.0) * w; sw += w;
+    if (rq.z >= 0.0) { bs += rq.z * w; bw += w; }
   } }
   var out = raw;
   out.w = 1.0;
+  if (sw > 1e-3) { out = vec4f(sm.xy / sw, select(-1.0, bs / max(bw, 1e-6), bw > 1e-3), 1.0); }
   if (wsum > 0.05) {
     hist /= wsum;
     let len = min(hist.w + 1.0, P.fwd.w);
@@ -207,11 +234,12 @@ fn gather(tc: vec2f, z: f32, n: vec3f, radius: f32, ch: u32, rot: f32, tw: i32, 
     }
     var radius = 0.0;
     if (blocker > 0.0) { radius = clamp(blocker * P.ao.z / pwT, 0.0, 16.0) + 1.5 / sqrt(len); }
+    if (len < 4.0) { radius = max(radius, 2.5); }
     let s = gather(tc, z, n, radius, 1u, rot, tw, th);
     vis = select(center.y, s.x / s.y, s.y > 1e-4);
   }
   if ((P.misc.w & 2u) != 0u) {
-    let radius = clamp(P.ao.x * 0.35 / pwT, 1.0, 8.0) * max(0.35, 2.0 / sqrt(len + 1.0));
+    let radius = clamp(P.ao.x * 0.35 / pwT, 1.5, 8.0) * max(0.6, 2.0 / sqrt(len + 1.0));
     let s = gather(tc, z, n, radius, 0u, rot + 1.7, tw, th);
     ao = select(center.x, s.x / s.y, s.y > 1e-4);
   }
