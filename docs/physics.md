@@ -18,12 +18,12 @@ ph.collider({ type: 'box', size: [4, 3, 4], trigger: true, onEnter: (other) => o
 | Field / call | What it is |
 |---|---|
 | `gravity` | `[0, -9.81, 0]` (m/s²). |
-| `rate`, `substeps`, `maxSteps` | Fixed step: 60 per second, 4 substeps each, at most 4 steps per frame (slower frames drop time). |
+| `rate`, `substeps`, `maxSteps`, `budgetMs` | Fixed step: 60 per second, 4 substeps each, at most 4 steps per frame. Catching up after a slow frame stops when the next step would pass `budgetMs` (8) or half the average frame interval, whichever is larger, and the rest of the time is dropped (a moment of slow motion instead of a spiral of slow frames); `Infinity` always catches up to `maxSteps`. `stats.frameSteps`, `frameMs` and `dropped` (seconds) show it. |
 | `interpolate` | `true`: entity poses are blended between the last two steps, so motion is smooth at any frame rate. |
 | `groundPlane(y \| false)` | The infinite floor of a game without terrain (default at y = 0). `scene.terrain()` replaces it with the terrain; `false` removes it (space, a game over water). Streamed terrain tiles (`physics.terrainTile`, `ctx.terrain`) remove it too and keep a safety floor 50 m under the lowest tile loaded so far, so a body over a cell not loaded yet stops there instead of falling forever (it counts as terrain: screen picking skips it, physics rays can hit it). |
 | `layer(name)`, `maskOf([names])` | Collision layers (32 at most): `'default'` and `'character'` exist; a new name gets the next bit. |
 | `contactHertz` (30), `jointHertz` (60), `margin` (0.04 m), `sleepTime` (0.5 s), `sleepVelocity` (0.05 m/s), `pushMax` (3 m/s) | Solver tuning; rarely changed. |
-| `stats`, `summary()` | Last step: ms, bodies, awake, contacts, points, pairs. Also `window.engine.physics()` and `info().physics`. |
+| `stats`, `summary()` | Last step: ms and where it went (`broadMs` pairs found, `narrowMs` contact points, `solveMs` solver and integration, `islandsMs` sleeping), bodies, awake, contacts, points, pairs. Also `window.engine.physics()` and `info().physics`. |
 
 Physics runs as a system after the game's systems (order 40) and before skeletal animation (50), only while there are bodies or characters: a game without them pays nothing. Kinematic bodies read their entities at each step, dynamic ones write theirs after it.
 

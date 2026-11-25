@@ -78,3 +78,26 @@ export function m3inv(m) {
 }
 export const m3add = (a, b) => a.map((v, k) => v + b[k]);
 export const skew = (r) => [0, -r[2], r[1], r[2], 0, -r[0], -r[1], r[0], 0];
+
+export function qstep(q, w, h) {
+  const hx = w[0] * h * 0.5, hy = w[1] * h * 0.5, hz = w[2] * h * 0.5, x = q[0], y = q[1], z = q[2], s = q[3];
+  const a = x + hx * s + hy * z - hz * y, b = y + hy * s + hz * x - hx * z, c = z + hz * s + hx * y - hy * x, d = s - hx * x - hy * y - hz * z;
+  const l = 1 / (Math.sqrt(a * a + b * b + c * c + d * d) || 1);
+  q[0] = a * l; q[1] = b * l; q[2] = c * l; q[3] = d * l;
+}
+export function m3qTo(m, q) {
+  const x = q[0], y = q[1], z = q[2], w = q[3], x2 = x + x, y2 = y + y, z2 = z + z;
+  const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+  m[0] = 1 - (yy + zz); m[1] = xy - wz; m[2] = xz + wy; m[3] = xy + wz; m[4] = 1 - (xx + zz); m[5] = yz - wx; m[6] = xz - wy; m[7] = yz + wx; m[8] = 1 - (xx + yy);
+  return m;
+}
+export function m3rotTo(o, R, M) {
+  const r0 = R[0], r1 = R[1], r2 = R[2], r3 = R[3], r4 = R[4], r5 = R[5], r6 = R[6], r7 = R[7], r8 = R[8];
+  const a0 = r0 * M[0] + r1 * M[3] + r2 * M[6], a1 = r0 * M[1] + r1 * M[4] + r2 * M[7], a2 = r0 * M[2] + r1 * M[5] + r2 * M[8];
+  const a3 = r3 * M[0] + r4 * M[3] + r5 * M[6], a4 = r3 * M[1] + r4 * M[4] + r5 * M[7], a5 = r3 * M[2] + r4 * M[5] + r5 * M[8];
+  const a6 = r6 * M[0] + r7 * M[3] + r8 * M[6], a7 = r6 * M[1] + r7 * M[4] + r8 * M[7], a8 = r6 * M[2] + r7 * M[5] + r8 * M[8];
+  o[0] = a0 * r0 + a1 * r1 + a2 * r2; o[1] = a0 * r3 + a1 * r4 + a2 * r5; o[2] = a0 * r6 + a1 * r7 + a2 * r8;
+  o[3] = a3 * r0 + a4 * r1 + a5 * r2; o[4] = a3 * r3 + a4 * r4 + a5 * r5; o[5] = a3 * r6 + a4 * r7 + a5 * r8;
+  o[6] = a6 * r0 + a7 * r1 + a8 * r2; o[7] = a6 * r3 + a7 * r4 + a8 * r5; o[8] = a6 * r6 + a7 * r7 + a8 * r8;
+  return o;
+}

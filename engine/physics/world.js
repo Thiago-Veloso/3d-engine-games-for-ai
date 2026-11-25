@@ -4,7 +4,7 @@ import { cast as gjkCast } from './gjk.js';
 import { makeShape, massOf, worldProxy, rayProxy } from './shapes.js';
 import { Body } from './body.js';
 import { Joint, makeSoft } from './joints.js';
-import { add, sub, scale, dot, cross, norm, len, basis, qrot, qmul, qof, qid, qintegrate, qconj, qslerp, m3v, m3q, m3rot, eulerOf, qeuler } from './vec.js';
+import { add, sub, scale, dot, cross, norm, len, basis, qrot, qmul, qof, qid, qintegrate, qconj, qslerp, m3v, m3q, m3rot, eulerOf, qeuler, qstep, m3qTo, m3rotTo } from './vec.js';
 
 const ALL = 0xffffffff;
 const RANK = { core: 0, poly: 0, plane: 1, tris: 1 };
@@ -58,18 +58,20 @@ class Contact {
 export class PhysicsWorld {
   constructor(o = {}) {
     this.gravity = o.gravity || [0, -9.81, 0];
-    this.rate = o.rate || 60; this.substeps = o.substeps || 4; this.maxSteps = o.maxSteps || 4;
+    this.rate = o.rate || 60; this.substeps = o.substeps || 4; this.maxSteps = o.maxSteps || 4; this.budgetMs = o.budgetMs ?? 8; this.interval = 1 / 60;
     this.contactHertz = 30; this.contactDamping = 10; this.jointHertz = 60; this.jointDamping = 2;
     this.pushMax = 3; this.restitutionThreshold = 1; this.margin = 0.04; this.fatMargin = 0.1;
     this.sleepVelocity = 0.05; this.sleepTime = 0.5; this.maxSpeed = 400; this.maxSpin = 100;
     this.interpolate = true;
     this.static = new AABBTree(1024); this.dynamic = new AABBTree(64);
     this.colliders = new Set(); this.bodies = new Set(); this.joints = new Set(); this.characters = new Set();
-    this.pairs = new Map();
+    this.pairs = new Map(); this.fresh = new Set(); this.qc = null;
+    this.visit = (o) => { if (o !== this.qc) this.pair(this.qc, o); };
     this.layers = { default: 1, character: 2 }; this.nextBit = 4;
     this.nextId = 0; this.acc = 0; this.alpha = 0; this.time = 0; this.steps = 0;
     this.listeners = [];
-    this.stats = { steps: 0, ms: 0, bodies: 0, awake: 0, contacts: 0, points: 0, pairs: 0 };
+    this.stats = { steps: 0, frameSteps: 0, frameMs: 0, dropped: 0, ms: 0, broadMs: 0, narrowMs: 0, solveMs: 0, islandsMs: 0, bodies: 0, awake: 0, contacts: 0, points: 0, pairs: 0, colliders: 0, joints: 0 };
+    this.list = []; this.dyn = []; this.kin = []; this.cts = []; this.jlist = []; this.pool = []; this.np = 0;
     this.anchor = { dynamic: false, invMass: 0, invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], c: [0, 0, 0], q: [0, 0, 0, 1], p: [0, 0, 0], awake: false, version: 0 };
     this.ecs = null;
   }
@@ -98,11 +100,12 @@ export class PhysicsWorld {
     c.fat = [box[0] - m, box[1] - m, box[2] - m, box[3] + m, box[4] + m, box[5] + m];
     c.tree = c.body ? this.dynamic : this.static;
     c.proxyId = c.tree.create(c.fat, c);
+    this.fresh.add(c);
     if (c.trigger || !c.body) this.wakeIn(c.fat);
   }
   removeCollider(c) {
     if (!this.colliders.delete(c)) return;
-    c.tree.destroy(c.proxyId); c.proxyId = -1;
+    c.tree.destroy(c.proxyId); c.proxyId = -1; this.fresh.delete(c);
     this.dropAll(c);
     if (c.body) { c.body.colliders = c.body.colliders.filter((x) => x !== c); c.body.updateMass(); c.body.wake(); }
     else this.wakeIn(c.fat);
@@ -110,7 +113,7 @@ export class PhysicsWorld {
   setEnabled(c, v) {
     if (c._enabled === v) return;
     c._enabled = v;
-    if (!v) this.dropAll(c);
+    if (!v) this.dropAll(c); else this.fresh.add(c);
     if (c.body) c.body.wake(); else this.wakeIn(c.fat);
   }
   refit(c) {
@@ -118,7 +121,7 @@ export class PhysicsWorld {
     this.dropAll(c);
     this.wakeIn(c.fat);
     const box = c.aabb();
-    c.fat = box.slice(); c.tree.move(c.proxyId, c.fat);
+    c.fat = box.slice(); c.tree.move(c.proxyId, c.fat); this.fresh.add(c);
     this.wakeIn(c.fat);
   }
   dropPair(ct) { this.endPair(ct); this.pairs.delete(ct.key); ct.a.contacts.delete(ct); ct.b.contacts.delete(ct); }
@@ -144,7 +147,7 @@ export class PhysicsWorld {
     if (!this.bodies.delete(b)) return;
     for (const c of b.colliders.slice()) {
       for (const ct of [...c.contacts]) { const o = ct.a === c ? ct.b.body : ct.a.body; if (o && o !== b) o.wake(); this.dropPair(ct); }
-      this.colliders.delete(c); c.tree.destroy(c.proxyId); c.proxyId = -1;
+      this.colliders.delete(c); c.tree.destroy(c.proxyId); c.proxyId = -1; this.fresh.delete(c);
     }
     for (const j of [...this.joints]) if (j.a === b || j.b === b) this.removeJoint(j);
     if (b.group) for (const o of b.group) if (o !== b) o.wake();
@@ -158,7 +161,8 @@ export class PhysicsWorld {
     if (!j.collide) for (const c of opts.a.colliders) for (const ct of [...c.contacts]) if (this.jointed(ct.a.body, ct.b.body)) this.dropPair(ct);
     return j;
   }
-  removeJoint(j) { if (this.joints.delete(j)) { j.a.wake(); if (j.b) j.b.wake(); } }
+  removeJoint(j) { if (this.joints.delete(j)) { for (const b of [j.a, j.b]) if (b) { b.wake(); this.touch(b); } } }
+  touch(b) { for (const c of b.colliders) this.fresh.add(c); }
   jointed(a, b) { if (!a || !b) return false; for (const j of this.joints) if (!j.collide && ((j.a === a && j.b === b) || (j.a === b && j.b === a))) return true; return false; }
 
   onTrigger(fn) { this.listeners.push(fn); return () => { this.listeners = this.listeners.filter((f) => f !== fn); }; }
@@ -171,12 +175,19 @@ export class PhysicsWorld {
 
   update(dt) {
     if (!this.bodies.size) return 0;
-    const h = 1 / this.rate;
+    const h = 1 / this.rate, t0 = performance.now(), st = this.stats;
     this.acc += dt;
+    this.interval += (Math.min(dt, 0.1) - this.interval) * 0.1;
+    const budget = Math.max(this.budgetMs, this.interval * 500);
     let n = 0;
-    while (this.acc >= h - 1e-9 && n < this.maxSteps) { this.step(h); this.acc -= h; n++; }
-    if (this.acc > h) this.acc = h;
+    while (this.acc >= h - 1e-9 && n < this.maxSteps) {
+      this.step(h); this.acc -= h; n++;
+      const spent = performance.now() - t0;
+      if (spent + spent / n > budget) break;
+    }
+    if (this.acc > h) { st.dropped += this.acc - h; this.acc = h; }
     if (this.acc < 0) this.acc = 0;
+    st.frameSteps = n; st.frameMs = performance.now() - t0;
     this.alpha = this.interpolate ? this.acc / h : 1;
     this.syncEntities();
     return n;
@@ -185,9 +196,10 @@ export class PhysicsWorld {
   step(h) {
     const t0 = performance.now();
     this.steps++; this.time += h;
-    const bodies = [...this.bodies];
-    for (const b of bodies) {
-      b.prevP = b.p.slice(); b.prevQ = b.q.slice();
+    const bodies = this.list.length === this.bodies.size ? this.list : (this.list = [...this.bodies]);
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i], pp = b.prevP, pq = b.prevQ, p = b.p, q = b.q;
+      pp[0] = p[0]; pp[1] = p[1]; pp[2] = p[2]; pq[0] = q[0]; pq[1] = q[1]; pq[2] = q[2]; pq[3] = q[3];
       if (b.type !== 'kinematic') continue;
       if (b.follow && b.entity != null && this.ecs) {
         const t = this.ecs.get(b.entity, 'transform');
@@ -211,20 +223,20 @@ export class PhysicsWorld {
           const m = this.fatMargin, e = [Math.abs(b.v[0]) * h, Math.abs(b.v[1]) * h, Math.abs(b.v[2]) * h];
           c.fat = [box[0] - m - e[0], box[1] - m - e[1], box[2] - m - e[2], box[3] + m + e[0], box[4] + m + e[1], box[5] + m + e[2]];
           this.dynamic.move(c.proxyId, c.fat);
+          this.fresh.add(c);
         }
       }
     }
-    for (const b of bodies) {
-      if (!b.awake && !b.moving) continue;
-      for (const c of b.colliders) {
-        if (!c._enabled) continue;
-        const visit = (o) => { if (o !== c) this.pair(c, o); };
-        this.static.query(c.fat, visit);
-        this.dynamic.query(c.fat, visit);
-      }
+    for (const c of this.fresh) {
+      if (c.proxyId < 0 || !c._enabled) continue;
+      this.qc = c;
+      if (c.body) this.static.query(c.fat, this.visit);
+      this.dynamic.query(c.fat, this.visit);
     }
+    this.fresh.clear(); this.qc = null;
     let points = 0;
-    for (const ct of [...this.pairs.values()]) {
+    const t1 = performance.now();
+    for (const ct of this.pairs.values()) {
       const A = ct.a, B = ct.b, ba = A.body, bb = B.body;
       if (!A._enabled || !B._enabled || !boxOverlap(A.fat, B.fat)) { this.dropPair(ct); continue; }
       const live = (ba && (ba.awake || ba.moving)) || (bb && (bb.awake || bb.moving));
@@ -234,19 +246,22 @@ export class PhysicsWorld {
         if (inside !== ct.inside) { ct.inside = inside; this.fire(inside ? 'enter' : 'exit', ct); }
         continue;
       }
-      if (ct.snap && still(ba, ct.snap[0]) && still(bb, ct.snap[1])) { points += ct.points.length; continue; }
-      ct.snap = [ba ? [...ba.p, ...ba.q] : null, bb ? [...bb.p, ...bb.q] : null];
-      const old = ct.points, cs = narrow(A.proxy(), B.proxy(), this.margin);
-      ct.points = cs.map((c) => {
-        const mid = scale(add(c.pA, c.pB), 0.5);
-        const p = { mid, n: c.n, sep: c.sep, ni: 0, t1i: 0, t2i: 0 };
+      if (ct.snap) { if (still(ba, ct.snap, 0) && still(bb, ct.snap, 7)) { points += ct.points.length; continue; } }
+      else ct.snap = new Float64Array(14);
+      snap(ba, ct.snap, 0); snap(bb, ct.snap, 7);
+      const old = ct.points, cs = narrow(A.proxy(), B.proxy(), this.margin), pts = [];
+      let touching = false;
+      for (let k = 0; k < cs.length; k++) {
+        const c = cs[k], pa = c.pA, pb = c.pB, n = c.n;
+        const p = { mid: [(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5, (pa[2] + pb[2]) * 0.5], n, sep: c.sep, ni: 0, t1i: 0, t2i: 0 };
         let best = null, bd = 0.05 * 0.05;
-        for (const o of old) { const dd = dist2(o.mid, mid); if (dd < bd && dot(o.n, c.n) > 0.9) { bd = dd; best = o; } }
+        for (let m = 0; m < old.length; m++) { const o = old[m], dd = dist2(o.mid, p.mid); if (dd < bd && dot(o.n, n) > 0.9) { bd = dd; best = o; } }
         if (best) { p.ni = best.ni; p.t1i = best.t1i; p.t2i = best.t2i; }
-        return p;
-      });
-      points += ct.points.length;
-      const touching = ct.points.some((p) => p.sep < 0.01);
+        if (c.sep < 0.01) touching = true;
+        pts.push(p);
+      }
+      ct.points = pts;
+      points += pts.length;
       ct.touching = touching;
       if (touching && ba && bb) {
         const aLive = ba.awake && (ba.dynamic || ba.moving), bLive = bb.awake && (bb.dynamic || bb.moving);
@@ -254,15 +269,16 @@ export class PhysicsWorld {
         if (bLive && !ba.awake && ba.dynamic) ba.wake();
       }
     }
-    const dyn = bodies.filter((b) => b.dynamic && b.awake);
-    const kin = bodies.filter((b) => b.type === 'kinematic' && b.moving);
-    const cts = [];
+    const t2 = performance.now();
+    const dyn = this.dyn, kin = this.kin, cts = this.cts, joints = this.jlist;
+    dyn.length = kin.length = cts.length = joints.length = 0;
+    for (let i = 0; i < bodies.length; i++) { const b = bodies[i]; if (b.dynamic) { if (b.awake) dyn.push(b); } else if (b.moving && b.type === 'kinematic') kin.push(b); }
     for (const ct of this.pairs.values()) {
       if (ct.trigger || !ct.points.length) continue;
       const ba = ct.a.body, bb = ct.b.body;
       if ((ba && ba.dynamic && ba.awake) || (bb && bb.dynamic && bb.awake)) cts.push(ct);
     }
-    const joints = [...this.joints].filter((j) => (j.a.dynamic && j.a.awake) || (j.b && j.b.dynamic && j.b.awake));
+    for (const j of this.joints) if ((j.a.dynamic && j.a.awake) || (j.b && j.b.dynamic && j.b.awake)) joints.push(j);
     const sh = h / this.substeps;
     for (const b of dyn) b.syncCenter();
     const soft = makeSoft(this.contactHertz, this.contactDamping, sh), hard = makeSoft(2 * this.contactHertz, this.contactDamping, sh);
@@ -279,13 +295,16 @@ export class PhysicsWorld {
       this.solveContacts(prepared, sh, false);
     }
     this.restitution(prepared);
-    for (const b of dyn) { b.syncOrigin(); b.force = [0, 0, 0]; b.torque = [0, 0, 0]; b.version++; }
+    for (const b of dyn) { b.syncOrigin(); b.force[0] = b.force[1] = b.force[2] = 0; b.torque[0] = b.torque[1] = b.torque[2] = 0; b.version++; }
     for (const b of kin) {
       if (b.kinTarget) { b.p = b.kinTarget.p.slice(); b.q = b.kinTarget.q.slice(); b.syncCenter(); } else b.syncOrigin();
       b.version++;
     }
+    const t3 = performance.now();
     this.sleepIslands(dyn, cts, joints, h);
-    this.stats = { steps: this.steps, ms: performance.now() - t0, bodies: this.bodies.size, awake: dyn.length, contacts: cts.length, points, pairs: this.pairs.size, colliders: this.colliders.size, joints: this.joints.size };
+    const t4 = performance.now(), st = this.stats;
+    st.steps = this.steps; st.ms = t4 - t0; st.broadMs = t1 - t0; st.narrowMs = t2 - t1; st.solveMs = t3 - t2; st.islandsMs = t4 - t3;
+    st.bodies = this.bodies.size; st.awake = dyn.length; st.contacts = cts.length; st.points = points; st.pairs = this.pairs.size; st.colliders = this.colliders.size; st.joints = this.joints.size;
   }
   pair(c, o) {
     if (!o._enabled || (c.body && o.body === c.body)) return;
@@ -306,32 +325,36 @@ export class PhysicsWorld {
   }
 
   prepareContacts(cts, soft, hard, h) {
-    const out = [];
-    for (const ct of cts) {
-      const A = ct.a.body || this.anchor, B = ct.b.body || this.anchor;
-      if (A !== this.anchor) A.R = m3q(A.q); if (B !== this.anchor) B.R = m3q(B.q);
+    const out = this.prepared || (this.prepared = []), pool = this.pool;
+    let n = 0;
+    for (let i = 0; i < cts.length; i++) {
+      const ct = cts[i], A = ct.a.body || this.anchor, B = ct.b.body || this.anchor;
+      if (A !== this.anchor) A.R = m3qTo(A.R || [], A.q); if (B !== this.anchor) B.R = m3qTo(B.R || [], B.q);
       const friction = Math.sqrt(ct.a.friction * ct.b.friction), rest = Math.max(ct.a.restitution, ct.b.restitution);
       const sf = !A.dynamic || !B.dynamic ? hard : soft;
       const maxN = Math.min(A.maxPush ?? Infinity, B.maxPush ?? Infinity) * h;
+      const qa = A.q, qb = B.q, IA = A.invIw, IB = B.invIw, mAB = A.invMass + B.invMass;
       for (const p of ct.points) {
-        const rA = sub(p.mid, A.c), rB = sub(p.mid, B.c), n = p.n, [t1, t2] = basis(n);
-        const k = (dir) => {
-          const ca = cross(rA, dir), cb = cross(rB, dir);
-          const v = A.invMass + B.invMass + dot(ca, m3v(A.invIw, ca)) + dot(cb, m3v(B.invIw, cb));
-          return v > 0 ? 1 / v : 0;
-        };
-        const la = qrot(qconj(A.q), rA), lb = qrot(qconj(B.q), rB);
-        const c = {
-          A, B, p, friction, rest, br: sf.biasRate, ms: sf.massScale, is: sf.impulseScale,
-          nx: n[0], ny: n[1], nz: n[2], ax: t1[0], ay: t1[1], az: t1[2], bx: t2[0], by: t2[1], bz: t2[2],
-          rax: rA[0], ray: rA[1], raz: rA[2], rbx: rB[0], rby: rB[1], rbz: rB[2],
-          lax: la[0], lay: la[1], laz: la[2], lbx: lb[0], lby: lb[1], lbz: lb[2],
-          nm: k(n), tm1: k(t1), tm2: k(t2), base: p.sep, rel: 0, maxNi: 0, maxN,
-        };
+        const c = pool[n] || (pool[n] = new Constraint());
+        const mid = p.mid, nn = p.n, nx = nn[0], ny = nn[1], nz = nn[2];
+        const rax = mid[0] - A.c[0], ray = mid[1] - A.c[1], raz = mid[2] - A.c[2], rbx = mid[0] - B.c[0], rby = mid[1] - B.c[1], rbz = mid[2] - B.c[2];
+        let tx, ty, tz;
+        if (Math.abs(nx) > 0.57735) { tx = ny; ty = -nx; tz = 0; } else { tx = 0; ty = nz; tz = -ny; }
+        const tl = 1 / Math.sqrt(tx * tx + ty * ty + tz * tz); tx *= tl; ty *= tl; tz *= tl;
+        const ux = ny * tz - nz * ty, uy = nz * tx - nx * tz, uz = nx * ty - ny * tx;
+        c.A = A; c.B = B; c.p = p; c.friction = friction; c.rest = rest; c.br = sf.biasRate; c.ms = sf.massScale; c.is = sf.impulseScale;
+        c.nx = nx; c.ny = ny; c.nz = nz; c.ax = tx; c.ay = ty; c.az = tz; c.bx = ux; c.by = uy; c.bz = uz;
+        c.rax = rax; c.ray = ray; c.raz = raz; c.rbx = rbx; c.rby = rby; c.rbz = rbz;
+        invRot(qa, rax, ray, raz, c, 0); invRot(qb, rbx, rby, rbz, c, 1);
+        c.nm = effMass(mAB, IA, IB, rax, ray, raz, rbx, rby, rbz, nx, ny, nz);
+        c.tm1 = effMass(mAB, IA, IB, rax, ray, raz, rbx, rby, rbz, tx, ty, tz);
+        c.tm2 = effMass(mAB, IA, IB, rax, ray, raz, rbx, rby, rbz, ux, uy, uz);
+        c.base = p.sep; c.maxNi = 0; c.maxN = maxN;
         c.rel = this.vn(c);
-        out.push(c);
+        out[n++] = c;
       }
     }
+    out.length = n;
     return out;
   }
   vn(c) {
@@ -395,46 +418,58 @@ export class PhysicsWorld {
     for (const b of dyn) {
       const gs = b.gravityScale, im = b.invMass;
       b.v[0] += h * (g[0] * gs + b.force[0] * im); b.v[1] += h * (g[1] * gs + b.force[1] * im); b.v[2] += h * (g[2] * gs + b.force[2] * im);
-      if (b.torque[0] || b.torque[1] || b.torque[2]) { const dw = m3v(b.invIw, b.torque); b.w[0] += h * dw[0]; b.w[1] += h * dw[1]; b.w[2] += h * dw[2]; }
+      const T = b.torque, I = b.invIw;
+      if (T[0] || T[1] || T[2]) { b.w[0] += h * (I[0] * T[0] + I[1] * T[1] + I[2] * T[2]); b.w[1] += h * (I[3] * T[0] + I[4] * T[1] + I[5] * T[2]); b.w[2] += h * (I[6] * T[0] + I[7] * T[1] + I[8] * T[2]); }
       const ld = 1 / (1 + h * b.linearDamping), ad = 1 / (1 + h * b.angularDamping);
       for (let k = 0; k < 3; k++) { b.v[k] *= ld; b.w[k] *= ad; }
-      const sv = len(b.v); if (sv > ms) b.v = scale(b.v, ms / sv);
-      const sw = len(b.w); if (sw > mw) b.w = scale(b.w, mw / sw);
+      const sv = len(b.v); if (sv > ms) { const k = ms / sv; b.v[0] *= k; b.v[1] *= k; b.v[2] *= k; }
+      const sw = len(b.w); if (sw > mw) { const k = mw / sw; b.w[0] *= k; b.w[1] *= k; b.w[2] *= k; }
     }
   }
   integratePositions(list, h) {
     for (const b of list) {
-      b.c = [b.c[0] + b.v[0] * h, b.c[1] + b.v[1] * h, b.c[2] + b.v[2] * h];
-      if (b.w[0] || b.w[1] || b.w[2]) { b.q = qintegrate(b.q, b.w, h); b.R = m3q(b.q); if (b.dynamic) b.invIw = m3rot(b.R, b.invI); }
+      const c = b.c, v = b.v, w = b.w;
+      c[0] += v[0] * h; c[1] += v[1] * h; c[2] += v[2] * h;
+      if (w[0] || w[1] || w[2]) { qstep(b.q, w, h); b.R = m3qTo(b.R || [], b.q); if (b.dynamic) m3rotTo(b.invIw, b.R, b.invI); }
     }
   }
   sleepIslands(dyn, cts, joints, h) {
-    if (!dyn.length) return;
-    const idx = new Map(dyn.map((b, i) => [b, i])), parent = dyn.map((_, i) => i);
+    const n = dyn.length;
+    if (!n) return;
+    if (!this.parent || this.parent.length < n) { this.parent = new Int32Array(n * 2); this.isl = new Int32Array(n * 2); }
+    const parent = this.parent, isl = this.isl;
+    for (let i = 0; i < n; i++) { parent[i] = i; dyn[i].island = i; dyn[i].islandStep = this.steps; dyn[i].forced = false; }
+    const at = (b) => (b && b.dynamic && b.islandStep === this.steps ? b.island : -1);
     const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
-    const join = (a, b) => { const ia = idx.get(a), ib = idx.get(b); if (ia === undefined || ib === undefined) return; const ra = find(ia), rb = find(ib); if (ra !== rb) parent[ra] = rb; };
-    const forced = new Set();
-    for (const ct of cts) {
+    const join = (a, b) => { const ia = at(a), ib = at(b); if (ia < 0 || ib < 0) return; const ra = find(ia), rb = find(ib); if (ra !== rb) parent[ra] = rb; };
+    for (let i = 0; i < cts.length; i++) {
+      const ct = cts[i];
       if (!ct.touching) continue;
       const a = ct.a.body, b = ct.b.body;
       if (a && b) {
         join(a, b);
-        if (a.type === 'kinematic' && a.moving && idx.has(b)) forced.add(b);
-        if (b.type === 'kinematic' && b.moving && idx.has(a)) forced.add(a);
+        if (a.type === 'kinematic' && a.moving && at(b) >= 0) b.forced = true;
+        if (b.type === 'kinematic' && b.moving && at(a) >= 0) a.forced = true;
       }
     }
-    for (const j of joints) if (j.b) join(j.a, j.b);
-    for (const b of dyn) {
-      let ext = 0; for (const c of b.colliders) ext = Math.max(ext, len(sub(c.localP, b.localCenter)) + (c.shape.radius || 0) + (c.shape.half || 0));
-      const sp = Math.max(len(b.v), len(b.w) * Math.max(ext, 0.1));
-      b.sleepTime = !b.canSleep || sp > this.sleepVelocity || forced.has(b) ? 0 : b.sleepTime + h;
+    for (let i = 0; i < joints.length; i++) { const j = joints[i]; if (j.b) join(j.a, j.b); }
+    for (let i = 0; i < n; i++) {
+      const b = dyn[i];
+      if (b.extent === undefined) { let ext = 0; for (const c of b.colliders) ext = Math.max(ext, len(sub(c.localP, b.localCenter)) + (c.shape.radius || 0) + (c.shape.half || 0)); b.extent = Math.max(ext, 0.1); }
+      const v = b.v, w = b.w, sp = Math.max(Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) * b.extent);
+      b.sleepTime = !b.canSleep || sp > this.sleepVelocity || b.forced ? 0 : b.sleepTime + h;
     }
-    const islands = new Map();
-    dyn.forEach((b, i) => { const r = find(i); if (!islands.has(r)) islands.set(r, []); islands.get(r).push(b); });
-    for (const g of islands.values()) {
-      if (g.some((b) => b.sleepTime < this.sleepTime)) continue;
-      for (const b of g) { b.sleep(); b.group = g; }
+    for (let i = 0; i < n; i++) isl[i] = 0;
+    for (let i = 0; i < n; i++) if (dyn[i].sleepTime < this.sleepTime) isl[find(i)] = 1;
+    let groups = null;
+    for (let i = 0; i < n; i++) {
+      const r = find(i);
+      if (isl[r]) continue;
+      groups ||= new Map();
+      let g = groups.get(r); if (!g) groups.set(r, (g = []));
+      g.push(dyn[i]);
     }
+    if (groups) for (const g of groups.values()) for (const b of g) { b.sleep(); b.group = g; }
   }
 
   syncEntities() {
@@ -534,11 +569,12 @@ export class PhysicsWorld {
 }
 
 function kindOf(c) { const t = c.spec?.type || c._shape?.type || (c.make && 'hull'); return t === 'sphere' || t === 'capsule' ? 'core' : t === 'mesh' || t === 'heightfield' ? 'tris' : t === 'plane' ? 'plane' : 'poly'; }
-function still(b, s) {
-  if (!b || !s) return true;
+function still(b, s, o) {
+  if (!b) return true;
   const p = b.p, q = b.q;
-  return Math.abs(p[0] - s[0]) + Math.abs(p[1] - s[1]) + Math.abs(p[2] - s[2]) < 1e-3 && Math.abs(q[0] * s[3] + q[1] * s[4] + q[2] * s[5] + q[3] * s[6]) > 1 - 2e-6;
+  return Math.abs(p[0] - s[o]) + Math.abs(p[1] - s[o + 1]) + Math.abs(p[2] - s[o + 2]) < 1e-3 && Math.abs(q[0] * s[o + 3] + q[1] * s[o + 4] + q[2] * s[o + 5] + q[3] * s[o + 6]) > 1 - 2e-6;
 }
+function snap(b, s, o) { if (!b) return; const p = b.p, q = b.q; s[o] = p[0]; s[o + 1] = p[1]; s[o + 2] = p[2]; s[o + 3] = q[0]; s[o + 4] = q[1]; s[o + 5] = q[2]; s[o + 6] = q[3]; }
 const dot4 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
 const boxOverlap = (a, b) => !(a[0] > b[3] || a[3] < b[0] || a[1] > b[4] || a[4] < b[1] || a[2] > b[5] || a[5] < b[2]);
@@ -550,6 +586,28 @@ function kick(b, jx, jy, jz, rx, ry, rz, s) {
   w[0] += s * (I[0] * tx + I[1] * ty + I[2] * tz); w[1] += s * (I[3] * tx + I[4] * ty + I[5] * tz); w[2] += s * (I[6] * tx + I[7] * ty + I[8] * tz);
 }
 const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+class Constraint {
+  constructor() {
+    this.A = null; this.B = null; this.p = null; this.friction = 0; this.rest = 0; this.br = 0; this.ms = 0; this.is = 0;
+    this.nx = 0; this.ny = 0; this.nz = 0; this.ax = 0; this.ay = 0; this.az = 0; this.bx = 0; this.by = 0; this.bz = 0;
+    this.rax = 0; this.ray = 0; this.raz = 0; this.rbx = 0; this.rby = 0; this.rbz = 0;
+    this.lax = 0; this.lay = 0; this.laz = 0; this.lbx = 0; this.lby = 0; this.lbz = 0;
+    this.nm = 0; this.tm1 = 0; this.tm2 = 0; this.base = 0; this.rel = 0; this.maxNi = 0; this.maxN = 0;
+  }
+}
+function invRot(q, vx, vy, vz, c, which) {
+  const x = -q[0], y = -q[1], z = -q[2], w = q[3];
+  const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
+  const rx = vx + w * tx + (y * tz - z * ty), ry = vy + w * ty + (z * tx - x * tz), rz = vz + w * tz + (x * ty - y * tx);
+  if (which) { c.lbx = rx; c.lby = ry; c.lbz = rz; } else { c.lax = rx; c.lay = ry; c.laz = rz; }
+}
+function effMass(m, IA, IB, rax, ray, raz, rbx, rby, rbz, dx, dy, dz) {
+  const ax = ray * dz - raz * dy, ay = raz * dx - rax * dz, az = rax * dy - ray * dx;
+  const bx = rby * dz - rbz * dy, by = rbz * dx - rbx * dz, bz = rbx * dy - rby * dx;
+  const v = m + ax * (IA[0] * ax + IA[1] * ay + IA[2] * az) + ay * (IA[3] * ax + IA[4] * ay + IA[5] * az) + az * (IA[6] * ax + IA[7] * ay + IA[8] * az)
+    + bx * (IB[0] * bx + IB[1] * by + IB[2] * bz) + by * (IB[3] * bx + IB[4] * by + IB[5] * bz) + bz * (IB[6] * bx + IB[7] * by + IB[8] * bz);
+  return v > 0 ? 1 / v : 0;
+}
 function castPlane(P, delta, B, target) {
   let mn = Infinity, best = null;
   for (const v of P.v) { const s = dot(B.n, v); if (s < mn) { mn = s; best = v; } }
