@@ -18,7 +18,7 @@ ph.collider({ type: 'box', size: [4, 3, 4], trigger: true, onEnter: (other) => o
 | Field / call | What it is |
 |---|---|
 | `gravity` | `[0, -9.81, 0]` (m/s²). |
-| `rate`, `substeps`, `maxSteps` | Fixed step: 60 per second, 4 substeps each, at most 4 steps per frame (slower frames drop time). |
+| `rate`, `substeps`, `maxSteps`, `budgetMs` | Fixed step: 60 per second, 4 substeps each, at most 4 steps per frame. Catching up after a slow frame stops when the next step would pass `budgetMs` (8) or half the average frame interval, whichever is larger, and the rest of the time is dropped (a moment of slow motion instead of a spiral of slow frames); `Infinity` always catches up to `maxSteps`. `stats.frameSteps`, `frameMs` and `dropped` (seconds) show it. |
 | `interpolate` | `true`: entity poses are blended between the last two steps, so motion is smooth at any frame rate. |
 | `groundPlane(y \| false)` | The infinite floor of a game without terrain (default at y = 0). `scene.terrain()` replaces it with the terrain; `false` removes it (space, a game over water). Streamed terrain tiles (`physics.terrainTile`, `ctx.terrain`) remove it too and keep a safety floor 50 m under the lowest tile loaded so far, so a body over a cell not loaded yet stops there instead of falling forever (it counts as terrain: screen picking skips it, physics rays can hit it). |
 | `layer(name)`, `maskOf([names])` | Collision layers (32 at most): `'default'` and `'character'` exist; a new name gets the next bit. |

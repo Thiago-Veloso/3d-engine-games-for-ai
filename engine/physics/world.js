@@ -58,7 +58,7 @@ class Contact {
 export class PhysicsWorld {
   constructor(o = {}) {
     this.gravity = o.gravity || [0, -9.81, 0];
-    this.rate = o.rate || 60; this.substeps = o.substeps || 4; this.maxSteps = o.maxSteps || 4;
+    this.rate = o.rate || 60; this.substeps = o.substeps || 4; this.maxSteps = o.maxSteps || 4; this.budgetMs = o.budgetMs ?? 8; this.interval = 1 / 60;
     this.contactHertz = 30; this.contactDamping = 10; this.jointHertz = 60; this.jointDamping = 2;
     this.pushMax = 3; this.restitutionThreshold = 1; this.margin = 0.04; this.fatMargin = 0.1;
     this.sleepVelocity = 0.05; this.sleepTime = 0.5; this.maxSpeed = 400; this.maxSpin = 100;
@@ -70,7 +70,7 @@ export class PhysicsWorld {
     this.layers = { default: 1, character: 2 }; this.nextBit = 4;
     this.nextId = 0; this.acc = 0; this.alpha = 0; this.time = 0; this.steps = 0;
     this.listeners = [];
-    this.stats = { steps: 0, ms: 0, broadMs: 0, narrowMs: 0, solveMs: 0, islandsMs: 0, bodies: 0, awake: 0, contacts: 0, points: 0, pairs: 0, colliders: 0, joints: 0 };
+    this.stats = { steps: 0, frameSteps: 0, frameMs: 0, dropped: 0, ms: 0, broadMs: 0, narrowMs: 0, solveMs: 0, islandsMs: 0, bodies: 0, awake: 0, contacts: 0, points: 0, pairs: 0, colliders: 0, joints: 0 };
     this.list = []; this.dyn = []; this.kin = []; this.cts = []; this.jlist = []; this.pool = []; this.np = 0;
     this.anchor = { dynamic: false, invMass: 0, invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], c: [0, 0, 0], q: [0, 0, 0, 1], p: [0, 0, 0], awake: false, version: 0 };
     this.ecs = null;
@@ -175,12 +175,19 @@ export class PhysicsWorld {
 
   update(dt) {
     if (!this.bodies.size) return 0;
-    const h = 1 / this.rate;
+    const h = 1 / this.rate, t0 = performance.now(), st = this.stats;
     this.acc += dt;
+    this.interval += (Math.min(dt, 0.1) - this.interval) * 0.1;
+    const budget = Math.max(this.budgetMs, this.interval * 500);
     let n = 0;
-    while (this.acc >= h - 1e-9 && n < this.maxSteps) { this.step(h); this.acc -= h; n++; }
-    if (this.acc > h) this.acc = h;
+    while (this.acc >= h - 1e-9 && n < this.maxSteps) {
+      this.step(h); this.acc -= h; n++;
+      const spent = performance.now() - t0;
+      if (spent + spent / n > budget) break;
+    }
+    if (this.acc > h) { st.dropped += this.acc - h; this.acc = h; }
     if (this.acc < 0) this.acc = 0;
+    st.frameSteps = n; st.frameMs = performance.now() - t0;
     this.alpha = this.interpolate ? this.acc / h : 1;
     this.syncEntities();
     return n;
