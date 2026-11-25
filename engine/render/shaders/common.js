@@ -133,7 +133,7 @@ fn contactShadow(wpos: vec3f, n: vec3f, L: vec3f) -> f32 {
     let pd = viewDepth(p);
     let gap = pd - sd;
     let bias = 0.002 + pd * 0.002;
-    let pixel = pd * 2.0 / (frame.proj.y * frame.res.y);
+    let pixel = select(pd, 1.0, frame.origin.w > 0.5) * 2.0 / (frame.proj.y * frame.res.y);
     let reach = min(frame.prev.w + pixel * 2.0, bias + len * t * t);
     if (gap > bias && gap < reach) { occ = max(occ, (1.0 - t * t) * (1.0 - smoothstep(0.5, 1.0, (gap - bias) / max(reach - bias, 1e-5)))); }
   }

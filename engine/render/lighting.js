@@ -54,7 +54,8 @@ export const lighting = {
     const n = Math.min(list.length, this.q.maxLights || 256);
     this.ensureLightBuffer(n);
     const data = new Float32Array(Math.max(1, n) * LIGHT_FLOATS);
-    const shadows = this.skip.has('lightShadows') || !this.q.lightShadows ? new Map() : this.planLightShadows(list.slice(0, n), camPos, planes);
+    const shadows = this.skip.has('lightShadows') || !this.q.lightShadows ? new Map() : this.inView ? this.lightShadowMap || new Map() : this.planLightShadows(list.slice(0, n), camPos, planes);
+    if (!this.inView) this.lightShadowMap = shadows;
     for (let i = 0; i < n; i++) {
       const { l, pos, id } = list[i];
       const c = linearColor(l.color || '#ffd9a0');
@@ -88,7 +89,7 @@ export const lighting = {
     u.set(f.view, 0);
     u.set([f.proj[0], f.proj[5], this.w, this.h], 16);
     u.set([gx, gy, gz, this.clusterPer], 20);
-    u.set([CLUSTER_NEAR, CLUSTER_FAR, this.lightCount, 0], 24);
+    u.set([CLUSTER_NEAR, CLUSTER_FAR, this.lightCount, this.ortho ? 1 : 0], 24);
     this.gpu.write(this.clusterUniform, u);
     if (!this.clusterBG) this.clusterBG = this.device.createBindGroup({ layout: this.clusterLayout, entries: [
       { binding: 0, resource: { buffer: this.clusterUniform } }, { binding: 1, resource: { buffer: this.lightBuffer } }, { binding: 2, resource: { buffer: this.clusterBuffer } }] });
@@ -103,14 +104,14 @@ export const lighting = {
   },
 
   planLightShadows(lights, camPos, planes) {
-    const Q = this.q.lightShadows, out = new Map(), pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2);
+    const Q = this.q.lightShadows, out = new Map(), pxPerRad = this.pxPerRad();
     const cand = [];
     for (const it of lights) {
       if (!it.l.shadow) continue;
       const r = it.l.range || 8;
       if (planes && !sphereInFrustum(planes, it.pos, r)) continue;
       const dist = Math.max(0.5, v3.dist(it.pos, camPos) - r * 0.5);
-      cand.push({ ...it, r, screen: Math.min(this.h * 2, (r / dist) * pxPerRad) });
+      cand.push({ ...it, r, screen: Math.min(this.h * 2, (r / this.lodNear(dist)) * pxPerRad) });
     }
     cand.sort((a, b) => b.screen - a.screen);
     const chosen = cand.slice(0, Q.count);

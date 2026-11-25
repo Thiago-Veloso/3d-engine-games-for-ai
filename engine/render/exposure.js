@@ -71,6 +71,7 @@ export function meterHistogram(bins, low, high) {
 
 export const exposure = {
   exposureFrame(env, dt) {
+    if (this.exposureFixed !== undefined) { this.autoExposure = null; this.autoState = null; this.preExposure = this.displayExposure = this.exposureFixed; return this.exposureFixed; }
     const manual = Math.min(1e12, Math.max(1e-12, env.exposure ?? 1.2));
     const a = autoSettings(env);
     this.autoExposure = a;

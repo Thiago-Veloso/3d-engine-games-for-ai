@@ -30,7 +30,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Animation | Skeletal animation (GPU skinning, clips, cross-fades, blends, layers, root motion, IK, animation LOD) | ✅ (animation.md; morph targets, cloth, ragdolls ⬜) | characters |
 | Physics | Collision world, queries (ray, shape cast, overlap), layers, triggers, rigid bodies, joints, character controller | ✅ (physics.md; ragdolls, continuous collision ⬜) | action, puzzle, platformer, any game with things that fall or are pushed |
 | Physics | Vehicles | ⬜ | racing |
-| AI | NPC behaviors (state machines), pathfinding on terrain | ⬜ | RPG, action, strategy |
+| AI | Navigation: navmeshes baked from the collision world in workers (agent sizes, areas and costs, off-mesh links), paths, crowds with avoidance, streaming and carving (navigation.md); NPC behaviors are game code | ✅ navigation | RPG, action, strategy |
 | Audio | Positional mixer, loops and one-shots, DSP toolkit for the game's recipes, worker rendering | ✅ (scene.md, Sound) | all |
 | Audio | Sound files (decodeAudioData) | ✅ (import.md) | all |
 | Audio | Synthesis toolkit (modal, granular, band-limited oscillators, filters, shaped noise), effects (EQ, compression, limiter, saturation, delay, convolution with game-made rooms), buses, sends, ducking, snapshots, meters, two-ear spatial audio, Doppler, occlusion by rays, reverb zones, offline render and analysis (`motor audio`) | ✅ (scene.md, Sound; tools.md, Judging sound) | all |

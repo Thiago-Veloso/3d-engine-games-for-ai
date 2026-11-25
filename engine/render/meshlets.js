@@ -31,7 +31,7 @@ export const meshlets = {
       clusterCounts: levels.map((l) => l.meshlets.meshlets.length), bytes: words.byteLength };
   },
 
-  meshletsActive() { return !this.debug && !this.skip.has('meshlets') && this.meshletsEnabled !== false; },
+  meshletsActive() { return !this.debug && !this.skip.has('meshlets') && this.meshletsEnabled !== false && !this.ortho; },
 
   meshletBatches() {
     if (this.mlVersion === this.layoutVersion && this.mlBatches) return this.mlBatches;

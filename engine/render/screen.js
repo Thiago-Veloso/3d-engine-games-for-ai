@@ -100,10 +100,10 @@ export const screen = {
   screenState(env, viewProjNJ, camPos) {
     const F = this.features, Q = this.q, raw = this.debugRaw?.(), prev = this.screen || {};
     const taa = this.taaWanted() && !this.skip.has('taa') && !raw, tu = taa && this.upscaleMode === 'temporal';
-    const RT = F.rayTracing && !this.skip.has('rayTracing') && !raw ? F.rayTracing : null, rtOn = !!(RT && this.rt?.warm());
+    const RT = F.rayTracing && !this.skip.has('rayTracing') && !raw && !this.inView ? F.rayTracing : null, rtOn = !!(RT && this.rt?.warm());
     const rtShadows = rtOn && !!RT.shadows, rtAO = rtOn && !!RT.ao;
     const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw && !rtAO);
-    const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw);
+    const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw && !this.ortho);
     const contact = !!(F.contactShadows && !this.skip.has('contactShadows') && !raw);
     const s = { taa, ao, ssr, contact, rtShadows, rtAO, rt: RT, prepass: taa || ao || ssr || contact || !!RT, velocity: taa, singleSample: this.mainSamples() === 1 };
     s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
@@ -222,14 +222,14 @@ export const screen = {
     const Q = this.q.ao, [aw, ah] = this.aoSize, o = this.features.ao;
     const u = new Float32Array(32);
     u.set(f.view, 0); u.set([f.proj[0], f.proj[5], s.jitter[0], s.jitter[1]], 16); u.set([this.w, this.h, aw, ah], 20);
-    u.set([o.radius, Q.slices, Q.steps, (this.frameNo || 0) % 64], 24); u.set([0, 0, 0, 0], 28);
+    u.set([o.radius, Q.slices, Q.steps, (this.frameNo || 0) % 64], 24); u.set([this.ortho ? 1 : 0, 0, 0, 0], 28);
     this.gpu.write(this.gtaoBuf, u);
     if (!this.gtaoBG) this.gtaoBG = this.device.createBindGroup({ layout: this.gtaoLayout, entries: [{ binding: 0, resource: this.gbufView }, { binding: 1, resource: { buffer: this.gtaoBuf } }, { binding: 2, resource: this.linDepthView }] });
     let pass = enc.beginRenderPass({ label: 'gtao', colorAttachments: [{ view: this.aoRawView, loadOp: 'clear', storeOp: 'store', clearValue: [1, 0, 0, 1] }], timestampWrites: this.tsw('ao') });
     pass.setPipeline(this.screenPipeline('gtao', 'rg16float', this.gtaoLayout)); pass.setBindGroup(0, this.gtaoBG); pass.draw(3); pass.end();
     const b = new Float32Array(44);
     b.set(m4.invert(f.view), 0); b.set(s.prevViewProj, 16); b.set([f.proj[0], f.proj[5], s.jitter[0], s.jitter[1]], 32);
-    b.set([aw, ah, 1 / aw, 1 / ah], 36); b.set([0.85, s.reset ? 1 : 0, 0, 0], 40);
+    b.set([aw, ah, 1 / aw, 1 / ah], 36); b.set([0.85, s.reset || this.ortho ? 1 : 0, 0, 0], 40);
     this.gpu.write(this.aoBlurBuf, b);
     if (!this.aoBlurBG) this.aoBlurBG = this.device.createBindGroup({ layout: this.aoBlurLayout, entries: [{ binding: 0, resource: this.aoRawView }, { binding: 1, resource: this.aoHistView },
       { binding: 2, resource: this.samplerClamp }, { binding: 3, resource: { buffer: this.aoBlurBuf } }] });
@@ -262,7 +262,7 @@ export const screen = {
   settleFrames() { const s = this.screen || {}; if (this.ptView) return 1; return s.rtShadows || s.rtAO ? Math.max(s.upscale ? 32 : 0, (s.rt?.history || 24) + 4) : (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
   rtLightingPass(enc, f) {
     const s = this.screen, RT = this.features.rayTracing;
-    if (!RT || !this.rt) { if (this.rtLightView) { this.rtLightView = null; this.frameBindGroups = null; } return; }
+    if (!RT || !this.rt || this.inView) { if (this.rtLightView) { this.rtLightView = null; this.frameBindGroups = null; } return; }
     if (!(s.rtShadows || s.rtAO)) { this.rt.update(enc, f); if (this.rtLightView) { this.rtLightView = null; this.frameBindGroups = null; } return; }
     const sh = s.rtShadows ? { ...RT.shadows, softness: RT.shadows.softness ?? this.shadowFilter().softness, rays: Math.max(1, Math.round(RT.shadows.rays ?? this.q.rtRays ?? 1)) } : null;
     const ao = s.rtAO ? { ...RT.ao, rays: Math.max(1, Math.round(RT.ao.rays ?? this.q.rtRays ?? 1)) } : null;

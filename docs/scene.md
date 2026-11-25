@@ -34,7 +34,8 @@ Options are checked: an unknown key in `environment`, `transition`, `envKeyframe
 | `water({ level, size, center, deep, shallow, clarity, waveScale, waveStrength, foam })` | Water plane. Depth color, transparency and foam come from the terrain heightmap. |
 | `player({ position: [x, z], yaw, mode })` | Start point. `mode`: `'walk'` (a capsule character controller: gravity, steps, slopes, collisions) or `'fly'`. |
 | `scene.physics` | The collision and physics world: queries (ray, shape cast, overlap), rigid bodies, joints, triggers, layers, character controllers. See physics.md. |
-| `camera({ position, target \| yaw, pitch })` | Sets the camera directly. |
+| `camera({ position, target \| yaw, pitch, roll, fov, near, far, projection, orthoSize, viewport, clip })` | Sets the camera directly (angles in degrees). See Cameras, views and render targets. |
+| `view(opts)` | Another camera that renders the scene into a texture (monitors, mirrors, portraits, minimaps) or into part of the screen (split screen, a minimap overlay), each with its own quality. See Cameras, views and render targets. |
 | `system(fn, order)` | Per-frame logic `fn(world, dt, time)`. See gameplay.md. |
 | `animate(entity, props, opts)` | Tweens and keyframes on any component property. See animation.md. |
 | `controller(name \| object)` | Who drives the camera: `'first-person'`, `'fly'`, `'none'` or the game's own object. See Cameras below. |
@@ -157,6 +158,46 @@ scene.controller('first-person');                                               
 ```
 
 The object's `update(dt, input, engine)` runs every frame while `scene.engine.player.enabled` is true. `pointerLock: false` keeps the cursor visible (mouse-driven games). `input` is the action layer (input.md): read the game's own actions (`input.vector('move')`, `input.pressed('jump')`) so keys, gamepads and touch all drive it; raw helpers stay: `input.down(code)`, `input.consumeMouse()`, `engine.wheel.take()`, `engine.pointer` (buttons, x, y, drag `take()`). The built-in walker also takes any gamepad (left stick walks, analog; right stick looks, `player.padLookSpeed`; south jumps; left stick press runs; shoulders rise and sink in fly mode), through its own input context `engine.player`. Useful engine pieces for your own controller: `engine.camera` (`position`, `yaw`, `pitch`, `fov`, `zoom`, `lookAt`, `forward()`, `viewFov()`; `zoom` above 1 narrows the picture by that factor while levels of detail, tiny-object culling and shadow detail stay chosen for `fov`: an inspection zoom for tools, a scope or binoculars that should not change what the world draws), a character controller of its own (`scene.physics.character()`: walls, steps, slopes, ground; physics.md), `scene.physics.raycast` / `castShape` (a third-person camera pulled in front of walls), `engine.heightAt(x, z)`, `engine.player.floorAt(x, z, maxY)`, `scene.animate` for camera moves.
+
+### Cameras, views and render targets
+
+The camera is a tool with parameters; what it looks at and how it moves are the game's.
+
+```js
+scene.camera({ projection: 'orthographic', orthoSize: 30, position: [36, 34, 36], target: [0, 0, 0], near: 1 });  // isometric: orthoSize is the height of the view in meters
+scene.camera({ projection: 'perspective', fov: 50, roll: 4 });                    // back to perspective; roll in degrees
+scene.camera({ viewport: [0, 0, 0.5, 1] });                                       // the main view in the left half of the canvas (x, y, w, h as fractions, y from the top)
+scene.camera({ clip: [0, 0, 1, -4] });                                            // only what lies where n.p + d >= 0 is drawn (an oblique near plane: mirrors, portals, cut-aways)
+```
+
+`engine.camera` has `projection` ('perspective' or 'orthographic'), `orthoSize`, `fov` (radians on the object), `near`, `far` (0: the environment's `drawDistance`), `roll` (radians), `viewport`, `clip`, `zoom`, plus `ray(nx, ny, aspect)` (a world ray through a point in normalized device coordinates, origin per pixel in orthographic), `project(point, aspect)` (`[ndcX, ndcY, depth]`), `matrix(aspect)` and `rect(width, height)` (its viewport in pixels). Screen picking (`scene.pick.*`) and the debug API's `project` follow the projection and the viewport. In orthographic the camera's `near` may be 0 or negative; place the camera back from the scene (its position still drives specular highlights, fog and distance fades) and keep `near` close to where the scene starts, since the sun's cascades are spread linearly from `near` to `near + shadows.distance`. Levels of detail and tiny-object culling in orthographic follow the pixels per meter on screen, not the distance. In orthographic, SSR, occlusion culling against the depth pyramid, terrain occlusion and meshlet culling are off (the copies are drawn the usual way) and AO keeps no history; the rest (TAA, AO, contact shadows, clustered lights, water, particles) works as in perspective.
+
+**Views** render the scene from another camera, each with its own targets, history (TAA), quality, features and exposure:
+
+```js
+const cctv = scene.view({
+  name: 'cctv', size: [640, 360],            // a texture of this size (target: 'texture')
+  camera: { position: [-4, 5.5, 2], target: [0, 1, -5], fov: 55 },     // a Camera, or its options (degrees)
+  every: 2,                                  // render every 2nd frame (a far monitor can be every 4th)
+  quality: 'low',                            // a quality name, or overrides: { shadowSize: 1024, cascades: 2, lodScale: 0.6, ... }
+  rendering: { antialias: 'msaa' },          // its own scene.rendering() choices (default: MSAA, no AO, no SSR)
+  shadows: 'main',                           // 'main' (default for textures): the main view's sun cascades, nothing redrawn; 'own': its own cascades around its camera
+  exposure: 'main',                          // 'main' (default), 'own' (its own manual or auto exposure from the environment), or a number
+  grading: { vignette: 0.35, saturation: 0.7 }, // tone-map settings over the environment's (default for textures: no vignette)
+  effects: [],                               // its own post effects (renderer.setEffects format)
+  output: 'color',                           // 'color': tone mapped, sRGB, with mips; 'hdr': scene light before the tone map (rgba16f, light units)
+  update(view, camera) { },                  // called right before it renders, after the frame's controller moved the main camera; return false to skip this frame
+});
+material: { emissive: '#ffffff', emissiveStrength: 0.45, emissiveMap: cctv }   // a monitor; also albedoMap or maps: [view] (userTex0..3 in hooks)
+cctv.set({ camera: { yaw: 30 }, every: 4, size: [320, 180] });  // change anything; a new size rebinds the materials that use it
+cctv.render(); cctv.remove(); cctv.texture; cctv.stats;        // render on the next frame even if not due; free its targets; the GPUTexture; draws, triangles, size, cpuMs
+const map = scene.view({ name: 'minimap', target: 'screen', order: 10, camera: { projection: 'orthographic', orthoSize: 44, viewport: [0.755, 0.035, 0.22, 0.3] },
+  update(v, cam) { v.camera.position = [cam.position[0], cam.position[1] + 120, cam.position[2]]; v.camera.pitch = -89.9 * Math.PI / 180; v.camera.yaw = cam.yaw; } });
+```
+
+Texture views render before the main view each frame (so the main view shows this frame's image), screen views after it, over the main image, in `order`. A screen view takes the main view's `rendering` choices unless it sets its own and has its own sun cascades by default, so a split screen is two full views (`scene.camera({ viewport: [0, 0, 0.5, 1] })` plus a screen view at `[0.5, 0, 0.5, 1]`); `view.ray(clientX, clientY)` picks through it. Everything else is shared, computed once per frame for the main camera: the scene, its batches and animation, local lights' shadow tiles (a view sees the shadows of the lights the main view chose), grass (generated around the main camera), probes and impostors. Lights are uploaded nearest to each view's camera.
+
+Mirrors and portals are a view and a material, both the game's: the view's `update` places its camera (for a plane mirror, the main camera reflected across the mirror plane, with `clip` set to that plane so nothing behind the mirror draws), `output: 'hdr'` keeps the reflection in light units, and the mirror's surface hook samples it at its own screen position: `s.emissive = textureSampleLevel(userTex0, matSampler, vec2f(1.0 - fragXY.x * frame.res.z, fragXY.y * frame.res.w), 0.0).rgb * 0.92; s.albedo = vec3f(0.0); s.specular = 0.0;` (the reflected camera is a rotation, so the image is mirrored in x). `games/sandbox/view-test.js` (`?views=1`: a monitor, a mirror, a minimap; `?split=1`: split screen; `?camera=ortho`: the main camera isometric) has each. Costs: rendering.md, Views.
 
 Picking: `scene.pick.ground(clientX, clientY)` → `[x, y, z]` on the terrain, `scene.pick.collider(x, y)` → `{ collider, point, distance, normal, body, entity }` (any collider or body, the terrain excluded), `scene.pick.ray(x, y)` → `{ origin, dir }`.
 

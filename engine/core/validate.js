@@ -71,5 +71,6 @@ export const IMPOSTOR_SCHEMA = keys('distance', 'fade', 'frames', 'size', 'hemis
 export const DECAL_SCHEMA = keys('position', 'rotation', 'size', 'texture', 'color', 'opacity', 'albedo', 'normal', 'roughness', 'metallic', 'occlusion', 'angleFade', 'edgeFade', 'order');
 export const ADD_SCHEMA = keys('position', 'rotation', 'scale', 'static', 'name', 'collider', 'body', 'region');
 export const INSTANCES_SCHEMA = keys('collider', 'name', 'region', 'cell');
+export const NAVMESH_SCHEMA = { ...keys('name', 'cellSize', 'cellHeight', 'tileSize', 'bounds', 'areas', 'areaOf', 'include', 'mask', 'kinematic', 'bodies', 'maxError', 'maxEdge', 'minRegion', 'regionSize', 'detailSpacing', 'detailError', 'workers', 'budget', 'carveInterval', 'auto', 'debug'), agent: keys('radius', 'height', 'maxSlope', 'stepHeight'), around: keys('radius', 'hysteresis', 'focus') };
 export const COPY_SCHEMA = keys('position', 'rotation', 'scale', 'removed');
 export const LIGHT_SCHEMA = keys('position', 'type', 'color', 'intensity', 'range', 'direction', 'angle', 'softness', 'flicker', 'offset', 'enabled', 'name', 'shadow', 'shadowBias');

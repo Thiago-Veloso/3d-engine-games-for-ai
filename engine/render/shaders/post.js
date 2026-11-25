@@ -60,6 +60,7 @@ fn aces(x: vec3f) -> vec3f {
 fn toSrgb(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308)); }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   var c = textureSample(hdr, samp, in.uv).rgb;
+  if (p.b.w > 1.5) { return vec4f(max(c * p.a.x, vec3f(0.0)), 1.0); }
   if (p.b.w > 0.5) { return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0); }
   c += textureSample(bloom, samp, in.uv).rgb * p.a.y;
   if (p.night.x > 0.0) {

@@ -67,6 +67,9 @@ export const m4 = {
   ortho(l, r, b, t, n, f) {
     return new Float32Array([2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, 1 / (n - f), 0, (l + r) / (l - r), (t + b) / (b - t), n / (n - f), 1]);
   },
+  orthoRev(l, r, b, t, n, f) {
+    return new Float32Array([2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, 1 / (f - n), 0, (l + r) / (l - r), (t + b) / (b - t), f / (f - n), 1]);
+  },
   invert(m) {
     const inv = new Float32Array(16);
     const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = m;

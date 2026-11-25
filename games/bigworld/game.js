@@ -34,4 +34,35 @@ export async function setup(scene, kit) {
   scene.camera({ position: [0, height(0, 0) + 1.7, 0] });
   await stream.whenReady();
   scene.player({ position: [0, 0], yaw: 0 });
+  const q = new URLSearchParams(location.search);
+  if (q.get('navmesh') === '1' || Number(q.get('agents')) > 0) await addNavigation(scene, kit, Number(q.get('agents') || 0));
+}
+
+async function addNavigation(scene, kit, count) {
+  const nav = scene.navmesh({ name: 'land', agent: { radius: 0.4, height: 1.8, maxSlope: 38, stepHeight: 0.4 }, cellSize: 0.25, tileSize: 32, around: { radius: 96, hysteresis: 32 } });
+  scene.engine.bigworld.nav = nav;
+  await nav.whenReady();
+  if (!count) return;
+  const rand = kit.noise.rng(7);
+  const body = await scene.build((p, k) => ({ parts: [{ mesh: k.cylinder(0.26, 1.3, { segments: 10 }).merge(k.sphere(0.26, { widthSegments: 10, heightSegments: 7 }).translate(0, 1.3, 0)), material: { name: 'agent', color: '#e0d6c2', roughness: 0.7 } }] }));
+  const crowd = nav.crowd({ budget: 1.5 });
+  const near = () => {
+    const c = scene.engine.camera.position;
+    for (let i = 0; i < 12; i++) { const a = rand() * Math.PI * 2, r = 8 + rand() * 60, hit = nav.nearest([c[0] + Math.cos(a) * r, c[1], c[2] + Math.sin(a) * r], { extents: [2, 200, 2] }); if (hit) return hit.point; }
+    return null;
+  };
+  crowd.onArrive = (a) => { const p = near(); if (p) a.moveTo(p); };
+  for (let i = 0; i < count; i++) {
+    const p = near(); if (!p) continue;
+    const id = scene.add(body, { position: p, static: false, name: 'agent ' + i, collider: false });
+    crowd.add({ position: p, entity: id, maxSpeed: 1.2 + rand() * 1.6, radius: 0.35 }).moveTo(near() || p);
+  }
+  scene.system(() => {
+    const c = scene.engine.camera.position;
+    for (const a of crowd.agents) {
+      const far = Math.hypot(a.position[0] - c[0], a.position[2] - c[2]) > 90;
+      if (far || a.state === 'failed' || a.state === 'partial') { const p = near(); if (p) { if (far) a.teleport(p); a.moveTo(near() || p); } }
+    }
+  }, 5);
+  scene.engine.bigworld.crowd = crowd;
 }

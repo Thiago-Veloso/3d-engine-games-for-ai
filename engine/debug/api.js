@@ -18,14 +18,15 @@ export function installDebugApi(e) {
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer), meshlets: e.renderer?.mlBatches?.length ? { active: e.renderer.meshletsActive(), ...(e.renderer.meshletStats || {}) } : null, gpuCulling: e.renderer?.gc?.list.length ? { active: e.renderer.gpuCullActive(), occlusion: !!e.renderer.gcRes?.views[0]?.hz, ...(e.renderer.gpuCullStats || {}) } : null,
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
         errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.rtView || (e.renderer?.ptView ? 'pathtrace' : '') || e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
-        physics: e.physics ? physicsStats(e.physics) : null, rendering: api.rendering(), memory: api.memory(), rayTracing: e.renderer?.rt ? e.renderer.rt.info() : null, pathTrace: e.renderer?.rt?.pathInfo?.() || null,
-        origin: e.renderer?.origin?.slice(), streaming: e.streams?.length ? e.streams.map((s) => s.summary()) : null,
+        physics: e.physics ? physicsStats(e.physics) : null, navmesh: e.navmeshes?.length ? e.navmeshes.map((n) => n.summary()) : null, rendering: api.rendering(), memory: api.memory(), rayTracing: e.renderer?.rt ? e.renderer.rt.info() : null, pathTrace: e.renderer?.rt?.pathInfo?.() || null,
+        origin: e.renderer?.origin?.slice(), streaming: e.streams?.length ? e.streams.map((s) => s.summary()) : null, views: e.renderer?.views?.length ? e.renderer.viewsInfo() : null,
       };
     },
+    views() { return e.renderer?.viewsInfo?.() || []; },
     rendering() {
       const r = e.renderer; if (!r) return null;
       const s = r.screen || {};
-      return { features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, rtShadows: !!s.rtShadows, rtAO: !!s.rtAO, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
+      return { views: r.views?.filter((v) => v.enabled).length || 0, features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, rtShadows: !!s.rtShadows, rtAO: !!s.rtAO, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
         lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
         grass: (r.grassFields || []).map((f) => ({ id: f.id, enabled: f.enabled, ...f.stats })),
         decals: { ...r.decalStats, active: !!r.decalsOn?.(), supported: !!r.frameExt }, impostors: r.impostorStats?.() || null,
@@ -139,7 +140,7 @@ export function installDebugApi(e) {
       for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
       if (!e.physicsDebug?.on) return e.canvas.toDataURL(type, quality);
       const c = document.createElement('canvas'); c.width = e.canvas.width; c.height = e.canvas.height;
-      const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.draw(g, 0, 0, c.width, c.height);
+      const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.drawAll(g, 0, 0, c.width, c.height);
       return c.toDataURL(type, quality);
     },
     async contactSheet(views, { cols = 2, width = 640, height = 400, title = '', annotate = null } = {}) {
@@ -159,7 +160,7 @@ export function installDebugApi(e) {
         if (e.renderer.ptView) { await api.pathTrace({ samples: e.renderer.ptSamples || 64, bounces: e.renderer.ptBounces || 4 }); e.render(); }
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (annotate) { g.save(); annotate(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height); g.restore(); }
-        if (e.physicsDebug?.on) e.physicsDebug.draw(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
+        if (e.physicsDebug?.on) e.physicsDebug.drawAll(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         const label = typeof views[i].label === 'function' ? views[i].label() : views[i].label;
         if (label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, Math.max(200, g.measureText(label).width + 16), 22); g.fillStyle = '#fff'; g.fillText(label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }
         if (views[i].after) await views[i].after();
@@ -183,10 +184,8 @@ export function installDebugApi(e) {
     async sweep(opts = {}) { const { sweep } = await import('./sweep.js'); return sweep(e, api, opts); },
     async audit(opts = {}) { const { audit } = await import('./audit.js'); return audit(e, api, opts); },
     project(p, { width, height } = {}) {
-      const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height, d = [p[0] - c.position[0], p[1] - c.position[1], p[2] - c.position[2]];
-      const M = m4.mul(m4.perspective(c.viewFov ? c.viewFov() : c.fov, w / h, c.near || 0.1, 1e5), m4.lookAt([0, 0, 0], c.forward()));
-      const x = M[0] * d[0] + M[4] * d[1] + M[8] * d[2] + M[12], y = M[1] * d[0] + M[5] * d[1] + M[9] * d[2] + M[13], ww = M[3] * d[0] + M[7] * d[1] + M[11] * d[2] + M[15];
-      return ww <= 1e-6 ? null : [+((x / ww * 0.5 + 0.5) * w).toFixed(1), +((0.5 - y / ww * 0.5) * h).toFixed(1), +ww.toFixed(3)];
+      const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height, [vx, vy, vw, vh] = c.rect(w, h), q = c.project(p, vw / vh);
+      return q ? [+(vx + (q[0] * 0.5 + 0.5) * vw).toFixed(1), +(vy + (0.5 - q[1] * 0.5) * vh).toFixed(1), +q[2].toFixed(3)] : null;
     },
     list() {
       const out = [];
@@ -215,7 +214,7 @@ export function installDebugApi(e) {
         e.render(); e.render();
         const x = (i % cols) * width, y = pad + Math.floor(i / cols) * height;
         g.drawImage(e.canvas, x, y, width, height);
-        if (e.physicsDebug?.on) e.physicsDebug.draw(g, x, y, width, height);
+        if (e.physicsDebug?.on) e.physicsDebug.drawAll(g, x, y, width, height);
         g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(x, y, 90, 22); g.fillStyle = '#fff'; g.fillText('t ' + t.toFixed(2) + ' s', x + 8, y + 16);
       }
       e.renderer.fixedSize = prevSize; e.running = wasRunning;
@@ -303,6 +302,16 @@ export function installDebugApi(e) {
     audioMeter(bus) { return e.audio.meter(bus); },
     audioMeasure(opts) { return e.audio.measure(opts); },
     physics() { return e.physics.summary(); },
+    navmesh(name) { const list = e.navmeshes.map((n) => n.summary()); return name === undefined ? list : list.find((n) => n.name === name) || null; },
+    navDebug(on = true, opts) { return e.navDebug(on, opts); },
+    crowds() { return e.crowds.map((c) => ({ navmesh: c.nav.name, ...c.summary() })); },
+    navPath(start, end, opts = {}) {
+      const n = opts.navmesh ? e.navmeshes.find((x) => x.name === opts.navmesh) : e.navmeshes[0];
+      if (!n) return null;
+      const r = n.findPath(start, end, opts);
+      if (opts.draw !== false) { n.drawn = opts.keep ? [...(n.drawn || []), r] : [r]; }
+      return { status: r.status, points: r.points.map((p) => p.map((v) => +v.toFixed(3))), links: r.links.map((l) => ({ index: l.index, kind: l.link.kind })), length: +r.length.toFixed(2), nodes: r.nodes };
+    },
     bodies() {
       const r = (a, n = 3) => a.map((v) => +v.toFixed(n));
       return [...e.physics.bodies].map((b, i) => ({ index: i, name: b.name ?? (b.entity != null ? e.world.get(b.entity, 'name') : undefined), entity: b.entity, type: b.type, awake: b.awake,

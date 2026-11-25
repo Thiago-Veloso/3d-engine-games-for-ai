@@ -18,7 +18,7 @@ const overlaps = (a, b) => !a || !b || (a[0] < b[2] && b[0] < a[2] && a[1] < b[3
 export const passes = {
   setupFrame(enc, world, camera, env) {
     const sunDir = sunDirection(env);
-    if (this.skyHook?.update) this.skyHook.update({ env, sunDir, time: this.time, hook: this.skyHook });
+    if (this.skyHook?.update && !this.inView) this.skyHook.update({ env, sunDir, time: this.time, hook: this.skyHook });
     const A = this.atmosphere = atmosphereParams(env), skyI = env.sky?.intensity ?? 1;
     const sunCol = env.sun === false ? [0, 0, 0] : sunColor(sunDir, A).map((x) => x * (env.sunIntensity ?? 1));
     const dirs = this.directionalLights(env, A);
@@ -26,23 +26,29 @@ export const passes = {
     this.sky.update(enc, sunDir, A, { scale: P, user: this.skyHook?.glow ? this.skyHook.glowParams || null : null, energy: env.sun === false ? 0 : SKY_INTENSITY * skyI, albedo: env.groundAlbedo ?? 0.22,
       lights: dirs.filter((d) => d.atmosphere).map((d) => ({ dir: d.dir, energy: d.rgb.map((v) => (v * skyI) / SUN_SHARE) })) });
 
-    const aspect = this.w / this.h, fov0 = camera.fov || 60 * DEG, zoom = Math.max(1, camera.zoom || 1), fov = zoom > 1 ? 2 * Math.atan(Math.tan(fov0 / 2) / zoom) : fov0, near = camera.near || 0.1;
+    const aspect = this.w / this.h, fov0 = camera.fov || 60 * DEG, zoom = Math.max(1, camera.zoom || 1), fov = zoom > 1 ? 2 * Math.atan(Math.tan(fov0 / 2) / zoom) : fov0;
+    const ortho = camera.projection === 'orthographic', near = ortho ? camera.near ?? 0.1 : camera.near || 0.1, far = camera.far || env.drawDistance || 3000;
     this.fov = fov0; this.zoom = zoom; this.frameNo = (this.frameNo || 0) + 1;
     const fwd = camera.forward();
-    const view = m4.lookAt(camera.position, v3.add(camera.position, fwd));
-    const proj = m4.perspectiveRevInf(fov, aspect, near);
+    const view = m4.lookAt(camera.position, v3.add(camera.position, fwd), camera.up ? camera.up() : [0, 1, 0]);
+    let proj, cullProj;
+    if (ortho) {
+      const hh = Math.max(1e-3, camera.orthoSize || 20) / 2, hw = hh * aspect, zh = hh / zoom, zw = hw / zoom;
+      this.ortho = { hh, hw, near, far, pxPerM: (this.detailH || this.h) / (2 * hh) };
+      proj = m4.orthoRev(-zw, zw, -zh, zh, near, far); cullProj = m4.ortho(-zw, zw, -zh, zh, near, far);
+    } else { this.ortho = null; proj = m4.perspectiveRevInf(fov, aspect, near); cullProj = m4.perspective(fov, aspect, near, far); if (camera.clip) this.obliqueClip(proj, view, camera.clip, fov, aspect); }
     const viewProjNJ = m4.mul(proj, view);
     const sc = this.screenState(env, viewProjNJ, camera.position);
     const viewProj = sc.taa ? m4.mul(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, sc.jitter[0], sc.jitter[1], 0, 1]), viewProjNJ) : viewProjNJ;
     this.ensureScreenTargets();
-    const cullVP = m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), view);
+    const cullVP = m4.mul(cullProj, view);
     const planes = frustumPlanes(cullVP);
     this.framePlanes = planes;
     const water = [...world.query('water')][0]?.[1];
 
     this.uploadLights(world, camera.position, planes);
 
-    const nC = this.q.cascades, slots = Math.max(0, Math.floor(this.shadowLayers.length / nC) - 1);
+    const nC = this.q.cascades, slots = Math.max(0, Math.floor(this.shadowLayers.length / nC) - 1), share = this.shadowShare;
     const shadowOn = !this.skip.has('shadows');
     const cacheKey = this.qualityName;
     if (!this.cascadeCache || this.cascadeCache.key !== cacheKey) this.cascadeCache = { key: cacheKey, lights: [] };
@@ -61,19 +67,23 @@ export const passes = {
       });
       return cascades;
     };
-    const cascades = plan(0, sunDir, Math.max(...sunCol) > 1e-6);
-    let slot = 0;
-    for (const d of dirs) {
-      d.slot = -1;
-      if (!d.shadow || slot >= slots || Math.max(...d.rgb) <= 1e-6) continue;
-      d.slot = slot++; d.cascades = plan(1 + d.slot, d.dir, true);
+    let cascades;
+    if (share) { cascades = share.cascades; this.dirShadowWanted = share.dirShadowWanted; this.dirFrame = share.dirFrame; }
+    else {
+      cascades = plan(0, sunDir, Math.max(...sunCol) > 1e-6);
+      let slot = 0;
+      for (const d of dirs) {
+        d.slot = -1;
+        if (!d.shadow || slot >= slots || Math.max(...d.rgb) <= 1e-6) continue;
+        d.slot = slot++; d.cascades = plan(1 + d.slot, d.dir, true);
+      }
+      this.dirShadowWanted = dirs.filter((d) => d.shadow && Math.max(...d.rgb) > 1e-6).length;
+      this.dirFrame = this.packDirectional(env, dirs);
     }
-    this.dirShadowWanted = dirs.filter((d) => d.shadow && Math.max(...d.rgb) > 1e-6).length;
-    this.dirFrame = this.packDirectional(env, dirs);
     this.lastEnv = env; this.writeSkyParams();
     this.gpu.write(this.frameMain, this.frameData(env, viewProj, view, camera.position, sunDir, sunCol, cascades, null, { main: true, proj }));
     const shadowCount = shadowOn ? Math.min(nC, this.shadowLayers.length) : 0;
-    const f = { env, camera, camPos: camera.position, sunDir, sunCol, dirs, fov, aspect, near, view, proj, viewProj, planes, water, cascades, shadowJobs: shadowOn ? jobs : [], shadowCount };
+    const f = { env, camera, camPos: camera.position, sunDir, sunCol, dirs, fov, aspect, near, view, proj, viewProj, planes, water, cascades, shadowJobs: shadowOn && !share ? jobs : [], shadowCount };
     this.lastFrame = f;
 
     f.waterRect = water ? this.waterRect(water, viewProj, planes, camera.position) : null;
@@ -89,7 +99,7 @@ export const passes = {
       const pad = 0.08, r = f.waterRect, rx0 = Math.max(-1, r[0] - pad), ry0 = Math.max(-1, r[1] - pad), rx1 = Math.min(1, r[2] + pad), ry1 = Math.min(1, r[3] + pad);
       const sx = 2 / (rx1 - rx0), sy = 2 / (ry1 - ry0), cx = (rx0 + rx1) / 2, cy = (ry0 + ry1) / 2;
       const crop = new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, -sx * cx, -sy * cy, 0, 1]);
-      f.rPlanes = frustumPlanes(m4.mul(crop, m4.mul(m4.perspective(fov, aspect, near, env.drawDistance || 3000), f.rView)));
+      f.rPlanes = frustumPlanes(m4.mul(crop, m4.mul(cullProj, f.rView)));
       const RW = this.refl.width, RH = this.refl.height, px0 = Math.floor((rx0 * 0.5 + 0.5) * RW), py0 = Math.floor((0.5 - ry1 * 0.5) * RH);
       f.rScissor = [px0, py0, Math.min(RW, Math.ceil((rx1 * 0.5 + 0.5) * RW)) - px0, Math.min(RH, Math.ceil((0.5 - ry0 * 0.5) * RH)) - py0];
     }
@@ -442,6 +452,16 @@ export const passes = {
     }
   },
 
+  obliqueClip(proj, view, plane, fov, aspect) {
+    const O = this.origin, n = plane, d = n[3] + n[0] * O[0] + n[1] * O[1] + n[2] * O[2], inv = m4.invert(view);
+    const c = [0, 1, 2, 3].map((j) => n[0] * inv[j * 4] + n[1] * inv[j * 4 + 1] + n[2] * inv[j * 4 + 2] + d * inv[j * 4 + 3]);
+    if (c[3] >= 0) return;
+    const ty = Math.tan(fov / 2), tx = ty * aspect;
+    let k = Infinity;
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const a = c[0] * sx * tx + c[1] * sy * ty - c[2]; if (a > 1e-9) k = Math.min(k, 1 / a); }
+    if (!Number.isFinite(k)) k = 1 / Math.max(1e-6, Math.hypot(c[0], c[1], c[2]));
+    proj[2] = -k * c[0]; proj[6] = -k * c[1]; proj[10] = -1 - k * c[2]; proj[14] = -k * c[3];
+  },
   windVec(env) {
     const w = env.wind || {}, a = (w.direction ?? 60) * DEG, s = w.strength ?? 0.25;
     const gust = Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11) * (w.gust ?? 0.4);
@@ -449,9 +469,9 @@ export const passes = {
   },
 
   computeCascades(camera, fwd, fov, aspect, near, sunDir) {
-    const sf = this.shadowFilter(), n = this.q.cascades, far = sf.distance || this.q.shadowDistance, size = this.q.shadowSize, lambda = sf.split;
+    const sf = this.shadowFilter(), n = this.q.cascades, O3 = this.ortho, far = (O3 ? near : 0) + (sf.distance || this.q.shadowDistance), size = this.q.shadowSize, lambda = O3 ? 0 : sf.split;
     const splits = [];
-    const nr = Math.max(near, 0.5);
+    const nr = O3 ? near : Math.max(near, 0.5);
     for (let i = 1; i <= n; i++) { const t = i / n; splits.push(lambda * nr * Math.pow(far / nr, t) + (1 - lambda) * (nr + (far - nr) * t)); }
     const up = Math.abs(sunDir[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
     const lightView = m4.lookAt(sunDir, [0, 0, 0], up);
@@ -464,7 +484,8 @@ export const passes = {
       const dn = prev, df = splits[i];
       const corners = [];
       for (const dd of [dn, df]) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-        corners.push(v3.add(camera.position, v3.add(v3.scale(fwd, dd), v3.add(v3.scale(right, sx * th * aspect * dd), v3.scale(camUp, sy * th * dd)))));
+        const ex = O3 ? O3.hw : th * aspect * dd, ey = O3 ? O3.hh : th * dd;
+        corners.push(v3.add(camera.position, v3.add(v3.scale(fwd, dd), v3.add(v3.scale(right, sx * ex), v3.scale(camUp, sy * ey)))));
       }
       const center = corners.reduce((a, c) => v3.add(a, c), [0, 0, 0]).map((x) => x / 8);
       let r = 0; for (const c of corners) r = Math.max(r, v3.dist(c, center));
@@ -516,7 +537,7 @@ export const passes = {
     f.set(sc.ssrParams || [0, 0, 0, 0], 212);
     f.set(opts.main && sc.aoParams ? sc.aoParams : [0, 0, 0, 0], 216);
     f.set([1 / (this.atlasSize || 1), sc.colorMips || 1, 0, opts.main ? Math.log2(this.zoom || 1) + (sc.upscale ? Math.log2(this.resScale) : 0) : 0], 220);
-    f.set([...this.origin, 0], 224);
+    f.set([...this.origin, opts.main && this.ortho ? 1 : 0], 224);
     const gt = this.grassTintField;
     if (gt && this.frameExt) {
       const o = gt.opts, R = o.radius * this.grassQuality().radius;

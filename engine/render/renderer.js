@@ -16,6 +16,7 @@ import { decals } from './decals.js';
 import { impostors } from './impostors.js';
 import { exposure } from './exposure.js';
 import { gpuCulling } from './gpucull.js';
+import { views } from './views.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
@@ -98,9 +99,9 @@ export class Renderer {
   initTimestamps() {
     if (!this.gpu.features.has('timestamp-query')) return;
     const d = this.device;
-    this.tsQuery = d.createQuerySet({ type: 'timestamp', count: 64 });
-    this.tsResolve = d.createBuffer({ size: 512, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
-    this.tsRead = d.createBuffer({ size: 512, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    this.tsQuery = d.createQuerySet({ type: 'timestamp', count: 192 });
+    this.tsResolve = d.createBuffer({ size: 1536, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    this.tsRead = d.createBuffer({ size: 1536, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     this.stats.passes = {};
     this.tsBusy = false;
   }
@@ -128,7 +129,6 @@ export class Renderer {
   render(world, camera, env, canvas, dt) {
     const t0 = performance.now();
     this.time += dt; this.frameDt = dt;
-    this.ensureTargets(canvas);
     this.world = world;
     this.followOrigin(camera);
     this.watchStatic(world);
@@ -137,33 +137,13 @@ export class Renderer {
     this.flushReleases(world);
     this.uploadInstances(world);
     this.uploadPalette();
-    const enc = this.device.createCommandEncoder();
-    const f = this.setupFrame(enc, world, this.renderCamera(camera), env);
     if (this.meshletMeshes) this.meshletBatches();
-    this.collectVisible(f);
-    const stats = { draws: 0, triangles: 0, instances: 0 };
     this.tsActive = !!this.tsQuery && !this.tsBusy && (this.timing || this.profiling || !!this.dynamicTarget(env)); this.tsNames = [];
-    if (this.profiling) stats.byMaterial = {};
-    this.clusterPass(enc, f);
-    if (this.meshletMeshes) this.meshletPass(enc, f);
-    this.gpuCullPass(enc);
-    this.decalPass(enc, f);
-    this.grassPass(enc, f);
-    if (this.screen.ssr || (this.q.refractionCopies > 0 && this.visible.main.some((it) => it.material.transparent))) this.ensureSceneColor();
-    if (!this.frameBindGroups) this.makeFrameBindGroups();
-    this.shadowPasses(enc, f, stats);
-    this.lightShadowPass(enc, f, stats);
-    this.reflectionPass(enc, f, stats);
-    this.prepass(enc, f, stats);
-    this.aoPasses(enc, f);
-    this.rtLightingPass(enc, f);
-    if (!this.frameBindGroups) this.makeFrameBindGroups();
-    this.mainPass(enc, f, world, stats);
-    const image = this.taaPass(enc, f);
-    if (this.ptView && this.rt) this.rt.pathTrace(enc, f, image, this.screen.taa ? [this.taaTex[0].tex.width, this.taaTex[0].tex.height] : [this.w, this.h]);
-    this.postPasses(enc, env, image);
-    if (this.rt && (this.rtView || this.rt.keep)) this.rt.frame(enc, f, this.rtView);
-    this.submit(enc);
+    if (this.views?.length) this.renderViews(world, env, canvas, 'texture', camera);
+    this.viewRect = camera.viewport || null;
+    const stats = this.renderScene(world, this.renderCamera(camera), env, canvas);
+    if (this.views?.length) this.renderViews(world, env, canvas, 'screen', camera);
+    this.finishTimestamps();
     if (this.afterSubmit?.length) { const l = this.afterSubmit; this.afterSubmit = []; for (const fn of l) fn(); }
     this.updateImpostors();
     this.updateProbes(world);
@@ -172,25 +152,59 @@ export class Renderer {
       width: this.w, height: this.h, pixels: this.w * this.h, output: [this.ow, this.oh], display: this.display, scale: +this.resScale.toFixed(3), upscale: this.upscaleMode });
   }
 
+  renderScene(world, camera, env, canvas) {
+    this.ensureTargets(canvas);
+    const enc = this.device.createCommandEncoder();
+    const f = this.setupFrame(enc, world, camera, env);
+    this.collectVisible(f);
+    const stats = { draws: 0, triangles: 0, instances: 0 };
+    if (this.profiling && !this.inView) stats.byMaterial = {};
+    this.clusterPass(enc, f);
+    if (this.meshletMeshes) this.meshletPass(enc, f);
+    this.gpuCullPass(enc);
+    this.decalPass(enc, f);
+    if (!this.inView) this.grassPass(enc, f);
+    if (this.screen.ssr || (this.q.refractionCopies > 0 && this.visible.main.some((it) => it.material.transparent))) this.ensureSceneColor();
+    if (!this.frameBindGroups) this.makeFrameBindGroups();
+    this.shadowPasses(enc, f, stats);
+    if (!this.inView) this.lightShadowPass(enc, f, stats);
+    this.reflectionPass(enc, f, stats);
+    this.prepass(enc, f, stats);
+    this.aoPasses(enc, f);
+    this.rtLightingPass(enc, f);
+    if (!this.frameBindGroups) this.makeFrameBindGroups();
+    this.mainPass(enc, f, world, stats);
+    const image = this.taaPass(enc, f);
+    if (this.ptView && this.rt && !this.inView) this.rt.pathTrace(enc, f, image, this.screen.taa ? [this.taaTex[0].tex.width, this.taaTex[0].tex.height] : [this.w, this.h]);
+    this.postPasses(enc, env, image);
+    if (this.outputMips) this.outputMips(enc);
+    if (!this.inView && this.rt && (this.rtView || this.rt.keep)) this.rt.frame(enc, f, this.rtView);
+    this.device.queue.submit([enc.finish()]);
+    return stats;
+  }
+
   followOrigin(camera) {
     const a = this.originAuto, p = camera.position, O = this.origin;
     if (!a || Math.max(Math.abs(p[0] - O[0]), Math.abs(p[1] - O[1]), Math.abs(p[2] - O[2])) <= a.threshold) return;
     this.setOrigin(p.map((v) => Math.round(v / a.snap) * a.snap));
   }
-  renderCamera(camera) {
-    const O = this.origin, rc = this.rcam || (this.rcam = { position: [0, 0, 0] });
+  renderCamera(camera, rc = this.rcam || (this.rcam = { position: [0, 0, 0] })) {
+    const O = this.origin;
     rc.position[0] = camera.position[0] - O[0]; rc.position[1] = camera.position[1] - O[1]; rc.position[2] = camera.position[2] - O[2];
     rc.yaw = camera.yaw; rc.pitch = camera.pitch; rc.fov = camera.fov; rc.zoom = camera.zoom; rc.near = camera.near; rc.world = camera;
-    rc.forward = () => camera.forward();
+    rc.projection = camera.projection; rc.orthoSize = camera.orthoSize; rc.far = camera.far; rc.clip = camera.clip || null;
+    rc.forward = () => camera.forward(); rc.up = () => camera.up ? camera.up() : [0, 1, 0];
     return rc;
   }
   toRender(p) { const O = this.origin; return [p[0] - O[0], p[1] - O[1], p[2] - O[2]]; }
 
-  submit(enc) {
+  submit(enc) { this.device.queue.submit([enc.finish()]); }
+  finishTimestamps() {
     const names = this.tsActive ? this.tsNames.slice() : [];
-    if (names.length) { enc.resolveQuerySet(this.tsQuery, 0, names.length * 2, this.tsResolve, 0); enc.copyBufferToBuffer(this.tsResolve, 0, this.tsRead, 0, names.length * 16); }
-    this.device.queue.submit([enc.finish()]);
     if (!names.length) return;
+    const enc = this.device.createCommandEncoder();
+    enc.resolveQuerySet(this.tsQuery, 0, names.length * 2, this.tsResolve, 0); enc.copyBufferToBuffer(this.tsResolve, 0, this.tsRead, 0, names.length * 16);
+    this.device.queue.submit([enc.finish()]);
     this.tsBusy = true;
     this.tsRead.mapAsync(GPUMapMode.READ).then(() => {
       const t = new BigInt64Array(this.tsRead.getMappedRange());
@@ -209,8 +223,8 @@ export class Renderer {
   }
 
   tsw(name) {
-    if (!this.tsActive || this.tsNames.length >= 32) return undefined;
-    const k = this.tsNames.length; this.tsNames.push(name);
+    if (!this.tsActive || this.tsNames.length >= 96) return undefined;
+    const k = this.tsNames.length; this.tsNames.push(this.tsPrefix ? this.tsPrefix + name : name);
     return { querySet: this.tsQuery, beginningOfPassWriteIndex: k * 2, endOfPassWriteIndex: k * 2 + 1 };
   }
 
@@ -252,4 +266,5 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views);
+Renderer.QUALITY = QUALITY;

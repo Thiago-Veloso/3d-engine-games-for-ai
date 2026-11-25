@@ -137,9 +137,9 @@ export const gpuCulling = {
           const c = camPos[k], a = b.min[k], z = b.max[k], e = c < a ? a - c : c > z ? c - z : 0, f = Math.max(Math.abs(c - a), Math.abs(c - z));
           dn += e * e; df += f * f;
         }
-        const near = Math.sqrt(dn), far = Math.sqrt(df), rMax = b.mesh.bounds.radius * b.scaleMax;
-        let draw = !(m.maxDistance && near > m.maxDistance * distanceScale);
-        if (draw && b.imp && !shadow) draw = b.impPart ? far + 2 * rMax >= b.imp.distance * (1 - b.imp.fade) : near <= b.imp.distance;
+        const dNear = Math.sqrt(dn), near = this.lodNear(dNear), far = this.lodNear(Math.sqrt(df)), rMax = b.mesh.bounds.radius * b.scaleMax;
+        let draw = !(m.maxDistance && dNear > m.maxDistance * distanceScale);
+        if (draw && b.imp && !shadow) draw = b.impPart ? Math.sqrt(df) + 2 * rMax >= b.imp.distance * (1 - b.imp.fade) : dNear <= b.imp.distance;
         if (draw && tiny && near > 0 && (rMax / near) * pxPerRad < tiny) draw = false;
         if (draw) {
           if (skip.has('lod')) { lo = 0; hi = 0; }
@@ -154,13 +154,13 @@ export const gpuCulling = {
       }
       R[b.index * 2] = lo; R[b.index * 2 + 1] = hi;
     }
-    const p = v.p, u = v.u, occ = !shadow && pass === 'main' && this.gpuOccluder();
+    const p = v.p, u = v.u, occ = !shadow && pass === 'main' && !this.ortho && this.gpuOccluder();
     p.fill(0);
     planes.forEach((pl, i) => { p[i * 4] = pl[0]; p[i * 4 + 1] = pl[1]; p[i * 4 + 2] = pl[2]; p[i * 4 + 3] = pl[3]; });
     p.set([camPos[0], camPos[1], camPos[2], pxPerRad], 24);
     p.set([lodBias / q.lodScale, lodBias, q.lodScale, tiny], 28);
     u.set([0, skip.has('lod') ? 1 : 0, occ ? 1 : 0, gc.items], 32);
-    p.set([distanceScale, shadow ? 1 : 0, 30, 0], 36);
+    p.set([distanceScale, shadow ? 1 : 0, 30, this.ortho ? 1 : 0], 36);
     if (occ) { const hm = this.occluder; p.set([hm.res, hm.size, hm.center?.[0] || 0, hm.center?.[1] || 0], 40); }
     p.set([this.origin[0], this.origin[1], this.origin[2], 0], 44);
     if (v.twoPhase) u.set([v.levelCap, v.regionCap, v.regionCap * 2, hz], 48);
@@ -238,7 +238,7 @@ export const gpuCulling = {
 
   hzbMode() {
     const sc = this.screen;
-    if (!sc?.prepass || this.skip.has('occlusion') || this.skip.has('hzb') || this.hzbEnabled === false) { this.hzbValid = false; return 0; }
+    if (!sc?.prepass || this.skip.has('occlusion') || this.skip.has('hzb') || this.hzbEnabled === false || this.ortho) { this.hzbValid = false; return 0; }
     return this.hzbValid && !sc.reset && this.hzb?.w === Math.ceil(this.w / 2) && this.hzb?.h === Math.ceil(this.h / 2) ? 2 : 1;
   },
   writeOcclusionViews() {

@@ -1,8 +1,46 @@
-import { DEG, clamp } from '../core/math.js';
+import { DEG, clamp, m4 } from '../core/math.js';
 export { Input } from '../input/input.js';
 
 export class Camera {
-  constructor() { this.position = [0, 2, 5]; this.yaw = 0; this.pitch = 0; this.fov = 65 * DEG; this.zoom = 1; this.near = 0.1; }
+  constructor(o = {}) {
+    this.position = [0, 2, 5]; this.yaw = 0; this.pitch = 0; this.fov = 65 * DEG; this.zoom = 1; this.near = 0.1;
+    this.projection = 'perspective'; this.orthoSize = 20; this.far = 0; this.viewport = null; this.roll = 0; this.clip = null;
+    this.set(o);
+  }
+  set(o = {}) {
+    for (const k of ['position', 'zoom', 'near', 'far', 'projection', 'orthoSize', 'viewport', 'clip']) if (o[k] !== undefined) this[k] = Array.isArray(o[k]) ? o[k].slice() : o[k];
+    for (const k of ['yaw', 'pitch', 'roll', 'fov']) if (o[k] !== undefined) this[k] = o[k] * DEG;
+    if (o.target) this.lookAt(o.target);
+    return this;
+  }
+  up() {
+    if (!this.roll) return [0, 1, 0];
+    const f = this.forward(), r = [Math.cos(this.yaw), 0, -Math.sin(this.yaw)], u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+    const c = Math.cos(this.roll), s = Math.sin(this.roll);
+    return [u[0] * c + r[0] * s, u[1] * c + r[1] * s, u[2] * c + r[2] * s];
+  }
+  get ortho() { return this.projection === 'orthographic'; }
+  matrix(aspect) {
+    const z = Math.max(1, this.zoom || 1), view = m4.lookAt([0, 0, 0], this.forward(), this.up());
+    if (!this.ortho) return m4.mul(m4.perspective(this.viewFov(), aspect, this.near || 0.1, this.far || 1e5), view);
+    const hh = Math.max(1e-3, this.orthoSize || 20) / 2 / z, hw = hh * aspect;
+    return m4.mul(m4.ortho(-hw, hw, -hh, hh, this.near ?? 0.1, this.far || 1e5), view);
+  }
+  ray(nx, ny, aspect) {
+    const inv = m4.invert(this.matrix(aspect)), a = m4.point(inv, [nx, ny, 0]), b = m4.point(inv, [nx, ny, 1]);
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1, p = this.position;
+    return { origin: this.ortho ? [p[0] + a[0], p[1] + a[1], p[2] + a[2]] : p.slice(), dir: d.map((v) => v / l) };
+  }
+  project(p, aspect) {
+    const M = this.matrix(aspect), d = [p[0] - this.position[0], p[1] - this.position[1], p[2] - this.position[2]];
+    const x = M[0] * d[0] + M[4] * d[1] + M[8] * d[2] + M[12], y = M[1] * d[0] + M[5] * d[1] + M[9] * d[2] + M[13], w = M[3] * d[0] + M[7] * d[1] + M[11] * d[2] + M[15];
+    const f = this.forward(), depth = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+    return w <= 1e-6 || (this.ortho && depth < (this.near ?? 0.1)) ? null : [x / w, y / w, depth];
+  }
+  rect(width, height) {
+    const v = this.viewport || [0, 0, 1, 1];
+    return [v[0] * width, v[1] * height, v[2] * width, v[3] * height];
+  }
   viewFov() { const z = Math.max(1, this.zoom || 1); return z > 1 ? 2 * Math.atan(Math.tan(this.fov / 2) / z) : this.fov; }
   forward() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
   lookAt(target) {
