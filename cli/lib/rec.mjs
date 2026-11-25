@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodePng } from './png.mjs';
+import { muxWebm, player } from './webm.mjs';
 import { ApngWriter, Flicker, Sheet, magnify, writePng } from './video.mjs';
 
 const HOUR = 3600e3;
@@ -86,10 +87,10 @@ function outputs(dir, { frames, fps, motion, magnifyBy, sheetCount, apng = true 
     apng: apng ? new ApngWriter(path.join(dir, 'video.png'), fps) : null,
     flicker: new Flicker({ motion }),
     sheet: null, frames, fps, m: magnifyBy, sheetCount,
-    add(i, img, t) {
+    add(i, img, t, mv = null) {
       const big = magnify(img, this.m);
       if (this.apng) this.apng.add(big);
-      this.flicker.add(img);
+      this.flicker.add(img, mv);
       if (!this.sheet) this.sheet = new Sheet(this.frames, this.sheetCount, big.width, big.height);
       this.sheet.add(i, big, `#${i} ${t.toFixed(3)} s`);
     },
@@ -142,26 +143,35 @@ export async function recordCommand(root, args, h) {
     const first = plan.at(0);
     if (first) await page.evaluate(`window.engine.setCamera(${JSON.stringify({ ...first, mode: 'fly' })})`);
     await page.evaluate('window.engine.idle(6)', { timeout: 600000 });
-    const info = await page.evaluate(`import('/engine/debug/video.js').then((m) => m.begin(window.engine.engine, { drive: ${!!first} }))`);
+    const info = await page.evaluate(`import('/engine/debug/video.js').then((m) => m.begin(window.engine.engine, { drive: ${!!first}, encode: ${args.webm === 'false' ? null : JSON.stringify({ fps, mbps: Number(args.mbps) || 0 })} }))`);
     const crop = crop0 ? crop0.map((v) => Math.round(v * info.scale)) : null;
     const m = Number(args.magnify) || (crop ? Math.max(1, Math.floor(960 / crop[2])) : 1);
     const motion = args.motion ? args.motion !== 'off' : plan.moving;
-    const o = outputs(out, { frames: N, fps, motion, magnifyBy: m, sheetCount: Number(args.sheet || 8), apng: args.apng !== 'false' });
+    const o = outputs(out, { frames: N, fps, motion, magnifyBy: m, sheetCount: Number(args.sheet || 8), apng: !!args.apng && args.apng !== 'false' });
+    let source = null, ended = null;
     const dt = 1 / fps;
     try {
       for (let i = 0; i < N; i++) {
         const cam = plan.at(i * dt);
-        const png = await page.evaluate(`import('/engine/debug/video.js').then((m) => m.frame(window.engine.engine, ${JSON.stringify({ dt, camera: cam, crop, frozen: !!args.frozen })}))`, { timeout: 120000 });
-        o.add(i, decodePng(Buffer.from(png.split(',')[1], 'base64')), i * dt);
+        const f = await page.evaluate(`import('/engine/debug/video.js').then((m) => m.frame(window.engine.engine, ${JSON.stringify({ dt, camera: cam, crop, frozen: !!args.frozen, motion: motion && args.motion !== 'blocks' })}))`, { timeout: 120000 });
+        const mv = f.mv && i > 0 ? new Int16Array(Uint8Array.from(Buffer.from(f.mv, 'base64')).buffer) : null;
+        if (f.motion) source = f.motion;
+        o.add(i, decodePng(Buffer.from(f.png.split(',')[1], 'base64')), i * dt, mv);
         if (i % 30 === 29) console.error(`frame ${i + 1}/${N}`);
       }
-    } finally { await page.evaluate(`import('/engine/debug/video.js').then((m) => m.end(window.engine.engine))`).catch(() => {}); }
+    } finally { ended = await page.evaluate(`import('/engine/debug/video.js').then((m) => m.end(window.engine.engine))`, { timeout: 300000 }).catch((err) => ({ error: String(err.message || err) })); }
+    let webm = null;
+    if (ended?.video) {
+      const v = ended.video, buf = muxWebm({ ...v, data: Buffer.from(v.data, 'base64') });
+      fs.writeFileSync(path.join(out, 'video.webm'), buf); fs.writeFileSync(path.join(out, 'player.html'), player('video.webm', fps));
+      webm = { MB: +(buf.length / 1048576).toFixed(2), codec: v.codec, mbps: +(v.bitrate / 1e6).toFixed(1) };
+    } else if (ended?.error) console.error('video not encoded: ' + ended.error);
     const s = info.scale, ox = crop ? crop[0] : 0, oy = crop ? crop[1] : 0;
     const toCss = (b) => ({ x: Math.round((b.x + ox) / s), y: Math.round((b.y + oy) / s), w: Math.round(b.w / s), h: Math.round(b.h / s), crop: [Math.round((b.x + ox) / s - b.w / s), Math.round((b.y + oy) / s - b.h / s), Math.round(b.w * 3 / s), Math.round(b.h * 3 / s)].join(',') });
     const r = o.finish(toCss), { perFrame, ...stats } = r.stats;
-    report = { name, dir: rel(out), video: r.apng ? rel(path.join(out, 'video.png')) : null, sheet: rel(path.join(out, 'sheet.png')), flicker: rel(path.join(out, 'flicker.png')),
+    report = { name, dir: rel(out), video: webm ? rel(path.join(out, 'player.html')) : null, webm, apng: r.apng ? rel(path.join(out, 'video.png')) : null, sheet: rel(path.join(out, 'sheet.png')), flicker: rel(path.join(out, 'flicker.png')),
       frames: N, fps, seconds, size: [info.width, info.height], crop: crop0, magnify: m, camera: first ? (plan.moving ? 'moving' : 'still') : 'game', frozen: !!args.frozen, url,
-      ...stats, perFrame, videoMB: r.apng?.MB ?? null, kept: !!args.keep, ms: Date.now() - t0 };
+      ...stats, motionSource: stats.motionCompensated === 'motion vectors' ? source : undefined, perFrame, apngMB: r.apng?.MB ?? null, kept: !!args.keep, ms: Date.now() - t0 };
   }, { mutates: true });
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   const { perFrame, ...brief } = report;

@@ -47,14 +47,14 @@ const HELP = `motor <command> [options]
   --window 1440x900 --dpr 2                Any page command: browser window in CSS pixels and its devicePixelRatio, without
                                            fixing the drawn size (--size fixes it): measures a full window on a Retina screen
   record --game <g> | --asset <name>      Video of motion, headless, at a fixed frame step (no frame dropped), into out/rec/<name>/:
-       [--seconds 2] [--fps 60]            video.png (APNG, plays in a browser at the recorded rate), sheet.png (evenly spaced
+       [--seconds 2] [--fps 60]            video.webm + player.html (VP9, plays at the recorded rate), sheet.png (evenly spaced
        [--size 1280x720] [--dpr 1|2]       frames), flicker.png (per-pixel temporal change as a heat map, worst region boxed)
        [--cam x,y,z[,yaw,pitch]] [--look x,y,z]  and report.json with one stability number (% of steady pixels).
        [--path '[{t,position,yaw,pitch|target}]' | @path.json]  Camera path keys (seconds), linear between keys
        [--orbit cx,cy,cz] [--radius r] [--height h] [--degrees 360]  Orbit around a point (from --cam if given)
        [--crop x,y,w,h] [--magnify n]      Record one region at native resolution (CSS px of the window), enlarged
        [--q high] [--rt 1|shadows,ao] [--time h] [--env '{json}'] [--before '<js>'] [--frozen] [--motion on|off]
-       [--name n] [--keep] [--sheet 8] [--apng false] [--rec-dir dir]
+       [--name n] [--keep] [--sheet 8] [--mbps n] [--apng] [--rec-dir dir]  --motion: vectors from the engine (default when moving)
   record --analyze <file.webm|name>        The same sheet, flicker map and numbers for a video (a live recording: key C in
        [--crop x,y,w,h] [--rate 0.25]      the dev page and the viewer, saved by motor serve to out/rec/live-...)
   record --list | --keep <name> | --clean [<name>]  Recordings kept, marked kept, removed; cleanup also runs at every

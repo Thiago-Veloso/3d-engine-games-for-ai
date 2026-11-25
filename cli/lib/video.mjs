@@ -180,12 +180,24 @@ export class Flicker {
   constructor({ motion = false, threshold = 2, full = 16 } = {}) {
     this.motion = motion; this.threshold = threshold; this.full = full; this.prev = null; this.sum = null; this.pairs = 0; this.perFrame = []; this.last = null;
   }
-  add(img) {
+  add(img, mv = null) {
     const L = luma(img), w = img.width, h = img.height;
     if (this.prev) {
-      if (!this.sum) this.sum = new Float32Array(w * h);
-      const P = this.prev, S = this.sum;
-      let tot = 0;
+      if (!this.sum) { this.sum = new Float32Array(w * h); this.count = new Uint16Array(w * h); }
+      const P = this.prev, S = this.sum, N = this.count;
+      let tot = 0, seen = 0;
+      if (mv) {
+        for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+          const fx = x - mv[i * 2] / 8, fy = y - mv[i * 2 + 1] / 8, x0 = Math.floor(fx), y0 = Math.floor(fy);
+          if (x0 < 0 || y0 < 0 || x0 + 1 >= w || y0 + 1 >= h) continue;
+          const r = y0 * w + x0, a = P[r], b = P[r + 1], c = P[r + w], dd = P[r + w + 1];
+          const lo = Math.min(a, b, c, dd), hi = Math.max(a, b, c, dd), v = L[i], d = v > hi ? v - hi : v < lo ? lo - v : 0;
+          S[i] += d; N[i]++; tot += d; seen++;
+        }
+        this.pairs++; this.perFrame.push(+(tot / Math.max(1, seen)).toFixed(3));
+        this.prev = L; this.last = img; this.field = true;
+        return;
+      }
       if (!this.motion) for (let i = 0; i < L.length; i++) { const d = Math.abs(L[i] - P[i]); S[i] += d; tot += d; }
       else {
         const { vx, vy, tw, th } = blockMotion(L, P, w, h), cand = new Int32Array(12);
@@ -209,10 +221,10 @@ export class Flicker {
     this.prev = L; this.last = img;
   }
   result({ toCss = (b) => b } = {}) {
-    const img = this.last, w = img.width, h = img.height, n = w * h, S = this.sum, k = 1 / Math.max(1, this.pairs);
+    const img = this.last, w = img.width, h = img.height, n = w * h, S = this.sum, C = this.field ? this.count : null, k = 1 / Math.max(1, this.pairs);
     const mean = new Float32Array(n);
     let tot = 0, unstable = 0;
-    for (let i = 0; i < n; i++) { const v = S ? S[i] * k : 0; mean[i] = v; tot += v; if (v >= this.threshold) unstable++; }
+    for (let i = 0; i < n; i++) { const v = !S ? 0 : C ? (C[i] ? S[i] / C[i] : 0) : S[i] * k; mean[i] = v; tot += v; if (v >= this.threshold) unstable++; }
     const sorted = Float32Array.from(mean).sort(), p99 = sorted[Math.min(n - 1, Math.floor(n * 0.99))];
     const B = 32; let worst = { mean: -1 };
     for (let y = 0; y <= Math.max(0, h - B); y += B / 2) for (let x = 0; x <= Math.max(0, w - B); x += B / 2) {
@@ -241,7 +253,7 @@ export class Flicker {
       map,
       stats: {
         stability: +(100 * (1 - unstable / n)).toFixed(2), meanChange: +(tot / n).toFixed(3), p99Change: +p99.toFixed(2), unstablePercent: +(100 * unstable / n).toFixed(2),
-        threshold: this.threshold, scale: this.full, motionCompensated: this.motion, pairs: this.pairs,
+        threshold: this.threshold, scale: this.full, motionCompensated: this.field ? 'motion vectors' : this.motion ? 'block matching' : false, pairs: this.pairs,
         worst: { ...toCss({ x: worst.x, y: worst.y, w: worst.w, h: worst.h }), meanChange: +Math.max(0, worst.mean).toFixed(2) },
         spikes: spikes.slice(0, 20), perFrame: pf,
       },
