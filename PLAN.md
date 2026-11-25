@@ -16,6 +16,8 @@ Session 2 results (2026-11-25): 4.6 part 5 volumetric fog committed (362a9db); 4
 
 The person is offline and asked to carry on alone, deciding everything (engine and the final game). Next after that: remaining lab tests 3.4-3.9 (usable chair, rock/tree/ground, character, sounds, water, night), each followed by the engine parts it reveals; leftovers listed in 4.1-4.9; networking last. The person's standing rules: work in small parts with an image each, critical review always, at most two agents in parallel when the machine is light, refresh the viewer (`serve` on 8131 from a `git archive HEAD` snapshot) after each visible part.
 
+Session 3 (2026-11-25): started two engine-developer agents in their own worktrees (`.claude/worktrees/agent-*`, branches `worktree-agent-*`): (a) DDGI irradiance probe volumes on the RT core with visibility, raster use at every tier, dynamic or baked (4.1g item 1); (b) path tracer reference quality: NEE on emissive meshes with MIS, clamp, denoiser, convergence numbers (4.1g last item). Chrome runs are serialized by the lock `mkdir /tmp/motor-chrome.lock`. Session 3 ran out of context room at start (fixed overhead): if a new session finds these branches committed and not merged, review their contact sheets, merge them into main and mark 4.1g; if a worktree has uncommitted work and no agent is running, commit it there first. Then continue 4.1g in order (tier mismatch of local lights next).
+
 ## 1. Target and philosophy (the person's words, condensed)
 
 - **Target:** an engine at the level of a modern AAA open world (the person said GTA 6) in texturing, modeling, animation, lighting, audio, game configuration and logic tools. Do not economize on capability.
