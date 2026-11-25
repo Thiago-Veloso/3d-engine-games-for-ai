@@ -56,7 +56,7 @@ export class RayTracer {
     this.stats = { blasBuilt: 0, workerMs: 0, wallMs: 0, triangles: 0, firstQueued: 0, lastDone: 0, maxDepth: 0, leaves: 0, readbackMs: 0, sahMs: 0, sahBuilds: 0, skinned: 0, skinTriangles: 0 };
     this.rebuildEvery = 30; this.frameNo = 0; this.tlasMode = 'auto'; this.sahEvery = 120;
     this.workers = [];
-    this.skinCopies = new Map(); this.skinJobs = []; this.hookJobs = []; this.hookStatic = []; this.hookPipes = new Map(); this.deformHooks = true;
+    this.skinCopies = new Map(); this.skinJobs = []; this.hookJobs = []; this.hookStatic = []; this.hookPipes = new Map(); this.deformHooks = true; this.windStatic = []; this.windRange = 30; this.windCopies = 128; this.patches = new Uint32Array(0); this.entryVersion = 0;
     this.matSlots = new Map(); this.slotMats = []; this.slotVersion = 0; this.atlasSize = 256; this.allMaterials = false;
     this.compiled = this.initPipelines();
     this.initLighting();
@@ -185,6 +185,7 @@ export class RayTracer {
     Object.assign(e, { ready: true, index, root: nodeBase, triBase, nodeCount: msg.nodeCount, triCount: msg.triCount, ms: msg.ms, depth: msg.depth, box: nf.slice(0, 8) });
     if (msg.skin) this.skinSource(e, msg, job.stride);
     if (!this.entries.includes(e)) this.entries.push(e);
+    this.entryVersion++;
     this.blasVersion++;
     const s = this.stats;
     s.blasBuilt++; s.workerMs += msg.ms; s.triangles += msg.triCount; s.maxDepth = Math.max(s.maxDepth, msg.depth); s.leaves += msg.leaves;
@@ -334,38 +335,44 @@ export class RayTracer {
 
   gather() {
     const r = this.r;
-    const key = r.layoutVersion + '|' + this.blasVersion + '|' + this.slotVersion + '|' + (this.minSize || 0) + '|' + this.allMaterials + '|' + r.materialVersion + '|' + this.alphaTest;
+    const key = r.layoutVersion + '|' + this.entryVersion + '|' + this.slotVersion + '|' + (this.minSize || 0) + '|' + this.allMaterials + '|' + r.materialVersion + '|' + this.alphaTest;
     let staticChanged = false;
     if (this.staticKey !== key || this.staticGroupsRef !== r.staticGroups) {
       staticChanged = true;
       const out = [];
-      this.hookStatic = [];
+      this.hookStatic = []; this.windStatic = [];
       for (const g of r.staticGroups || []) {
         if (g.impPart || g.skin) continue;
         if (this.hooked(g.material)) { this.hookStatic.push(g); continue; }
         const e = this.entryFor(g.mesh); if (!e || this.small(e, g)) continue;
         const flags = this.flagsOf(g.material);
+        if (this.windy(g.material)) this.windStatic.push({ g, pos: out.length / 3, flags });
         for (let s = g.first; s < g.first + g.count; s++) out.push(s, e.index, flags);
       }
       this.staticList = Uint32Array.from(out);
-      this.staticKey = r.layoutVersion + '|' + this.blasVersion + '|' + this.slotVersion + '|' + (this.minSize || 0) + '|' + this.allMaterials + '|' + r.materialVersion + '|' + this.alphaTest; this.staticGroupsRef = r.staticGroups;
+      this.staticKey = key; this.staticGroupsRef = r.staticGroups;
     }
     const dyn = this.dynScratch || (this.dynScratch = []);
     dyn.length = 0;
     this.skinJobs.length = 0; this.hookJobs.length = 0;
     let dynamic = 0;
+    const copyFor = (e, mesh, s, material) => {
+      if (!e.skin) { e.skin = true; this.queue.push(mesh); }
+      if (!e.skinSrc) return -1;
+      const c = this.skinCopy(e, mesh.id + ':h' + s);
+      this.hookJobs.push({ c, slot: s, material });
+      return c.index;
+    };
     const bend = (g) => {
       const e = this.entryFor(g.mesh, true); if (!e || this.small(e, g)) return;
       const flags = this.flagsOf(g.material);
-      if (!e.skin) { e.skin = true; this.queue.push(g.mesh); }
       for (let s = g.first; s < g.first + g.count; s++) {
-        if (!e.skinSrc) { dyn.push(s, e.index, flags); dynamic++; continue; }
-        const c = this.skinCopy(e, g.mesh.id + ':h' + s);
-        this.hookJobs.push({ c, slot: s, material: g.material });
-        dyn.push(s, c.index, flags); dynamic++;
+        const ci = copyFor(e, g.mesh, s, g.material);
+        dyn.push(s, ci < 0 ? e.index : ci, flags); dynamic++;
       }
     };
     for (const g of this.hookStatic) bend(g);
+    const near = this.nearWind();
     for (const g of r.dynamicGroups || []) {
       if (g.skin) {
         const e = this.entryFor(g.mesh, true); if (!e || !e.skinSrc || e.skinSrc.jointsAt < 0) continue;
@@ -375,16 +382,33 @@ export class RayTracer {
         continue;
       }
       if (this.hooked(g.material)) { bend(g); continue; }
+      if (this.windy(g.material) && near.dyn(g)) {
+        const e = this.entryFor(g.mesh, true); if (!e || this.small(e, g)) continue;
+        const ci = copyFor(e, g.mesh, g.first, g.material);
+        dyn.push(g.first, ci < 0 ? e.index : ci, this.flagsOf(g.material)); dynamic++;
+        continue;
+      }
       const e = this.entryFor(g.mesh); if (!e || this.small(e, g)) continue;
       dyn.push(g.first, e.index, this.flagsOf(g.material)); dynamic++;
     }
-    this.dynamicCount = dynamic;
+    const patch = this.patchScratch || (this.patchScratch = []);
+    patch.length = 0;
+    for (const [w, s] of near.list) {
+      const e = this.entryFor(w.g.mesh); if (!e) continue;
+      const ci = copyFor(e, w.g.mesh, s, w.g.material);
+      if (ci >= 0) patch.push(w.pos + s - w.g.first, ci);
+    }
+    let patchChanged = patch.length !== this.patches.length;
+    for (let i = 0; !patchChanged && i < patch.length; i++) if (patch[i] !== this.patches[i]) patchChanged = true;
+    if (patchChanged) this.patches = Uint32Array.from(patch);
+    this.dynamicCount = dynamic + (patch.length ? 1 : 0);
     const pd = this.prevDyn;
     let dynChanged = !pd || pd.length !== dyn.length;
     for (let i = 0; !dynChanged && i < dyn.length; i++) if (pd[i] !== dyn[i]) dynChanged = true;
     let changed = false;
-    if (staticChanged || dynChanged || !this.listVersion) {
-      const sl = this.staticList;
+    if (staticChanged || dynChanged || patchChanged || !this.listVersion) {
+      let sl = this.staticList;
+      if (this.patches.length) { sl = sl.slice(); const P = this.patches; for (let i = 0; i < P.length; i += 2) sl[P[i] * 3 + 1] = P[i + 1]; }
       let n = (sl.length + dyn.length) / 3;
       const words = n === 1 ? 6 : n * 3, list = new Uint32Array(words);
       list.set(sl); for (let i = 0; i < dyn.length; i++) list[sl.length + i] = dyn[i];
@@ -400,14 +424,30 @@ export class RayTracer {
   }
 
   hooked(m) { return !!(this.deformHooks && m?.spec?.shader?.vertex); }
+  windy(m) { return !!(this.deformWind !== false && this.windRange > 0 && m?.spec?.wind > 0 && !this.hooked(m)); }
+  nearWind() {
+    const c = this.camNow || [0, 0, 0], R2 = this.windRange * this.windRange, sd = this.r.staticData, cand = this.windCand || (this.windCand = []);
+    cand.length = 0;
+    for (const w of this.windStatic) {
+      const g = w.g;
+      for (let s = g.first; s < g.first + g.count; s++) {
+        const o = s * 16, dx = sd[o + 12] - c[0], dy = sd[o + 13] - c[1], dz = sd[o + 14] - c[2], d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < R2) cand.push([d2, w, s]);
+      }
+    }
+    if (cand.length > this.windCopies) { cand.sort((a, b) => a[0] - b[0]); cand.length = this.windCopies; }
+    let budget = this.windCopies - cand.length;
+    const list = cand.map(([, w, s]) => [w, s]);
+    return { list, dyn: (g) => { if (budget <= 0) return false; const p = g.center, d2 = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2; if (d2 >= R2) return false; budget--; return true; } };
+  }
 
   hookPipe(m) {
-    const key = m.shaderKey || m.spec.shader.vertex;
+    const sh = m.spec.shader?.vertex ? m.spec.shader : null, key = sh ? m.shaderKey || sh.vertex : 'wind';
     let h = this.hookPipes.get(key);
     if (!h) {
       h = { pipe: null };
       this.hookPipes.set(key, h);
-      const sh = m.spec.shader, code = rtHookWGSL(materialWGSL(), vertexHook({ vertex: sh.vertex, functions: sh.functions || '' }));
+      const code = rtHookWGSL(materialWGSL(), vertexHook(sh ? { vertex: sh.vertex, functions: sh.functions || '' } : { vertex: '', functions: '' }));
       this.device.createComputePipelineAsync({ label: 'rt hook ' + (m.spec.name || ''), layout: 'auto', compute: { module: this.r.compile(code, 'rt hook'), entryPoint: 'hookTris' } })
         .then((p) => { h.pipe = p; }).catch((err) => { h.failed = true; console.error('rt hook', err); });
     }
@@ -512,15 +552,17 @@ export class RayTracer {
       const m = hooks[i].material; let k = i, tri = 0;
       while (k < hooks.length && hooks[k].material === m) { tri = Math.max(tri, hooks[k].c.e.triCount); k++; }
       const g = this.hookGroups(m);
-      d.queue.writeBuffer(g.params, 0, new Float32Array([...this.r.origin, this.r.time, 0, 0, 0, 0]));
-      d.queue.writeBuffer(g.params, 16, new Uint32Array([skins.length + i]));
+      d.queue.writeBuffer(g.params, 0, new Float32Array([...this.r.origin, this.r.time, ...(this.windNow || [0, 0, 0, 0])]));
+      d.queue.writeBuffer(g.params, 32, new Uint32Array([skins.length + i, 0, 0, 0]));
       p.setPipeline(this.hookPipe(m)); p.setBindGroup(0, g.bg0); p.setBindGroup(1, g.bg1); p.dispatchWorkgroups(Math.ceil(tri / 64), k - i);
       i = k;
     }
     p.setBindGroup(0, this.skinBG); p.setPipeline(this.pipes.skinRefit); p.dispatchWorkgroups(Math.ceil(maxLeaf / 64), jobs.length);
     p.end();
     this.stats.skinned = skins.length; this.stats.skinTriangles = skins.reduce((a, c) => a + c.e.triCount, 0);
-    this.stats.hooked = hooks.length; this.stats.hookTriangles = hooks.reduce((a, j) => a + j.c.e.triCount, 0);
+    const hk = hooks.filter((j) => j.material.spec.shader?.vertex), wd = hooks.filter((j) => !j.material.spec.shader?.vertex);
+    this.stats.hooked = hk.length; this.stats.hookTriangles = hk.reduce((a, j) => a + j.c.e.triCount, 0);
+    this.stats.wind = wd.length; this.stats.windTriangles = wd.reduce((a, j) => a + j.c.e.triCount, 0);
   }
 
   hookGroups(m) {
@@ -528,7 +570,7 @@ export class RayTracer {
     const cache = this.hookBGs || (this.hookBGs = new Map());
     let g = cache.get(m);
     if (g && g.pipe === pipe && g.version === this.bindVersion && g.inst === inst && g.jobs === this.jobBuf && g.buf === m.buffer) return g;
-    const params = g?.params || d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, label: 'rt hook params' });
+    const params = g?.params || d.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, label: 'rt hook params' });
     const B = (b, buffer) => ({ binding: b, resource: { buffer } });
     g = { pipe, params, version: this.bindVersion, inst, jobs: this.jobBuf, buf: m.buffer,
       bg0: d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [B(0, this.jobBuf), B(1, inst), B(2, this.skinVerts.buf), B(3, this.skinTris.buf), B(5, this.tris.buf), B(8, params)] }),
@@ -542,6 +584,7 @@ export class RayTracer {
     this.updatedFrame = this.r.frameNo;
     this.frameNo++;
     this.pump();
+    this.camNow = f.camPos; this.windNow = f.env ? this.r.windVec(f.env) : null;
     this.gather();
     this.releaseSkins();
     this.lastCam = this.camera(f);
@@ -691,6 +734,7 @@ export class RayTracer {
       sceneTriangles: this.sceneTriangles(), alphaTested: alpha, noShadow: shadowless, materials: this.slotMats.length,
       skinned: { copies: s.skinned || 0, triangles: s.skinTriangles },
       hooked: { copies: s.hooked || 0, triangles: s.hookTriangles || 0 },
+      wind: { copies: s.wind || 0, triangles: s.windTriangles || 0, range: this.windRange, max: this.windCopies },
       tlas: { kind: this.tlasKind || 'none', mode: this.tlasMode, sahBuilds: s.sahBuilds, sahWorkerMs: s.sahMs, sahWallMs: s.sahWallMs || 0, rebuildEvery: this.rebuildEvery, sahEvery: this.sahEvery },
       build: { workers: this.workerCount(), workerMs: +s.workerMs.toFixed(1), wallMs: +s.wallMs.toFixed(1), readbackMs: +s.readbackMs.toFixed(1), msPerMillionTriangles: s.triangles ? +(s.workerMs / s.triangles * 1e6).toFixed(0) : 0,
         maxDepth: s.maxDepth, avgLeafTriangles: s.leaves ? +(s.triangles / s.leaves).toFixed(2) : 0 },

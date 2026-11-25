@@ -460,7 +460,7 @@ fn countRays(li: u32, traced: bool) {
 export const rtHookWGSL = (material, hook) => /* wgsl */`
 ${material}
 struct SkinJob { triBase: u32, triCount: u32, nodeBase: u32, srcVert: u32, srcTri: u32, srcParent: u32, srcLeaf: u32, leafCount: u32, palette: u32, stride: u32, jointsAt: u32, weightsAt: u32, counterBase: u32, nodeCount: u32, pad0: u32, pad1: u32 };
-struct HookParams { origin: vec4f, info: vec4u };
+struct HookParams { origin: vec4f, wind: vec4f, info: vec4u };
 @group(0) @binding(0) var<storage, read> jobs: array<SkinJob>;
 @group(0) @binding(1) var<storage, read> instances: array<mat4x4f>;
 @group(0) @binding(2) var<storage, read> verts: array<f32>;
@@ -476,17 +476,37 @@ fn packN(n: vec3f) -> u32 {
   return pack2x16snorm(p);
 }
 struct Bent { p: vec3f, n: vec3f };
+fn windOffset(wp: vec3f, origin: vec3f, weight: f32, t: f32) -> vec3f {
+  if (weight <= 0.0 || mat.extra.y <= 0.0) { return vec3f(0.0); }
+  let dir = vec3f(hp.wind.x, 0.0, hp.wind.y);
+  let phase = dot(origin.xz + hp.origin.xz, vec2f(0.21, 0.17));
+  let sway = sin(t * 1.1 + phase) * 0.6 + sin(t * 2.3 + phase * 1.7) * 0.3 + hp.wind.w;
+  let flutter = sin(t * 7.0 + dot(wp + hp.origin.xyz, vec3f(2.1, 1.7, 2.9))) * 0.12;
+  let s = hp.wind.z * mat.extra.y * weight;
+  return (dir * (0.5 + sway * 0.5) + vec3f(flutter, flutter * 0.4, flutter * 0.7)) * s;
+}
 fn bendVertex(J: SkinJob, vi: u32, m: mat4x4f, r0: vec3f, r1: vec3f, r2: vec3f) -> Bent {
   let o = J.srcVert + vi * J.stride;
   let p = vec3f(verts[o], verts[o + 1u], verts[o + 2u]);
   let nn = vec3f(verts[o + 3u], verts[o + 4u], verts[o + 5u]);
   let uv = vec2f(verts[o + 6u], verts[o + 7u]);
   let origin = m[3].xyz;
-  let wp = userVertex((m * vec4f(p, 1.0)).xyz, p, nn, uv, origin, hp.origin.w) - origin;
+  let t = hp.origin.w;
+  var w0 = (m * vec4f(p, 1.0)).xyz;
+  w0 += windOffset(w0, origin, verts[o + 11u], t);
+  let wp = userVertex(w0, p, nn, uv, origin, t) - origin;
   var b: Bent;
   b.p = vec3f(dot(r0, wp), dot(r1, wp), dot(r2, wp));
   b.n = nn;
   return b;
+}
+
+fn restPos(J: SkinJob, vi: u32) -> vec3f { let o = J.srcVert + vi * J.stride; return vec3f(verts[o], verts[o + 1u], verts[o + 2u]); }
+fn turn(v: vec3f, a: vec3f, b: vec3f) -> vec3f {
+  let c = dot(a, b);
+  if (c < -0.999) { return -v; }
+  let k = cross(a, b);
+  return normalize(v * c + cross(k, v) + k * dot(k, v) / (1.0 + c));
 }
 
 @compute @workgroup_size(64) fn hookTris(@builtin(global_invocation_id) gid: vec3u) {
@@ -501,7 +521,13 @@ fn bendVertex(J: SkinJob, vi: u32, m: mat4x4f, r0: vec3f, r1: vec3f, r2: vec3f) 
   let id = 1.0 / det;
   let r0 = c0 * id; let r1 = cross(c, a) * id; let r2 = cross(a, bb) * id;
   let ids = srcTris[J.srcTri + i];
-  let va = bendVertex(J, ids.x, m, r0, r1, r2); let vb = bendVertex(J, ids.y, m, r0, r1, r2); let vc = bendVertex(J, ids.z, m, r0, r1, r2);
+  var va = bendVertex(J, ids.x, m, r0, r1, r2); var vb = bendVertex(J, ids.y, m, r0, r1, r2); var vc = bendVertex(J, ids.z, m, r0, r1, r2);
+  let ra = restPos(J, ids.x); let fr = cross(restPos(J, ids.y) - ra, restPos(J, ids.z) - ra);
+  let fd = cross(vb.p - va.p, vc.p - va.p);
+  if (dot(fr, fr) > 1e-24 && dot(fd, fd) > 1e-24) {
+    let a = normalize(fr); let b = normalize(fd);
+    va.n = turn(va.n, a, b); vb.n = turn(vb.n, a, b); vc.n = turn(vc.n, a, b);
+  }
   let k = (J.triBase + i) * 3u;
   tris[k] = vec4f(va.p, bitcast<f32>(packN(va.n)));
   tris[k + 1u] = vec4f(vb.p - va.p, bitcast<f32>(packN(vb.n)));
