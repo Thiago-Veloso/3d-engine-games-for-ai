@@ -188,6 +188,7 @@ Not yet: music system (beat-synced scheduling, stems), streaming of long recordi
 | Controllers | Built-in first-person walker and fly camera, or the game's own controller object | `scene.player`, `scene.controller` | first person | scene.md, Cameras and controllers |
 | Camera | Perspective or orthographic, roll, viewport, oblique clip plane, inspection zoom | `scene.camera`, `engine.camera.zoom` | perspective | scene.md, Cameras, views and render targets |
 | Picking | Ground, collider and ray under a screen point | `scene.pick.*`, `engine.pickPixel` | | scene.md; tools.md |
+| World to screen | Where a point or an entity falls on screen, in CSS px, with depth, pixels per meter and an edge-clamped position for off-screen markers; for name plates, health bars, objective arrows | `scene.toScreen(pointOrEntity, { offset, margin })` | | scene.md, World to screen |
 | Views | See Rendering above | `scene.view` | | scene.md |
 
 ## Game structure: systems, time, state, levels
