@@ -8,7 +8,7 @@ import { skyDrawWGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL, UPSCALE_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
-import { GI_ACCESS, GI_STUB } from './shaders/common.js';
+import { GI_ACCESS, GI_STUB, RT_REFL_ACCESS, RT_REFL_STUB } from './shaders/common.js';
 
 export const HDR = 'rgba16float', DEPTH = 'depth32float', GBUF = 'rgba8unorm', LINDEPTH = 'r32float', VELOCITY = 'rg16float';
 export const VERTEX_LAYOUT = vertexLayout([]);
@@ -38,6 +38,7 @@ export const resources = {
       { binding: 18, visibility: V, buffer: { type: 'read-only-storage' } },
       { binding: 19, visibility: V, buffer: { type: 'read-only-storage' } },
       ...((this.giBinding = d.limits.maxSampledTexturesPerShaderStage >= (d.limits.maxSampledTexturesPerShaderStage >= 20 ? 21 : 17)) ? [{ binding: 27, visibility: VF, texture: { sampleType: 'float' } }] : []),
+      ...((this.rtReflBinding = d.limits.maxSampledTexturesPerShaderStage >= 25) ? [{ binding: 28, visibility: F, texture: { sampleType: 'float' } }] : []),
       ...((this.frameExt = d.limits.maxSampledTexturesPerShaderStage >= 20 + (this.giBinding ? 1 : 0) && d.limits.maxStorageBuffersPerShaderStage >= 8) ? [
         { binding: 20, visibility: F, texture: { sampleType: 'float' } }, { binding: 21, visibility: F, buffer: { type: 'read-only-storage' } },
         { binding: 22, visibility: F, buffer: { type: 'read-only-storage' } },
@@ -102,6 +103,7 @@ export const resources = {
   },
   compile(code, label) {
     if (!this.giBinding && code.includes(GI_ACCESS)) code = code.replaceAll(GI_ACCESS, GI_STUB);
+    if (!this.rtReflBinding && code.includes(RT_REFL_ACCESS)) code = code.replaceAll(RT_REFL_ACCESS, RT_REFL_STUB);
     const mod = this.device.createShaderModule({ code, label });
     mod.getCompilationInfo().then((info) => {
       const lines = code.split('\n');
@@ -128,7 +130,7 @@ export const resources = {
     const t = (format, data, bytes) => { const x = d.createTexture({ size: [1, 1], format, usage: U.TEXTURE_BINDING | U.COPY_DST }); d.queue.writeTexture({ texture: x }, data, { bytesPerRow: bytes }, [1, 1]); return x.createView(); };
     const cube = d.createTexture({ size: [1, 1, 6], format: 'rgba8unorm', usage: U.TEXTURE_BINDING | U.COPY_DST });
     this._dummies = {
-      atlas: this.atlasDummy.createView(), white: t('rgba8unorm', new Uint8Array([255, 255, 255, 255]), 4), black: t('rgba8unorm', new Uint8Array([0, 0, 0, 255]), 4),
+      atlas: this.atlasDummy.createView(), white: t('rgba8unorm', new Uint8Array([255, 255, 255, 255]), 4), black: t('rgba8unorm', new Uint8Array([0, 0, 0, 255]), 4), clear: t('rgba8unorm', new Uint8Array([0, 0, 0, 0]), 4),
       gbuf: t('rgba8unorm', new Uint8Array([128, 128, 128, 0]), 4), depth: t('r32float', new Float32Array([65000]), 4), cube: cube.createView({ dimension: 'cube-array' }),
       storage: d.createBuffer({ size: 256, usage: GPUBufferUsage.STORAGE, label: 'empty' }),
       array: (() => { const a = d.createTexture({ size: [1, 1, 1], format: 'rgba8unorm', usage: U.TEXTURE_BINDING | U.COPY_DST }); return a.createView({ dimension: '2d-array' }); })(),
@@ -392,6 +394,7 @@ export const resources = {
       { binding: 17, resource: (!own.probe && this.probeCubeView) || dm.cube },
       { binding: 18, resource: { buffer: this.prevInstanceBuffer || dm.storage } }, { binding: 19, resource: { buffer: this.prevPaletteBuffer || dm.storage } },
       ...(this.giBinding ? [{ binding: 27, resource: this.giView || dm.black }] : []),
+      ...(this.rtReflBinding ? [{ binding: 28, resource: (!own.pre && this.rtReflView) || dm.clear }] : []),
       ...(this.frameExt ? this.frameExtEntries(dm) : [])] });
   },
 };

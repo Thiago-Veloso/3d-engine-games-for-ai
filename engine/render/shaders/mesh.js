@@ -157,7 +157,7 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
   var n = normalize(in.nrm);
   ${terrain ? '' : 'if (!front && mat.extra.z <= 0.0) { n = -n; }'}
   var o: PreOut;
-  o.g = vec4f(n * 0.5 + 0.5, 1.0);
+  o.g = vec4f(n * 0.5 + 0.5, 1.0 - 0.5 * ${terrain ? 'clamp(mat.pbr.x, 0.0, 1.0)' : 'clamp(mat.pbr.x * textureSampleBias(ormTex, matSampler, in.uv * mat.pbr.w, 0, viewMipBias()).y, 0.0, 1.0)'});
   o.d = vec4f(viewDepth(in.wpos), 0.0, 0.0, 0.0);${o.vel ? `
   o.vel = vec4f((in.cur.xy / in.cur.w - in.prv.xy / in.prv.w) * vec2f(0.5, -0.5), 0.0, 0.0);` : ''}
   return o;

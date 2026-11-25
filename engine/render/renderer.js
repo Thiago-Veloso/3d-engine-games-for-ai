@@ -107,7 +107,7 @@ export class Renderer {
     const frame = () => new Promise((r) => requestAnimationFrame(r));
     return this.rtPrep = this.rayTracer().then(async (rt) => {
       this.rtPreparing = true;
-      await rt.prepareLighting();
+      await Promise.all([rt.prepareLighting(), rt.prepareReflect()]);
       for (let i = 0; i < 600 && !rt.warm(); i++) await frame();
       return rt;
     }).finally(() => { this.rtPreparing = false; this.rtPrep = null; });
@@ -117,7 +117,7 @@ export class Renderer {
     const p = this.pendingFeatures, F = this.features, s = this.screen || {};
     if (p && !!p.rayTracing !== !!F.rayTracing) return p.rayTracing ? 'starting' : 'stopping';
     if (!F.rayTracing) return 'off';
-    return s.rtShadows || s.rtAO ? [s.rtShadows && 'shadows', s.rtAO && 'ao'].filter(Boolean).join('+') : 'starting';
+    return s.rtShadows || s.rtAO || s.rtRefl ? [s.rtShadows && 'shadows', s.rtAO && 'ao', s.rtRefl && 'reflections'].filter(Boolean).join('+') : 'starting';
   }
 
   initTimestamps() {

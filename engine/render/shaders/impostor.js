@@ -121,7 +121,7 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
   if (coverage(in, r.albedo.a, in.clip.xy) < mat.color.a) { discard; }
   let N = normalize(mat3x3f(in.rot0, in.rot1, in.rot2) * normalize(r.n));
   var o: PreOut;
-  o.g = vec4f(N * 0.5 + 0.5, 1.0);
+  o.g = vec4f(N * 0.5 + 0.5, 0.5);
   o.d = vec4f(viewDepth(in.wpos), 0.0, 0.0, 0.0);${o.vel ? `
   o.vel = vec4f((in.cur.xy / in.cur.w - in.prv.xy / in.prv.w) * vec2f(0.5, -0.5), 0.0, 0.0);` : ''}
   return o;

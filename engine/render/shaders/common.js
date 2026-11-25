@@ -6,10 +6,14 @@ export const GI_IRR = 8, GI_DIST = 16;
 export const GI_ACCESS = `@group(0) @binding(27) var giTex: texture_2d<f32>;
 fn giTexel(c: vec2i) -> vec4f { return textureLoad(giTex, c, 0); }
 fn giFetch(uv: vec2f) -> vec4f { return textureSampleLevel(giTex, skySampler, uv, 0.0); }`;
+export const RT_REFL_ACCESS = `@group(0) @binding(28) var rtReflTex: texture_2d<f32>;
+fn rtReflection(c: vec2i) -> vec4f { return textureLoad(rtReflTex, c, 0); }`;
+export const RT_REFL_STUB = `fn rtReflection(c: vec2i) -> vec4f { return vec4f(0.0); }`;
 export const GI_STUB = `fn giTexel(c: vec2i) -> vec4f { return vec4f(0.0); }
 fn giFetch(uv: vec2f) -> vec4f { return vec4f(0.0); }`;
 
 const GI_WGSL = `
+${RT_REFL_ACCESS}
 const GI_BASE = ${MAX_VOLUMES}u;
 const GI_NONE = 0xffffffffu;
 ${GI_ACCESS}
@@ -672,11 +676,14 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   }
   var localW = 0.0;
   if (frame.counts.z > 0.5) { env = mix(env, pr.rgb * frame.sky.w, pr.a); localW = pr.a; }
-  if (frame.features.y > 0.5 && screenFx > 0.5 && s.rough < 0.6) { let r = traceSSR(wpos, R, V, s.rough); env = mix(env, r.rgb, r.a); localW = mix(localW, 1.0, r.a); }
+  var rtR = vec4f(0.0);
+  if (frame.ao.w > 0.0 && screenFx > 0.5 && s.rough < frame.ao.w) { rtR = rtReflection(vec2i(fragXY)); }
+  if (rtR.a > 0.0) { let fade = rtR.a * (1.0 - smoothstep(frame.ao.w * 0.8, frame.ao.w, s.rough)); env = mix(env, rtR.rgb, fade); localW = mix(localW, 1.0, fade); }
+  else if (frame.features.y > 0.5 && screenFx > 0.5 && s.rough < 0.6) { let r = traceSSR(wpos, R, V, s.rough); env = mix(env, r.rgb, r.a); localW = mix(localW, 1.0, r.a); }
   let lw = max(localW, gi.w);
   let occ = mix(skyAO, localAO, lw);
   let specOcc = clamp(pow(NoV + occ, exp2(-16.0 * a - 1.0)) - 1.0 + occ, 0.0, 1.0);
-  col += env * envBRDF(F0, s.rough, NoV) * specOcc * mix(mix(0.6, 1.0, shadow / max(clearSun, 1e-4)), 1.0, max(lw, 1.0 - clearSun));
+  col += env * envBRDF(F0, s.rough, NoV) * specOcc * mix(mix(0.6, 1.0, shadow / max(clearSun, 1e-4)), 1.0, max(max(lw, 1.0 - clearSun), 1.0 - smoothstep(0.0, 0.3, NoL)));
   let clustered = frame.features.z > 0.5;
   var lightN = min(u32(frame.counts.x), 64u);
   var cbase = 0u;

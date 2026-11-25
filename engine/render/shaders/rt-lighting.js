@@ -1,11 +1,11 @@
 import { RT_CORE_WGSL } from './raytrace.js';
 
-const PARAMS = /* wgsl */`
+export const RT_LIGHT_PARAMS = /* wgsl */`
 struct LP { invViewProj: mat4x4f, prevViewProj: mat4x4f, camPos: vec4f, fwd: vec4f, sun: vec4f, size: vec4f, ao: vec4f, misc: vec4u, view: vec4f, jit: vec4f, prevInv: mat4x4f, prevCam: vec4f, prevFwd: vec4f };
 @group(0) @binding(0) var<uniform> P: LP;
 `;
 
-const COMMON = /* wgsl */`
+export const RT_LIGHT_COMMON = /* wgsl */`
 fn octN(u: u32) -> vec3f {
   let p = unpack2x16snorm(u);
   var n = vec3f(p, 1.0 - abs(p.x) - abs(p.y));
@@ -29,13 +29,13 @@ fn planeW(p: vec3f, n: vec3f, q: vec3f, tol: f32) -> f32 { return max(0.0, 1.0 -
 `;
 
 export const RT_LIGHT_TRACE_WGSL = /* wgsl */`
-${PARAMS}
+${RT_LIGHT_PARAMS}
 ${RT_CORE_WGSL}
 @group(0) @binding(9) var linDepth: texture_2d<f32>;
 @group(0) @binding(10) var gbuf: texture_2d<f32>;
 @group(0) @binding(11) var rawOut: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(12) var geoOut: texture_storage_2d<rgba32float, write>;
-${COMMON}
+${RT_LIGHT_COMMON}
 fn rnd2(t: vec2u, k: u32) -> vec2f {
   let h = hash((t.x * 73856093u) ^ (t.y * 19349663u) ^ (k * 83492791u));
   let base = vec2f(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
@@ -104,14 +104,14 @@ fn geoNormal(full: vec2u, z: f32, p: vec3f, V: vec3f) -> vec3f {
 `;
 
 export const RT_LIGHT_TEMPORAL_WGSL = /* wgsl */`
-${PARAMS}
+${RT_LIGHT_PARAMS}
 @group(0) @binding(13) var rawTex: texture_2d<f32>;
 @group(0) @binding(14) var geoCur: texture_2d<f32>;
 @group(0) @binding(15) var geoPrev: texture_2d<f32>;
 @group(0) @binding(16) var histPrev: texture_2d<f32>;
 @group(0) @binding(17) var velTex: texture_2d<f32>;
 @group(0) @binding(18) var histOut: texture_storage_2d<rgba16float, write>;
-${COMMON}
+${RT_LIGHT_COMMON}
 
 @compute @workgroup_size(8, 8) fn temporal(@builtin(global_invocation_id) gid: vec3u) {
   let tw = i32(P.size.z); let th = i32(P.size.w);
@@ -172,7 +172,7 @@ ${COMMON}
 `;
 
 export const RT_LIGHT_RESOLVE_WGSL = /* wgsl */`
-${PARAMS}
+${RT_LIGHT_PARAMS}
 @group(0) @binding(9) var linDepth: texture_2d<f32>;
 @group(0) @binding(10) var gbuf: texture_2d<f32>;
 @group(0) @binding(14) var geoCur: texture_2d<f32>;
@@ -180,7 +180,7 @@ ${PARAMS}
 @group(0) @binding(20) var gtao: texture_2d<f32>;
 @group(0) @binding(21) var samp: sampler;
 @group(0) @binding(22) var lightOut: texture_storage_2d<rgba16float, write>;
-${COMMON}
+${RT_LIGHT_COMMON}
 
 fn gather(tc: vec2f, z: f32, n: vec3f, radius: f32, ch: u32, rot: f32, tw: i32, th: i32, p: vec3f, tol: f32) -> vec2f {
   var acc = 0.0; var wsum = 0.0;
