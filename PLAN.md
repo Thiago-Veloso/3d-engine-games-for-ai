@@ -27,6 +27,7 @@ Both merged into main (b5e55c7 via e5d04b7, b8218c7 via 6251ab3; Frame now 448 f
 
 Session 1 resumed after compaction (2026-11-25): the person chose to keep working in the original engine-owner session after compacting. The R key agent (debug key R toggles ray tracing: off, RT sun shadows and AO on, off; no hitch; HUD state; also in view.html; docs/tools.md) stopped before committing: its uncommitted edits are in main (engine/debug/hud.js, docs/internals.md, docs/rendering.md, docs/scene.md, docs/tools.md and maybe engine/engine.js, view.html). First task: have an engine-developer review, finish, verify and commit them. Next: PLAN section 7.1 baseline, then 7.2-7.4. Sessions 3 and 4 are done (session 3 could not be archived by the app: the person archives it from the sidebar).
 R key done (602b01a): first toggle worst frame 21 ms, later toggles instant, view.html too. Left from its review: RT on draws a hard dark diagonal line across the lower half of smooth spheres (gold, red in the sandbox start view): shadow-terminator self-shadowing on low-poly smooth-normal geometry, older than the R key, fix after the baseline; with nothing to trace the HUD state stays "starting". Next: 7.1 baseline.
+7.1 baseline in flight (engine-developer in main, started on AC power): builds a repeatable baseline command, writes `perf/baseline-2026-11-25.json` and `.md`. If the session ends before it reports, check `git log` for that commit; if missing, restart the part.
 
 ## 1. Target and philosophy (the person's words, condensed)
 
