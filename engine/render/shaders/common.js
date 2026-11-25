@@ -12,12 +12,16 @@ export const RT_REFL_STUB = `fn rtReflection(c: vec2i) -> vec4f { return vec4f(0
 export const RT_GI_ACCESS = `@group(0) @binding(29) var rtGITex: texture_2d<f32>;
 fn rtIrradiance(c: vec2i) -> vec4f { return textureLoad(rtGITex, c, 0); }`;
 export const RT_GI_STUB = `fn rtIrradiance(c: vec2i) -> vec4f { return vec4f(0.0); }`;
+export const RT_LOCAL_ACCESS = `@group(0) @binding(30) var rtLocalTex: texture_2d<f32>;
+fn rtLocalShadows(c: vec2i) -> vec4f { return textureLoad(rtLocalTex, c, 0); }`;
+export const RT_LOCAL_STUB = `fn rtLocalShadows(c: vec2i) -> vec4f { return vec4f(1.0); }`;
 export const GI_STUB = `fn giTexel(c: vec2i) -> vec4f { return vec4f(0.0); }
 fn giFetch(uv: vec2f) -> vec4f { return vec4f(0.0); }`;
 
 const GI_WGSL = `
 ${RT_REFL_ACCESS}
 ${RT_GI_ACCESS}
+${RT_LOCAL_ACCESS}
 const GI_BASE = ${MAX_VOLUMES}u;
 const GI_NONE = 0xffffffffu;
 ${GI_ACCESS}
@@ -697,6 +701,10 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   var lightN = min(u32(frame.counts.x), 64u);
   var cbase = 0u;
   if (clustered) { cbase = clusterOf(wpos) * (u32(frame.cluster.w) + 1u); lightN = clusterLights[cbase]; }
+  let rtPick = bitcast<u32>(frame.localSoft2.w);
+  var rtVis = vec4f(1.0);
+  let rtLocalOn = rtPick != 0xffffffffu && screenFx > 0.5;
+  if (rtLocalOn) { rtVis = rtLocalShadows(vec2i(fragXY)); }
   for (var k = 0u; k < lightN; k++) {
     var i = k;
     if (clustered) { i = clusterLights[cbase + 1u + k]; }
@@ -709,7 +717,9 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
     let fall = clamp(1.0 - pow(d2 / (r * r), 2.0), 0.0, 1.0);
     var att = fall * fall / (d2 + 0.3);
     if (lt.params.z > 0.5) { att *= smoothstep(lt.dirCos.w, lt.params.x, dot(-Ll, lt.dirCos.xyz)); }
-    if (lt.params.y > 0.5) { att *= localShadow(lt, wpos, geoN); }
+    var rtj = 4u;
+    if (rtLocalOn) { for (var j = 0u; j < 4u; j++) { if (((rtPick >> (8u * j)) & 255u) == i) { rtj = j; } } }
+    if (rtj < 4u) { att *= rtVis[rtj]; } else if (lt.params.y > 0.5) { att *= localShadow(lt, wpos, geoN); }
     let radiance = lt.colorInt.rgb * lt.colorInt.w * att;
     let NoLl = max(dot(N, Ll), 0.0);
     let Hl = normalize(V + Ll);

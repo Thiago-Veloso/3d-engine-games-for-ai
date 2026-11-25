@@ -143,7 +143,7 @@ export class Engine {
     if (p.get('aa')) fx.antialias = p.get('aa');
     for (const k of ['ao', 'ssr']) if (p.get(k)) fx[k] = p.get(k) !== '0';
     if (p.get('contact')) fx.contactShadows = p.get('contact') !== '0';
-    if (p.get('rt')) { const v = p.get('rt').split(','), on = (k) => v.includes(k) || v.includes('1'); fx.rayTracing = p.get('rt') === '0' ? false : { shadows: on('shadows'), ao: on('ao'), reflections: on('reflections'), gi: on('gi') }; }
+    if (p.get('rt')) { const v = p.get('rt').split(','), on = (k) => v.includes(k) || v.includes('1'); fx.rayTracing = p.get('rt') === '0' ? false : { shadows: on('shadows'), ao: on('ao'), reflections: on('reflections'), gi: on('gi'), lights: on('lights') }; }
     if (p.get('ptsamples')) this.renderer.ptSamples = Number(p.get('ptsamples'));
     if (p.get('ptbounces')) this.renderer.ptBounces = Number(p.get('ptbounces'));
     const pto = {};
@@ -187,7 +187,7 @@ export class Engine {
   toggleRayTracing() {
     const r = this.renderer, cur = (r.pendingFeatures || r.features).rayTracing;
     if (cur) this.rtLast = cur;
-    r.setFeatures({ rayTracing: cur ? false : this.rtLast || { shadows: true, ao: true, reflections: true, gi: true } }, { defer: !!this.running && !!this.ready });
+    r.setFeatures({ rayTracing: cur ? false : this.rtLast || { shadows: true, ao: true, reflections: true, gi: true, lights: true } }, { defer: !!this.running && !!this.ready });
     return !cur;
   }
 

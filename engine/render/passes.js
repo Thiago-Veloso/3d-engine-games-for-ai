@@ -631,6 +631,7 @@ export const passes = {
     const lf = this.localShadowFilter();
     f.set(this.skip.has('localShadowFilter') ? [1, 0, 0, 0.5] : [lf.samples, lf.blockers, lf.minRadius, lf.maxRadius], 440);
     f.set([lf.search, opts.main && sc.localContact ? 1 : 0, opts.main && sc.rtGI ? 1 : 0, 0], 444);
+    { const pk = opts.main && sc.rtLocal && this.rtLocalView ? this.rtLocalUsed || [] : []; let w = 0; for (let j = 0; j < 4; j++) w |= (pk[j] ?? 255) << (8 * j); new Uint32Array(f.buffer, f.byteOffset, f.length)[447] = w >>> 0; }
     return f;
   },
 };

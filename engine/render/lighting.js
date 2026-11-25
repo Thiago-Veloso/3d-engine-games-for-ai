@@ -68,6 +68,7 @@ export const lighting = {
       data.set([...pos, l.range || 8, ...c, intensity, ...dir, outer, inner, sh ? sh.first + 1 : 0, l.type === 'spot' ? 1 : 0, lightRadius(l)], i * LIGHT_FLOATS);
     }
     if (n) this.gpu.write(this.lightBuffer, data);
+    if (!this.inView) { const pick = []; for (let i = 0; i < Math.min(n, 255) && pick.length < 4; i++) { const l = list[i].l; if (l.shadow && (l.intensity ?? 3) > 0) pick.push(i); } this.rtLocalPick = pick; }
     this.lightCount = n;
     this.lightStats.lights = n; this.lightStats.total = list.length;
     const vols = [];

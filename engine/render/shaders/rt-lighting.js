@@ -1,7 +1,7 @@
 import { RT_CORE_WGSL } from './raytrace.js';
 
 export const RT_LIGHT_PARAMS = /* wgsl */`
-struct LP { invViewProj: mat4x4f, prevViewProj: mat4x4f, camPos: vec4f, fwd: vec4f, sun: vec4f, size: vec4f, ao: vec4f, misc: vec4u, view: vec4f, jit: vec4f, prevInv: mat4x4f, prevCam: vec4f, prevFwd: vec4f };
+struct LP { invViewProj: mat4x4f, prevViewProj: mat4x4f, camPos: vec4f, fwd: vec4f, sun: vec4f, size: vec4f, ao: vec4f, misc: vec4u, view: vec4f, jit: vec4f, prevInv: mat4x4f, prevCam: vec4f, prevFwd: vec4f, local: vec4u, localN: vec4u };
 @group(0) @binding(0) var<uniform> P: LP;
 `;
 
@@ -35,6 +35,9 @@ ${RT_CORE_WGSL}
 @group(0) @binding(10) var gbuf: texture_2d<f32>;
 @group(0) @binding(11) var rawOut: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(12) var geoOut: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(13) var localOut: texture_storage_2d<rgba16float, write>;
+struct LLight { posRange: vec4f, colorInt: vec4f, dirCos: vec4f, params: vec4f };
+@group(0) @binding(14) var<storage, read> llights: array<LLight>;
 ${RT_LIGHT_COMMON}
 fn rnd2(t: vec2u, k: u32) -> vec2f {
   let h = hash((t.x * 73856093u) ^ (t.y * 19349663u) ^ (k * 83492791u));
@@ -69,6 +72,7 @@ fn geoNormal(full: vec2u, z: f32, p: vec3f, V: vec3f) -> vec3f {
   if (!(z > 0.0) || z > 60000.0) {
     textureStore(rawOut, t, vec4f(1.0, 1.0, -1.0, 0.0));
     textureStore(geoOut, t, vec4f(-1.0, 0.0, f32(full.x), f32(full.y)));
+    if (P.localN.x > 0u) { textureStore(localOut, t, vec4f(1.0)); }
     return;
   }
   let gb = textureLoad(gbuf, full, 0);
@@ -87,15 +91,42 @@ fn geoNormal(full: vec2u, z: f32, p: vec3f, V: vec3f) -> vec3f {
   let sRays = select(0u, max(P.misc.y, 1u), (flags & 1u) != 0u);
   let aRays = select(0u, max(P.misc.z, 1u), (flags & 2u) != 0u);
   var occ = 0.0; var bsum = 0.0; var aocc = 0.0;
-  for (var r = 0u; r < sRays + aRays; r++) {
+  var lvis = vec4f(1.0);
+  let lRays = P.localN.x;
+  for (var r = 0u; r < sRays + aRays + lRays; r++) {
     let isS = r < sRays;
+    let isL = r >= sRays + aRays;
     let k = select(r - sRays, r, isS);
     let u = rnd2(t, select(k * 2u + 101u, k * 2u, isS));
-    let d = select(cosineDir2(n, u.x, u.y), coneDir(L, P.sun.w, u.x, u.y), isS);
-    let reach = select(P.ao.x * sqrt(max(rnd2(t, k * 2u + 102u).x, 1e-3)), P.ao.w, isS);
-    let h = traceScene(select(oA, oS, isS), d, reach, true, select(2u, 1u | terminator, isS));
-    if (h.inst != NONE) { if (isS) { occ += 1.0; bsum += h.t; } else { aocc += 1.0; } }
+    var d = select(cosineDir2(n, u.x, u.y), coneDir(L, P.sun.w, u.x, u.y), isS);
+    var reach = select(P.ao.x * sqrt(max(rnd2(t, k * 2u + 102u).x, 1e-3)), P.ao.w, isS);
+    var o = select(oA, oS, isS);
+    var mask = select(2u, 1u | terminator, isS);
+    var li = 0u;
+    if (isL) {
+      li = r - sRays - aRays;
+      let lt = llights[P.local[li]];
+      let toC = lt.posRange.xyz - p;
+      let dc = length(toC);
+      if (dc >= lt.posRange.w || dc < 1e-4) { continue; }
+      let Lc = toC / dc;
+      let ul = rnd2(t, li * 2u + 301u);
+      let B = basis(Lc);
+      let rr = lt.params.w * sqrt(ul.x); let ph = 6.2831853 * ul.y;
+      let q = lt.posRange.xyz + (B[0] * cos(ph) + B[1] * sin(ph)) * rr;
+      let toQ = q - p;
+      let dq = length(toQ);
+      d = toQ / max(dq, 1e-5);
+      let sl = select(-1.0, 1.0, dot(n, d) >= 0.0);
+      o = p + n * sl * (pw * 1.5 + 0.002) + V * pw * 0.5;
+      reach = max(dq - 0.02 - lt.params.w * 0.5, 0.0);
+      mask = 1u;
+      if (reach <= 0.0) { continue; }
+    }
+    let h = traceScene(o, d, reach, true, mask);
+    if (h.inst != NONE) { if (isL) { lvis[li] = 0.0; } else if (isS) { occ += 1.0; bsum += h.t; } else { aocc += 1.0; } }
   }
+  if (lRays > 0u) { textureStore(localOut, t, lvis); }
   if (sRays > 0u) { vis = 1.0 - occ / f32(sRays); if (occ > 0.0) { blocker = bsum / occ; } }
   if (aRays > 0u) { ao = 1.0 - aocc / f32(aRays); }
   textureStore(rawOut, t, vec4f(ao, vis, blocker, 1.0));

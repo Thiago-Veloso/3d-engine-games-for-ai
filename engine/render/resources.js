@@ -8,7 +8,7 @@ import { skyDrawWGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
 import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL, UPSCALE_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
-import { GI_ACCESS, GI_STUB, RT_REFL_ACCESS, RT_REFL_STUB, RT_GI_ACCESS, RT_GI_STUB } from './shaders/common.js';
+import { GI_ACCESS, GI_STUB, RT_REFL_ACCESS, RT_REFL_STUB, RT_GI_ACCESS, RT_GI_STUB, RT_LOCAL_ACCESS, RT_LOCAL_STUB } from './shaders/common.js';
 
 export const HDR = 'rgba16float', DEPTH = 'depth32float', GBUF = 'rgba8unorm', LINDEPTH = 'r32float', VELOCITY = 'rg16float';
 export const VERTEX_LAYOUT = vertexLayout([]);
@@ -40,6 +40,7 @@ export const resources = {
       ...((this.giBinding = d.limits.maxSampledTexturesPerShaderStage >= (d.limits.maxSampledTexturesPerShaderStage >= 20 ? 21 : 17)) ? [{ binding: 27, visibility: VF, texture: { sampleType: 'float' } }] : []),
       ...((this.rtReflBinding = d.limits.maxSampledTexturesPerShaderStage >= 25) ? [{ binding: 28, visibility: F, texture: { sampleType: 'float' } }] : []),
       ...((this.rtGIBinding = d.limits.maxSampledTexturesPerShaderStage >= 26) ? [{ binding: 29, visibility: F, texture: { sampleType: 'float' } }] : []),
+      ...((this.rtLocalBinding = d.limits.maxSampledTexturesPerShaderStage >= 27) ? [{ binding: 30, visibility: F, texture: { sampleType: 'float' } }] : []),
       ...((this.frameExt = d.limits.maxSampledTexturesPerShaderStage >= 20 + (this.giBinding ? 1 : 0) && d.limits.maxStorageBuffersPerShaderStage >= 8) ? [
         { binding: 20, visibility: F, texture: { sampleType: 'float' } }, { binding: 21, visibility: F, buffer: { type: 'read-only-storage' } },
         { binding: 22, visibility: F, buffer: { type: 'read-only-storage' } },
@@ -106,6 +107,7 @@ export const resources = {
     if (!this.giBinding && code.includes(GI_ACCESS)) code = code.replaceAll(GI_ACCESS, GI_STUB);
     if (!this.rtReflBinding && code.includes(RT_REFL_ACCESS)) code = code.replaceAll(RT_REFL_ACCESS, RT_REFL_STUB);
     if (!this.rtGIBinding && code.includes(RT_GI_ACCESS)) code = code.replaceAll(RT_GI_ACCESS, RT_GI_STUB);
+    if (!this.rtLocalBinding && code.includes(RT_LOCAL_ACCESS)) code = code.replaceAll(RT_LOCAL_ACCESS, RT_LOCAL_STUB);
     const mod = this.device.createShaderModule({ code, label });
     mod.getCompilationInfo().then((info) => {
       const lines = code.split('\n');
@@ -398,6 +400,7 @@ export const resources = {
       ...(this.giBinding ? [{ binding: 27, resource: this.giView || dm.black }] : []),
       ...(this.rtReflBinding ? [{ binding: 28, resource: (!own.pre && this.rtReflView) || dm.clear }] : []),
       ...(this.rtGIBinding ? [{ binding: 29, resource: (!own.pre && this.rtGIView) || dm.clear }] : []),
+      ...(this.rtLocalBinding ? [{ binding: 30, resource: (!own.pre && this.rtLocalView) || dm.white }] : []),
       ...(this.frameExt ? this.frameExtEntries(dm) : [])] });
   },
 };

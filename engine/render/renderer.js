@@ -117,7 +117,7 @@ export class Renderer {
     const p = this.pendingFeatures, F = this.features, s = this.screen || {};
     if (p && !!p.rayTracing !== !!F.rayTracing) return p.rayTracing ? 'starting' : 'stopping';
     if (!F.rayTracing) return 'off';
-    return s.rtShadows || s.rtAO || s.rtRefl || s.rtGI ? [s.rtShadows && 'shadows', s.rtAO && 'ao', s.rtRefl && 'reflections', s.rtGI && 'gi'].filter(Boolean).join('+') : 'starting';
+    return s.rtShadows || s.rtAO || s.rtRefl || s.rtGI || s.rtLocal ? [s.rtShadows && 'shadows', s.rtAO && 'ao', s.rtRefl && 'reflections', s.rtGI && 'gi', s.rtLocal && 'lights'].filter(Boolean).join('+') : 'starting';
   }
 
   initTimestamps() {

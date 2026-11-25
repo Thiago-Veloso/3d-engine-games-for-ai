@@ -1,5 +1,6 @@
 import { m4 } from '../core/math.js';
 import { RT_LIGHT_TRACE_WGSL, RT_LIGHT_TEMPORAL_WGSL, RT_LIGHT_RESOLVE_WGSL } from './shaders/rt-lighting.js';
+import { RT_LOCAL_TEMPORAL_WGSL, RT_LOCAL_RESOLVE_WGSL } from './shaders/rt-local.js';
 
 const U = () => GPUTextureUsage;
 
@@ -13,14 +14,16 @@ export const rtLighting = {
   lightPipes() {
     if (this.lpipes) return this.lpipes;
     const d = this.device, mk = (code, entry, label) => d.createComputePipeline({ label, layout: 'auto', compute: { module: this.r.compile(code, label), entryPoint: entry } });
-    this.lpipes = { trace: mk(RT_LIGHT_TRACE_WGSL, 'trace', 'rt light trace'), temporal: mk(RT_LIGHT_TEMPORAL_WGSL, 'temporal', 'rt light temporal'), resolve: mk(RT_LIGHT_RESOLVE_WGSL, 'resolve', 'rt light resolve') };
+    this.lpipes = { trace: mk(RT_LIGHT_TRACE_WGSL, 'trace', 'rt light trace'), temporal: mk(RT_LIGHT_TEMPORAL_WGSL, 'temporal', 'rt light temporal'), resolve: mk(RT_LIGHT_RESOLVE_WGSL, 'resolve', 'rt light resolve'),
+      ltemporal: mk(RT_LOCAL_TEMPORAL_WGSL, 'temporal', 'rt local temporal'), lresolve: mk(RT_LOCAL_RESOLVE_WGSL, 'resolve', 'rt local resolve') };
     return this.lpipes;
   },
   async prepareLighting() {
     if (this.lpipes) return this.lpipes;
     const d = this.device, mk = (code, entry, label) => d.createComputePipelineAsync({ label, layout: 'auto', compute: { module: this.r.compile(code, label), entryPoint: entry } });
-    const [trace, temporal, resolve] = await Promise.all([mk(RT_LIGHT_TRACE_WGSL, 'trace', 'rt light trace'), mk(RT_LIGHT_TEMPORAL_WGSL, 'temporal', 'rt light temporal'), mk(RT_LIGHT_RESOLVE_WGSL, 'resolve', 'rt light resolve')]);
-    return this.lpipes || (this.lpipes = { trace, temporal, resolve });
+    const [trace, temporal, resolve, ltemporal, lresolve] = await Promise.all([mk(RT_LIGHT_TRACE_WGSL, 'trace', 'rt light trace'), mk(RT_LIGHT_TEMPORAL_WGSL, 'temporal', 'rt light temporal'), mk(RT_LIGHT_RESOLVE_WGSL, 'resolve', 'rt light resolve'),
+      mk(RT_LOCAL_TEMPORAL_WGSL, 'temporal', 'rt local temporal'), mk(RT_LOCAL_RESOLVE_WGSL, 'resolve', 'rt local resolve')]);
+    return this.lpipes || (this.lpipes = { trace, temporal, resolve, ltemporal, lresolve });
   },
 
   warm() {
@@ -40,19 +43,26 @@ export const rtLighting = {
     L.hist = [mk(tw, th, 'rgba16float', 'rt light history a'), mk(tw, th, 'rgba16float', 'rt light history b')];
     L.out = mk(W, H, 'rgba16float', 'rt light');
     L.outView = L.out.createView();
-    L.textures = [L.raw, ...L.geo, ...L.hist, L.out];
+    L.lraw = mk(tw, th, 'rgba16float', 'rt local raw');
+    L.lhist = [mk(tw, th, 'rgba16float', 'rt local history a'), mk(tw, th, 'rgba16float', 'rt local history b')];
+    L.lout = mk(W, H, 'rgba16float', 'rt local shadows');
+    L.loutView = L.lout.createView();
+    L.textures = [L.raw, ...L.geo, ...L.hist, L.out, L.lraw, ...L.lhist, L.lout];
     L.key = key; L.k = 0; L.reset = true; L.bgs = null;
     return L;
   },
 
   lightBindGroups(r, L) {
-    const vel = r.screen.velocity ? r.velView : null, gtao = r.screen.ao ? r.aoView : null, key = [this.bindVersion, r.linDepthView?.label, L.key, !!vel, !!gtao, r.gbufView, r.linDepthView, r.velView, r.aoView];
+    const vel = r.screen.velocity ? r.velView : null, gtao = r.screen.ao ? r.aoView : null, key = [this.bindVersion, r.linDepthView?.label, L.key, !!vel, !!gtao, r.gbufView, r.linDepthView, r.velView, r.aoView, r.lightBuffer];
     if (L.bgs && L.bgKey.every((v, i) => v === key[i])) return L.bgs;
     const d = this.device, P = this.lightPipes(), dm = r.dummies();
     const B = (b, buffer) => ({ binding: b, resource: { buffer } }), T = (b, view) => ({ binding: b, resource: view });
     const v = (t) => t.createView();
     L.bgs = [0, 1].map((k) => ({
-      trace: d.createBindGroup({ layout: P.trace.getBindGroupLayout(0), entries: [B(0, this.lightParams), ...this.coreBindings(), T(9, r.linDepthView), T(10, r.gbufView), T(11, v(L.raw)), T(12, v(L.geo[k]))] }),
+      trace: d.createBindGroup({ layout: P.trace.getBindGroupLayout(0), entries: [B(0, this.lightParams), ...this.coreBindings(), T(9, r.linDepthView), T(10, r.gbufView), T(11, v(L.raw)), T(12, v(L.geo[k])), T(13, v(L.lraw)), B(14, r.lightBuffer)] }),
+      ltemporal: d.createBindGroup({ layout: P.ltemporal.getBindGroupLayout(0), entries: [B(0, this.lightParams), T(13, v(L.lraw)), T(14, v(L.geo[k])), T(15, v(L.geo[k ^ 1])), T(16, v(L.lhist[k ^ 1])),
+        T(17, vel || dm.velocity || this.dummyVel()), T(18, v(L.lhist[k])), T(19, v(L.hist[k]))] }),
+      lresolve: d.createBindGroup({ layout: P.lresolve.getBindGroupLayout(0), entries: [B(0, this.lightParams), T(9, r.linDepthView), T(10, r.gbufView), T(14, v(L.geo[k])), T(19, v(L.lhist[k])), T(20, v(L.hist[k])), T(22, L.loutView)] }),
       temporal: d.createBindGroup({ layout: P.temporal.getBindGroupLayout(0), entries: [B(0, this.lightParams), T(13, v(L.raw)), T(14, v(L.geo[k])), T(15, v(L.geo[k ^ 1])), T(16, v(L.hist[k ^ 1])),
         T(17, vel || dm.velocity || this.dummyVel()), T(18, v(L.hist[k]))] }),
       resolve: d.createBindGroup({ layout: P.resolve.getBindGroupLayout(0), entries: [B(0, this.lightParams), T(9, r.linDepthView), T(10, r.gbufView), T(14, v(L.geo[k])), T(19, v(L.hist[k])),
@@ -93,6 +103,8 @@ export const rtLighting = {
     const cam = [...f.camPos, 0], dir = [fwd[0] / fl, fwd[1] / fl, fwd[2] / fl, 0];
     D.set(L.prevInv || inv, 64); D.set(L.prevCam || cam, 80); D.set(L.prevFwd || dir, 84);
     L.prevInv = inv; L.prevCam = cam; L.prevFwd = dir;
+    const loc = opt.local || [];
+    Du.set([loc[0] ?? 0, loc[1] ?? 0, loc[2] ?? 0, loc[3] ?? 0, loc.length, 0, 0, 0], 88);
     this.device.queue.writeBuffer(this.lightParams, 0, D);
     const g = (x) => Math.ceil(x / 8);
     let p = enc.beginComputePass({ label: 'rt trace', timestampWrites: r.tsw('rtTrace') });
@@ -100,9 +112,15 @@ export const rtLighting = {
     p = enc.beginComputePass({ label: 'rt denoise', timestampWrites: r.tsw('rtDenoise') });
     p.setPipeline(P.temporal); p.setBindGroup(0, bg.temporal); p.dispatchWorkgroups(g(tw), g(th));
     p.setPipeline(P.resolve); p.setBindGroup(0, bg.resolve); p.dispatchWorkgroups(g(W), g(H));
+    if (loc.length) {
+      p.setPipeline(P.ltemporal); p.setBindGroup(0, bg.ltemporal); p.dispatchWorkgroups(g(tw), g(th));
+      p.setPipeline(P.lresolve); p.setBindGroup(0, bg.lresolve); p.dispatchWorkgroups(g(W), g(H));
+    }
     p.end();
+    const lv = loc.length ? L.loutView : null;
+    if (r.rtLocalView !== lv) { r.rtLocalView = lv; r.frameBindGroups = null; }
     L.k ^= 1; L.reset = false; L.frames++;
-    L.stats = { scale: sc, trace: [tw, th], shadows: sh ? { rays: sh.rays, softness: sh.softness } : false, ao: ao ? { rays: ao.rays, radius: ao.radius } : false, history: opt.history };
+    L.stats = { scale: sc, trace: [tw, th], shadows: sh ? { rays: sh.rays, softness: sh.softness } : false, ao: ao ? { rays: ao.rays, radius: ao.radius } : false, lights: loc.length, history: opt.history };
     if (r.rtLightView !== L.outView) { r.rtLightView = L.outView; r.frameBindGroups = null; }
     return true;
   },
