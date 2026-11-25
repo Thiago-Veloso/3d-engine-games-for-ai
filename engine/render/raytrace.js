@@ -14,7 +14,7 @@ const PARAM_STRIDE = 256;
 const JOB_STRIDE = 64;
 const NO_SLOT = 0xffff;
 const nextPow2 = (x) => { let p = 512; while (p < x) p *= 2; return p; };
-const sameList = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+const sameList = (a, b) => { if (!a || !b || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
 
 const ATLAS_WGSL = /* wgsl */`
 struct Fill { lod: vec4f };
@@ -51,7 +51,7 @@ export class RayTracer {
     this.skinLinks = { buf: null, used: 0, cap: 0, stride: 4, label: 'rt skin links' };
     this.table = new Uint32Array(8 * 64); this.tableF = new Float32Array(this.table.buffer); this.tableCount = 0;
     this.blasVersion = 0; this.metaVersion = -1;
-    this.list = new Uint32Array(0); this.n = 0; this.prevList = null; this.framesSinceBuild = 0;
+    this.list = new Uint32Array(0); this.n = 0; this.listVersion = 0; this.framesSinceBuild = 0;
     this.stats = { blasBuilt: 0, workerMs: 0, wallMs: 0, triangles: 0, firstQueued: 0, lastDone: 0, maxDepth: 0, leaves: 0, readbackMs: 0, sahMs: 0, sahBuilds: 0, skinned: 0, skinTriangles: 0 };
     this.rebuildEvery = 30; this.frameNo = 0; this.tlasMode = 'auto'; this.sahEvery = 120;
     this.workers = [];
@@ -335,7 +335,9 @@ export class RayTracer {
   gather() {
     const r = this.r;
     const key = r.layoutVersion + '|' + this.blasVersion + '|' + this.slotVersion + '|' + (this.minSize || 0) + '|' + this.allMaterials + '|' + r.materialVersion + '|' + this.alphaTest;
+    let staticChanged = false;
     if (this.staticKey !== key || this.staticGroupsRef !== r.staticGroups) {
+      staticChanged = true;
       const out = [];
       for (const g of r.staticGroups || []) {
         if (g.impPart || g.skin) continue;
@@ -362,15 +364,21 @@ export class RayTracer {
       dyn.push(g.first, e.index, this.flagsOf(g.material)); dynamic++;
     }
     this.dynamicCount = dynamic;
-    const sl = this.staticList;
-    let n = (sl.length + dyn.length) / 3;
-    const words = n === 1 ? 6 : n * 3;
-    if (this.list.length !== words) this.list = new Uint32Array(words);
-    this.list.set(sl); for (let i = 0; i < dyn.length; i++) this.list[sl.length + i] = dyn[i];
-    if (n === 1) { this.list.copyWithin(3, 0, 3); n = 2; }
-    this.n = n;
-    const changed = !sameList(this.prevList, this.list);
-    if (changed) this.prevList = this.list.slice();
+    const pd = this.prevDyn;
+    let dynChanged = !pd || pd.length !== dyn.length;
+    for (let i = 0; !dynChanged && i < dyn.length; i++) if (pd[i] !== dyn[i]) dynChanged = true;
+    let changed = false;
+    if (staticChanged || dynChanged || !this.listVersion) {
+      const sl = this.staticList;
+      let n = (sl.length + dyn.length) / 3;
+      const words = n === 1 ? 6 : n * 3, list = new Uint32Array(words);
+      list.set(sl); for (let i = 0; i < dyn.length; i++) list[sl.length + i] = dyn[i];
+      if (n === 1) { list.copyWithin(3, 0, 3); n = 2; }
+      changed = !sameList(this.list, list) || !this.listVersion;
+      if (changed) { this.list = list; this.listVersion = (this.listVersion || 0) + 1; }
+      this.n = n;
+      if (dynChanged) this.prevDyn = Uint32Array.from(dyn);
+    }
     this.listChanged = changed;
     this.updateMaterials();
     this.writeMeta();
@@ -483,7 +491,7 @@ export class RayTracer {
     if (!this.ready()) return false;
     this.encodeSkin(enc);
     let full;
-    const fresh = this.tlasMode !== 'lbvh' && sameList(this.topo, this.list) && this.topoN === this.n;
+    const fresh = this.tlasMode !== 'lbvh' && this.topoFresh();
     if (fresh) {
       full = false;
       if (this.dynamicCount && ++this.topoAge >= this.sahEvery) this.requestTopology();
@@ -500,10 +508,11 @@ export class RayTracer {
   requestTopology() {
     if (this.topoBusy || this.n < 3) return;
     this.topoBusy = true; this.topoAge = 0;
-    const list = this.list.slice(), n = this.n;
-    (this.r.afterSubmit || (this.r.afterSubmit = [])).push(() => this.readTopology(list, n));
+    const list = this.list, n = this.n, ver = this.listVersion;
+    (this.r.afterSubmit || (this.r.afterSubmit = [])).push(() => this.readTopology(list, n, ver));
   }
-  async readTopology(list, n) {
+  topoFresh() { return !!this.topo && this.topoVersion === this.listVersion && this.topoN === this.n; }
+  async readTopology(list, n, ver) {
     const d = this.device, bytes = n * RT_INST_VEC4 * 16;
     const rb = d.createBuffer({ size: bytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     try {
@@ -514,8 +523,8 @@ export class RayTracer {
       const f = new Float32Array(rb.getMappedRange()), boxes = new Float32Array(n * 6);
       for (let i = 0; i < n; i++) { const o = i * RT_INST_VEC4 * 4; boxes.set(f.subarray(o + 16, o + 19), i * 6); boxes.set(f.subarray(o + 20, o + 23), i * 6 + 3); }
       rb.unmap();
-      if (!sameList(this.list, list)) { this.topoBusy = false; return; }
-      this.topoReq = { list, n, t0: performance.now() };
+      if (this.listVersion !== ver) { this.topoBusy = false; return; }
+      this.topoReq = { list, n, ver, t0: performance.now() };
       const id = this.nextId = (this.nextId || 0) + 1;
       this.topoReq.id = id;
       this.worker(0).postMessage({ id, tlas: true, boxes: boxes.buffer, n }, [boxes.buffer]);
@@ -524,7 +533,7 @@ export class RayTracer {
   }
   tlasBuilt(msg) {
     const req = this.topoReq; this.topoBusy = false;
-    if (!req || req.id !== msg.id || !sameList(this.list, req.list) || this.n !== req.n) return;
+    if (!req || req.id !== msg.id || this.listVersion !== req.ver || this.n !== req.n) return;
     const d = this.device, n = req.n, m = nextPow2(n);
     this.ensureBuild();
     const child = new Uint32Array(msg.child), words = new Uint32Array((n - 1) * 16);
@@ -533,7 +542,7 @@ export class RayTracer {
     d.queue.writeBuffer(this.sortBuf, m * 4, new Uint32Array(msg.leafOrder));
     d.queue.writeBuffer(this.parentBuf, 0, new Uint32Array(msg.leafParent));
     d.queue.writeBuffer(this.parentBuf, n * 4, new Uint32Array(msg.nodeParent));
-    this.topo = req.list; this.topoN = n; this.built_n = n;
+    this.topo = req.list; this.topoVersion = req.ver; this.topoN = n; this.built_n = n;
     this.stats.sahMs = +msg.ms.toFixed(1); this.stats.sahWallMs = +(performance.now() - req.t0).toFixed(1); this.stats.sahBuilds++;
   }
 
@@ -698,12 +707,12 @@ export class RayTracer {
 
   async waitTopology(timeoutMs = 20000) {
     const t0 = performance.now();
-    while (!(sameList(this.topo, this.list) && this.topoN === this.n) && performance.now() - t0 < timeoutMs) {
+    while (!this.topoFresh() && performance.now() - t0 < timeoutMs) {
       if (!this.topoBusy) this.requestTopology();
       const cbs = this.r.afterSubmit || []; this.r.afterSubmit = []; cbs.forEach((fn) => fn());
       await new Promise((res) => setTimeout(res, 20));
     }
-    return sameList(this.topo, this.list);
+    return this.topoFresh();
   }
 
   async countRays(fn) {

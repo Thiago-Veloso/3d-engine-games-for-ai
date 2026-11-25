@@ -302,14 +302,12 @@ fn traceScene(o: vec3f, d: vec3f, tmax: f32, anyHit: bool, mask: u32) -> Hit {
     var d1 = slab(c.xyz, e.xyz, oid, id, hit.t);
     if (d1 < d0) { let td = d0; d0 = d1; d1 = td; let tc = c0; c0 = c1; c1 = tc; }
     var next = NONE;
-    if (d0 < hit.t) {
-      if ((c0 & 0x80000000u) != 0u) { if (traceInstance(c0 & 0x7fffffffu, o, d, &hit, anyHit, mask)) { return hit; } }
-      else { next = c0; }
-    }
-    if (d1 < hit.t) {
-      if ((c1 & 0x80000000u) != 0u) { if (traceInstance(c1 & 0x7fffffffu, o, d, &hit, anyHit, mask)) { return hit; } }
-      else if (next == NONE) { next = c1; }
-      else if (sp < 48u) { stack[sp] = c1; sp += 1u; }
+    for (var j = 0u; j < 2u; j++) {
+      let c = select(c0, c1, j == 1u);
+      if (select(d0, d1, j == 1u) >= hit.t) { continue; }
+      if ((c & 0x80000000u) != 0u) { if (traceInstance(c & 0x7fffffffu, o, d, &hit, anyHit, mask)) { return hit; } }
+      else if (next == NONE) { next = c; }
+      else if (sp < 48u) { stack[sp] = c; sp += 1u; }
     }
     if (next == NONE) {
       if (sp == 0u) { break; }

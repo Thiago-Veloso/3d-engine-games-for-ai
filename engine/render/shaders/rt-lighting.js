@@ -53,33 +53,24 @@ fn rnd2(t: vec2u, k: u32) -> vec2f {
   let V = normalize(P.camPos.xyz - p);
   var ao = 1.0; var vis = 1.0; var blocker = -1.0;
   let flags = P.misc.w;
-  if ((flags & 1u) != 0u) {
-    let L = P.sun.xyz;
-    let side = select(-1.0, 1.0, dot(n, L) >= 0.0);
-    let o = p + n * side * (pw * 1.5 + 0.002) + V * pw * 0.5;
-    let rays = max(P.misc.y, 1u);
-    var occ = 0.0; var bsum = 0.0;
-    for (var r = 0u; r < rays; r++) {
-      let u = rnd2(t, r * 2u);
-      let d = coneDir(L, P.sun.w, u.x, u.y);
-      let h = traceScene(o, d, P.ao.w, true, 1u);
-      if (h.inst != NONE) { occ += 1.0; bsum += h.t; }
-    }
-    vis = 1.0 - occ / f32(rays);
-    if (occ > 0.0) { blocker = bsum / occ; }
+  let L = P.sun.xyz;
+  let side = select(-1.0, 1.0, dot(n, L) >= 0.0);
+  let oS = p + n * side * (pw * 1.5 + 0.002) + V * pw * 0.5;
+  let oA = p + n * (pw * 1.5 + 0.002) + V * pw * 0.5;
+  let sRays = select(0u, max(P.misc.y, 1u), (flags & 1u) != 0u);
+  let aRays = select(0u, max(P.misc.z, 1u), (flags & 2u) != 0u);
+  var occ = 0.0; var bsum = 0.0; var aocc = 0.0;
+  for (var r = 0u; r < sRays + aRays; r++) {
+    let isS = r < sRays;
+    let k = select(r - sRays, r, isS);
+    let u = rnd2(t, select(k * 2u + 101u, k * 2u, isS));
+    let d = select(cosineDir2(n, u.x, u.y), coneDir(L, P.sun.w, u.x, u.y), isS);
+    let reach = select(P.ao.x * sqrt(max(rnd2(t, k * 2u + 102u).x, 1e-3)), P.ao.w, isS);
+    let h = traceScene(select(oA, oS, isS), d, reach, true, select(2u, 1u, isS));
+    if (h.inst != NONE) { if (isS) { occ += 1.0; bsum += h.t; } else { aocc += 1.0; } }
   }
-  if ((flags & 2u) != 0u) {
-    let o = p + n * (pw * 1.5 + 0.002) + V * pw * 0.5;
-    let rays = max(P.misc.z, 1u);
-    var occ = 0.0;
-    for (var r = 0u; r < rays; r++) {
-      let u = rnd2(t, r * 2u + 101u);
-      let d = cosineDir2(n, u.x, u.y);
-      let reach = P.ao.x * sqrt(max(rnd2(t, r * 2u + 102u).x, 1e-3));
-      if (traceScene(o, d, reach, true, 2u).inst != NONE) { occ += 1.0; }
-    }
-    ao = 1.0 - occ / f32(rays);
-  }
+  if (sRays > 0u) { vis = 1.0 - occ / f32(sRays); if (occ > 0.0) { blocker = bsum / occ; } }
+  if (aRays > 0u) { ao = 1.0 - aocc / f32(aRays); }
   textureStore(rawOut, t, vec4f(ao, vis, blocker, 1.0));
   textureStore(geoOut, t, vec4f(z, bitcast<f32>(packN(n)), f32(full.x), f32(full.y)));
 }
