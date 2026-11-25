@@ -229,6 +229,7 @@ Every command is `node cli/motor.mjs <command>` and works headless (tools.md has
 | `audit` | Floating, sunk, interpenetrating, missing colliders, wrong sizes, low headroom, implausible materials, shared materials, broken geometry | tools.md, Audit |
 | `audio` | Render a recipe or mix to WAV, sheet and numbers (LUFS, peaks, spectrum, loop seam) | tools.md, Judging sound |
 | `stats`, `profile` | fps and counts; cost of each feature, savings, top materials, budget check | tools.md |
+| `profile --path` | A camera path flown in real time: frame, CPU and GPU p50/p95/p99, every hitch with time, place and cause (pipeline compile, texture build, streaming, upload, GC, cpu), per segment and per lap | tools.md |
 | `baseline` | Fixed scenes and paths, RT off and on, compared with an older baseline | tools.md, Performance baseline |
 | `bench=1` | Benchmark any browser by URL | tools.md, Benchmark |
 | `session` | One warm Chrome kept open for fast commands; `session telemetry` from a person playing with `telemetry=1` | tools.md, Live session |

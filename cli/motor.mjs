@@ -11,7 +11,7 @@ import { newTask } from './lib/tasks.mjs';
 import { findSession, startSession, stopSession, serveSession, remotePage, telemetry as sessionTelemetry } from './lib/session.mjs';
 import { decodePng, encodePng, compareImages } from './lib/png.mjs';
 import { audioCommand } from './lib/audio.mjs';
-import { recordCommand, cleanRec, recRoot } from './lib/rec.mjs';
+import { recordCommand, cleanRec, recRoot, cameraPlan } from './lib/rec.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [cmd, ...rest] = process.argv.slice(2);
@@ -94,6 +94,11 @@ const HELP = `motor <command> [options]
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
+  profile --game <g> --path '[{t,position,yaw,pitch|target}]' | @path.json   Fly a camera path in real time (or --orbit cx,cy,cz
+       [--orbit ...] [--seconds 10]        [--radius r] [--height h] as in record) and report frame, CPU and GPU p50/p95/p99,
+       [--laps 2] [--hitch 33] [--cold]    each hitch with time, place, view and cause (pipeline compile, texture build,
+                                           streaming, static rebuild, lod or asset build, upload, GC, cpu), per path segment and
+                                           per lap. --cold: start without waiting for the scene to settle; --hitch: threshold ms
   baseline [--plan perf/baseline-plan.json] A few numbers to compare after every performance change: each scene of the plan looks one
        [--scenes a,b] [--qualities high]   way, then the other, at quality high with ray tracing off and on (1280x720, one run, a few
        [--rt off,on] [--windows 1280x720]  minutes): frame p50/p95/p99, GPU ms per pass, CPU ms per system and renderer step, draws,
@@ -277,6 +282,7 @@ const commands = {
   profile: async () => {
     const game = need('game');
     const budget = { gpuMs: Number(args['budget-gpu'] || 12), cpuMs: 4, draws: 2500, triangles: 5e6 };
+    if (args.path || args.orbit) return profilePath(game, budget);
     await withPage(gameUrl(game), sizeOf(), async (page) => {
       const t0 = Date.now();
       await readyPage(page);
@@ -441,6 +447,32 @@ const commands = {
   'context-hook': async () => contextHook(),
 };
 
+async function profilePath(game, budget) {
+  const given = args.path ? jsonArg(args.path) : null, last = given ? Math.max(0, ...given.map((k) => k.t ?? 0)) : 0;
+  const seconds = Number(args.seconds) || last || 10;
+  let keys;
+  if (given) keys = given.map((k, i, all) => ({ ...k, t: k.t ?? (all.length > 1 ? (i * seconds) / (all.length - 1) : 0) }));
+  else { const plan = cameraPlan(args, seconds, jsonArg), n = Math.max(2, Math.ceil(seconds / 0.1)); keys = Array.from({ length: n + 1 }, (_, i) => ({ t: (i * seconds) / n, ...plan.at((i * seconds) / n) })); }
+  const opts = { keys, laps: Number(args.laps || 1), hitchMs: args.hitch ? Number(args.hitch) : null };
+  await withPage(gameUrl(game), sizeOf(), async (page) => {
+    const t0 = Date.now();
+    await readyPage(page);
+    if (!args.cold) await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
+    const loadMs = Date.now() - t0;
+    await page.evaluate('window.engine.timing(true)');
+    const r = await page.evaluate(`window.engine.profilePath(${JSON.stringify(opts)})`, { timeout: (seconds * opts.laps + 120) * 1000 });
+    const head = await page.evaluate('(() => { const e = window.engine.engine, s = e.renderer.stats; return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], draws: s.draws, triangles: s.triangles }; })()');
+    const over = [];
+    if (r.gpuMs && r.gpuMs.p95 > budget.gpuMs) over.push(`GPU p95 ${r.gpuMs.p95} ms > ${budget.gpuMs}`);
+    if (r.frameMs.p99 > 1000 / 30) over.push(`frame p99 ${r.frameMs.p99} ms > 33.3`);
+    if (r.hitchCount) over.push(`${r.hitchCount} hitches over ${r.hitchMs} ms`);
+    const worst = Object.entries(r.causes).sort((a, b) => b[1].ms - a[1].ms)[0];
+    const out = { ...head, browser: browser(), loadMs, path: { keys: keys.length, seconds, laps: opts.laps, cold: !!args.cold }, ...r, budget: over.length ? { ok: false, over } : { ok: true },
+      hint: worst ? `most hitch time: ${worst[0]} (${worst[1].count} hitches, ${worst[1].ms} ms); the worst is at ${JSON.stringify(r.hitches[0].at)}, t ${r.hitches[0].t} s` : undefined };
+    if (args.out) fs.writeFileSync(outPath(args.out, 'profile-path.json'), JSON.stringify(out, null, 2));
+    console.log(JSON.stringify(out, null, 2));
+  }, { mutates: true });
+}
 async function sweepShot(game) {
   const out = outPath(args.out, `${game}-sweep.png`), list = (v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : null);
   const cams = typeof args.cams === 'string' && !args.cams.startsWith('auto') ? jsonArg(args.cams) : 'auto', count = typeof args.cams === 'string' && args.cams.startsWith('auto:') ? Number(args.cams.slice(5)) : Number(args.count || 6);

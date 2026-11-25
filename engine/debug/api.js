@@ -236,6 +236,7 @@ export function installDebugApi(e) {
     },
     async viewpoints(opts = {}) { const { viewpoints } = await import('./sweep.js'); return viewpoints(e, opts); },
     async sweep(opts = {}) { const { sweep } = await import('./sweep.js'); return sweep(e, api, opts); },
+    async profilePath(opts = {}) { const { profilePath } = await import('./pathprofile.js'); return profilePath(e, api, opts); },
     async audit(opts = {}) { const { audit } = await import('./audit.js'); return audit(e, api, opts); },
     project(p, { width, height } = {}) {
       const c = e.camera, w = width || e.canvas.width, h = height || e.canvas.height, [vx, vy, vw, vh] = c.rect(w, h), q = c.project(p, vw / vh);

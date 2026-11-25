@@ -56,7 +56,7 @@ export function saveUpload(req, res, dir) {
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const vec = (s) => String(s).split(',').map(Number);
-function cameraPlan(args, seconds, jsonArg) {
+export function cameraPlan(args, seconds, jsonArg) {
   if (args.orbit) {
     const c = vec(args.orbit), cam = args.cam ? vec(args.cam) : null;
     const radius = Number(args.radius) || (cam ? Math.hypot(cam[0] - c[0], cam[2] - c[2]) : 6), height = args.height !== undefined ? Number(args.height) : cam ? cam[1] - c[1] : 1.5;
