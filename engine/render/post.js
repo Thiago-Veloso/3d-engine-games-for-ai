@@ -6,10 +6,11 @@ export const post = {
     const screen = this.outputView || this.gpu.context.getCurrentTexture().createView(), outFormat = this.outputFormat || this.gpu.format;
     const final = up ? this.upscaleSource() : screen, finalFormat = up ? 'rgba8unorm' : outFormat;
     const load = (v) => (v === screen ? this.outputLoad || 'clear' : 'clear'), place = (pass, v) => { if (v === screen && this.outRect) pass.setViewport(this.outRect[0], this.outRect[1], this.outRect[2], this.outRect[3], 0, 1); };
+    const renderSized = this.screen?.upscale ? this.resolvedView : input;
+    if (this.lightArm) this.measureLight(enc, renderSized);
     if (this.debugScreen() && this.screenDebug(enc, final, finalFormat)) { if (up) this.upscalePass(enc, screen); return; }
     if (this.viewGrading) env = { ...env, ...this.viewGrading };
     const bloomOn = !this.skip.has('bloom') && !raw && !hdrOut && !this.debug?.startsWith('wire');
-    const renderSized = this.screen?.upscale ? this.resolvedView : input;
     if (!raw) this.meterExposure(enc, renderSized);
     if (bloomOn) this.drawBloom(enc, env, renderSized);
     this.gpu.write(this.toneBuf, new Float32Array([

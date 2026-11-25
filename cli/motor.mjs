@@ -152,12 +152,14 @@ const commands = {
       if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
       await page.evaluate('window.engine.idle(6)');
       if (args.pathtrace) await page.evaluate(`window.engine.pathTrace(${JSON.stringify({ samples: Number(args.pathtrace) > 1 ? Number(args.pathtrace) : 256, bounces: Number(args.bounces || 4), split: Number(args.split || 0) })})`, { timeout: 1800000 });
-      let labels = null;
-      const png = args.labels && !args.frames ? await page.evaluate(`window.engine.labeledScreenshot(${JSON.stringify({ parts: args.labels === 'parts', max: Number(args['max-labels'] || 40) })})`, { timeout: 600000 }).then((r) => { labels = r.labels; return r.image; })
+      let labels = null, light = null;
+      const lightOpt = lightArg();
+      const png = args.labels && !args.frames ? await page.evaluate(`window.engine.labeledScreenshot(${JSON.stringify({ parts: args.labels === 'parts', max: Number(args['max-labels'] || 40), light: lightOpt })})`, { timeout: 600000 }).then((r) => { labels = r.labels; light = r.light || null; return r.image; })
         : args.frames ? await page.evaluate(`window.engine.filmstrip(${JSON.stringify({ frames: Number(args.frames), step: Number(args.step || 0.2), cols: Number(args.cols || Math.min(4, Number(args.frames))), title: game + ' every ' + (args.step || 0.2) + ' s' })})`, { timeout: 600000 })
-        : await page.evaluate('window.engine.screenshot()');
+        : await page.evaluate(`window.engine.capture(${JSON.stringify({ light: lightOpt })})`, { timeout: 600000 }).then((r) => { light = r.light; return r.image; });
       fs.writeFileSync(out, Buffer.from(png.split(',')[1], 'base64'));
-      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...summary(await page.evaluate('window.engine.info()')), loadInfo: info.loadMs + ' ms', ...(labels ? { labels } : {}) }, null, 2));
+      const lightFile = light ? writeLight(out, light) : null;
+      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...(light ? { light: light.line, lightStats: lightFile } : {}), ...summary(await page.evaluate('window.engine.info()')), loadInfo: info.loadMs + ' ms', ...(labels ? { labels } : {}) }, null, 2));
     }, { mutates: !!(args.before || args.env || args.frames || args.pathtrace) });
   },
   view: async () => {
@@ -172,12 +174,13 @@ const commands = {
     const [cw, ch] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [0, 0];
     const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv, views: viewsArg(args.views), lens: num(args.lens), fov: num(args.fov),
       figure: figureArg(args.figure), debug: args.pathtrace ? 'pathtrace' : typeof args.debug === 'string' ? args.debug : '', cols: Number(args.cols || 0), width: cw, height: ch,
-      env: jsonArg(args.env), lights: jsonArg(args.lights), lighting: jsonArg(args.lighting), lit: typeof args.lit === 'string' ? args.lit : null, rendering: jsonArg(args.rendering), lod: args.lod === 'all' ? 'all' : num(args.lod) ?? null, zoom: num(args.zoom) ?? null };
+      env: jsonArg(args.env), lights: jsonArg(args.lights), lighting: jsonArg(args.lighting), lit: typeof args.lit === 'string' ? args.lit : null, rendering: jsonArg(args.rendering), lod: args.lod === 'all' ? 'all' : num(args.lod) ?? null, zoom: num(args.zoom) ?? null, light: lightArg() };
     await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {
       await readyPage(page);
       const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: args.pathtrace ? 3600000 : 180000 });
       fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
-      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...r.info }, null, 2));
+      const { light, ...rest } = r.info;
+      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...(light ? { light: light.map((x) => `${x.view}: ${x.line}`), lightStats: writeLight(out, light) } : {}), ...rest }, null, 2));
     }, { mutates: true });
   },
   texture: async () => {
@@ -378,7 +381,7 @@ async function sweepShot(game) {
   const out = outPath(args.out, `${game}-sweep.png`), list = (v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : null);
   const cams = typeof args.cams === 'string' && !args.cams.startsWith('auto') ? jsonArg(args.cams) : 'auto', count = typeof args.cams === 'string' && args.cams.startsWith('auto:') ? Number(args.cams.slice(5)) : Number(args.count || 6);
   const [w, h] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [480, 270];
-  const opts = { cams, count, hours: list(args.hours)?.map(Number) || null, qualities: list(args.qualities), width: w, height: h, labels: !!args.labels };
+  const opts = { cams, count, hours: list(args.hours)?.map(Number) || null, qualities: list(args.qualities), width: w, height: h, labels: !!args.labels, light: lightArg() };
   await withPage(gameUrl(game, { paused: true }), sizeOf(), async (page) => {
     await readyPage(page);
     if (args.env) await page.evaluate(`window.engine.setEnv(${args.env})`);
@@ -386,10 +389,13 @@ async function sweepShot(game) {
     await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
     const r = await page.evaluate(`window.engine.sweep(${JSON.stringify(opts)})`, { timeout: 1800000 });
     fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
-    console.log(pretty({ image: path.relative(process.cwd(), out), cameras: r.cameras, hours: r.hours, qualities: r.qualities }));
+    const light = r.light ? { light: r.light.map((x) => `${x.camera} | ${x.hour} h | ${x.quality}: ${x.line}`), lightStats: writeLight(out, r.light) } : {};
+    console.log(pretty({ image: path.relative(process.cwd(), out), ...light, cameras: r.cameras, hours: r.hours, qualities: r.qualities }));
   }, { mutates: true });
 }
 
+function lightArg() { return args.light === 'false' ? false : typeof args.light === 'string' ? JSON.parse(args.light) : true; }
+function writeLight(image, stats) { const f = image.replace(/\.png$/i, '') + '.light.json'; fs.writeFileSync(f, JSON.stringify(stats, null, 1)); return path.relative(process.cwd(), f); }
 function pretty(o) { return JSON.stringify(o, null, 2).replace(/\[\s+([-\d.e,\s]+?)\s+\]/g, (m, inner) => '[' + inner.split(/,\s*/).join(', ') + ']'); }
 function parseArgs(list) {
   const o = { _: [] };

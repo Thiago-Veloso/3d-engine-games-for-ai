@@ -163,22 +163,41 @@ export function installDebugApi(e) {
       const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.drawAll(g, 0, 0, c.width, c.height);
       return c.toDataURL(type, quality);
     },
-    async contactSheet(views, { cols = 2, width = 640, height = 400, title = '', annotate = null } = {}) {
+    async capture({ type = 'image/png', quality, light = true } = {}) {
+      const { grabDisplay, analyze } = await import('./light.js'), th = light === true || !light ? {} : light;
+      for (let i = 0, n = e.renderer.settleFrames(); i < n - 1; i++) e.render();
+      const pending = light ? e.renderer.armLightStats() : null;
+      e.render();
+      const t0 = performance.now(), display = light ? grabDisplay(e, th) : null, t1 = performance.now();
+      let image;
+      if (!e.physicsDebug?.on) image = e.canvas.toDataURL(type, quality);
+      else { const c = document.createElement('canvas'); c.width = e.canvas.width; c.height = e.canvas.height; const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.drawAll(g, 0, 0, c.width, c.height); image = c.toDataURL(type, quality); }
+      if (!light) return { image, light: null };
+      const t2 = performance.now(), [raw, disp] = await Promise.all([pending, display]), stats = analyze(raw, disp, th);
+      stats.ms = +(performance.now() - t2 + t1 - t0).toFixed(1); stats.readMs = +(t1 - t0).toFixed(1);
+      return { image, light: stats };
+    },
+    async lightStats(opts = {}) { const { measure } = await import('./light.js'); return measure(e, opts); },
+    async contactSheet(views, { cols = 2, width = 640, height = 400, title = '', annotate = null, light = null } = {}) {
       const rows = Math.ceil(views.length / cols), pad = 28;
       const sheet = document.createElement('canvas');
       sheet.width = cols * width; sheet.height = rows * height + pad;
       const g = sheet.getContext('2d');
       g.fillStyle = '#111'; g.fillRect(0, 0, sheet.width, sheet.height);
       g.font = '14px system-ui'; g.fillStyle = '#ddd'; g.fillText(title, 10, 19);
-      const prevSize = e.renderer.fixedSize, prevCam = api.getCamera();
+      const prevSize = e.renderer.fixedSize, prevCam = api.getCamera(), L = light ? await import('./light.js') : null, stats = [];
       e.renderer.fixedSize = [width, height];
       for (let i = 0; i < views.length; i++) {
         if (views[i].before) await views[i].before();
         api.setCamera(views[i]);
         await e.renderer.settleExposure(() => e.render());
-        for (let k = 0, n = Math.max(3, e.renderer.settleFrames()); k < n; k++) e.render();
-        if (e.renderer.ptView) { await api.pathTrace({ samples: e.renderer.ptSamples || 64, bounces: e.renderer.ptBounces || 4 }); e.render(); }
+        for (let k = 0, n = Math.max(3, e.renderer.settleFrames()); k < n - 1; k++) e.render();
+        if (e.renderer.ptView) { await api.pathTrace({ samples: e.renderer.ptSamples || 64, bounces: e.renderer.ptBounces || 4 }); }
+        const pending = L ? e.renderer.armLightStats() : null;
+        e.render();
+        const th = light === true ? {} : light || {}, display = L ? L.grabDisplay(e, th) : null;
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
+        if (L) { const lb = typeof views[i].label === 'function' ? views[i].label() : views[i].label, [raw, disp] = await Promise.all([pending, display]); stats.push({ view: lb || `view ${i + 1}`, ...L.analyze(raw, disp, th) }); }
         if (annotate) { g.save(); annotate(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height); g.restore(); }
         if (e.physicsDebug?.on) e.physicsDebug.drawAll(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         const label = typeof views[i].label === 'function' ? views[i].label() : views[i].label;
@@ -187,18 +206,18 @@ export function installDebugApi(e) {
       }
       e.renderer.fixedSize = prevSize;
       api.setCamera(prevCam);
-      return sheet.toDataURL('image/png');
+      return L ? { image: sheet.toDataURL('image/png'), light: stats } : sheet.toDataURL('image/png');
     },
     async pickPixel(x, y, opts = {}) { const { pickPixel } = await import('./pick.js'); return pickPixel(e, x, y, opts); },
     async pickRay(origin, dir, opts = {}) { const { pickRay } = await import('./pick.js'); return pickRay(e, origin, dir, opts); },
     async labels(opts = {}) { const { labels } = await import('./pick.js'); return labels(e, api.project, opts); },
     async labeledScreenshot(opts = {}) {
       const { labels, drawLabels } = await import('./pick.js');
-      const url = api.screenshot(), list = await labels(e, api.project, opts);
+      const shot = opts.light ? await api.capture({ light: opts.light }) : { image: api.screenshot() }, url = shot.image, list = await labels(e, api.project, opts);
       const img = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = url; });
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
       const g = c.getContext('2d'); g.drawImage(img, 0, 0); drawLabels(g, list, 0, 0, c.width);
-      return { image: c.toDataURL('image/png'), labels: list };
+      return { image: c.toDataURL('image/png'), labels: list, ...(shot.light ? { light: shot.light } : {}) };
     },
     async viewpoints(opts = {}) { const { viewpoints } = await import('./sweep.js'); return viewpoints(e, opts); },
     async sweep(opts = {}) { const { sweep } = await import('./sweep.js'); return sweep(e, api, opts); },

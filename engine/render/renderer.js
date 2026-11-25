@@ -18,6 +18,7 @@ import { exposure } from './exposure.js';
 import { gpuCulling } from './gpucull.js';
 import { views } from './views.js';
 import { volumetric } from './volumetric.js';
+import { lightStats } from './lightstats.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
@@ -268,5 +269,5 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views, volumetric);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views, volumetric, lightStats);
 Renderer.QUALITY = QUALITY;

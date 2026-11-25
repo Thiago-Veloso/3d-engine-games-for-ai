@@ -43,7 +43,7 @@ export async function viewpoints(e, { count = 6, spacing = 2, start = true, boun
   });
 }
 
-export async function sweep(e, api, { cams = 'auto', count = 6, hours = null, qualities = null, width = 480, height = 270, labels = false, title = '' } = {}) {
+export async function sweep(e, api, { cams = 'auto', count = 6, hours = null, qualities = null, width = 480, height = 270, labels = false, title = '', light = true } = {}) {
   const views = cams === 'auto' || !cams ? await viewpoints(e, { count }) : cams.map((c, i) => ({ label: c.label || `camera ${i + 1}`, ...c }));
   if (!views.length) throw new Error('sweep: no cameras (no walkable floor found; give cams)');
   const H = hours?.length ? hours : [e.env.time ?? 12], Q = qualities?.length ? qualities : [e.renderer.qualityName];
@@ -54,6 +54,7 @@ export async function sweep(e, api, { cams = 'auto', count = 6, hours = null, qu
   g.font = '14px system-ui'; g.fillStyle = '#ddd'; g.fillText(title || `${e.gameName || ''} sweep: ${rows} cameras x ${H.length} hours x ${Q.length} qualities`, 10, 19);
   const prev = { cam: api.getCamera(), time: e.env.time, quality: e.renderer.qualityName, size: e.renderer.fixedSize };
   const { drawLabels, labels: findLabels } = labels ? await import('./pick.js') : {};
+  const L = light ? await import('./light.js') : null, stats = [];
   e.renderer.fixedSize = [width, height];
   for (let qi = 0; qi < Q.length; qi++) {
     if (e.renderer.qualityName !== Q[qi]) { api.setQuality(Q[qi]); e.renderer.fixedSize = [width, height]; await api.idle(4); }
@@ -65,9 +66,13 @@ export async function sweep(e, api, { cams = 'auto', count = 6, hours = null, qu
         const v = views[ri];
         api.setCamera(v);
         await e.renderer.settleExposure(() => e.render());
-        for (let k = 0, n = Math.max(4, e.renderer.settleFrames()); k < n; k++) e.render();
+        for (let k = 0, n = Math.max(4, e.renderer.settleFrames()); k < n - 1; k++) e.render();
+        const pending = L ? e.renderer.armLightStats() : null;
+        e.render();
+        const th = light === true ? {} : light || {}, display = L ? L.grabDisplay(e, th) : null;
         const x = col * width, y = pad + head + ri * height;
         g.drawImage(e.canvas, x, y, width, height);
+        if (L) { const [raw, disp] = await Promise.all([pending, display]); stats.push({ camera: v.label, hour: H[hi], quality: Q[qi], ...L.analyze(raw, disp, th) }); }
         if (labels) drawLabels(g, await findLabels(e, api.project, { width, height, max: 16 }), x, y, x + width);
         g.font = '13px system-ui'; const text = `${v.label}  |  ${H[hi]} h  |  ${Q[qi]}`;
         g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(x, y, g.measureText(text).width + 14, 20); g.fillStyle = '#fff'; g.fillText(text, x + 7, y + 14);
@@ -78,5 +83,5 @@ export async function sweep(e, api, { cams = 'auto', count = 6, hours = null, qu
   if (e.renderer.qualityName !== prev.quality) api.setQuality(prev.quality);
   e.env.time = prev.time;
   api.setCamera(prev.cam);
-  return { image: sheet.toDataURL('image/png'), cameras: views, hours: H, qualities: Q };
+  return { image: sheet.toDataURL('image/png'), cameras: views, hours: H, qualities: Q, ...(L ? { light: stats } : {}) };
 }

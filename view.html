@@ -248,7 +248,7 @@ function lodTag() {
 
 window.viewer = {
   async sheet({ turntable = 0, inspect: insp = false, uv = false, views: wanted = null, lens = null, fov = null, figure = null, debug = '', cols: wantCols = 0, width: cellW = 0, height: cellH = 0,
-    env = null, lights = null, lighting = null, lit = null, rendering = null, lod = null, zoom = null } = {}) {
+    env = null, lights = null, lighting = null, lit = null, rendering = null, lod = null, zoom = null, light = true } = {}) {
     await window.viewer.loaded;
     if (window.viewerError) throw new Error(window.viewerError);
     await window.engine.idle(4);
@@ -300,7 +300,8 @@ window.viewer = {
     const cols = wantCols || (insp ? 3 : spread ? names.length : Math.min(2, views.length)), W = W0, H = H0;
     const tris = info.triangles ?? assetRef?.triangles, title = assetRef?.group ? `${placed.map((pl) => `${pl.label} (${pl.asset.triangles} tris)`).join('  |  ')}` : texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m${fig0 ? `  figure ${fig0.height.toFixed(2)} m` : ''}`;
     views = views.map((v) => (isObj(v) ? { ...v, label: () => [typeof v.label === 'function' ? v.label() : v.label, lodTag()].filter(Boolean).join('  |  ') } : v));
-    let image = await E.contactSheet(views, { cols, width: W, height: H, title, annotate: placed.length ? (g2, x, y, w, h) => drawLabels(e, g2, x, y, w, h) : null });
+    const made = await E.contactSheet(views, { cols, width: W, height: H, title, light, annotate: placed.length ? (g2, x, y, w, h) => drawLabels(e, g2, x, y, w, h) : null });
+    let image = light ? made.image : made;
     if (lightingOn) useLighting(E, baseEnv, []);
     if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) {
       const base = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = image; });
@@ -311,6 +312,7 @@ window.viewer = {
       image = sheet.toDataURL('image/png');
     }
     const out = { ...info };
+    if (light) out.light = made.light;
     if (assetRef?.group) { await E.idle(1); out.assets = placed.map((pl) => ({ asset: pl.label, triangles: pl.asset.triangles, textures: E.assetTextures(pl.asset) })); }
     else if (assetRef) { await E.idle(1); out.textures = E.assetTextures(assetRef); }
     if (reports.length) {
