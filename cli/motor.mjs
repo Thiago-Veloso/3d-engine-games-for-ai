@@ -82,6 +82,10 @@ const HELP = `motor <command> [options]
        [--lod 2 | all] [--zoom 4]          Force a level of detail (all: each view once per level); inspection zoom that
                                            magnifies without changing the level drawn; every label names the level drawn
        <name> may also be a module path from the repository root: --asset lab/chair/chair (no --game needed)
+  view --game <g> --pieces                 Comparison sheet of the scene's pieces: every distinct asset the game placed (named
+       [--match regex] [--max 24]          assets and glTF files; inline builders are listed as left out), side by side at the
+       [--min-size 0.05]                   same scale and light, tallest first, rows when many, labeled, with a 1.8 m figure
+                                           (--figure false to drop it); every view option applies. Default out/<g>-pieces.png
   inspect --game <g> --asset <name>        Mesh report of each part, in Node (no browser, fast): triangles, bounds,
        [--params '{json}'] [--uv2]         closed or open edges, non-manifold, degenerate faces, normals, uv stretch,
        [--resolution 1024]                 overlap, charts, texel density, and a list of issues
@@ -191,6 +195,7 @@ const commands = {
     }, { mutates: !!(args.before || args.env || args.frames || args.pathtrace) });
   },
   view: async () => {
+    const pieces = args.pieces ? await scenePieces() : null;
     const assets = need('asset').split(',').map((x) => x.trim()).filter(Boolean), files = assets.map(assetFile), file = files[0], asset = assets[0];
     const game = files.every(Boolean) ? (args.game && args.game !== true ? args.game : 'sandbox') : need('game');
     const out = outPath(args.out, `${assets.map((a, i) => (files[i] ? path.basename(files[i], '.js') : a.replace(/[^\w.-]+/g, '-'))).join('+')}.png`);
@@ -209,7 +214,7 @@ const commands = {
       const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: args.pathtrace ? 3600000 : 180000 });
       fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
       const { light, ...rest } = r.info;
-      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...(light ? { light: light.map((x) => `${x.view}: ${x.line}`), lightStats: writeLight(out, light) } : {}), ...rest }, null, 2));
+      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...(light ? { light: light.map((x) => `${x.view}: ${x.line}`), lightStats: writeLight(out, light) } : {}), ...(pieces ? { pieces } : {}), ...rest }, null, 2));
     }, { mutates: true });
   },
   texture: async () => {
@@ -447,6 +452,22 @@ const commands = {
   'context-hook': async () => contextHook(),
 };
 
+async function scenePieces() {
+  const game = need('game'), o = { match: typeof args.match === 'string' ? args.match : null, max: Number(args.max || 24), minSize: Number(args['min-size'] || 0) };
+  let r;
+  await withPage(gameUrl(game), sizeOf(), async (page) => {
+    await readyPage(page);
+    await page.evaluate('window.engine.idle(2)', { timeout: 600000 });
+    r = await page.evaluate(`window.engine.pieces(${JSON.stringify(o)})`);
+  });
+  if (!r.pieces.length) throw new Error(`no named assets placed in ${game}${o.match ? ' matching ' + o.match : ''}` + (r.inline.length ? ` (built inline, not viewable by name: ${r.inline.join(', ')})` : ''));
+  args.asset = r.pieces.map((p) => p.name).join(',');
+  args.params = JSON.stringify(r.pieces.map((p) => p.params));
+  if (args.figure === undefined) args.figure = '1.8';
+  if (!args.out) args.out = path.join(ROOT, 'out', `${game}-pieces.png`);
+  console.error(`pieces of ${game}: ${r.pieces.length}${r.more ? ` (${r.more} more: --max, --match)` : ''}${r.inline.length ? `; built inline, left out: ${r.inline.join(', ')}` : ''}`);
+  return { listed: r.pieces.map((p) => ({ asset: p.name, params: p.params, placed: p.count, size: p.size, triangles: p.triangles })), more: r.more, inline: r.inline };
+}
 async function profilePath(game, budget) {
   const given = args.path ? jsonArg(args.path) : null, last = given ? Math.max(0, ...given.map((k) => k.t ?? 0)) : 0;
   const seconds = Number(args.seconds) || last || 10;

@@ -220,7 +220,7 @@ Every command is `node cli/motor.mjs <command>` and works headless (tools.md has
 | Tool | What, when | Details |
 |---|---|---|
 | `shot` | A picture of the game with performance and light numbers; `--sweep` contact sheet of cameras x hours x qualities; `--labels` names objects; `--frames` filmstrip; `--paused` deterministic; `--debug <view>`; `--pathtrace N` | tools.md |
-| `view` | Contact sheet of one asset or several side by side; named views, lens, figure for scale, lightings, `--lod all`, `--zoom`, `--inspect`, `--turntable` | tools.md |
+| `view` | Contact sheet of one asset or several side by side; `--pieces`: every piece a scene placed, side by side at the same scale and light; named views, lens, figure for scale, lightings, `--lod all`, `--zoom`, `--inspect`, `--turntable` | tools.md |
 | `record` | Video at a fixed step with a flicker map and a stability number: flicker, shimmer, popping, crawling noise one still cannot show; `--frozen` isolates renderer noise; `--analyze` a live recording | tools.md, Recording motion |
 | C key (live) | Records the canvas as the person sees it, saved by `motor serve` in `out/rec/live-*` | tools.md, Recording motion |
 | `diff` | Where two pictures differ, with numbers | tools.md |

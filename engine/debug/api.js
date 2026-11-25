@@ -256,6 +256,27 @@ export function installDebugApi(e) {
         bounds: { center: a.bounds.center.map((v) => +v.toFixed(3)), radius: +a.bounds.radius.toFixed(3) } }));
     },
     gpuAnimations() { return (e.gpuAnimations || []).map((g) => g.info()); },
+    pieces({ match = null, max = 24, minSize = 0 } = {}) {
+      const seen = new Map(), re = match ? new RegExp(match, 'i') : null;
+      const note = (asset, n, id) => {
+        if (!asset || asset.released || !asset.parts?.length) return;
+        const inline = typeof asset.name !== 'string' || asset.name === 'inline', key = inline ? asset : asset.name + '|' + JSON.stringify(asset.params || {});
+        let p = seen.get(key);
+        if (!p) {
+          const b = asset.bounds, size = b ? b.max.map((v, k) => +(v - b.min[k]).toFixed(3)) : [0, 0, 0];
+          p = { name: inline ? null : asset.name, params: asset.params || {}, label: e.world.get(id, 'name') || asset.name, count: 0, size, triangles: asset.triangles, skinned: !!asset.skeleton, inline };
+          seen.set(key, p);
+        }
+        p.count += n;
+      };
+      for (const [id, , m] of e.world.query('transform', 'model')) note(m.asset, 1, id);
+      for (const [id, inst] of e.world.query('instances')) note(inst.asset, inst.list.filter((t) => !t.removed).length, id);
+      let list = [...seen.values()].filter((p) => Math.max(...p.size) >= minSize && (!re || re.test(p.name || '') || re.test(p.label || '')));
+      list.sort((a, b) => b.size[1] - a.size[1] || String(a.name).localeCompare(String(b.name)));
+      const skipped = list.filter((p) => p.inline).map((p) => p.label);
+      list = list.filter((p) => !p.inline);
+      return { pieces: list.slice(0, max), more: Math.max(0, list.length - max), inline: skipped };
+    },
     joint(id, name) { return e.scene.skeleton(id).jointPosition(name).map((v) => +v.toFixed(4)); },
     async filmstrip({ frames = 6, step = 0.2, cols = 3, width = 480, height = 300, title = '' } = {}) {
       const rows = Math.ceil(frames / cols), pad = 28, wasRunning = e.running;
