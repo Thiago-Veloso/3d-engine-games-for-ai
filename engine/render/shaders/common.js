@@ -291,13 +291,15 @@ fn cascadeShadow(wpos: vec3f, n: vec3f, c: i32, layer: i32, m: mat4x4f, L: vec3f
   let k = 0.25 * width * width / (range * range);
   let g = clamp(-k * vec2f(a.x, a.y) / az * vec2f(2.0, -2.0), vec2f(-0.05), vec2f(0.05));
   var radius = S.w * texel;
+  let taa = any(frame.proj.zw != vec2f(0.0));
   if (S.y > 0.5 && S.z > 0.0) {
     let search = clamp(S.z * 3.0 / width, radius, texel * 16.0);
     let size = 1.0 / texel;
     var sum = 0.0; var found = 0.0;
     var dir = vec2f(cos(rot + 1.3), sin(rot + 1.3));
     let st = search / texel;
-    let nb = clamp(ceil(st * st * 0.75), min(4.0, S.y), S.y);
+    let maxB = select(S.y, max(ceil(S.y * 0.67), min(4.0, S.y)), taa);
+    let nb = clamp(ceil(st * st * select(0.75, 0.5, taa)), min(4.0, maxB), maxB);
     for (var i = 0.0; i < nb; i += 1.0) {
       let o = dir * sqrt((i + 0.5) / nb) * search;
       dir = GOLDEN * dir;
@@ -307,11 +309,13 @@ fn cascadeShadow(wpos: vec3f, n: vec3f, c: i32, layer: i32, m: mat4x4f, L: vec3f
     if (found < 0.5) { return 1.0; }
     let pen = (z - sum / found) * range * S.z / width;
     radius = clamp(pen, radius, texel * 24.0);
+    if (found > nb - 0.5 && nb > 7.5 && radius <= search * 0.75) { return 0.0; }
   }
   var lit = 0.0;
   var dir = vec2f(cos(rot), sin(rot));
   let rt = radius / texel;
-  let nt = clamp(ceil(rt * rt * 2.0), min(4.0, taps), taps);
+  let maxT = select(taps, max(ceil(taps * 0.5), min(4.0, taps)), taa);
+  let nt = clamp(ceil(rt * rt * select(2.0, 1.0, taa)), min(4.0, maxT), maxT);
   for (var i = 0.0; i < nt; i += 1.0) {
     let o = dir * sqrt((i + 0.5) / nt) * radius;
     dir = GOLDEN * dir;
@@ -489,7 +493,9 @@ fn localShadow(lt: Light, wpos: vec3f, n: vec3f) -> f32 {
     var lit = 0.0;
     var dir = vec2f(cos(rot), sin(rot));
     let rt = radius / texelW;
-    let nt = clamp(ceil(rt * rt * 2.0), min(4.0, S.x), S.x);
+    let taa = any(frame.proj.zw != vec2f(0.0));
+    let maxT = select(S.x, max(ceil(S.x * 0.5), min(4.0, S.x)), taa);
+    let nt = clamp(ceil(rt * rt * select(2.0, 1.0, taa)), min(4.0, maxT), maxT);
     for (var i = 0.0; i < nt; i += 1.0) {
       let o = dir * sqrt((i + 0.5) / nt) * radius;
       dir = GOLDEN * dir;
