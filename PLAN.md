@@ -208,3 +208,8 @@ WebGPU has no hardware ray tracing API, so ray tracing runs in compute shaders o
 6. 4.5 audio, then 4.8 ray tracing (spike first), then 4.6, then the rest of 4.3 and 4.4, then 4.7.
 
 Each item above is one delivery to the person.
+
+## 6. The final test game (only when the engine is complete)
+
+The person's request (2026-11-24): when every part above is done and the engine is at its target, make one complete, fun test game through the normal Director flow (`AGENTS.md`), not by engine agents. Their idea: running a bar (or a small restaurant), small in space (inside the bar and around it) but deep: beautiful, with a moving, emotional story, several dynamics (serving, managing, people and relationships), a living world with regulars who have their own lives, and many possible interactions (every object usable, `agents/protocol.md`). Start with conversation to shape it with the person, then a direction test, then build it piece by piece with reviews, and ship it as a build.
+
