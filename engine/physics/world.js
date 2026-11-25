@@ -28,6 +28,7 @@ export class Collider {
     this.proxyId = -1; this.tree = null; this.fat = null;
     this.version = -1; this._proxy = null; this._mass = null;
     this.contacts = new Set();
+    this.staticVersion = 0; this.proxyKind = null; this.terrain = false; this.character = null;
   }
   get shape() { if (!this._shape) { this._shape = this.make(); this.make = null; } return this._shape; }
   get type() { return this.spec?.type || this.shape.type; }
@@ -52,7 +53,7 @@ export class Collider {
 }
 
 class Contact {
-  constructor(a, b, key) { this.a = a; this.b = b; this.key = key; this.points = []; this.trigger = a.trigger || b.trigger; this.inside = false; this.touching = false; }
+  constructor(a, b, key) { this.a = a; this.b = b; this.key = key; this.points = []; this.trigger = a.trigger || b.trigger; this.inside = false; this.touching = false; this.snap = null; }
 }
 
 export class PhysicsWorld {
@@ -71,8 +72,8 @@ export class PhysicsWorld {
     this.nextId = 0; this.acc = 0; this.alpha = 0; this.time = 0; this.steps = 0;
     this.listeners = [];
     this.stats = { steps: 0, frameSteps: 0, frameMs: 0, dropped: 0, ms: 0, broadMs: 0, narrowMs: 0, solveMs: 0, islandsMs: 0, bodies: 0, awake: 0, contacts: 0, points: 0, pairs: 0, colliders: 0, joints: 0 };
-    this.list = []; this.dyn = []; this.kin = []; this.cts = []; this.jlist = []; this.pool = []; this.np = 0;
-    this.anchor = { dynamic: false, invMass: 0, invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], c: [0, 0, 0], q: [0, 0, 0, 1], p: [0, 0, 0], awake: false, version: 0 };
+    this.list = []; this.dyn = []; this.kin = []; this.cts = []; this.jlist = []; this.slots = [null]; this.cpts = []; this.CF = null; this.CI = null; this.BV = null; this.BP = null; this.BM = null;
+    this.anchor = new Body(this, { type: 'static' }); this.anchor.awake = false;
     this.ecs = null;
   }
 
@@ -282,19 +283,27 @@ export class PhysicsWorld {
     const sh = h / this.substeps;
     for (const b of dyn) b.syncCenter();
     const soft = makeSoft(this.contactHertz, this.contactDamping, sh), hard = makeSoft(2 * this.contactHertz, this.contactDamping, sh);
-    const prepared = this.prepareContacts(cts, soft, hard, sh);
+    const nc = this.prepareContacts(cts, soft, hard, sh), J = joints.length > 0;
     for (const j of joints) j.prepare(sh);
     for (let s = 0; s < this.substeps; s++) {
       this.integrateVelocities(dyn, sh);
-      for (const j of joints) j.warmStart();
-      this.warmStart(prepared);
-      for (const j of joints) j.solve(true);
-      this.solveContacts(prepared, sh, true);
+      if (J) for (const j of joints) j.warmStart();
+      this.load(true);
+      this.warmStart(nc);
+      if (J) { this.store(); for (const j of joints) j.solve(true); this.load(false); }
+      this.solveContacts(nc, sh, true);
+      this.store();
       this.integratePositions(dyn, sh); this.integratePositions(kin, sh);
-      for (const j of joints) j.solve(false);
-      this.solveContacts(prepared, sh, false);
+      if (J) for (const j of joints) j.solve(false);
+      this.load(true);
+      this.solveContacts(nc, sh, false);
+      this.store();
     }
-    this.restitution(prepared);
+    this.load(false);
+    this.restitution(nc);
+    this.store();
+    const CF = this.CF, pts = this.cpts;
+    for (let i = 0, o = 0; i < nc; i++, o += CS) { const p = pts[i]; p.ni = CF[o + 33]; p.t1i = CF[o + 34]; p.t2i = CF[o + 35]; }
     for (const b of dyn) { b.syncOrigin(); b.force[0] = b.force[1] = b.force[2] = 0; b.torque[0] = b.torque[1] = b.torque[2] = 0; b.version++; }
     for (const b of kin) {
       if (b.kinTarget) { b.p = b.kinTarget.p.slice(); b.q = b.kinTarget.q.slice(); b.syncCenter(); } else b.syncOrigin();
@@ -324,93 +333,130 @@ export class PhysicsWorld {
     this.pairs.set(key, ct); a.contacts.add(ct); b.contacts.add(ct);
   }
 
+  slot(b) {
+    if (b.slotStep === this.steps) return b.slot;
+    const k = this.slots.length; this.slots.push(b); b.slot = k; b.slotStep = this.steps;
+    return k;
+  }
+  load(all) {
+    const L = this.slots, V = this.BV, P = this.BP, M = this.BM;
+    for (let k = 1; k < L.length; k++) {
+      const b = L[k], v = b.v, w = b.w, o = k * 6;
+      V[o] = v[0]; V[o + 1] = v[1]; V[o + 2] = v[2]; V[o + 3] = w[0]; V[o + 4] = w[1]; V[o + 5] = w[2];
+      if (!all) continue;
+      const c = b.c, R = b.R, I = b.invIw, q = k * 12, m = k * 10;
+      P[q] = c[0]; P[q + 1] = c[1]; P[q + 2] = c[2];
+      for (let i = 0; i < 9; i++) { P[q + 3 + i] = R[i]; M[m + 1 + i] = I[i]; }
+      M[m] = b.invMass;
+    }
+  }
+  store() {
+    const L = this.slots, V = this.BV;
+    for (let k = 1; k < L.length; k++) {
+      const b = L[k];
+      if (!b.dynamic) continue;
+      const v = b.v, w = b.w, o = k * 6;
+      v[0] = V[o]; v[1] = V[o + 1]; v[2] = V[o + 2]; w[0] = V[o + 3]; w[1] = V[o + 4]; w[2] = V[o + 5];
+    }
+  }
   prepareContacts(cts, soft, hard, h) {
-    const out = this.prepared || (this.prepared = []), pool = this.pool;
+    const L = this.slots; L.length = 1;
     let n = 0;
+    for (let i = 0; i < cts.length; i++) n += cts[i].points.length;
+    if (!this.CF || this.CF.length < n * CS) { this.CF = new Float64Array(Math.max(256, n * 2) * CS); this.CI = new Int32Array(Math.max(256, n * 2) * 2); }
+    const CF = this.CF, CI = this.CI, pts = this.cpts; pts.length = n;
+    n = 0;
     for (let i = 0; i < cts.length; i++) {
       const ct = cts[i], A = ct.a.body || this.anchor, B = ct.b.body || this.anchor;
-      if (A !== this.anchor) A.R = m3qTo(A.R || [], A.q); if (B !== this.anchor) B.R = m3qTo(B.R || [], B.q);
+      if (A !== this.anchor) m3qTo(A.R, A.q); if (B !== this.anchor) m3qTo(B.R, B.q);
+      const sa = A === this.anchor ? 0 : this.slot(A), sb = B === this.anchor ? 0 : this.slot(B);
       const friction = Math.sqrt(ct.a.friction * ct.b.friction), rest = Math.max(ct.a.restitution, ct.b.restitution);
       const sf = !A.dynamic || !B.dynamic ? hard : soft;
       const maxN = Math.min(A.maxPush ?? Infinity, B.maxPush ?? Infinity) * h;
       const qa = A.q, qb = B.q, IA = A.invIw, IB = B.invIw, mAB = A.invMass + B.invMass;
       for (const p of ct.points) {
-        const c = pool[n] || (pool[n] = new Constraint());
+        const o = n * CS;
         const mid = p.mid, nn = p.n, nx = nn[0], ny = nn[1], nz = nn[2];
         const rax = mid[0] - A.c[0], ray = mid[1] - A.c[1], raz = mid[2] - A.c[2], rbx = mid[0] - B.c[0], rby = mid[1] - B.c[1], rbz = mid[2] - B.c[2];
         let tx, ty, tz;
         if (Math.abs(nx) > 0.57735) { tx = ny; ty = -nx; tz = 0; } else { tx = 0; ty = nz; tz = -ny; }
         const tl = 1 / Math.sqrt(tx * tx + ty * ty + tz * tz); tx *= tl; ty *= tl; tz *= tl;
         const ux = ny * tz - nz * ty, uy = nz * tx - nx * tz, uz = nx * ty - ny * tx;
-        c.A = A; c.B = B; c.p = p; c.friction = friction; c.rest = rest; c.br = sf.biasRate; c.ms = sf.massScale; c.is = sf.impulseScale;
-        c.nx = nx; c.ny = ny; c.nz = nz; c.ax = tx; c.ay = ty; c.az = tz; c.bx = ux; c.by = uy; c.bz = uz;
-        c.rax = rax; c.ray = ray; c.raz = raz; c.rbx = rbx; c.rby = rby; c.rbz = rbz;
-        invRot(qa, rax, ray, raz, c, 0); invRot(qb, rbx, rby, rbz, c, 1);
-        c.nm = effMass(mAB, IA, IB, rax, ray, raz, rbx, rby, rbz, nx, ny, nz);
-        c.tm1 = effMass(mAB, IA, IB, rax, ray, raz, rbx, rby, rbz, tx, ty, tz);
-        c.tm2 = effMass(mAB, IA, IB, rax, ray, raz, rbx, rby, rbz, ux, uy, uz);
-        c.base = p.sep; c.maxNi = 0; c.maxN = maxN;
-        c.rel = this.vn(c);
-        out[n++] = c;
+        CF[o] = nx; CF[o + 1] = ny; CF[o + 2] = nz; CF[o + 3] = tx; CF[o + 4] = ty; CF[o + 5] = tz; CF[o + 6] = ux; CF[o + 7] = uy; CF[o + 8] = uz;
+        CF[o + 9] = rax; CF[o + 10] = ray; CF[o + 11] = raz; CF[o + 12] = rbx; CF[o + 13] = rby; CF[o + 14] = rbz;
+        invRot(qa, rax, ray, raz, CF, o + 15); invRot(qb, rbx, rby, rbz, CF, o + 18);
+        CF[o + 21] = effMass(mAB, IA, IB, rax, ray, raz, rbx, rby, rbz, nx, ny, nz);
+        CF[o + 22] = effMass(mAB, IA, IB, rax, ray, raz, rbx, rby, rbz, tx, ty, tz);
+        CF[o + 23] = effMass(mAB, IA, IB, rax, ray, raz, rbx, rby, rbz, ux, uy, uz);
+        CF[o + 24] = p.sep; CF[o + 26] = 0; CF[o + 27] = maxN;
+        CF[o + 28] = friction; CF[o + 29] = rest; CF[o + 30] = sf.biasRate; CF[o + 31] = sf.massScale; CF[o + 32] = sf.impulseScale;
+        CF[o + 33] = p.ni; CF[o + 34] = p.t1i; CF[o + 35] = p.t2i;
+        const va = A.v, wa = A.w, vb = B.v, wb = B.w;
+        CF[o + 25] = (vb[0] + wb[1] * rbz - wb[2] * rby - va[0] - wa[1] * raz + wa[2] * ray) * nx + (vb[1] + wb[2] * rbx - wb[0] * rbz - va[1] - wa[2] * rax + wa[0] * raz) * ny + (vb[2] + wb[0] * rby - wb[1] * rbx - va[2] - wa[0] * ray + wa[1] * rax) * nz;
+        CI[n * 2] = sa; CI[n * 2 + 1] = sb; pts[n] = p;
+        n++;
       }
     }
-    out.length = n;
-    return out;
+    const k = L.length;
+    if (!this.BV || this.BV.length < k * 6) { this.BV = new Float64Array(k * 12); this.BP = new Float64Array(k * 24); this.BM = new Float64Array(k * 20); }
+    return n;
   }
-  vn(c) {
-    const A = c.A, B = c.B, va = A.v, wa = A.w, vb = B.v, wb = B.w;
-    const dx = vb[0] + wb[1] * c.rbz - wb[2] * c.rby - va[0] - wa[1] * c.raz + wa[2] * c.ray;
-    const dy = vb[1] + wb[2] * c.rbx - wb[0] * c.rbz - va[1] - wa[2] * c.rax + wa[0] * c.raz;
-    const dz = vb[2] + wb[0] * c.rby - wb[1] * c.rbx - va[2] - wa[0] * c.ray + wa[1] * c.rax;
-    return dx * c.nx + dy * c.ny + dz * c.nz;
-  }
-  warmStart(P) {
-    for (const c of P) {
-      const pp = c.p, n = pp.ni, a = pp.t1i, b = pp.t2i;
-      const jx = c.nx * n + c.ax * a + c.bx * b, jy = c.ny * n + c.ay * a + c.by * b, jz = c.nz * n + c.az * a + c.bz * b;
-      kick(c.A, jx, jy, jz, c.rax, c.ray, c.raz, -1); kick(c.B, jx, jy, jz, c.rbx, c.rby, c.rbz, 1);
+  warmStart(n) {
+    const CF = this.CF, CI = this.CI, V = this.BV, M = this.BM;
+    for (let i = 0, o = 0; i < n; i++, o += CS) {
+      const ni = CF[o + 33], a = CF[o + 34], b = CF[o + 35];
+      const jx = CF[o] * ni + CF[o + 3] * a + CF[o + 6] * b, jy = CF[o + 1] * ni + CF[o + 4] * a + CF[o + 7] * b, jz = CF[o + 2] * ni + CF[o + 5] * a + CF[o + 8] * b;
+      kick(V, M, CI[i * 2], jx, jy, jz, CF[o + 9], CF[o + 10], CF[o + 11], -1); kick(V, M, CI[i * 2 + 1], jx, jy, jz, CF[o + 12], CF[o + 13], CF[o + 14], 1);
     }
   }
-  solveContacts(P, h, useBias) {
-    const inv = 1 / h, maxPush = this.pushMax;
-    for (const c of P) {
-      const A = c.A, B = c.B, pp = c.p;
-      const Ra = A.R || I3, Rb = B.R || I3, lax = c.lax, lay = c.lay, laz = c.laz, lbx = c.lbx, lby = c.lby, lbz = c.lbz;
-      const pax = A.c[0] + Ra[0] * lax + Ra[1] * lay + Ra[2] * laz, pay = A.c[1] + Ra[3] * lax + Ra[4] * lay + Ra[5] * laz, paz = A.c[2] + Ra[6] * lax + Ra[7] * lay + Ra[8] * laz;
-      const pbx = B.c[0] + Rb[0] * lbx + Rb[1] * lby + Rb[2] * lbz, pby = B.c[1] + Rb[3] * lbx + Rb[4] * lby + Rb[5] * lbz, pbz = B.c[2] + Rb[6] * lbx + Rb[7] * lby + Rb[8] * lbz;
-      const s = (pbx - pax) * c.nx + (pby - pay) * c.ny + (pbz - paz) * c.nz + c.base;
+  solveContacts(n, h, useBias) {
+    const inv = 1 / h, maxPush = this.pushMax, CF = this.CF, CI = this.CI, V = this.BV, P = this.BP, M = this.BM;
+    for (let i = 0, o = 0; i < n; i++, o += CS) {
+      const ka = CI[i * 2], kb = CI[i * 2 + 1], pa = ka * 12, pb = kb * 12, va = ka * 6, vb = kb * 6;
+      const lax = CF[o + 15], lay = CF[o + 16], laz = CF[o + 17], lbx = CF[o + 18], lby = CF[o + 19], lbz = CF[o + 20];
+      const nx = CF[o], ny = CF[o + 1], nz = CF[o + 2];
+      let sep = CF[o + 24];
+      if (ka) sep -= (P[pa] + P[pa + 3] * lax + P[pa + 4] * lay + P[pa + 5] * laz) * nx + (P[pa + 1] + P[pa + 6] * lax + P[pa + 7] * lay + P[pa + 8] * laz) * ny + (P[pa + 2] + P[pa + 9] * lax + P[pa + 10] * lay + P[pa + 11] * laz) * nz;
+      else sep -= lax * nx + lay * ny + laz * nz;
+      if (kb) sep += (P[pb] + P[pb + 3] * lbx + P[pb + 4] * lby + P[pb + 5] * lbz) * nx + (P[pb + 1] + P[pb + 6] * lbx + P[pb + 7] * lby + P[pb + 8] * lbz) * ny + (P[pb + 2] + P[pb + 9] * lbx + P[pb + 10] * lby + P[pb + 11] * lbz) * nz;
+      else sep += lbx * nx + lby * ny + lbz * nz;
       let bias = 0, ms = 1, is = 0;
-      if (s > 0) bias = s * inv;
-      else if (useBias) { bias = Math.max(c.br * s, -maxPush); ms = c.ms; is = c.is; }
-      const va = A.v, wa = A.w, vb = B.v, wb = B.w;
-      let dx = vb[0] + wb[1] * c.rbz - wb[2] * c.rby - va[0] - wa[1] * c.raz + wa[2] * c.ray;
-      let dy = vb[1] + wb[2] * c.rbx - wb[0] * c.rbz - va[1] - wa[2] * c.rax + wa[0] * c.raz;
-      let dz = vb[2] + wb[0] * c.rby - wb[1] * c.rbx - va[2] - wa[0] * c.ray + wa[1] * c.rax;
-      const vn = dx * c.nx + dy * c.ny + dz * c.nz;
-      let imp = -c.nm * ms * (vn + bias) - is * pp.ni;
-      const ni = Math.min(Math.max(pp.ni + imp, 0), c.maxN); imp = ni - pp.ni; pp.ni = ni; if (imp > c.maxNi) c.maxNi = imp;
-      if (imp !== 0) { kick(A, c.nx * imp, c.ny * imp, c.nz * imp, c.rax, c.ray, c.raz, -1); kick(B, c.nx * imp, c.ny * imp, c.nz * imp, c.rbx, c.rby, c.rbz, 1); }
-      dx = vb[0] + wb[1] * c.rbz - wb[2] * c.rby - va[0] - wa[1] * c.raz + wa[2] * c.ray;
-      dy = vb[1] + wb[2] * c.rbx - wb[0] * c.rbz - va[1] - wa[2] * c.rax + wa[0] * c.raz;
-      dz = vb[2] + wb[0] * c.rby - wb[1] * c.rbx - va[2] - wa[0] * c.ray + wa[1] * c.rax;
-      const maxF = c.friction * pp.ni;
-      let f1 = pp.t1i - c.tm1 * (dx * c.ax + dy * c.ay + dz * c.az), f2 = pp.t2i - c.tm2 * (dx * c.bx + dy * c.by + dz * c.bz);
+      if (sep > 0) bias = sep * inv;
+      else if (useBias) { bias = Math.max(CF[o + 30] * sep, -maxPush); ms = CF[o + 31]; is = CF[o + 32]; }
+      const rax = CF[o + 9], ray = CF[o + 10], raz = CF[o + 11], rbx = CF[o + 12], rby = CF[o + 13], rbz = CF[o + 14];
+      let dx = V[vb] + V[vb + 4] * rbz - V[vb + 5] * rby - V[va] - V[va + 4] * raz + V[va + 5] * ray;
+      let dy = V[vb + 1] + V[vb + 5] * rbx - V[vb + 3] * rbz - V[va + 1] - V[va + 5] * rax + V[va + 3] * raz;
+      let dz = V[vb + 2] + V[vb + 3] * rby - V[vb + 4] * rbx - V[va + 2] - V[va + 3] * ray + V[va + 4] * rax;
+      const vn = dx * nx + dy * ny + dz * nz, old = CF[o + 33];
+      let imp = -CF[o + 21] * ms * (vn + bias) - is * old;
+      const ni = Math.min(Math.max(old + imp, 0), CF[o + 27]); imp = ni - old; CF[o + 33] = ni; if (imp > CF[o + 26]) CF[o + 26] = imp;
+      if (imp !== 0) { kick(V, M, ka, nx * imp, ny * imp, nz * imp, rax, ray, raz, -1); kick(V, M, kb, nx * imp, ny * imp, nz * imp, rbx, rby, rbz, 1); }
+      dx = V[vb] + V[vb + 4] * rbz - V[vb + 5] * rby - V[va] - V[va + 4] * raz + V[va + 5] * ray;
+      dy = V[vb + 1] + V[vb + 5] * rbx - V[vb + 3] * rbz - V[va + 1] - V[va + 5] * rax + V[va + 3] * raz;
+      dz = V[vb + 2] + V[vb + 3] * rby - V[vb + 4] * rbx - V[va + 2] - V[va + 3] * ray + V[va + 4] * rax;
+      const ax = CF[o + 3], ay = CF[o + 4], az = CF[o + 5], bx = CF[o + 6], by = CF[o + 7], bz = CF[o + 8];
+      const t1 = CF[o + 34], t2 = CF[o + 35], maxF = CF[o + 28] * ni;
+      let f1 = t1 - CF[o + 22] * (dx * ax + dy * ay + dz * az), f2 = t2 - CF[o + 23] * (dx * bx + dy * by + dz * bz);
       const fl = Math.sqrt(f1 * f1 + f2 * f2);
       if (fl > maxF) { const k = fl > 0 ? maxF / fl : 0; f1 *= k; f2 *= k; }
-      const d1 = f1 - pp.t1i, d2 = f2 - pp.t2i; pp.t1i = f1; pp.t2i = f2;
+      const d1 = f1 - t1, d2 = f2 - t2; CF[o + 34] = f1; CF[o + 35] = f2;
       if (d1 !== 0 || d2 !== 0) {
-        const jx = c.ax * d1 + c.bx * d2, jy = c.ay * d1 + c.by * d2, jz = c.az * d1 + c.bz * d2;
-        kick(A, jx, jy, jz, c.rax, c.ray, c.raz, -1); kick(B, jx, jy, jz, c.rbx, c.rby, c.rbz, 1);
+        const jx = ax * d1 + bx * d2, jy = ay * d1 + by * d2, jz = az * d1 + bz * d2;
+        kick(V, M, ka, jx, jy, jz, rax, ray, raz, -1); kick(V, M, kb, jx, jy, jz, rbx, rby, rbz, 1);
       }
     }
   }
-  restitution(P) {
-    const th = this.restitutionThreshold;
-    for (const c of P) {
-      if (c.rest === 0 || c.rel > -th || c.maxNi === 0) continue;
-      let imp = -c.nm * (this.vn(c) + c.rest * c.rel);
-      const ni = Math.min(Math.max(c.p.ni + imp, 0), c.maxN); imp = ni - c.p.ni; c.p.ni = ni;
-      if (imp !== 0) { kick(c.A, c.nx * imp, c.ny * imp, c.nz * imp, c.rax, c.ray, c.raz, -1); kick(c.B, c.nx * imp, c.ny * imp, c.nz * imp, c.rbx, c.rby, c.rbz, 1); }
+  restitution(n) {
+    const th = this.restitutionThreshold, CF = this.CF, CI = this.CI, V = this.BV, M = this.BM;
+    for (let i = 0, o = 0; i < n; i++, o += CS) {
+      const rel = CF[o + 25];
+      if (CF[o + 29] === 0 || rel > -th || CF[o + 26] === 0) continue;
+      const ka = CI[i * 2], kb = CI[i * 2 + 1], va = ka * 6, vb = kb * 6, nx = CF[o], ny = CF[o + 1], nz = CF[o + 2];
+      const rax = CF[o + 9], ray = CF[o + 10], raz = CF[o + 11], rbx = CF[o + 12], rby = CF[o + 13], rbz = CF[o + 14];
+      const vn = (V[vb] + V[vb + 4] * rbz - V[vb + 5] * rby - V[va] - V[va + 4] * raz + V[va + 5] * ray) * nx + (V[vb + 1] + V[vb + 5] * rbx - V[vb + 3] * rbz - V[va + 1] - V[va + 5] * rax + V[va + 3] * raz) * ny + (V[vb + 2] + V[vb + 3] * rby - V[vb + 4] * rbx - V[va + 2] - V[va + 3] * ray + V[va + 4] * rax) * nz;
+      let imp = -CF[o + 21] * (vn + CF[o + 29] * rel);
+      const old = CF[o + 33], ni = Math.min(Math.max(old + imp, 0), CF[o + 27]); imp = ni - old; CF[o + 33] = ni;
+      if (imp !== 0) { kick(V, M, ka, nx * imp, ny * imp, nz * imp, rax, ray, raz, -1); kick(V, M, kb, nx * imp, ny * imp, nz * imp, rbx, rby, rbz, 1); }
     }
   }
   integrateVelocities(dyn, h) {
@@ -578,28 +624,20 @@ function snap(b, s, o) { if (!b) return; const p = b.p, q = b.q; s[o] = p[0]; s[
 const dot4 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
 const boxOverlap = (a, b) => !(a[0] > b[3] || a[3] < b[0] || a[1] > b[4] || a[4] < b[1] || a[2] > b[5] || a[5] < b[2]);
-function kick(b, jx, jy, jz, rx, ry, rz, s) {
-  if (!b.dynamic) return;
-  const im = b.invMass * s, v = b.v, w = b.w, I = b.invIw;
-  v[0] += jx * im; v[1] += jy * im; v[2] += jz * im;
+const CS = 36;
+function kick(V, M, k, jx, jy, jz, rx, ry, rz, s) {
+  if (k === 0) return;
+  const m = k * 10, im = M[m] * s, o = k * 6;
+  V[o] += jx * im; V[o + 1] += jy * im; V[o + 2] += jz * im;
   const tx = ry * jz - rz * jy, ty = rz * jx - rx * jz, tz = rx * jy - ry * jx;
-  w[0] += s * (I[0] * tx + I[1] * ty + I[2] * tz); w[1] += s * (I[3] * tx + I[4] * ty + I[5] * tz); w[2] += s * (I[6] * tx + I[7] * ty + I[8] * tz);
+  V[o + 3] += s * (M[m + 1] * tx + M[m + 2] * ty + M[m + 3] * tz); V[o + 4] += s * (M[m + 4] * tx + M[m + 5] * ty + M[m + 6] * tz); V[o + 5] += s * (M[m + 7] * tx + M[m + 8] * ty + M[m + 9] * tz);
 }
 const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-class Constraint {
-  constructor() {
-    this.A = null; this.B = null; this.p = null; this.friction = 0; this.rest = 0; this.br = 0; this.ms = 0; this.is = 0;
-    this.nx = 0; this.ny = 0; this.nz = 0; this.ax = 0; this.ay = 0; this.az = 0; this.bx = 0; this.by = 0; this.bz = 0;
-    this.rax = 0; this.ray = 0; this.raz = 0; this.rbx = 0; this.rby = 0; this.rbz = 0;
-    this.lax = 0; this.lay = 0; this.laz = 0; this.lbx = 0; this.lby = 0; this.lbz = 0;
-    this.nm = 0; this.tm1 = 0; this.tm2 = 0; this.base = 0; this.rel = 0; this.maxNi = 0; this.maxN = 0;
-  }
-}
-function invRot(q, vx, vy, vz, c, which) {
+function invRot(q, vx, vy, vz, out, o) {
   const x = -q[0], y = -q[1], z = -q[2], w = q[3];
   const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
   const rx = vx + w * tx + (y * tz - z * ty), ry = vy + w * ty + (z * tx - x * tz), rz = vz + w * tz + (x * ty - y * tx);
-  if (which) { c.lbx = rx; c.lby = ry; c.lbz = rz; } else { c.lax = rx; c.lay = ry; c.laz = rz; }
+  out[o] = rx; out[o + 1] = ry; out[o + 2] = rz;
 }
 function effMass(m, IA, IB, rax, ray, raz, rbx, rby, rbz, dx, dy, dz) {
   const ax = ray * dz - raz * dy, ay = raz * dx - rax * dz, az = rax * dy - ray * dx;

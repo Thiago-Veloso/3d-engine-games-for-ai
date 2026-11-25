@@ -28,6 +28,9 @@ export class Body {
     this.prevP = this.p.slice(); this.prevQ = this.q.slice();
     this.userData = o.userData;
     this.contactsCount = 0;
+    this.R = [1, 0, 0, 0, 1, 0, 0, 0, 1]; this.version = 0; this.extent = undefined;
+    this.moving = false; this.target = null; this.kinTarget = null; this.follow = false; this.opts = null; this.maxPush = undefined;
+    this.island = -1; this.islandStep = -1; this.forced = false; this.slot = 0; this.slotStep = -1;
   }
   get position() { return this.p; }
   get rotation() { return this.q; }
