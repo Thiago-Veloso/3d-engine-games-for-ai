@@ -31,6 +31,7 @@ export class Hud {
       const tp = e.textures;
       const r = e.renderer, lighting = r.lightingSettling?.();
       if (tp.loading) this.msg.textContent = `Preparing textures ${tp.done}/${tp.done + tp.pending}`;
+      else if (e.perf?.state === 'tuning') this.msg.textContent = 'Tuning graphics for this machine...';
       else if (lighting && performance.now() - (this.lightT ??= performance.now()) < 10000) this.msg.textContent = 'Lighting...';
       else { r.exposureInstant = false; this.msg.style.opacity = 0; setTimeout(() => (this.msg.style.display = 'none'), 600); }
     }
@@ -42,6 +43,7 @@ export class Hud {
       `${s.width}x${s.height} (${(s.pixels / 1e6).toFixed(2)} Mpx${s.upscale !== 'none' ? ' ' + Math.round(s.scale * 100) + '% ' + s.upscale + ' to ' + s.output.join('x') : ''})  ${e.renderer.qualityName}   draws ${s.draws}   tris ${(s.triangles / 1e6).toFixed(2)}M\n` +
       `pos ${c.map((v) => v.toFixed(1)).join(', ')}   ${e.player.mode}   time ${(e.env.time ?? 0).toFixed(2)}h\n` +
       `${viewLine(e)}\n` +
+      (e.perf ? e.perf.hudLine() + '\n' : '') +
       `click: mouse look  WASD/shift/space  E use  F fly(Q/E)  [ ] time  1-5 quality  V view  R rt  H hud`;
   }
 }

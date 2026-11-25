@@ -8,6 +8,7 @@ Costs are GPU or CPU milliseconds on the low-end reference (MacBook Air M1, Chro
 
 - `scene.rendering({...})` chooses rendering features (in `setup`; at runtime it switches without a hitch once pipelines compile). `window.engine.setRendering` does the same from tools; URL parameters (`aa`, `ao`, `ssr`, `contact`, `rt`, `rtscale`, `gi`, `res`, `upscale`, `fogcull`, `shadowcull`, `meshlets`, `culling`, `hzb`) override the game for A/B (tools.md).
 - `scene.environment({...})` sets sky, sun, fog, wind, exposure and grading (scene.md, Environment).
+- Player-facing settings for a game's own menu, auto-tune to a frame rate and a frame cap: `scene.settings`, `scene.performance` (below, Performance and settings); `?autotune=60`, `?cap=30`, `?watch=1` try them on any scene.
 - Quality levels `low`, `medium`, `high`, `ultra`, `max` set how each feature runs: keys 1-5, `?q=`, `--q`, `engine.setQuality` (rendering.md, Quality levels). `max` is the reference, not a player setting.
 - Everything is off until the game asks, except what is listed as on by default below.
 
@@ -71,6 +72,15 @@ WebGPU has no hardware ray tracing; rays run in compute shaders over BVHs built 
 | Measure | Rays per second per kind on the current view | `engine.rayBench()`, `engine.rayTracing()` | | | rendering.md, Ray tracing |
 
 Limits now: normal maps bend only reflected rays (and only on surfaces smoother than 0.5); reflections do not show particles or grass; traced shadows cover the sun only; streamed cells keep their BVHs in memory (rendering.md, Ray tracing, Not done yet).
+
+## Performance and settings
+
+| Capability | What, when (and when not) | Entry point | Default | Cost (M1) | Details |
+|---|---|---|---|---|---|
+| Settings list | Every player-facing setting (quality, render scale, upscale, AA, each ray-traced effect, RT scale, shadows, contact shadows, AO, SSR, bounce light, volumetrics, textures, frame cap, pacing) with options, value, default, availability and measured cost; set, events, saved in localStorage under the game's key; no UI: the game draws its menu | `scene.settings` (`list`, `set`, `on('change')`, `persist(key)`, `measure`) | nothing changes until the game sets something | none | rendering.md, Player settings, auto-tune and frame pacing |
+| Auto-tune | Measures this machine (GPU per pass, frame CPU) and picks the best level, then ray tracing effects, that hold a target with 20% headroom; stored so later launches start right | `scene.performance({ target, auto, key })`, `perf.tune()`, `?autotune=60` | off | first run 6 s (sandbox) to 54 s (stress) behind a message; at 60 it picked sandbox medium (GPU 13.1 ms), stress low with volumetrics off (10.8 ms), ray tracing off in both; 100% of frames on time | same |
+| Watch | Steps down during play when frame time drifts (render scale, then the costliest feature, then the level) and back up slowly, never toggling | `performance({ watch: true })`, `?watch=1` | off | GPU timers kept on | same |
+| Frame cap and pacing | Cap at 30 or 60 on whole display refreshes, even frame time; hitches counted with a cause; `spread` runs game work in slices under the frame budget | `performance({ cap, pacing })`, `settings.frameCap`, `?cap=30` | off, free pacing | none; `cap=30` held 33.33 ms, deviation 0.06 ms (sandbox, stress) | same |
 
 ## Geometry, culling and levels of detail
 

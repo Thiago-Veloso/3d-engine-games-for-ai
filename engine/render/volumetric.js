@@ -19,7 +19,7 @@ export const volumetric = {
     this.volume = { opts: o, params, shader, key: shader ? JSON.stringify(shader) : '', stats: prev?.stats || {} };
     return this.volume;
   },
-  volumeOn() { return !!(this.volume && this.volume.opts.enabled && this.volume.opts.density !== undefined && this.q.volumetric && !this.skip.has('volumetric')); },
+  volumeOn() { return !!(this.volume && this.volume.opts.enabled && this.features?.volumetric !== false && this.volume.opts.density !== undefined && this.q.volumetric && !this.skip.has('volumetric')); },
 
   volumeLayouts() {
     if (this.volLayouts) return this.volLayouts;

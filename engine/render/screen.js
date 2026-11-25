@@ -10,7 +10,7 @@ function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % 
 export const AA_MODES = ['msaa', 'taa', 'none'];
 export const UPSCALE_MODES = ['sharp', 'browser', 'temporal'];
 export const RESOLUTION_KEYS = ['scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness'];
-export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, fogCulling: true, rayTracing: false, pathTrace: false, gi: true, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 }, localShadows: { minRadius: 1.5, maxRadius: 24, search: 3 } };
+export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, fogCulling: true, rayTracing: false, pathTrace: false, gi: true, volumetric: true, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 }, localShadows: { minRadius: 1.5, maxRadius: 24, search: 3 } };
 export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'];
 export const LOCAL_SHADOW_KEYS = ['samples', 'blockers', 'minRadius', 'maxRadius', 'search'];
 export const RT_KEYS = ['shadows', 'ao', 'reflections', 'gi', 'lights', 'refraction', 'coloredShadows', 'translucency', 'scale', 'history'];
@@ -71,6 +71,7 @@ export const screen = {
       f.localShadows = { ...f.localShadows, ...opts.localShadows };
     }
     if (opts.fogCulling !== undefined) f.fogCulling = !!opts.fogCulling;
+    if (opts.volumetric !== undefined) f.volumetric = !!opts.volumetric;
     if (opts.resolution !== undefined) f.resolution = resolutionOf(opts.resolution, f.resolution);
     if (opts.rayTracing === 'pathtrace') opts = { ...opts, rayTracing: false, pathTrace: opts.pathTrace ?? true };
     if (opts.pathTrace !== undefined) { f.pathTrace = pathTraceOf(opts.pathTrace, f.pathTrace); if (f.pathTrace) this.rayTracer?.(); }
@@ -81,7 +82,7 @@ export const screen = {
         const o = v === true ? RT_ALL : v;
         for (const k of Object.keys(o)) if (!RT_KEYS.includes(k)) warn(`rendering.rayTracing: unknown key "${k}" (use ${RT_KEYS.join(', ')})`);
         const part = (x, old, defs) => (x === undefined ? old ?? false : x === false ? false : { ...defs, ...(typeof old === 'object' ? old : {}), ...(x === true ? {} : x) });
-        f.rayTracing = { shadows: part(o.shadows, prev.shadows, RT_SHADOW_DEFAULTS), ao: part(o.ao, prev.ao, RT_AO_DEFAULTS), reflections: part(o.reflections, prev.reflections, RT_REFL_DEFAULTS), gi: part(o.gi, prev.gi, RT_GI_DEFAULTS), lights: part(o.lights, prev.lights, RT_LOCAL_DEFAULTS), refraction: part(o.refraction, prev.refraction, RT_REFRACT_DEFAULTS), coloredShadows: part(o.coloredShadows, prev.coloredShadows, RT_TINT_DEFAULTS), translucency: part(o.translucency, prev.translucency, RT_THIN_DEFAULTS), scale: o.scale ?? prev.scale ?? null, history: o.history ?? prev.history ?? 24 };
+        f.rayTracing = { shadows: part(o.shadows, prev.shadows, RT_SHADOW_DEFAULTS), ao: part(o.ao, prev.ao, RT_AO_DEFAULTS), reflections: part(o.reflections, prev.reflections, RT_REFL_DEFAULTS), gi: part(o.gi, prev.gi, RT_GI_DEFAULTS), lights: part(o.lights, prev.lights, RT_LOCAL_DEFAULTS), refraction: part(o.refraction, prev.refraction, RT_REFRACT_DEFAULTS), coloredShadows: part(o.coloredShadows, prev.coloredShadows, RT_TINT_DEFAULTS), translucency: part(o.translucency, prev.translucency, RT_THIN_DEFAULTS), scale: 'scale' in o ? o.scale ?? null : prev.scale ?? null, history: o.history ?? prev.history ?? 24 };
         if (!Object.keys(RT_ALL).some((k) => f.rayTracing[k])) f.rayTracing = false;
       }
       if (f.rayTracing) this.rayTracer?.();

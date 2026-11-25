@@ -489,6 +489,68 @@ How it works: the outlined objects are drawn once more into a coverage mask (fou
 
 Cost: one extra draw of each outlined object (two: hidden and visible parts) and two full-resolution passes over its screen rectangle, each reading 2 x (2 x width + 1) texels a pixel. Gap: not measured. Check what drew with `scene.engine.renderer.outliner.drawn` (`{ groups, items }`). Not drawn in `scene.view` render targets, debug views or HDR output.
 
+## Player settings, auto-tune and frame pacing
+
+Opt-in tools for a game's graphics menu and for holding a frame rate. A game that does not call them runs exactly as before (no cap, free pacing, no tuning). The engine draws no menu: the game builds its own from the list and decides what to offer.
+
+### Settings (`scene.settings`)
+
+One place that lists every player-facing setting the engine has. Create it after the game's own `scene.rendering(...)`: its `defaults` are the values at that moment (`settings.capture()` takes them again).
+
+```js
+const s = scene.settings;
+s.list();        // [{ key, label, options, value, default, available, cost, range?, group?, restart?, optionCosts? }]
+s.get('rtShadows'); s.values();
+s.set('shadows', 'high'); s.set({ quality: 'medium', rtGI: false, resolution: 0.75 });
+s.on('change', ({ key, value, previous, source }) => menu.refresh());   // source: player | tune | watch | restore | reset
+s.persist('mygame.graphics');   // restores what was saved under that localStorage key; later changes save themselves
+s.save(); s.load(); s.reset(); s.forget(); await s.measure();
+```
+
+| key | options | what |
+|---|---|---|
+| `quality` | low, medium, high, ultra | the quality level (Quality levels); setting it makes `shadows` and `textures` follow it again |
+| `resolution` | `'auto'`, 1, 0.85, 0.75, 0.67, 0.5 (any 0.25..1) | render scale of the display (`rendering.resolution`); `auto` is the game's own choice (the quality's density unless the game set one) |
+| `upscale` | browser, sharp, temporal | Resolution and upscaling |
+| `antialias` | msaa, taa, none | Anti-aliasing |
+| `rtShadows`, `rtAO`, `rtLights`, `rtReflections`, `rtGI`, `rtRefraction`, `rtColoredShadows`, `rtTranslucency` | false, true | each ray-traced effect (group `rayTracing`); options the game gave in `rendering.rayTracing` are kept |
+| `rtScale` | `'auto'`, 0.25, 0.5, 0.75, 1 | `rayTracing.scale`; `auto` is the quality's |
+| `shadows` | low ... ultra | sun cascades (size, count, distance, interval) and the shadow filters of sun and local lights, taken from that level |
+| `contactShadows`, `ao`, `reflections` (SSR), `gi` | false, true | the game's own options for each are kept when it is turned back on; `ao` and `reflections` are `available: false` at `low` (the level has none) |
+| `volumetrics` | false, true | `rendering.volumetric`: the game's `scene.volumetric` medium on or off; `available` only when the game made one |
+| `textures` | low ... ultra | texture size and budget of that level; `restart: true` (applies to textures built after the change, so restore it in `setup` before loading assets) |
+| `frameCap` | 0, 30, 60 (any 10..240) | frame rate cap, below |
+| `pacing` | free, even | below |
+
+`label` is a short English name; `key` is the stable id a game maps to its own text. `cost` is the GPU milliseconds the setting costs on this machine when known: live from the per-pass GPU timers while timing runs (`?timing=1`, watch mode), otherwise the last measurement (auto-tune or `measure()`), otherwise null; `contactShadows` and `reflections` shade inside the main pass and have no cost of their own. `optionCosts` gives the frame milliseconds measured for each `quality` and `resolution` option the tuner tried. Values equal to the current one do nothing; changes while the game runs compile in the background and switch when ready (Pipelines), quality and shadow levels rebuild the static batches (a short hitch, like the 1-5 keys). Saved: `{ v, values, costs, tune }` under the key.
+
+### Performance (`scene.performance`)
+
+```js
+const perf = scene.performance({ target: 60, auto: true, watch: true, cap: true, key: 'mygame.graphics' });
+perf.on('tuned', (r) => ...); perf.on('hitch', (h) => ...); perf.on('step', (s) => ...);
+perf.stats();   // { target, state, cap, pacing, hitRate, frameMs { p50, p95, p99, max }, gpuMs, hitches, recentHitches, settings, tuned, watch }
+await perf.tune({ force: true });   // a menu's "detect best settings"
+perf.spread((msLeft) => doSomeWork() === 'finished');   // a job run in slices under the frame budget until it returns true
+```
+
+Options (`motor api performance`): `target` (fps, 60), `auto`, `watch`, `cap` (`true` caps at the target, or a frame rate), `pacing` (`even` when capping), `key` (localStorage key, shared with `settings.persist`), `headroom` (0.2: the tuner keeps a fifth of the frame free), `rayTracing` (true: the tuner may turn every effect on; an array of effect names; false), `minQuality`, `maxQuality`, `minResolution` (0.5 of the starting render scale), `force`, `hitchMs`.
+
+- **Auto-tune** (`auto`): on the first run, and whenever the stored result's target or machine (adapter, cores, screen pixels) differs, the engine measures this machine once it is ready, behind "Tuning graphics for this machine..." (6 to 60 s on an M1: each level change waits for the bounce light to settle). For each candidate it waits until pipelines, ray tracing and bounce light are settled, then pauses the loop and renders 40 frames back to back, two at a time, waiting for the GPU after each pair, so the numbers are not hidden by the display's refresh: the cost is the median GPU time of those frames from the timers (the wall time of a frame without timers, in Safari and Firefox) or the frame's CPU time if higher, and it must fit `1000 / target x (1 - headroom)` (13.3 ms at 60). GPU timers read while the game runs freely lag far behind on a loaded GPU (one reading every few seconds), which is why tuning does not use them. From `maxQuality` down it takes the first level that fits; at `medium` it first turns off the game's raster extras costliest first (volumetrics, SSR, AO, contact shadows). On the level that fits with 10% to spare it turns ray tracing on and drops effect groups (shadows, AO and local lights share one trace; then bounce light, reflections, and refraction with colored shadows and translucency) by their measured cost over their worth (traced shadows weigh 3, bounce light 2, reflections 1.5, the rest 1) until it fits, or turns it off. If even `low` does not fit it lowers the render scale toward `minResolution`. Without GPU timers (Safari, Firefox) it judges the frame interval against the target instead. The result (settings, frame ms, every step) is in `perf.result`, saved under `key`, and the next launch restores it in `setup` with no tuning. Settings the player changes later are saved over it.
+- **Watch** (`watch`): every second of play it compares the mean frame interval and the frame's CPU time with the target. Over by 10% (CPU over 95%) for two seconds steps down: render scale by 10% first (down to `minResolution` of where it started), then the costliest feature group on (ray tracing groups, volumetrics, SSR, AO, contact shadows), then the quality level. When fresh GPU timer readings show under 70% of the frame for ten seconds it steps the last change back up; without readings it tries a step up after thirty calm seconds. A step raised and lowered again within 15 s is never raised again this session, and the wait before raising doubles (up to two minutes), so it never toggles back and forth. Watch changes are not saved.
+- **Frame cap and pacing** (`cap`, `settings.frameCap`): the engine renders on the first display refresh at which the cap's interval has passed (less half a refresh), so 30 on a 60 Hz display is every second refresh and on 120 Hz every fourth, evenly. `pacing: 'even'` gives the game a frame time of whole refresh intervals (measured from the browser's frame callbacks), so motion steps evenly and does not alternate fast and slow.
+- **Hitches**: a frame interval over `hitchMs` (1.4 x the frame budget: 23 ms at 60, 47 ms at 30) is counted with a guessed cause (pipeline compile, texture build, static rebuild, streaming, GC, otherwise cpu or gpu) in `stats().recentHitches` and the `hitch` event. Stutter is avoided by the engine's background compilation and budgets (Pipelines; `streaming.md`); `spread` gives the game's own heavy work the same treatment.
+- **Debug**: the HUD shows the target, hit rate (frames within 1.2 x the budget), p95, hitches, cap and the chosen settings; `window.engine.performance()` and `window.engine.settings()` return them. URL flags try it on any scene without code: `?autotune=60` (tunes every load, nothing saved), `?cap=30`, `?watch=1`, `?pacing=even`.
+
+Measured (M1, headless Chrome, 1280x720, devicePixelRatio 1, `?autotune=60`, budget 13.3 ms):
+
+| scene | tuning | picked | then in play |
+|---|---|---|---|
+| sandbox | 6 s: ultra 13.5 ms (not confirmed), high 15.7, medium 12.9 and 11.8 | medium, no ray tracing (not tried: under 10% to spare) | GPU 13.1 ms median, 100% of frames at 16.7 ms, no hitches |
+| stress | 54 s: ultra 31.4, medium 19.3, volumetrics off 18.1, low 10.8 and 11.5, ray tracing 52.9, without bounce 41.2, without shadows 31.2, without reflections 16.3 | low, volumetrics off, no ray tracing | GPU 10.8 ms median, 100% at 16.7 ms, no hitches |
+
+`?cap=30` on both (sandbox medium, stress low): 275 frames, mean 33.33 ms, deviation 0.06 ms, every frame within 1 ms of 33.3. The first measurement after loading can read low (sandbox ultra above, 25 ms once settled), which is why a level that fits is measured twice and the higher number kept.
+
 ## Costs (Chrome, M1, 1280x720)
 
 Measured with `profile` on the sandbox gallery (`games/sandbox/render-test.js`) and the stress scene; see `ENGINE.md` section 10 for the current numbers. Rough guide: TAA about the same as MSAA or cheaper (prepass plus resolve, against 4x multisampled shading), AO about 0.5 to 1 ms at half resolution, SSR 0.3 to 1.5 ms by how much glossy surface is on screen, each glass copy one draw (plus a frame copy when it refracts over another), clustered lights cheaper than any loop beyond a handful of lights, light shadows only for the tiles drawn that frame.

@@ -47,6 +47,16 @@ export const QUALITY = {
     grass: { density: 1.5, radius: 1.5, capture: 2048, capacity: 800000 }, maxDecals: 1024, decalsPerCluster: 48 },
 };
 
+export const QUALITY_PARTS = {
+  shadows: ['shadowSize', 'cascades', 'shadowDistance', 'shadowFilter', 'shadowInterval', 'localShadowFilter', 'lightShadows'],
+  textures: ['textureSize', 'imageSize', 'textureBudgetMB'],
+};
+export function qualityOf(name, parts = {}) {
+  const q = { ...QUALITY[name] };
+  for (const [part, level] of Object.entries(parts)) if (QUALITY_PARTS[part] && QUALITY[level]) for (const k of QUALITY_PARTS[part]) q[k] = QUALITY[level][k];
+  return q;
+}
+
 export class Renderer {
   constructor(gpu, textures, quality = 'medium') {
     this.gpu = gpu; this.device = gpu.device; this.textures = textures;
@@ -138,7 +148,7 @@ export class Renderer {
     const apply = () => {
       if (this.pendingQuality !== name) return;
       this.pendingQuality = null;
-      this.q = { ...QUALITY[name] }; this.qualityName = name;
+      this.q = qualityOf(name, this.qParts); this.qualityName = name;
       if (this.prewarmList && !defer) this.prewarm(this.prewarmList = this.prewarmList.filter((m) => !m.destroyed));
       this.size = [0, 0]; this.shadowTex?.destroy(); this.shadowTex = null; this.staticVersion = -1;
       this.bakeProbes?.();
@@ -146,11 +156,17 @@ export class Renderer {
     this.pendingQuality = name;
     if (!defer || !this.pipelinesReady || !this.prewarmList || this.asyncPipelines === false) { defer = false; apply(); return null; }
     const q0 = this.q;
-    this.q = { ...QUALITY[name] };
+    this.q = qualityOf(name, this.qParts);
     const ready = this.warm(() => this.prewarm(this.prewarmList = this.prewarmList.filter((m) => !m.destroyed)));
     this.q = q0;
     if (!this.pipelinesPending()) { apply(); return null; }
     return ready.then(apply);
+  }
+
+  setQualityParts(parts, opts) {
+    this.qParts = { ...(this.qParts || {}), ...parts };
+    for (const k of Object.keys(this.qParts)) if (!this.qParts[k]) delete this.qParts[k];
+    return this.setQuality(this.pendingQuality || this.qualityName, opts);
   }
 
   render(world, camera, env, canvas, dt, gameDt = dt) {

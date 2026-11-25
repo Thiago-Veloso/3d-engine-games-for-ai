@@ -17,6 +17,7 @@ import { Collider } from './physics/world.js';
 import { PhysicsDebug } from './physics/debug-draw.js';
 import { AudioSystem } from './audio/audio.js';
 import { Hud } from './debug/hud.js';
+import { Settings, Performance } from './scene/performance.js';
 import { installDebugApi } from './debug/api.js';
 import { SHIP } from './core/ship.js';
 import { Streamer } from './world/streaming.js';
@@ -30,7 +31,7 @@ import { StateStore } from './core/state.js';
 import { Levels } from './scene/levels.js';
 import { matrixOf } from './render/renderer.js';
 import { isTerrainLayers } from './render/shaders/layers.js';
-import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GI_VOLUME_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, NAVMESH_SCHEMA, warn } from './core/validate.js';
+import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PERFORMANCE_SCHEMA, PROBE_SCHEMA, GI_VOLUME_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, NAVMESH_SCHEMA, warn } from './core/validate.js';
 
 export const VIEW_MODES = ['', 'wire', 'wirelod', 'wireframe'];
 
@@ -118,6 +119,7 @@ export class Engine {
     this.ready = true;
     performance.mark('motor:ready');
     requestAnimationFrame((t) => this.loop(t));
+    this.perf?.start();
     if (params.get('telemetry') === '1') import('./debug/telemetry.js').then((m) => { this.telemetry = new m.Telemetry(this); });
     if (params.get('bench')) import('./debug/bench.js').then((m) => (params.get('bench') === 'diag' ? m.runDiagnosis(this) : m.runBench(this, { seconds: Number(params.get('bench')) > 1 ? Number(params.get('bench')) : 12 })));
   }
@@ -165,6 +167,12 @@ export class Engine {
     if (p.get('fly') === '1') this.player.mode = 'fly';
     if (p.get('physics') === 'debug') this.physicsDebug.set(true);
     if (p.get('nav') === 'debug') this.navDebug(true);
+    const autotune = Number(p.get('autotune')), cap = Number(p.get('cap')), perf = {};
+    if (autotune > 0) Object.assign(perf, { target: autotune, auto: true, force: true });
+    if (cap > 0) Object.assign(perf, { cap, ...(autotune > 0 ? {} : { target: cap }) });
+    if (p.get('watch') === '1') perf.watch = true;
+    if (p.get('pacing')) perf.pacing = p.get('pacing');
+    if (Object.keys(perf).length) this.scene.performance(perf);
     const cam = p.get('cam');
     if (cam) {
       const v = cam.split(',').map(Number);
@@ -196,10 +204,22 @@ export class Engine {
 
   loop(t) {
     requestAnimationFrame((tt) => this.loop(tt));
+    const raw = t - (this.lastRaf ?? t); this.lastRaf = t;
+    if (raw > 1 && raw < 100) { const v = this.rafDeltas || (this.rafDeltas = []); v.push(raw); if (v.length > 31) v.shift(); if (v.length === 31 && (this.frames & 15) === 0) this.vsyncMs = v.slice().sort((a, b) => a - b)[15]; }
     if (!this.running || this.failed) return;
-    const dt = Math.min(0.1, Math.max(0, (t - this.lastT) / 1000));
+    const elapsed = t - this.lastT, vs = this.vsyncMs || 1000 / 60;
+    if (this.frameCap > 0 && elapsed < 1000 / this.frameCap - vs / 2) return;
+    const dt = Math.min(0.1, Math.max(0, (this.pacing === 'even' ? Math.max(1, Math.round(elapsed / vs)) * vs : elapsed) / 1000));
     this.lastT = t;
+    const c0 = performance.now();
     this.frame(dt);
+    if (this.perf) this.perf.frame(elapsed, performance.now() - c0);
+  }
+
+  setFrameCap(fps = 0, pacing) {
+    this.frameCap = fps > 0 ? Number(fps) : 0;
+    if (pacing) this.pacing = pacing;
+    return this.frameCap;
   }
 
   frame(dt) {
@@ -262,6 +282,13 @@ export class SceneAPI {
     const h = { get params() { return r.volume.params; }, set: (o) => { r.setVolumetric(o); return h; }, get enabled() { return !!r.volume?.opts.enabled; }, set enabled(x) { if (r.volume) r.volume.opts.enabled = !!x; },
       remove: () => { r.volume = null; }, stats: () => ({ ...r.volume?.stats }), get opts() { return r.volume?.opts; } };
     return h;
+  }
+  get settings() { return this.engine.settings || (this.engine.settings = new Settings(this.engine)); }
+  performance(opts) {
+    const e = this.engine;
+    if (opts) checkKeys(opts, PERFORMANCE_SCHEMA, 'performance');
+    if (!e.perf) e.perf = new Performance(e);
+    return opts ? e.perf.configure(opts) : e.perf;
   }
   rendering(opts) { checkKeys(opts, RENDER_SCHEMA, 'rendering'); return this.engine.renderer.setFeatures(opts, { defer: !!this.engine.running && !!this.engine.ready }); }
   reflectionProbe(opts) { checkKeys(opts, PROBE_SCHEMA, 'reflectionProbe'); return this.engine.renderer.addProbe(opts); }
