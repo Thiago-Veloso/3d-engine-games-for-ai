@@ -25,7 +25,7 @@ export function installDebugApi(e) {
     rendering() {
       const r = e.renderer; if (!r) return null;
       const s = r.screen || {};
-      return { features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
+      return { features: r.features, samples: r.mainSamples(), active: { taa: !!s.taa, ao: !!s.ao, ssr: !!s.ssr, contactShadows: !!s.contact, rtShadows: !!s.rtShadows, rtAO: !!s.rtAO, prepass: !!s.prepass, sharedDepth: !!s.sharedDepth },
         lights: { ...r.lightStats }, transparent: { drawn: r.transparentDrawn || 0, sceneCopies: r.refractionCopiesUsed || 0 }, probes: r.probeStats?.() || null,
         grass: (r.grassFields || []).map((f) => ({ id: f.id, enabled: f.enabled, ...f.stats })),
         decals: { ...r.decalStats, active: !!r.decalsOn?.(), supported: !!r.frameExt }, impostors: r.impostorStats?.() || null,
@@ -56,6 +56,11 @@ export function installDebugApi(e) {
         await settle();
         for (let i = 0; i < frames; i++) { await new Promise((r) => requestAnimationFrame(r)); if (!e.running && e.ready && !e.failed) e.render(); }
         if (!e.textures.busy && !(e.assets?.loading > 0)) break;
+      }
+      if (e.renderer?.features?.rayTracing && e.ready && !e.failed) {
+        const rt = await e.renderer.rayTracer();
+        for (let i = 0; i < 4 && !rt.warm(); i++) { e.render(); await rt.idle(); }
+        if (!e.running) for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
       }
       if (!e.running && e.ready && !e.failed) await e.renderer.settleExposure(() => e.render());
       return api.info();

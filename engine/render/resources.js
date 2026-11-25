@@ -375,7 +375,7 @@ export const resources = {
       { binding: 9, resource: { buffer: this.paletteBuffer } },
       { binding: 10, resource: this.atlasView || dm.atlas }, { binding: 11, resource: { buffer: this.lshadowBuffer } },
       { binding: 12, resource: { buffer: this.clusterBuffer || dm.storage } },
-      { binding: 13, resource: (!own.pre && this.aoView) || dm.white }, { binding: 14, resource: (!own.pre && this.linDepthView) || dm.depth },
+      { binding: 13, resource: (!own.pre && (this.rtLightView || this.aoView)) || dm.white }, { binding: 14, resource: (!own.pre && this.linDepthView) || dm.depth },
       { binding: 15, resource: this.sceneColorView || dm.black }, { binding: 16, resource: { buffer: this.probeBuffer || dm.storage } },
       { binding: 17, resource: (!own.probe && this.probeCubeView) || dm.cube },
       { binding: 18, resource: { buffer: this.prevInstanceBuffer || dm.storage } }, { binding: 19, resource: { buffer: this.prevPaletteBuffer || dm.storage } },

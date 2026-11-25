@@ -180,6 +180,7 @@ fn srgb(c: vec3f) -> vec3f { return pow(clamp(c, vec3f(0.0), vec3f(1.0)), vec3f(
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   let m = i32(U.mode.x);
   if (m == 0) { let a = textureSampleLevel(tex, samp, in.uv, 0.0).r; return vec4f(vec3f(a), 1.0); }
+  if (m == 5) { let a = textureSampleLevel(tex, samp, in.uv, 0.0).g; return vec4f(vec3f(a), 1.0); }
   if (m == 1) { let v = textureSampleLevel(tex, samp, in.uv, 0.0).xy * U.mode.y; return vec4f(srgb(vec3f(0.5 + v.x * 20.0, 0.5 + v.y * 20.0, 0.5)), 1.0); }
   if (m == 2) { let d = textureLoad(dtex, vec2i(in.uv * vec2f(textureDimensions(dtex))), 0); return vec4f(vec3f(pow(1.0 - d, 0.35)), 1.0); }
   let g = textureSampleLevel(tex, samp, in.uv, 0.0);

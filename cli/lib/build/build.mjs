@@ -154,7 +154,9 @@ export async function buildGame(root, game, opts = {}) {
 
   const mainEntries = ['/engine/ship/boot.js', gamePrefix + 'game.js', ...dynGame];
   const mainIds = b.graph(mainEntries);
-  const workerEntries = [...new Set(mainIds.flatMap((id) => b.mods.get(id).metaUrls.filter((m) => m.lit >= 0).map((m) => b.alias[m.target] || m.target)))].filter((t) => /\.m?js$/.test(t) && fs.existsSync(path.join(root, t)));
+  const lazyEngine = ['/engine/render/raytrace.js'].filter((f) => fs.existsSync(path.join(root, f)));
+  const lazyEngineIds = b.graph(lazyEngine).filter((id) => !mainIds.includes(id));
+  const workerEntries = [...new Set([...mainIds, ...lazyEngineIds].flatMap((id) => b.mods.get(id).metaUrls.filter((m) => m.lit >= 0).map((m) => b.alias[m.target] || m.target)))].filter((t) => /\.m?js$/.test(t) && fs.existsSync(path.join(root, t)));
   const workerNames = {}, parts = { engine: 0, game: 0 }, modules = {}, bundles = {};
   const tally = (name, per) => { for (const [id, n] of Object.entries(per)) { const k = id.startsWith('/games/') ? 'game' : 'engine'; parts[k] += n; modules[id] = Math.max(modules[id] || 0, n); } bundles[name] = Object.values(per).reduce((s, n) => s + n, 0); };
   for (const w of workerEntries) {
@@ -166,7 +168,7 @@ export async function buildGame(root, game, opts = {}) {
     workerNames[w] = './' + path.basename(writeHashed(out, 'js/' + name + '.js', Buffer.from(r.code), written));
     tally(name, r.per);
   }
-  const lazyIds = b.graph(lazyGame).filter((id) => !mainIds.includes(id));
+  const lazyIds = b.graph([...lazyGame, ...lazyEngine]).filter((id) => !mainIds.includes(id));
   const allIds = [...mainIds, ...lazyIds], numbering = new Map(allIds.map((id, i) => [id, i]));
   const urlFor = (target) => workerNames[b.alias[target] || target] || null;
   b.shake(b.graph([...mainEntries, ...lazyIds]), [...mainEntries, ...lazyIds]);

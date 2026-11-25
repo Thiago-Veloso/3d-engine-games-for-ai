@@ -364,8 +364,12 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let a = max(s.rough * s.rough, 0.002);
   let F0 = mix(vec3f(0.08 * s.specular), s.albedo, s.metal);
   let diffuseCol = s.albedo * (1.0 - s.metal);
-  var sunShadow = sampleShadow(wpos, geoN);
-  if (sunShadow > 0.5) { sunShadow *= mix(1.0, contactShadow(wpos, geoN, frame.sunDir.xyz), smoothstep(0.5, 1.0, sunShadow)); }
+  var sunShadow = 1.0;
+  if (frame.ao.z > 0.5 && screenFx > 0.5) { sunShadow = textureLoad(aoTex, vec2i(fragXY), 0).g; }
+  else {
+    sunShadow = sampleShadow(wpos, geoN);
+    if (sunShadow > 0.5) { sunShadow *= mix(1.0, contactShadow(wpos, geoN, frame.sunDir.xyz), smoothstep(0.5, 1.0, sunShadow)); }
+  }
   let shadow = mix(sunShadow, 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow);
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
