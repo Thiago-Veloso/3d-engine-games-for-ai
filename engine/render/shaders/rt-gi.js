@@ -95,7 +95,8 @@ fn hitRadiance(h: Hit, o: vec3f, d: vec3f, seed: u32) -> vec3f {
     glow = em.rgb * g;
   }
   var E = directGI(hp, po, N, Ng, seed);
-  let gs = giSample(hp, N, -d, N, false);
+  var gs: GISample; gs.w = 0.0; gs.e = vec3f(0.0);
+  if (P.ao.w > 0.0 && giCount() > 0u) { gs = giSample(hp, N, -d, N, false); }
   if (gs.w < 1.0) { E += (skyIrradiance(N) + groundDown() * (0.5 - 0.5 * N.y)) * ambientFactor(hp) * (1.0 - gs.w); }
   E += gs.e * P.ao.w;
   return albedo / PI * E + glow;
@@ -112,7 +113,13 @@ fn hitRadiance(h: Hit, o: vec3f, d: vec3f, seed: u32) -> vec3f {
     textureStore(geoOut, t, vec4f(-1.0, 0.0, f32(full.x), f32(full.y)));
     return;
   }
-  let n = normalize(textureLoad(rgTex, full, 0).xyz * 2.0 - 1.0);
+  let nr = textureLoad(rgTex, full, 0).xyz * 2.0 - 1.0;
+  if (!(dot(nr, nr) > 1e-4)) {
+    textureStore(rawOut, t, vec4f(0.0));
+    textureStore(geoOut, t, vec4f(-1.0, 0.0, f32(full.x), f32(full.y)));
+    return;
+  }
+  let n = normalize(nr);
   let p = worldAt(vec2f(full) + 0.5, z);
   let pw = z * P.camPos.w;
   let V = normalize(P.camPos.xyz - p);
@@ -125,7 +132,7 @@ fn hitRadiance(h: Hit, o: vec3f, d: vec3f, seed: u32) -> vec3f {
     let h = traceScene(o, d, P.ao.y, false, 2u);
     var L: vec3f;
     if (h.inst == NONE) { L = skyIn(d); } else { L = hitRadiance(h, o, d, hash((t.x * 19349663u) ^ (t.y * 83492791u) ^ (u32(P.view.w) * 2654435761u) ^ r)); }
-    if (any(L != L)) { L = vec3f(0.0); }
+    if (any((bitcast<vec3u>(L) & vec3u(0x7f800000u)) == vec3u(0x7f800000u))) { L = vec3f(0.0); }
     sum += min(L, vec3f(P.ao.x));
   }
   textureStore(rawOut, t, vec4f(min(sum * PI / f32(rays), vec3f(6e4)), 1.0));
@@ -145,6 +152,7 @@ ${RT_LIGHT_PARAMS}
 @group(0) @binding(24) var momOut: texture_storage_2d<rgba32float, write>;
 ${RT_LIGHT_COMMON}
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+fn fin(v: vec4f) -> vec4f { return select(vec4f(0.0), clamp(v, vec4f(0.0), vec4f(6e4)), all((bitcast<vec4u>(v) & vec4u(0x7f800000u)) != vec4u(0x7f800000u))); }
 
 @compute @workgroup_size(8, 8) fn temporal(@builtin(global_invocation_id) gid: vec3u) {
   let tw = i32(P.size.z); let th = i32(P.size.w);
@@ -152,7 +160,7 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
   if (t.x >= tw || t.y >= th) { return; }
   let g = textureLoad(geoCur, t, 0);
   if (g.x <= 0.0) { textureStore(accOut, t, vec4f(0.0)); textureStore(momOut, t, vec4f(0.0)); return; }
-  var raw = textureLoad(rawTex, t, 0).rgb;
+  var raw = fin(textureLoad(rawTex, t, 0)).rgb;
   let n = octN(bitcast<u32>(g.y));
   let full = g.zw + 0.5;
   let p = worldAt(full, g.x);
@@ -174,7 +182,9 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
       if (abs(gp.x - zExp) > 0.04 * zExp + 0.02 && planeW(p, n, prevWorldAt(gp.zw + 0.5, gp.x), tolT) <= 0.0) { continue; }
       let w = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1);
       if (w <= 0.0) { continue; }
-      hist += textureLoad(histPrev, q, 0).rgb * w; mom += textureLoad(momPrev, q, 0).xyz * w; wsum += w;
+      let mp = textureLoad(momPrev, q, 0).xyz;
+      if (any((bitcast<vec3u>(mp) & vec3u(0x7f800000u)) == vec3u(0x7f800000u))) { continue; }
+      hist += fin(textureLoad(histPrev, q, 0)).rgb * w; mom += mp * w; wsum += w;
     }
   }
   var s1 = vec3f(0.0); var l1 = 0.0; var l2 = 0.0; var sw = 0.0;
@@ -184,7 +194,7 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
     if (gq.x <= 0.0) { continue; }
     let w = max(max(0.0, 1.0 - abs(gq.x - g.x) / (0.02 * g.x + 0.02)), planeW(p, n, worldAt(gq.zw + 0.5, gq.x), tolT)) * pow(max(dot(octN(bitcast<u32>(gq.y)), n), 0.0), 8.0);
     if (w <= 0.0) { continue; }
-    let rq = textureLoad(rawTex, q, 0).rgb;
+    let rq = fin(textureLoad(rawTex, q, 0)).rgb;
     let lq = lum(rq);
     s1 += rq * w; l1 += lq * w; l2 += lq * lq * w; sw += w;
   } }
@@ -205,8 +215,8 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
     out = vec4f(mix(hist, raw, a), v);
     m = vec3f(ml, len);
   }
-  textureStore(accOut, t, out);
-  textureStore(momOut, t, vec4f(m, 0.0));
+  textureStore(accOut, t, fin(out));
+  textureStore(momOut, t, select(vec4f(0.0), vec4f(m, 0.0), all((bitcast<vec3u>(m) & vec3u(0x7f800000u)) != vec3u(0x7f800000u))));
 }
 `;
 
@@ -218,13 +228,14 @@ ${RT_LIGHT_PARAMS}
 @group(0) @binding(25) var<uniform> F: vec4f;
 ${RT_LIGHT_COMMON}
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+fn fin(v: vec4f) -> vec4f { return select(vec4f(0.0), clamp(v, vec4f(0.0), vec4f(6e4)), all((bitcast<vec4u>(v) & vec4u(0x7f800000u)) != vec4u(0x7f800000u))); }
 
 @compute @workgroup_size(8, 8) fn atrous(@builtin(global_invocation_id) gid: vec3u) {
   let tw = i32(P.size.z); let th = i32(P.size.w);
   let t = vec2i(gid.xy);
   if (t.x >= tw || t.y >= th) { return; }
   let g = textureLoad(geoCur, t, 0);
-  let c = textureLoad(srcTex, t, 0);
+  let c = fin(textureLoad(srcTex, t, 0));
   if (g.x <= 0.0) { textureStore(dstTex, t, c); return; }
   let n = octN(bitcast<u32>(g.y));
   let p = worldAt(g.zw + 0.5, g.x);
@@ -234,7 +245,7 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
     let q = clamp(t + vec2i(x, y), vec2i(0), vec2i(tw - 1, th - 1));
     let k = select(0.5, 1.0, x == 0) * select(0.5, 1.0, y == 0);
-    vs += textureLoad(srcTex, q, 0).w * k; vw += k;
+    vs += fin(textureLoad(srcTex, q, 0)).w * k; vw += k;
   } }
   let lc = lum(c.rgb);
   let sig = F.y * sqrt(max(vs / vw, 0.0)) + 1e-4 + lc * 0.02;
@@ -245,7 +256,7 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
     if (q.x < 0 || q.y < 0 || q.x >= tw || q.y >= th) { continue; }
     let gq = textureLoad(geoCur, q, 0);
     if (gq.x <= 0.0) { continue; }
-    let s = textureLoad(srcTex, q, 0);
+    let s = fin(textureLoad(srcTex, q, 0));
     let h = select(1.0, 0.5, x != 0) * select(1.0, 0.5, y != 0);
     let wp = planeW(p, n, worldAt(gq.zw + 0.5, gq.x), tol);
     let wn = pow(max(dot(octN(bitcast<u32>(gq.y)), n), 0.0), 32.0);
@@ -254,7 +265,7 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
     if (w <= 1e-5) { continue; }
     acc += s.rgb * w; var2 += s.w * w * w; wsum += w;
   } }
-  textureStore(dstTex, t, vec4f(acc / wsum, var2 / (wsum * wsum)));
+  textureStore(dstTex, t, fin(vec4f(acc / wsum, var2 / (wsum * wsum))));
 }
 `;
 
@@ -266,6 +277,8 @@ ${RT_LIGHT_PARAMS}
 @group(0) @binding(19) var srcTex: texture_2d<f32>;
 @group(0) @binding(22) var giOut: texture_storage_2d<rgba16float, write>;
 ${RT_LIGHT_COMMON}
+
+fn fin(v: vec4f) -> vec4f { return select(vec4f(0.0), clamp(v, vec4f(0.0), vec4f(6e4)), all((bitcast<vec4u>(v) & vec4u(0x7f800000u)) != vec4u(0x7f800000u))); }
 
 @compute @workgroup_size(8, 8) fn resolve(@builtin(global_invocation_id) gid: vec3u) {
   let W = u32(P.size.x); let H = u32(P.size.y);
@@ -290,10 +303,10 @@ ${RT_LIGHT_COMMON}
     let wb = max(0.0, 1.5 - dx) * max(0.0, 1.5 - dy) + 1e-3;
     let wz = max(max(0.0, 1.0 - abs(g.x - z) / (0.015 * z + 0.01)), planeW(p, n, worldAt(g.zw + 0.5, g.x), tol * (1.0 + max(dx, dy) * 0.5)));
     let w = wb * wz * pow(max(dot(octN(bitcast<u32>(g.y)), n), 0.0), 8.0);
-    acc += textureLoad(srcTex, s, 0).rgb * w; wsum += w;
+    acc += fin(textureLoad(srcTex, s, 0)).rgb * w; wsum += w;
   } }
-  var e = textureLoad(srcTex, clamp(vec2i(tc), vec2i(0), vec2i(tw - 1, th - 1)), 0).rgb;
+  var e = fin(textureLoad(srcTex, clamp(vec2i(tc), vec2i(0), vec2i(tw - 1, th - 1)), 0)).rgb;
   if (wsum > 1e-4) { e = acc / wsum; }
-  textureStore(giOut, q, vec4f(max(e, vec3f(0.0)) * P.ao.z, 1.0));
+  textureStore(giOut, q, vec4f(fin(vec4f(e, 0.0)).rgb * P.ao.z, 1.0));
 }
 `;

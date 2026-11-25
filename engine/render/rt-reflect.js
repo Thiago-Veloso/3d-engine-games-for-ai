@@ -37,9 +37,10 @@ export const rtReflect = {
     R.raw = mk('rgba16float', 'rt reflection raw');
     R.geo = [mk('rgba32float', 'rt reflection geometry a'), mk('rgba32float', 'rt reflection geometry b')];
     R.hist = [mk('rgba16float', 'rt reflection history a'), mk('rgba16float', 'rt reflection history b')];
+    R.hit = mk('r32float', 'rt reflection hit distance');
     R.out = mk('rgba16float', 'rt reflection');
     R.outView = R.out.createView();
-    R.textures = [R.raw, ...R.geo, ...R.hist, R.out];
+    R.textures = [R.raw, ...R.geo, ...R.hist, R.hit, R.out];
     R.key = key; R.k = 0; R.reset = true; R.bgs = null;
     return R;
   },
@@ -53,8 +54,8 @@ export const rtReflect = {
     R.bgs = [0, 1].map((k) => ({
       f0,
       t1: d.createBindGroup({ layout: P.trace.getBindGroupLayout(1), entries: [B(0, this.reflParams), ...this.coreBindings(), T(9, r.linDepthView), T(10, r.gbufView), T(11, this.atlas.surfView), T(12, v(R.raw)), T(13, v(R.geo[k]))] }),
-      temporal: d.createBindGroup({ layout: P.temporal.getBindGroupLayout(0), entries: [B(0, this.reflParams), T(13, v(R.raw)), T(14, v(R.geo[k])), T(15, v(R.geo[k ^ 1])), T(16, v(R.hist[k ^ 1])), T(18, v(R.hist[k]))] }),
-      resolve: d.createBindGroup({ layout: P.resolve.getBindGroupLayout(0), entries: [B(0, this.reflParams), T(14, v(R.geo[k])), T(19, v(R.hist[k])), T(22, R.outView)] }),
+      temporal: d.createBindGroup({ layout: P.temporal.getBindGroupLayout(0), entries: [B(0, this.reflParams), T(13, v(R.raw)), T(14, v(R.geo[k])), T(15, v(R.geo[k ^ 1])), T(16, v(R.hist[k ^ 1])), T(18, v(R.hist[k])), T(24, v(R.hit))] }),
+      resolve: d.createBindGroup({ layout: P.resolve.getBindGroupLayout(0), entries: [B(0, this.reflParams), T(14, v(R.geo[k])), T(19, v(R.hist[k])), T(20, v(R.hit)), T(22, R.outView)] }),
     }));
     R.bgKey = key;
     return R.bgs;
@@ -78,7 +79,7 @@ export const rtReflect = {
     D.set([...f.sunDir, 0], 40);
     D.set([W, H, W, H], 44);
     D.set([opt.roughness, opt.distance, opt.intensity, 0], 48);
-    Du.set([this.n, 0, 0, (R.reset || s.reset) ? 8 : 0], 52);
+    Du.set([this.n, Math.max(1, Math.round(opt.rays || 1)), 0, (R.reset || s.reset) ? 8 : 0], 52);
     D.set([0, 0, 0, fr], 56);
     const cam = [...f.camPos, 0];
     D.set(R.prevInv || inv, 64); D.set(R.prevCam || cam, 80); D.set(R.prevFwd || dir, 84);
@@ -92,7 +93,7 @@ export const rtReflect = {
     p.setPipeline(P.resolve); p.setBindGroup(0, bg.resolve); p.dispatchWorkgroups(g(W), g(H));
     p.end();
     R.k ^= 1; R.reset = false; R.frames++;
-    R.stats = { roughness: opt.roughness, distance: opt.distance, intensity: opt.intensity, history: opt.history };
+    R.stats = { rays: Math.max(1, Math.round(opt.rays || 1)), roughness: opt.roughness, distance: opt.distance, intensity: opt.intensity, history: opt.history };
     if (r.rtReflView !== R.outView) { r.rtReflView = R.outView; r.frameBindGroups = null; }
     return true;
   },

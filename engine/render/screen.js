@@ -13,7 +13,7 @@ export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharp
 export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'];
 export const LOCAL_SHADOW_KEYS = ['samples', 'blockers', 'minRadius', 'maxRadius', 'search'];
 export const RT_KEYS = ['shadows', 'ao', 'reflections', 'gi', 'scale', 'history'];
-const RT_SHADOW_DEFAULTS = { rays: null, softness: null, distance: 10000 }, RT_AO_DEFAULTS = { rays: null, radius: 1, intensity: 1 }, RT_REFL_DEFAULTS = { roughness: 0.5, intensity: 1, distance: 1000, history: 32 }, RT_GI_DEFAULTS = { rays: 1, scale: null, intensity: 1, bounce: 1, lights: 2, distance: 200, history: 64, clamp: 1e4 };
+const RT_SHADOW_DEFAULTS = { rays: null, softness: null, distance: 10000 }, RT_AO_DEFAULTS = { rays: null, radius: 1, intensity: 1 }, RT_REFL_DEFAULTS = { rays: null, roughness: 0.5, intensity: 1, distance: 1000, history: 32 }, RT_GI_DEFAULTS = { rays: 1, scale: null, intensity: 1, bounce: 1, lights: 2, distance: 200, history: 64, clamp: 1e4 };
 const AO_DEFAULTS = { intensity: 1, radius: 1, thickness: 0.1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.02, lights: false };
 
 function resolutionOf(v, prev) {
@@ -284,7 +284,7 @@ export const screen = {
   rtLightingPass(enc, f) {
     const s = this.screen, RT = this.features.rayTracing;
     if (!RT || !this.rt || this.inView) { if (this.rtLightView || this.rtReflView || this.rtGIView) { this.rtLightView = this.rtReflView = this.rtGIView = null; this.frameBindGroups = null; } return; }
-    if (s.rtRefl) this.rt.reflect(enc, f, RT.reflections);
+    if (s.rtRefl) this.rt.reflect(enc, f, { ...RT.reflections, rays: RT.reflections.rays ?? this.q.rtReflRays ?? 1 });
     else if (this.rtReflView) { this.rtReflView = null; this.frameBindGroups = null; }
     if (s.rtGI) this.rt.traceGI(enc, f, { ...RT.gi, rays: Math.max(1, Math.round(RT.gi.rays)), scale: RT.gi.scale ?? this.q.rtGIScale ?? 0.25 });
     else if (this.rtGIView) { this.rtGIView = null; this.frameBindGroups = null; }

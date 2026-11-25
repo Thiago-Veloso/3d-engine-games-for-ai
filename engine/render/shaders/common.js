@@ -658,7 +658,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   if (giCount() > 0u) { gi = giSample(wpos, Na, V, R, false); }
   let ks = 1.0 - gi.w;
   var rtG = vec4f(0.0);
-  if (frame.localSoft2.z > 0.5 && screenFx > 0.5) { rtG = rtIrradiance(vec2i(fragXY)); }
+  if (frame.localSoft2.z > 0.5 && screenFx > 0.5) { rtG = rtIrradiance(vec2i(fragXY)); if (any((bitcast<vec4u>(rtG) & vec4u(0x7f800000u)) == vec4u(0x7f800000u))) { rtG = vec4f(0.0); } }
   let kr = 1.0 - rtG.a;
   let thinF = select(1.0, 1.0 - s.translucency * 0.5, thin);
   col += diffuseCol * skyIrradiance(Na) / PI * skyAO * ks * kr * thinF;

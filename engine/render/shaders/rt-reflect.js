@@ -111,24 +111,34 @@ fn hitColor(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   let p = worldAt(vec2f(q) + 0.5, z);
   let V = normalize(P.camPos.xyz - p);
   let Rm = reflect(-V, n);
-  var d = Rm;
   let a = rough * rough;
-  if (a > 0.0004) {
-    var s = hash((q.x * 73856093u) ^ (q.y * 19349663u) ^ (u32(P.view.w) * 83492791u));
-    let u1 = rand(&s); let u2 = rand(&s);
-    let B = basis(n);
-    let Ve = vec3f(dot(V, B[0]), dot(V, B[1]), dot(V, B[2]));
-    let Hm = B * sampleGGX(Ve, a, u1, u2);
-    let dr = reflect(-V, Hm);
-    if (dot(dr, n) > 0.0) { d = dr; }
-  }
+  let glossy = a > 0.0004;
+  let rays = select(1u, max(P.misc.y, 1u), glossy);
+  let B = basis(n);
+  let Ve = vec3f(dot(V, B[0]), dot(V, B[1]), dot(V, B[2]));
+  let ign = fract(52.9829189 * fract(dot(vec2f(q), vec2f(0.06711056, 0.00583715))));
+  let ign2 = fract(52.9829189 * fract(dot(vec2f(q) + vec2f(5.588238, 3.123457), vec2f(0.06711056, 0.00583715))));
+  let fr = f32(u32(P.view.w) % 4096u);
   let pw = z * P.camPos.w;
   let o = p + n * (pw * 1.5 + 0.002) + V * pw * 0.5;
-  let h = traceScene(o, d, P.ao.y, false, 2u);
-  var col: vec3f; var t = 60000.0;
-  if (h.inst == NONE) { col = envAt(p, Rm, rough * 6.0); }
-  else { col = hitColor(h, o, d); t = h.t; }
-  if (any(col != col)) { col = vec3f(0.0); }
+  var col = vec3f(0.0); var ts = 0.0; var th = 0.0;
+  for (var r = 0u; r < rays; r++) {
+    var d = Rm;
+    if (glossy) {
+      let u = fract(vec2f(ign, ign2) + (fr * f32(rays) + f32(r)) * vec2f(0.7548776662, 0.5698402910));
+      let Hm = B * sampleGGX(Ve, a, u.x, u.y);
+      let dr = reflect(-V, Hm);
+      if (dot(dr, n) > 0.0) { d = dr; }
+    }
+    let h = traceScene(o, d, P.ao.y, false, 2u);
+    var c: vec3f;
+    if (h.inst == NONE) { c = envAt(p, Rm, rough * 6.0); }
+    else { c = hitColor(h, o, d); ts += h.t; th += 1.0; }
+    if (any(c != c)) { c = vec3f(0.0); }
+    col += c;
+  }
+  col /= f32(rays);
+  let t = select(60000.0, ts / max(th, 1.0), th > f32(rays) * 0.5);
   textureStore(rawOut, q, vec4f(min(col * P.ao.z, vec3f(6e4)), t));
   textureStore(geoOut, q, vec4f(z, bitcast<f32>(packN(n)), rough, 1.0));
 }
@@ -141,39 +151,66 @@ ${RT_LIGHT_PARAMS}
 @group(0) @binding(15) var geoPrev: texture_2d<f32>;
 @group(0) @binding(16) var histPrev: texture_2d<f32>;
 @group(0) @binding(18) var histOut: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(24) var hitOut: texture_storage_2d<r32float, write>;
 ${RT_LIGHT_COMMON}
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+fn prevUVOf(c: vec4f) -> vec2f { return vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5); }
 
 @compute @workgroup_size(8, 8) fn temporal(@builtin(global_invocation_id) gid: vec3u) {
   let W = i32(P.size.x); let H = i32(P.size.y);
   let t = vec2i(gid.xy);
   if (t.x >= W || t.y >= H) { return; }
   let g = textureLoad(geoCur, t, 0);
-  if (g.x <= 0.0) { textureStore(histOut, t, vec4f(0.0)); return; }
-  let raw = textureLoad(rawTex, t, 0).rgb;
+  if (g.x <= 0.0) { textureStore(histOut, t, vec4f(0.0)); textureStore(hitOut, t, vec4f(0.0)); return; }
+  let rw = textureLoad(rawTex, t, 0);
+  let raw = rw.rgb;
   let n = octN(bitcast<u32>(g.y));
   let rough = g.z;
   let p = worldAt(vec2f(t) + 0.5, g.x);
-  let cap = mix(1.0, P.fwd.w, smoothstep(0.02, 0.2, rough));
-  var mn = raw; var mx = raw;
+  var s1 = vec3f(0.0); var s2 = vec3f(0.0); var sw = 0.0; var hs = 0.0; var hw = 0.0;
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
     let q = clamp(t + vec2i(x, y), vec2i(0), vec2i(W - 1, H - 1));
-    if (textureLoad(geoCur, q, 0).x <= 0.0) { continue; }
-    let c = textureLoad(rawTex, q, 0).rgb;
-    mn = min(mn, c); mx = max(mx, c);
+    let gq = textureLoad(geoCur, q, 0);
+    if (gq.x <= 0.0 || abs(gq.z - rough) > 0.1) { continue; }
+    let r = textureLoad(rawTex, q, 0);
+    s1 += r.rgb; s2 += r.rgb * r.rgb; sw += 1.0;
+    if (r.w < 50000.0) { hs += r.w; hw += 1.0; }
   } }
+  let mean = s1 / max(sw, 1.0);
+  let sd = sqrt(max(s2 / max(sw, 1.0) - mean * mean, vec3f(0.0)));
+  let hitT = select(60000.0, hs / max(hw, 1.0), hw > sw * 0.5);
+  textureStore(hitOut, t, vec4f(hitT, 0.0, 0.0, 0.0));
+  let cap = mix(1.0, P.fwd.w, smoothstep(0.01, 0.12, rough));
   var out = vec4f(raw, 1.0);
-  let c = P.prevViewProj * vec4f(p, 1.0);
-  if ((P.misc.w & 8u) == 0u && c.w > 0.0 && cap > 1.0) {
-    let uv = vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
-    let q = vec2i(floor(uv * P.size.xy));
-    if (q.x >= 0 && q.y >= 0 && q.x < W && q.y < H) {
-      let gp = textureLoad(geoPrev, q, 0);
+  if ((P.misc.w & 8u) == 0u && cap > 1.0) {
+    let cs = P.prevViewProj * vec4f(p, 1.0);
+    let dirV = normalize(p - P.camPos.xyz);
+    var cv = P.prevViewProj * vec4f(dirV, 0.0);
+    if (hitT < 50000.0) { cv = P.prevViewProj * vec4f(p + dirV * hitT, 1.0); }
+    let wv = 1.0 - smoothstep(0.15, 0.45, rough);
+    var uv = prevUVOf(cs);
+    if (cv.w > 0.0 && cs.w > 0.0) { uv = mix(uv, prevUVOf(cv), wv); }
+    if (cs.w > 0.0) {
+      let tp = uv * P.size.xy - 0.5;
+      let b = vec2i(floor(tp)); let fr = tp - floor(tp);
       let tol = 2.0 * g.x * P.camPos.w + 0.002;
-      if (gp.x > 0.0 && dot(octN(bitcast<u32>(gp.y)), n) > 0.9 && abs(gp.z - rough) < 0.1 && planeW(p, n, prevWorldAt(vec2f(q) + 0.5, gp.x), tol) > 0.0) {
-        let hist = textureLoad(histPrev, q, 0);
-        let pad = (mx - mn) * 0.25 + vec3f(0.02) * max(lum(mx), 0.05);
-        let hc = clamp(hist.rgb, mn - pad, mx + pad);
+      var hist = vec4f(0.0); var wsum = 0.0;
+      for (var k = 0; k < 4; k++) {
+        let o = vec2i(k & 1, k >> 1);
+        let q = b + o;
+        if (q.x < 0 || q.y < 0 || q.x >= W || q.y >= H) { continue; }
+        let gp = textureLoad(geoPrev, q, 0);
+        if (gp.x <= 0.0 || dot(octN(bitcast<u32>(gp.y)), n) < 0.9 || abs(gp.z - rough) > 0.1) { continue; }
+        if (planeW(p, n, prevWorldAt(vec2f(q) + 0.5, gp.x), tol * (1.0 + 4.0 * wv)) <= 0.0) { continue; }
+        let w = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1);
+        if (w <= 0.0) { continue; }
+        hist += textureLoad(histPrev, q, 0) * w; wsum += w;
+      }
+      if (wsum > 0.05) {
+        hist /= wsum;
+        let gam = 1.25 + 1.5 * rough;
+        let pad = vec3f(0.02 * max(lum(mean), 0.02));
+        let hc = clamp(hist.rgb, mean - sd * gam - pad, mean + sd * gam + pad);
         let len = min(hist.w + 1.0, cap);
         out = vec4f(mix(hc, raw, 1.0 / len), len);
       }
@@ -187,8 +224,10 @@ export const RT_REFLECT_RESOLVE_WGSL = /* wgsl */`
 ${RT_LIGHT_PARAMS}
 @group(0) @binding(14) var geoCur: texture_2d<f32>;
 @group(0) @binding(19) var histTex: texture_2d<f32>;
+@group(0) @binding(20) var hitTex: texture_2d<f32>;
 @group(0) @binding(22) var reflOut: texture_storage_2d<rgba16float, write>;
 ${RT_LIGHT_COMMON}
+fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 
 @compute @workgroup_size(8, 8) fn resolve(@builtin(global_invocation_id) gid: vec3u) {
   let W = i32(P.size.x); let H = i32(P.size.y);
@@ -198,21 +237,27 @@ ${RT_LIGHT_COMMON}
   if (g.x <= 0.0) { textureStore(reflOut, t, vec4f(0.0)); return; }
   let center = textureLoad(histTex, t, 0);
   let rough = g.z;
-  let radius = rough * 14.0 / sqrt(max(center.w, 1.0));
+  let a = rough * rough;
+  let hitT = textureLoad(hitTex, t, 0).r;
+  let spread = select(1.0, hitT / (g.x + hitT), hitT < 50000.0);
+  let lobe = a * spread / max(P.camPos.w, 1e-6) * 0.5;
+  let noise = smoothstep(0.02, 0.12, rough) * 3.0 / sqrt(max(center.w, 1.0));
+  let radius = min(lobe + noise, 20.0);
   if (radius < 0.75) { textureStore(reflOut, t, vec4f(center.rgb, 1.0)); return; }
   let n = octN(bitcast<u32>(g.y));
   let p = worldAt(vec2f(t) + 0.5, g.x);
   let tol = 1.5 * g.x * P.camPos.w + 0.002;
   let rot = fract(52.9829189 * fract(dot(vec2f(t), vec2f(0.06711056, 0.00583715)) + f32(u32(P.view.w) % 64u) * 0.618034)) * 6.2831853;
   var acc = center.rgb; var wsum = 1.0;
-  for (var i = 0; i < 8; i++) {
+  for (var i = 0; i < 12; i++) {
     let fi = f32(i) + 0.5;
-    let r = sqrt(fi / 8.0) * radius;
-    let a = fi * 2.39996323 + rot;
-    let q = clamp(t + vec2i(round(vec2f(cos(a), sin(a)) * r)), vec2i(0), vec2i(W - 1, H - 1));
+    let r = sqrt(fi / 12.0) * radius;
+    let ang = fi * 2.39996323 + rot;
+    let off = vec2f(cos(ang), sin(ang)) * r;
+    let q = clamp(t + vec2i(round(off)), vec2i(0), vec2i(W - 1, H - 1));
     let gq = textureLoad(geoCur, q, 0);
     if (gq.x <= 0.0) { continue; }
-    let w = planeW(p, n, worldAt(vec2f(q) + 0.5, gq.x), tol * (1.0 + r * 0.25)) * pow(max(dot(octN(bitcast<u32>(gq.y)), n), 0.0), 16.0) * max(0.0, 1.0 - abs(gq.z - rough) * 5.0);
+    let w = exp(-2.0 * dot(off, off) / (radius * radius)) * planeW(p, n, worldAt(vec2f(q) + 0.5, gq.x), tol * (1.0 + r * 0.25)) * pow(max(dot(octN(bitcast<u32>(gq.y)), n), 0.0), 16.0) * max(0.0, 1.0 - abs(gq.z - rough) * 5.0);
     if (w <= 0.0) { continue; }
     acc += textureLoad(histTex, q, 0).rgb * w; wsum += w;
   }
