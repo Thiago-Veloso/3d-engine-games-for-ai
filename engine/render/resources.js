@@ -412,7 +412,7 @@ export const resources = {
       { binding: 18, resource: { buffer: this.prevInstanceBuffer || dm.storage } }, { binding: 19, resource: { buffer: this.prevPaletteBuffer || dm.storage } },
       ...(this.giBinding ? [{ binding: 27, resource: this.giView || dm.black }] : []),
       ...(this.rtReflBinding ? [{ binding: 28, resource: (!own.pre && this.rtReflView) || dm.clear }] : []),
-      ...(this.rtGIBinding ? [{ binding: 29, resource: (!own.pre && this.rtGIView) || dm.clear }] : []),
+      ...(this.rtGIBinding ? [{ binding: 29, resource: (!own.pre && (this.rtGIView || this.giGatherView)) || dm.clear }] : []),
       ...(this.rtLocalBinding ? [{ binding: 30, resource: (!own.pre && this.rtLocalView) || dm.white }] : []),
       ...(this.frameExt ? this.frameExtEntries(dm) : [])] });
   },

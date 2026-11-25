@@ -5,8 +5,8 @@ import { warn } from '../core/validate.js';
 export const GI_MAX_PROBES = 32768;
 export const GI_FIXED_RAYS = 32;
 export const GI_MAX_RAYS = 256;
-export const GI_DEFAULTS = { rays: null, probes: null, hysteresis: 0.98, distance: 40, sharpness: 50, lights: 8, bounce: 1, relocate: true, classify: true, change: 0.5, settle: 32, camera: true };
-const GI_FORCED_MAX = 4096, GI_BOOST = 4096, GI_CONVERGE = 65536;
+export const GI_DEFAULTS = { rays: null, probes: null, hysteresis: 0.98, distance: 40, sharpness: 50, lights: 8, bounce: 1, relocate: true, classify: true, change: 0.5, settle: 32, camera: true, gather: true, idle: 24 };
+const GI_FORCED_MAX = 4096, GI_BOOST = 4096, GI_CONVERGE = 65536, GI_YOUNG_MAX = 64, GI_YOUNG = 6, GI_MOVED = 2, GI_COOL = 24, GI_ACTIVE_SWEEPS = 4;
 export const GI_KEYS = Object.keys(GI_DEFAULTS);
 export const GI_UPDATES = ['dynamic', 'once'];
 const TILE_I = GI_IRR + 2, TILE_D = GI_DIST + 2;
@@ -231,9 +231,58 @@ export const irradiance = {
     const turned = p.dir[0] * s[0] + p.dir[1] * s[1] + p.dir[2] * s[2] < Math.cos(8 * Math.PI / 180);
     const ratio = (a, b) => (a < 1e-6 && b < 1e-6 ? 1 : Math.max(a, b) / Math.max(1e-6, Math.min(a, b)));
     if ((turned && sun.e > 1e-6) || ratio(p.e, sun.e) > 2 || ratio(p.sky, sun.sky) > 1.5 || p.lights !== sun.lights || p.dirs !== sun.dirs) G.epoch++;
+
+    const cl = this.cloudsFor(f.env, s), sig = [s.join(), f.sunCol.join(), sun.sky, this.materialVersion || 0, this.origin.join(), this.lightCount || 0, (f.dirs || []).length].join('|');
+    G.drift = !!(cl.on && cl.pattern > 0 && sun.e > 1e-6);
+    if (sig !== G.sig) { G.sig = sig; for (const v of G.volumes) v.calm = 0; }
+    this.giMarkMoved();
   },
 
-  giSchedule(P) {
+  giMarkMoved() {
+    const G = this.gi, moved = [...(this.movedRegions || []), ...(this.changedLights || [])];
+    if (!moved.length) return;
+    const O = this.origin;
+    for (const v of G.volumes) {
+      if (!v.enabled || (v.follow && !v.cell)) continue;
+      const sp = v.spacing, n = v.counts, lo = v.follow ? v.cell.map((c, k) => c * sp[k]) : v.min.map((x) => x);
+      for (const m of moved) {
+        if (m.r < Math.min(...sp) * 0.5) continue;
+        const c = [m.c[0] + O[0], m.c[1] + O[1], m.c[2] + O[2]], rad = m.r + Math.max(...sp);
+        const a = [0, 1, 2].map((k) => Math.max(0, Math.floor((c[k] - rad - lo[k]) / sp[k] - 0.5)));
+        const b = [0, 1, 2].map((k) => Math.min(n[k] - 1, Math.ceil((c[k] + rad - lo[k]) / sp[k] - 0.5)));
+        if (a.some((x, k) => x > b[k])) continue;
+        const y = v.young || (v.young = new Map()), cool = v.cool || (v.cool = new Map()), mod = (q, M) => ((q % M) + M) % M, base = v.follow ? v.cell : [0, 0, 0], now = this.frameNo || 0;
+        for (let z = a[2]; z <= b[2]; z++) for (let yy = a[1]; yy <= b[1]; yy++) for (let x = a[0]; x <= b[0]; x++) {
+          const i = mod(base[0] + x, n[0]) + n[0] * (mod(base[1] + yy, n[1]) + n[1] * mod(base[2] + z, n[2]));
+          if (y.has(i) || now - (cool.get(i) ?? -1e9) < GI_COOL) continue;
+          y.set(i, GI_MOVED); cool.set(i, now);
+        }
+        if (cool.size > v.total) for (const [i, t] of cool) if (now - t >= GI_COOL) cool.delete(i);
+      }
+    }
+  },
+
+  giOrder(v) {
+    const n = v.counts, key = n.join();
+    if (v.order && v.orderKey === key) return v.order;
+    const c = n.map((m) => (m - 1) / 2), list = [];
+    for (let z = 0; z < n[2]; z++) for (let y = 0; y < n[1]; y++) for (let x = 0; x < n[0]; x++) list.push([(x - c[0]) ** 2 + ((y - c[1]) * 2) ** 2 + (z - c[2]) ** 2, x, y, z]);
+    list.sort((p, q) => p[0] - q[0]);
+    v.order = Int32Array.from(list.flatMap((e) => e.slice(1)));
+    v.orderKey = key; v.cursorNear = 0; v.cursorAll = 0;
+    return v.order;
+  },
+
+  giBudget(P, act) {
+    const G = this.gi, S = this.giSettings();
+    if (this.giBoost || !this.giSettled()) return P;
+    const idle = Math.max(GI_ACTIVE_SWEEPS, S?.idle ?? 24);
+    if (act.some((v) => (v.calm || 0) < v.total * GI_ACTIVE_SWEEPS)) return Math.ceil(P / 2);
+    if (act.some((v) => (v.calm || 0) < v.total * idle)) return Math.ceil(P / 8);
+    return G.drift ? Math.ceil(P / 32) : 0;
+  },
+
+  giSchedule(P, all = false) {
     const G = this.gi, act = G.volumes.filter((v) => v.enabled && (v.update === 'dynamic' || !v.baked));
     const total = act.reduce((n, v) => n + v.total, 0);
     if (!total) return null;
@@ -241,23 +290,48 @@ export const irradiance = {
     for (const v of act) {
       if (!v.pending?.length) continue;
       const take = v.pending.splice(0, Math.max(0, GI_FORCED_MAX - forced.length));
-      for (const i of take) forced.push(v.first + i);
+      for (const i of take) { forced.push(v.first + i); (v.young || (v.young = new Map())).set(i, GI_YOUNG); }
       v.scheduled += take.length;
     }
-    const seen = new Set(forced);
-    if (this.giBoost) P = Math.max(P, Math.min(total, GI_BOOST));
-    const n = Math.min(P, total), out = [];
+    const seen = new Set(forced), out = [];
     for (const i of forced) out.push((i | 0x80000000) >>> 0);
-    let c = G.cursor % total;
-    for (let k = 0; k < n; k++) {
-      let at = c, vi = 0;
-      while (at >= act[vi].total) { at -= act[vi].total; vi++; }
-      const v = act[vi], i = v.first + at;
-      c = (c + 1) % total;
-      if (seen.has(i)) continue;
-      out.push(i); v.scheduled++; v.sinceReset++;
+    const push = (v, local) => { const i = v.first + local; if (seen.has(i)) return false; seen.add(i); out.push(i); v.scheduled++; v.sinceReset++; v.calm = (v.calm || 0) + 1; return true; };
+    if (all) {
+      let c = G.cursor % total;
+      for (let k = 0; k < Math.min(P, total); k++) {
+        let at = c, vi = 0;
+        while (at >= act[vi].total) { at -= act[vi].total; vi++; }
+        c = (c + 1) % total;
+        push(act[vi], at);
+      }
+      G.cursor = c;
+    } else {
+      let young = 0;
+      const cap = Math.max(8, Math.min(GI_YOUNG_MAX, Math.ceil(P / 4)));
+      for (const v of act) {
+        if (!v.young?.size) continue;
+        const again = [];
+        for (const [i, left] of v.young) {
+          if (young >= cap) break;
+          if (!seen.has(v.first + i)) { push(v, i); young++; }
+          v.young.delete(i);
+          if (left > 1) again.push(i, left - 1);
+        }
+        for (let j = 0; j < again.length; j += 2) v.young.set(again[j], Math.max(v.young.get(again[j]) || 0, again[j + 1]));
+      }
+      const B = this.giBoost ? Math.max(P, Math.min(total, GI_BOOST)) : this.giBudget(P, act);
+      if (B > 0) {
+        const wt = (v) => (v.follow ? 0.25 ** v.cascade : 1) * v.total, sum = act.reduce((a, v) => a + wt(v), 0);
+        for (const v of act) {
+          let share = Math.min(v.total, Math.max(1, Math.round(B * wt(v) / sum)));
+          const ord = this.giOrder(v), n = v.counts, near = Math.max(1, Math.floor(v.total / 4)), mod = (q, M) => ((q % M) + M) % M, base = v.follow && v.cell ? v.cell : [0, 0, 0];
+          const at = (j) => mod(base[0] + ord[j * 3], n[0]) + n[0] * (mod(base[1] + ord[j * 3 + 1], n[1]) + n[1] * mod(base[2] + ord[j * 3 + 2], n[2]));
+          const fromNear = Math.ceil(share / 2);
+          for (let k = 0; k < fromNear; k++) { push(v, at(v.cursorNear % near)); v.cursorNear = (v.cursorNear + 1) % near; }
+          for (let k = 0, tries = 0; k < share - fromNear && tries < v.total; tries++) { if (push(v, at(v.cursorAll % v.total))) k++; v.cursorAll = (v.cursorAll + 1) % v.total; }
+        }
+      }
     }
-    G.cursor = c;
     for (const v of act) if (v.update === 'once' && v.sinceReset >= v.total * v.iterations) v.baked = true;
     return out.length ? Uint32Array.from(out) : null;
   },
@@ -274,15 +348,25 @@ export const irradiance = {
     this.rt.allMaterials = true;
     this.giWatch(f);
     if (G.epoch !== G.seenEpoch) { G.seenEpoch = G.epoch; for (const v of G.volumes) { v.sinceReset = 0; if (v.update === 'dynamic') v.baked = false; } G.settledOnce = false; G.converge = true; }
+    if (!this.giWants(S)) { G.running = false; G.idleFrames = (G.idleFrames || 0) + 1; this.writeGIHeader(); return; }
     const ready = this.rt.update(enc, f) && this.rt.warm();
     if (!ready) { G.running = false; this.writeGIHeader(); return; }
     const scheds = G.converge ? this.giConvergeSweeps(S) : null;
-    const sched = scheds ? null : this.giSchedule(S.probes);
+    const sched = scheds ? null : this.giSchedule(S.probes, !this.giBoost && !this.giSettled());
+    G.idleFrames = 0;
     this.writeGIHeader();
     G.running = !!(sched || scheds);
     if (!G.running) return;
     this.rt.giUpdate(enc, f, { layout: G.layout, atlas: G.storageView, sched, scheds, settings: S, epoch: G.epoch, frame: this.frameNo || 0 });
     if (!G.settledOnce && this.giSettled()) { G.settledOnce = true; if (this.probes?.length) this.bakeProbes(); }
+  },
+
+  giWants(S) {
+    const G = this.gi;
+    if (G.converge || this.giBoost || !this.giSettled()) return true;
+    const act = G.volumes.filter((v) => v.enabled && (v.update === 'dynamic' || !v.baked));
+    if (act.some((v) => v.pending?.length || v.young?.size)) return true;
+    return act.length > 0 && this.giBudget(S.probes, act) > 0;
   },
 
   giConvergeSweeps(S) {
@@ -292,7 +376,7 @@ export const irradiance = {
     const k = Math.max(1, Math.min(left, Math.floor(GI_CONVERGE / total)));
     if (k >= left) G.converge = false;
     const out = [];
-    for (let i = 0; i < k; i++) { const s = this.giSchedule(total); if (s) out.push(s); }
+    for (let i = 0; i < k; i++) { const s = this.giSchedule(total, true); if (s) out.push(s); }
     return out.length ? out : null;
   },
 
@@ -322,7 +406,7 @@ export const irradiance = {
     if (!G.volumes.length) return null;
     const S = this.giSettings(), L = G.layout, total = G.volumes.reduce((n, v) => n + v.total, 0);
     return { supported: this.giSupported, active: this.giActive(), running: !!G.running, settled: this.giSettled(), volumes: G.volumes.map((v) => this.giVolumeStats(v)), probes: total,
-      settings: S, raysPerFrame: S && G.running ? Math.min(S.probes, total) * (S.rays + GI_FIXED_RAYS) : 0,
+      settings: S, raysPerFrame: S && G.running ? (this.rt?.giState?.lastSlots || 0) * (S.rays + GI_FIXED_RAYS) : 0, idleFrames: G.idleFrames || 0,
       atlas: L ? [L.W, L.H] : null, memoryMB: L ? +((L.W * L.H * 8 + total * (32 + 64 * 16 + GI_DIST * GI_DIST * 8) + (S ? S.probes : 0) * GI_MAX_RAYS * 16) / 1048576).toFixed(2) : 0, epoch: G.epoch };
   },
 

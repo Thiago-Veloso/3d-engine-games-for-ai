@@ -237,18 +237,20 @@ export const batching = {
         this.frameBindGroups = null;
       }
       if (this.staticCount) this.gpu.write(this.instanceBuffer, this.staticData.subarray(0, this.staticCount * 16));
-      this.staticDirty = false; this.dirtyRanges.length = 0;
+      this.staticDirty = false; this.dirtyRanges.length = 0; this.instanceVersion = (this.instanceVersion || 0) + 1;
     } else if (this.dirtyRanges.length) {
       const rs = this.dirtyRanges.sort((x, y) => x[0] - y[0]);
       let w = 0;
       for (const r of rs) { const l = w ? rs[w - 1] : null; if (l && r[0] <= l[1] + 64) l[1] = Math.max(l[1], r[1]); else rs[w++] = r; }
       for (let i = 0; i < w; i++) { const a = rs[i][0], b = Math.min(rs[i][1], this.staticCount); if (b > a) this.gpu.write(this.instanceBuffer, this.staticData.subarray(a * 16, b * 16), a * 64); }
-      this.dirtyRanges.length = 0;
+      this.dirtyRanges.length = 0; this.instanceVersion = (this.instanceVersion || 0) + 1;
     }
     const groups = D.groups; groups.length = 0;
     this.dynamicGroups = groups;
     D.frame++;
-    if (!dynCount) return;
+    const moved = this.movedRegions || (this.movedRegions = []);
+    moved.length = 0;
+    if (!dynCount) { if (D.lastK) { D.lastK = 0; this.instanceVersion = (this.instanceVersion || 0) + 1; } return; }
     if (D.data.length < dynCount * 16) { D.data = new Float32Array(Math.ceil(dynCount * 1.5) * 16); D.prev = new Float32Array(D.data.length); }
     const O = this.origin, items = D.items, vel = this.screen?.velocity;
     let k = 0;
@@ -275,15 +277,22 @@ export const batching = {
     if (items.length > k) items.length = k;
     items.sort(byMeshMaterial);
     const data = D.data, prev = D.prev;
+    if (!D.last || D.last.length < data.length) D.last = new Float32Array(data.length);
+    const last = D.last;
+    let same = D.lastK === k;
     for (let i = 0; i < k; i++) {
       const it = items[i];
       data.set(it.rec.cur, i * 16);
       if (it.skin) data[i * 16 + 3] = it.base;
+      let diff = !same || it.skin;
+      for (let j = i * 16, e = j + 16; !diff && j < e; j++) if (data[j] !== last[j]) diff = true;
+      if (diff && moved.length < 64) moved.push({ c: it.center, r: it.radius });
       if (vel) { prev.set(it.rec.prev, i * 16); if (it.skin) prev[i * 16 + 3] = it.base; }
       const g = D.groups[i] || {};
       g.mesh = it.part.mesh; g.material = it.part.material; g.first = this.staticCount + i; g.count = 1; g.center = it.center; g.radius = it.radius; g.skin = it.skin; g.base = it.base; g.scale = it.scale;
       groups[i] = g;
     }
+    if (moved.length || !same) { this.instanceVersion = (this.instanceVersion || 0) + 1; last.set(data.subarray(0, k * 16)); D.lastK = k; }
     this.gpu.write(this.instanceBuffer, data.subarray(0, k * 16), this.staticCount * 64);
     if (vel) {
       if (!this.prevInstanceBuffer || this.prevInstanceBuffer.size < k * 64) {

@@ -20,6 +20,7 @@ import { views } from './views.js';
 import { volumetric } from './volumetric.js';
 import { lightStats } from './lightstats.js';
 import { irradiance } from './irradiance.js';
+import { giGather } from './gi-gather.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
@@ -196,6 +197,7 @@ export class Renderer {
     this.prepass(enc, f, stats);
     this.aoPasses(enc, f);
     this.giPass(enc, f);
+    this.giGatherPass(enc);
     this.rtLightingPass(enc, f);
     if (!this.frameBindGroups) this.makeFrameBindGroups();
     this.mainPass(enc, f, world, stats);
@@ -239,9 +241,11 @@ export class Renderer {
       let prevEnd = t[0];
       names.forEach((n, i) => { const a = t[i * 2], b = t[i * 2 + 1]; if (a < t0n) t0n = a; if (b > t1n) t1n = b; const from = a > prevEnd ? a : prevEnd; per[n] = (per[n] || 0) + (b > from ? Number(b - from) / 1e6 : 0); if (b > prevEnd) prevEnd = b; });
       const total = Number(t1n - t0n) / 1e6;
+      this.stats.passSpans = names.map((n, i) => [n, +(Number(t[i * 2] - t0n) / 1e6).toFixed(3), +(Number(t[i * 2 + 1] - t0n) / 1e6).toFixed(3)]);
       if (total > 0 && total < 1000) {
         this.stats.gpuMs = this.stats.gpuMs * 0.9 + total * 0.1;
         const gs = this.gpuSamples || (this.gpuSamples = []); gs.push(total); if (gs.length > 240) gs.shift();
+        for (const n of Object.keys(this.stats.passes)) if (!(n in per)) per[n] = 0;
         for (const [n, ms] of Object.entries(per)) this.stats.passes[n] = (this.stats.passes[n] ?? ms) * 0.9 + ms * 0.1;
       }
       this.tsRead.unmap(); this.tsBusy = false;
@@ -292,5 +296,5 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views, volumetric, lightStats, irradiance);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views, volumetric, lightStats, irradiance, giGather);
 Renderer.QUALITY = QUALITY;

@@ -68,7 +68,20 @@ export const lighting = {
       data.set([...pos, l.range || 8, ...c, intensity, ...dir, outer, inner, sh ? sh.first + 1 : 0, l.type === 'spot' ? 1 : 0, lightRadius(l)], i * LIGHT_FLOATS);
     }
     if (n) this.gpu.write(this.lightBuffer, data);
-    if (!this.inView) { const pick = []; for (let i = 0; i < Math.min(n, 255) && pick.length < 4; i++) { const l = list[i].l; if (l.shadow && (l.intensity ?? 3) > 0) pick.push(i); } this.rtLocalPick = pick; }
+    if (!this.inView) {
+      const pick = [];
+      for (let i = 0; i < Math.min(n, 255) && pick.length < 4; i++) { const l = list[i].l; if (l.shadow && (l.intensity ?? 3) > 0) pick.push(i); }
+      this.rtLocalPick = pick;
+      const recs = this.lightRecs || (this.lightRecs = new Map()), changed = this.changedLights || (this.changedLights = []), F = 16;
+      changed.length = 0;
+      for (let i = 0; i < n; i++) {
+        let h = 0;
+        for (let j = i * LIGHT_FLOATS, e = j + F; j < e; j++) if (j % LIGHT_FLOATS !== 12) h = (Math.imul(h, 31) + Math.round(data[j] * 4096)) | 0;
+        const id = list[i].id, old = recs.get(id);
+        if (old !== h) { recs.set(id, h); if (changed.length < 32) changed.push({ c: list[i].pos, r: list[i].l.range || 8 }); }
+      }
+      if (recs.size > n * 2 + 64) recs.clear();
+    }
     this.lightCount = n;
     this.lightStats.lights = n; this.lightStats.total = list.length;
     const vols = [];
