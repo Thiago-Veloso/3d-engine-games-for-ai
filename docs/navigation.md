@@ -37,13 +37,30 @@ await nav.whenReady();
 - **Volumes** mark an area on whatever is walkable inside a shape: `nav.volume({ area: 'mud', points: [[x, z], ...], ymin, ymax })`, a box `{ area, position, size, yaw }` or a cylinder `{ area, position, radius, height }`. `volume.remove()`. Use it for water, mud, roads, a door's floor (exclude `door` from a query while the door is locked).
 - **Off-mesh links** connect two points the mesh does not connect (a jump down, a gap, a ladder, a teleporter, a door the agent opens): `nav.link({ start, end, bidirectional: true, radius, area, cost, kind, userData })`. Each end attaches to the nearest polygon within `radius`; the link attaches again whenever tiles are rebuilt. `link.enabled`, `link.move(start, end)`, `link.remove()`. What an agent does on a link (a jump animation, climbing) is the game's; `kind` and `userData` are free data for it.
 
+## Queries
+
+All positions are world meters; a query snaps its points to the mesh first (`extents`, default about four radii across and one agent height up and down).
+
+| Call | Returns |
+|---|---|
+| `nav.findPath(start, end, opts)` | `{ status, points, links, refs, length, nodes }`. `status` is `'complete'`, `'partial'` (the end cannot be reached, or lies off the mesh: the path goes to the reachable point nearest to it) or `'none'` (the start is off the mesh). `points` are the corners of the shortest path through the polygons (A* on polygons, then string pulling), with heights on the surface. `links` lists the off-mesh links the path takes: `{ index, link, side }`, where `points[index]` is where the link starts and `points[index + 1]` where it lands. |
+| `nav.nearest(point, { extents, filter })` | `{ ref, point, inside, distance }`: the nearest point on the mesh, or null. |
+| `nav.raycast(start, end, { filter })` | `{ hit, t, point, normal, refs }`: walks the mesh along the straight line in plan; `hit` when a wall (or an excluded area) stops it, at fraction `t` with the wall's normal facing back. Line of sight on the ground, for shortcuts and "can I walk straight there". |
+| `nav.moveAlong(ref, start, end)` | `{ point, ref, visited }`: the point nearest to `end` reachable from `start` without leaving the mesh (slides along walls). The step a game's own movement code takes each frame. |
+| `nav.heightAt(x, z, y?)` | The mesh's height there (nearest layer to `y`), or null. |
+| `nav.closestOnPoly(ref, point)`, `nav.polyHeight`, `nav.areaName(ref)`, `nav.valid(ref)` | Lower-level helpers; `ref` numbers stay valid until their tile is rebuilt (`valid` says). |
+
+Options shared by queries: `filter: { costs: { mud: 10 }, exclude: ['door'], include: [...], links: (link) => bool }` changes costs and allowed areas for this query only (an agent in a hurry crosses mud, a guard never opens doors); `maxNodes` (4096) bounds the search, after which the path is partial towards the closest point found; `startRef` / `endRef` skip the snapping.
+
+Numbers (M1, Chrome): a path across the 80 m sandbox, 40 to 80 polygons visited, 0.1 to 0.5 ms; 200 paths across a 60 m test field 51 ms in all.
+
 ## Rebuilding
 
 Any static collider added, removed, moved or switched on or off marks the tiles it touches, which rebuild in the background within `budget`; `nav.rebuild(box?)` forces it and returns a promise. `nav.whenReady()` resolves when nothing is waiting. `nav.onChange(fn)` is called when a tile changes. `nav.close()` removes the navmesh.
 
 ## Seeing it
 
-`?nav=debug`, `shot --query nav=debug` or `window.engine.navDebug(true)` draws every navmesh over the game (in screenshots and contact sheets too): polygons filled by area (walkable teal, each area its own color), borders against walls red, tile borders connected to the next tile blue (orange when nothing connects), off-mesh links as yellow arcs (grey when not attached, red when disabled), volumes dashed. `window.engine.navmesh()` gives each navmesh's tiles, polygons, bake times (`workMs`: worker compute per tile; `bakeMs`: wall time from request to result) and main-thread cost.
+`?nav=debug`, `shot --query nav=debug` or `window.engine.navDebug(true)` draws every navmesh over the game (in screenshots and contact sheets too): polygons filled by area (walkable teal, each area its own color), borders against walls red, tile borders connected to the next tile blue (orange when nothing connects), off-mesh links as yellow arcs (grey when not attached, red when disabled), volumes dashed. `window.engine.navPath(start, end, opts)` finds a path on the first navmesh (or `opts.navmesh` by name) and draws it (white; orange when partial; `keep: true` adds to the ones drawn). `window.engine.navmesh()` gives each navmesh's tiles, polygons, bake times (`workMs`: worker compute per tile; `bakeMs`: wall time from request to result) and main-thread cost.
 
 `games/sandbox/nav-test.js` bakes the sandbox (80 m square, 16 tiles) with a mud volume and a jump link off the stairs' landing.
 

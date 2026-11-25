@@ -276,6 +276,13 @@ export function installDebugApi(e) {
     physics() { return e.physics.summary(); },
     navmesh(name) { const list = e.navmeshes.map((n) => n.summary()); return name === undefined ? list : list.find((n) => n.name === name) || null; },
     navDebug(on = true, opts) { return e.navDebug(on, opts); },
+    navPath(start, end, opts = {}) {
+      const n = opts.navmesh ? e.navmeshes.find((x) => x.name === opts.navmesh) : e.navmeshes[0];
+      if (!n) return null;
+      const r = n.findPath(start, end, opts);
+      if (opts.draw !== false) { n.drawn = opts.keep ? [...(n.drawn || []), r] : [r]; }
+      return { status: r.status, points: r.points.map((p) => p.map((v) => +v.toFixed(3))), links: r.links.map((l) => ({ index: l.index, kind: l.link.kind })), length: +r.length.toFixed(2), nodes: r.nodes };
+    },
     bodies() {
       const r = (a, n = 3) => a.map((v) => +v.toFixed(n));
       return [...e.physics.bodies].map((b, i) => ({ index: i, name: b.name ?? (b.entity != null ? e.world.get(b.entity, 'name') : undefined), entity: b.entity, type: b.type, awake: b.awake,

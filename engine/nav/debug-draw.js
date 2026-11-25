@@ -52,6 +52,14 @@ export function drawNavmesh(nav, g, P, opts = {}) {
   }
   for (const o of nav.obstacles) if (o.enabled) shapeOutline(g, P, o.shape, 'rgba(255,60,200,0.95)', lift);
   for (const v of nav.volumes) shapeOutline(g, P, v.shape, areaColor(v.shape.area, 0.95), lift);
+  for (const path of nav.drawn || []) {
+    const pts = path.points || path;
+    g.beginPath(); let started = false;
+    for (const p of pts) { const q = P.point([p[0], p[1] + lift * 3, p[2]]); if (!q) { started = false; continue; } if (started) g.lineTo(q[0], q[1]); else { g.moveTo(q[0], q[1]); started = true; } }
+    g.lineWidth = 3; g.strokeStyle = path.status === 'partial' ? 'rgba(255,150,40,0.95)' : 'rgba(255,255,255,0.95)'; g.stroke();
+    g.fillStyle = g.strokeStyle;
+    for (const p of pts) { const q = P.point([p[0], p[1] + lift * 3, p[2]]); if (q) { g.beginPath(); g.arc(q[0], q[1], 3.5, 0, Math.PI * 2); g.fill(); } }
+  }
   if (opts.extra) opts.extra(g, P);
 }
 

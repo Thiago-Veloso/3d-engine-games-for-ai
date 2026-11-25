@@ -19,6 +19,7 @@ import { SHIP } from './core/ship.js';
 import { Streamer } from './world/streaming.js';
 import { NavMesh } from './nav/navmesh.js';
 import { drawNavmesh } from './nav/debug-draw.js';
+import './nav/query.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
 import { isTerrainLayers } from './render/shaders/layers.js';
