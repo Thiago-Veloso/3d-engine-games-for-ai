@@ -128,6 +128,9 @@ const HELP = `motor <command> [options]
   session stop | status                    the URL differs or an earlier command changed its state (--fresh: a new Chrome anyway).
   session telemetry [--since 120]          Frame times and hitches with causes sent by any browser playing /?game=<g>&telemetry=1
                                            from the session's server (a person playing). Stops itself after --idle minutes unused.
+  api [<topic>[.<key>]] [--json]           Settings of an engine call with type, range, default and meaning, from the option
+                                           schemas the engine validates against (environment, rendering, material, light, add,
+                                           decal, grass, outline, gpuAnimation, toScreen...). No topic: the list. In Node, instant
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
@@ -333,6 +336,24 @@ const commands = {
       if (args.out) fs.writeFileSync(outPath(args.out, 'profile.json'), JSON.stringify(out, null, 2));
       console.log(JSON.stringify(out, null, 2));
     }, { mutates: true });
+  },
+  api: async () => {
+    const { TOPICS, describe } = await import('../tools/api/options.js');
+    const want = args._[0];
+    if (!want) {
+      const list = Object.entries(TOPICS).map(([k, t]) => ({ topic: k, entry: t.entry, doc: t.doc }));
+      if (args.json) return console.log(JSON.stringify(list, null, 2));
+      const w = Math.max(...list.map((x) => x.topic.length));
+      return console.log(list.map((x) => `${x.topic.padEnd(w)}  ${x.entry}  (${x.doc})`).join('\n') + '\n\nmotor api <topic> for its settings, motor api <topic>.<key> for one subtree');
+    }
+    const [topic, ...rest] = String(want).split('.'), sub = rest.join('.'), d = describe(topic);
+    if (!d) throw new Error(`unknown topic "${topic}" (topics: ${Object.keys(TOPICS).join(', ')})`);
+    const rows = sub ? d.rows.filter((r) => r.key === sub || r.key.startsWith(sub + '.')) : d.rows;
+    if (!rows.length) throw new Error(`no setting "${sub}" in ${d.topic} (keys: ${d.rows.filter((r) => !r.key.includes('.')).map((r) => r.key).join(', ')})`);
+    if (args.json) return console.log(JSON.stringify({ ...d, rows }, null, 2));
+    const cols = ['key', 'type', 'range', 'default', 'what'], w = cols.map((c) => Math.min(c === 'what' ? 200 : 46, Math.max(c.length, ...rows.map((r) => String(r[c]).length))));
+    const line = (r) => cols.map((c, i) => String(r[c]).slice(0, w[i]).padEnd(w[i])).join('  ').trimEnd();
+    console.log(`${d.entry}  (docs/${d.doc})\n\n` + [line(Object.fromEntries(cols.map((c) => [c, c]))), ...rows.map(line)].join('\n'));
   },
   baseline: async () => {
     const B = await import('./lib/baseline.mjs');

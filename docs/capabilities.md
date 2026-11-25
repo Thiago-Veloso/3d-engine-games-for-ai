@@ -233,6 +233,7 @@ Every command is `node cli/motor.mjs <command>` and works headless (tools.md has
 | `baseline` | Fixed scenes and paths, RT off and on, compared with an older baseline | tools.md, Performance baseline |
 | `bench=1` | Benchmark any browser by URL | tools.md, Benchmark |
 | `session` | One warm Chrome kept open for fast commands; `session telemetry` from a person playing with `telemetry=1` | tools.md, Live session |
+| `api` | Settings of an engine call (environment, rendering, material, light, decal, grass, outline, gpuAnimation...) with type, range, default and meaning, from the engine's option schemas, in Node | tools.md |
 | `eval` and `window.engine` | The debug API: `info`, `rendering`, `memory`, `pickPixel`, `lightStats`, `simulate`, `physics`, `audio`, `exposure`, `rayTracing`, `pathTrace` and more | tools.md, Debug API |
 | Debug views | `?debug=` normals, uv, wire, lod, cascades, lights, ao, albedo, roughness, mip, texel, tiling, layers, sunshadow, gi, giprobes, pathtrace, rt views | tools.md, Debug views |
 | Live keys | F fly, H stats, 1-5 quality, V view modes, Z inspection zoom (viewer), R ray tracing, C record, [ ] time, M mute; games can remap or disable them | scene.md; tools.md |
