@@ -281,7 +281,7 @@ export const batching = {
       if (it.skin) data[i * 16 + 3] = it.base;
       if (vel) { prev.set(it.rec.prev, i * 16); if (it.skin) prev[i * 16 + 3] = it.base; }
       const g = D.groups[i] || {};
-      g.mesh = it.part.mesh; g.material = it.part.material; g.first = this.staticCount + i; g.count = 1; g.center = it.center; g.radius = it.radius; g.skin = it.skin; g.scale = it.scale;
+      g.mesh = it.part.mesh; g.material = it.part.material; g.first = this.staticCount + i; g.count = 1; g.center = it.center; g.radius = it.radius; g.skin = it.skin; g.base = it.base; g.scale = it.scale;
       groups[i] = g;
     }
     this.gpu.write(this.instanceBuffer, data.subarray(0, k * 16), this.staticCount * 64);

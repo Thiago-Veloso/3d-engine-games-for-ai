@@ -10,6 +10,7 @@ struct BuildParams { n: u32, m: u32, j: u32, k: u32, metaList: u32, pad0: u32, p
 @group(0) @binding(5) var<storage, read_write> tlas: array<atomic<u32>>;
 @group(0) @binding(6) var<storage, read_write> parents: array<u32>;
 @group(0) @binding(7) var<storage, read_write> counters: array<atomic<u32>>;
+@group(0) @binding(8) var<storage, read> bnodes: array<vec4f>;
 
 const BIG = 3.0e38;
 fn ord(f: f32) -> u32 { let b = bitcast<u32>(f); return select(b | 0x80000000u, ~b, (b & 0x80000000u) != 0u); }
@@ -18,18 +19,19 @@ fn unord(u: u32) -> f32 { return bitcast<f32>(select(~u, u & 0x7fffffffu, (u & 0
 @compute @workgroup_size(64) fn bounds(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   if (i >= bp.n) { return; }
-  let slot = metaBuf[bp.metaList + i * 2u];
-  let b = metaBuf[bp.metaList + i * 2u + 1u] * 8u;
+  let slot = metaBuf[bp.metaList + i * 3u];
+  let b = metaBuf[bp.metaList + i * 3u + 1u] * 8u;
+  let flags = metaBuf[bp.metaList + i * 3u + 2u];
   var m = instances[slot];
   m[0].w = 0.0; m[1].w = 0.0; m[2].w = 0.0; m[3].w = 1.0;
-  let lmin = vec3f(bitcast<f32>(metaBuf[b]), bitcast<f32>(metaBuf[b + 1u]), bitcast<f32>(metaBuf[b + 2u]));
-  let lmax = vec3f(bitcast<f32>(metaBuf[b + 4u]), bitcast<f32>(metaBuf[b + 5u]), bitcast<f32>(metaBuf[b + 6u]));
   let root = metaBuf[b + 3u];
+  let lmin = bnodes[root * 2u].xyz;
+  let lmax = bnodes[root * 2u + 1u].xyz;
   let a = m[0].xyz; let bb = m[1].xyz; let c = m[2].xyz;
   let c0 = cross(bb, c); let det = dot(a, c0);
   let o = i * ${RT_INST_VEC4}u;
   if (abs(det) < 1e-30 || !(abs(det) < 1e30)) {
-    inst[o] = vec4f(0.0); inst[o + 1u] = vec4f(0.0); inst[o + 2u] = vec4f(0.0); inst[o + 3u] = vec4f(bitcast<f32>(root), 0.0, 0.0, 0.0);
+    inst[o] = vec4f(0.0); inst[o + 1u] = vec4f(0.0); inst[o + 2u] = vec4f(0.0); inst[o + 3u] = vec4f(bitcast<f32>(root), bitcast<f32>(flags), 0.0, 0.0);
     inst[o + 4u] = vec4f(BIG, BIG, BIG, 0.0); inst[o + 5u] = vec4f(-BIG, -BIG, -BIG, 0.0);
     return;
   }
@@ -37,7 +39,7 @@ fn unord(u: u32) -> f32 { return bitcast<f32>(select(~u, u & 0x7fffffffu, (u & 0
   let r0 = c0 * id; let r1 = cross(c, a) * id; let r2 = cross(a, bb) * id;
   let t = m[3].xyz;
   inst[o] = vec4f(r0, -dot(r0, t)); inst[o + 1u] = vec4f(r1, -dot(r1, t)); inst[o + 2u] = vec4f(r2, -dot(r2, t));
-  inst[o + 3u] = vec4f(bitcast<f32>(root), 0.0, 0.0, 0.0);
+  inst[o + 3u] = vec4f(bitcast<f32>(root), bitcast<f32>(flags), 0.0, 0.0);
   let cen = (lmin + lmax) * 0.5; let ext = (lmax - lmin) * 0.5;
   let wc = a * cen.x + bb * cen.y + c * cen.z + t;
   let we = abs(a) * ext.x + abs(bb) * ext.y + abs(c) * ext.z;
@@ -184,16 +186,17 @@ fn loadHi(node: u32, side: u32) -> vec3f { let o = node * 16u + side * 8u + 4u; 
 }
 `;
 
-export const RT_TRACE_WGSL = /* wgsl */`
-struct TraceParams { camPos: vec4f, fwd: vec4f, right: vec4f, up: vec4f, sun: vec4f, misc: vec4u, view: vec4f };
-@group(0) @binding(0) var<uniform> P: TraceParams;
+export const RT_MASK = { shadow: 1, opaque: 2, alpha: 4, transparent: 8 };
+
+export const RT_CORE_WGSL = /* wgsl */`
 @group(0) @binding(1) var<storage, read> tlas: array<vec4f>;
 @group(0) @binding(2) var<storage, read> inst: array<vec4f>;
 @group(0) @binding(3) var<storage, read> bnodes: array<vec4f>;
 @group(0) @binding(4) var<storage, read> tris: array<vec4f>;
-@group(0) @binding(5) var<storage, read_write> hits: array<vec4u>;
-@group(0) @binding(6) var outTex: texture_storage_2d<rgba8unorm, write>;
-@group(0) @binding(7) var<storage, read_write> rayCount: array<atomic<u32>>;
+@group(0) @binding(5) var<storage, read> attrs: array<vec2u>;
+@group(0) @binding(6) var<storage, read> rtMats: array<vec4f>;
+@group(0) @binding(7) var rtAtlas: texture_2d_array<f32>;
+@group(0) @binding(8) var rtSamp: sampler;
 
 const NONE = 0xffffffffu;
 const INF = 1e30;
@@ -209,8 +212,17 @@ fn slab(lo: vec3f, hi: vec3f, oid: vec3f, id: vec3f, tmax: f32) -> f32 {
   let tf = min(min(max(t0.x, t1.x), max(t0.y, t1.y)), max(t0.z, t1.z));
   return select(INF, max(tn, 0.0), tn <= tf && tf >= 0.0 && tn < tmax);
 }
+fn triUV(k: u32, u: f32, v: f32) -> vec2f {
+  let a0 = attrs[k * 3u]; let a1 = attrs[k * 3u + 1u];
+  return bitcast<vec2f>(a0) + unpack2x16float(a1.x) * u + unpack2x16float(a1.y) * v;
+}
+fn triColor(k: u32) -> vec4f { return unpack4x8unorm(attrs[k * 3u + 2u].x); }
+fn opaqueAt(k: u32, u: f32, v: f32, slot: u32) -> bool {
+  let uv = triUV(k, u, v) * rtMats[slot * 4u + 1u].w;
+  return textureSampleLevel(rtAtlas, rtSamp, uv, slot, 0.0).a >= rtMats[slot * 4u].w;
+}
 
-fn traceBlas(root: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, ii: u32, anyHit: bool) -> bool {
+fn traceBlas(root: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, ii: u32, anyHit: bool, alphaSlot: u32) -> bool {
   let id = safeInv(d); let oid = o * id;
   var stack: array<u32, 48>;
   var sp = 0u;
@@ -233,6 +245,7 @@ fn traceBlas(root: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, ii: u32, an
         if (v < 0.0 || u + v > 1.0) { continue; }
         let t = dot(e2, q) * inv;
         if (t > P.view.z && t < (*hit).t) {
+          if (alphaSlot != NONE && !opaqueAt(k, u, v, alphaSlot)) { continue; }
           (*hit).t = t; (*hit).u = u; (*hit).v = v; (*hit).tri = k; (*hit).inst = ii;
           if (anyHit) { return true; }
         }
@@ -258,16 +271,22 @@ fn traceBlas(root: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, ii: u32, an
   return false;
 }
 
-fn traceInstance(i: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, anyHit: bool) -> bool {
+fn instFlags(i: u32) -> u32 { return bitcast<u32>(inst[i * ${RT_INST_VEC4}u + 3u].y); }
+
+fn traceInstance(i: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, anyHit: bool, mask: u32) -> bool {
   let b = i * ${RT_INST_VEC4}u;
+  let h = inst[b + 3u];
+  let flags = bitcast<u32>(h.y);
+  if ((flags & mask) == 0u) { return false; }
   let r0 = inst[b]; let r1 = inst[b + 1u]; let r2 = inst[b + 2u];
-  let root = bitcast<u32>(inst[b + 3u].x);
+  let root = bitcast<u32>(h.x);
   let lo = vec3f(dot(r0.xyz, o) + r0.w, dot(r1.xyz, o) + r1.w, dot(r2.xyz, o) + r2.w);
   let ld = vec3f(dot(r0.xyz, d), dot(r1.xyz, d), dot(r2.xyz, d));
-  return traceBlas(root, lo, ld, hit, i, anyHit);
+  let slot = select(NONE, flags >> 16u, (flags & 4u) != 0u && (flags >> 16u) != 0xffffu);
+  return traceBlas(root, lo, ld, hit, i, anyHit, slot);
 }
 
-fn traceScene(o: vec3f, d: vec3f, tmax: f32, anyHit: bool) -> Hit {
+fn traceScene(o: vec3f, d: vec3f, tmax: f32, anyHit: bool, mask: u32) -> Hit {
   var hit: Hit;
   hit.t = tmax; hit.inst = NONE; hit.tri = NONE; hit.steps = 0u;
   if (P.misc.x == 0u) { return hit; }
@@ -284,11 +303,11 @@ fn traceScene(o: vec3f, d: vec3f, tmax: f32, anyHit: bool) -> Hit {
     if (d1 < d0) { let td = d0; d0 = d1; d1 = td; let tc = c0; c0 = c1; c1 = tc; }
     var next = NONE;
     if (d0 < hit.t) {
-      if ((c0 & 0x80000000u) != 0u) { if (traceInstance(c0 & 0x7fffffffu, o, d, &hit, anyHit)) { return hit; } }
+      if ((c0 & 0x80000000u) != 0u) { if (traceInstance(c0 & 0x7fffffffu, o, d, &hit, anyHit, mask)) { return hit; } }
       else { next = c0; }
     }
     if (d1 < hit.t) {
-      if ((c1 & 0x80000000u) != 0u) { if (traceInstance(c1 & 0x7fffffffu, o, d, &hit, anyHit)) { return hit; } }
+      if ((c1 & 0x80000000u) != 0u) { if (traceInstance(c1 & 0x7fffffffu, o, d, &hit, anyHit, mask)) { return hit; } }
       else if (next == NONE) { next = c1; }
       else if (sp < 48u) { stack[sp] = c1; sp += 1u; }
     }
@@ -331,13 +350,29 @@ fn geomNormal(h: Hit) -> vec3f {
 
 fn hash(x: u32) -> u32 { var h = x * 747796405u + 2891336453u; h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u; return (h >> 22u) ^ h; }
 fn rand(s: ptr<function, u32>) -> f32 { *s = hash(*s); return f32(*s >> 8u) / 16777216.0; }
-fn cosineDir(n: vec3f, s: ptr<function, u32>) -> vec3f {
-  let r1 = rand(s); let r2 = rand(s);
-  let phi = 6.2831853 * r1; let r = sqrt(r2);
-  let up = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(n.x) > 0.9);
-  let tx = normalize(cross(up, n)); let ty = cross(n, tx);
-  return normalize(tx * (r * cos(phi)) + ty * (r * sin(phi)) + n * sqrt(max(0.0, 1.0 - r2)));
+fn basis(n: vec3f) -> mat3x3f {
+  let sg = select(-1.0, 1.0, n.z >= 0.0);
+  let a = -1.0 / (sg + n.z); let b = n.x * n.y * a;
+  return mat3x3f(vec3f(1.0 + sg * n.x * n.x * a, sg * b, -sg * n.x), vec3f(b, sg + n.y * n.y * a, -n.y), n);
 }
+fn cosineDir2(n: vec3f, r1: f32, r2: f32) -> vec3f {
+  let phi = 6.2831853 * r1; let r = sqrt(r2);
+  return normalize(basis(n) * vec3f(r * cos(phi), r * sin(phi), sqrt(max(0.0, 1.0 - r2))));
+}
+fn cosineDir(n: vec3f, s: ptr<function, u32>) -> vec3f { let r1 = rand(s); let r2 = rand(s); return cosineDir2(n, r1, r2); }
+fn coneDir(axis: vec3f, cosMax: f32, r1: f32, r2: f32) -> vec3f {
+  let c = 1.0 - r2 * (1.0 - cosMax); let s = sqrt(max(0.0, 1.0 - c * c)); let phi = 6.2831853 * r1;
+  return normalize(basis(axis) * vec3f(s * cos(phi), s * sin(phi), c));
+}
+`;
+
+export const RT_TRACE_WGSL = /* wgsl */`
+struct TraceParams { camPos: vec4f, fwd: vec4f, right: vec4f, up: vec4f, sun: vec4f, misc: vec4u, view: vec4f };
+@group(0) @binding(0) var<uniform> P: TraceParams;
+${RT_CORE_WGSL}
+@group(0) @binding(9) var<storage, read_write> hits: array<vec4u>;
+@group(0) @binding(10) var outTex: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(11) var<storage, read_write> rayCount: array<atomic<u32>>;
 
 fn heat(x: f32) -> vec3f {
   let t = clamp(x, 0.0, 1.0);
@@ -361,7 +396,7 @@ fn countRays(li: u32, traced: bool) {
   if (inside) {
     let ndc = vec2f((f32(gid.x) + 0.5) / f32(w) * 2.0 - 1.0, 1.0 - (f32(gid.y) + 0.5) / f32(hgt) * 2.0);
     d = normalize(P.fwd.xyz + P.right.xyz * (ndc.x * P.camPos.w * P.fwd.w) + P.up.xyz * (ndc.y * P.camPos.w));
-    h = traceScene(P.camPos.xyz, d, INF, false);
+    h = traceScene(P.camPos.xyz, d, INF, false, 2u);
   }
   countRays(li, inside);
   if (!inside) { return; }
@@ -399,14 +434,14 @@ fn countRays(li: u32, traced: bool) {
   if (valid) {
     let p = bitcast<vec3f>(rec.xyz); let n = unpackN(rec.w);
     for (var r = 0u; r < rays; r++) {
-      var dir: vec3f; var tmax = INF; var any = true;
-      if (kind == 3u) { dir = normalize(P.sun.xyz); }
+      var dir: vec3f; var tmax = INF; var any = true; var mask = 2u;
+      if (kind == 3u) { dir = normalize(P.sun.xyz); mask = 1u; }
       else { dir = cosineDir(n, &seed); }
       if (kind == 2u) { tmax = P.sun.w; }
       if (kind == 1u) { any = false; }
       if (kind == 3u && dot(dir, n) <= 0.0) { continue; }
       traced = true;
-      let h = traceScene(p, dir, tmax, any);
+      let h = traceScene(p, dir, tmax, any, mask);
       if (h.inst == NONE) { acc += 1.0; }
     }
     acc = acc / f32(rays);
@@ -418,6 +453,86 @@ fn countRays(li: u32, traced: bool) {
     var col = vec3f(select(0.0, acc, valid));
     if (!valid) { col = vec3f(0.06, 0.07, 0.09); }
     textureStore(outTex, vec2u(gid.xy), vec4f(col, 1.0));
+  }
+}
+`;
+
+export const RT_SKIN_WGSL = /* wgsl */`
+struct SkinJob { triBase: u32, triCount: u32, nodeBase: u32, srcVert: u32, srcTri: u32, srcParent: u32, srcLeaf: u32, leafCount: u32, palette: u32, stride: u32, jointsAt: u32, weightsAt: u32, counterBase: u32, nodeCount: u32, pad0: u32, pad1: u32 };
+@group(0) @binding(0) var<storage, read> jobs: array<SkinJob>;
+@group(0) @binding(1) var<storage, read> palette: array<vec4f>;
+@group(0) @binding(2) var<storage, read> verts: array<f32>;
+@group(0) @binding(3) var<storage, read> srcTris: array<vec4u>;
+@group(0) @binding(4) var<storage, read> links: array<u32>;
+@group(0) @binding(5) var<storage, read_write> tris: array<vec4f>;
+@group(0) @binding(6) var<storage, read_write> nodes: array<atomic<u32>>;
+@group(0) @binding(7) var<storage, read_write> counters: array<atomic<u32>>;
+
+fn packN(n: vec3f) -> u32 {
+  let l = abs(n.x) + abs(n.y) + abs(n.z);
+  var p = n.xy / max(l, 1e-20);
+  if (n.z < 0.0) { p = (1.0 - abs(p.yx)) * select(vec2f(-1.0), vec2f(1.0), p >= vec2f(0.0)); }
+  return pack2x16snorm(p);
+}
+struct Skinned { p: vec3f, n: vec3f };
+fn skinVertex(J: SkinJob, vi: u32) -> Skinned {
+  let o = J.srcVert + vi * J.stride;
+  let p = vec4f(verts[o], verts[o + 1u], verts[o + 2u], 1.0);
+  let nn = vec3f(verts[o + 3u], verts[o + 4u], verts[o + 5u]);
+  let j = vec4u(vec4f(verts[o + J.jointsAt], verts[o + J.jointsAt + 1u], verts[o + J.jointsAt + 2u], verts[o + J.jointsAt + 3u]) + 0.5);
+  let w = vec4f(verts[o + J.weightsAt], verts[o + J.weightsAt + 1u], verts[o + J.weightsAt + 2u], verts[o + J.weightsAt + 3u]);
+  let i = (j + vec4u(J.palette)) * 3u;
+  let r0 = palette[i.x] * w.x + palette[i.y] * w.y + palette[i.z] * w.z + palette[i.w] * w.w;
+  let r1 = palette[i.x + 1u] * w.x + palette[i.y + 1u] * w.y + palette[i.z + 1u] * w.z + palette[i.w + 1u] * w.w;
+  let r2 = palette[i.x + 2u] * w.x + palette[i.y + 2u] * w.y + palette[i.z + 2u] * w.z + palette[i.w + 2u] * w.w;
+  var s: Skinned;
+  s.p = vec3f(dot(r0, p), dot(r1, p), dot(r2, p));
+  s.n = normalize(vec3f(dot(r0.xyz, nn), dot(r1.xyz, nn), dot(r2.xyz, nn)) + vec3f(1e-12));
+  return s;
+}
+
+@compute @workgroup_size(64) fn skinTris(@builtin(global_invocation_id) gid: vec3u) {
+  let J = jobs[gid.y];
+  let i = gid.x;
+  if (i >= J.triCount) { return; }
+  let ids = srcTris[J.srcTri + i];
+  let a = skinVertex(J, ids.x); let b = skinVertex(J, ids.y); let c = skinVertex(J, ids.z);
+  let k = (J.triBase + i) * 3u;
+  tris[k] = vec4f(a.p, bitcast<f32>(packN(a.n)));
+  tris[k + 1u] = vec4f(b.p - a.p, bitcast<f32>(packN(b.n)));
+  tris[k + 2u] = vec4f(c.p - a.p, bitcast<f32>(packN(c.n)));
+}
+
+fn storeBox(node: u32, lo: vec3f, hi: vec3f) {
+  let o = node * 8u;
+  atomicStore(&nodes[o], bitcast<u32>(lo.x)); atomicStore(&nodes[o + 1u], bitcast<u32>(lo.y)); atomicStore(&nodes[o + 2u], bitcast<u32>(lo.z));
+  atomicStore(&nodes[o + 4u], bitcast<u32>(hi.x)); atomicStore(&nodes[o + 5u], bitcast<u32>(hi.y)); atomicStore(&nodes[o + 6u], bitcast<u32>(hi.z));
+}
+fn loadLo(node: u32) -> vec3f { let o = node * 8u; return vec3f(bitcast<f32>(atomicLoad(&nodes[o])), bitcast<f32>(atomicLoad(&nodes[o + 1u])), bitcast<f32>(atomicLoad(&nodes[o + 2u]))); }
+fn loadHi(node: u32) -> vec3f { let o = node * 8u + 4u; return vec3f(bitcast<f32>(atomicLoad(&nodes[o])), bitcast<f32>(atomicLoad(&nodes[o + 1u])), bitcast<f32>(atomicLoad(&nodes[o + 2u]))); }
+
+@compute @workgroup_size(64) fn skinRefit(@builtin(global_invocation_id) gid: vec3u) {
+  let J = jobs[gid.y];
+  let li = gid.x;
+  if (li >= J.leafCount) { return; }
+  var node = links[J.srcLeaf + li];
+  let first = atomicLoad(&nodes[(J.nodeBase + node) * 8u + 3u]);
+  let count = atomicLoad(&nodes[(J.nodeBase + node) * 8u + 7u]);
+  var lo = vec3f(3.0e38); var hi = vec3f(-3.0e38);
+  for (var k = first; k < first + count; k++) {
+    let v0 = tris[k * 3u].xyz; let v1 = v0 + tris[k * 3u + 1u].xyz; let v2 = v0 + tris[k * 3u + 2u].xyz;
+    lo = min(lo, min(v0, min(v1, v2))); hi = max(hi, max(v0, max(v1, v2)));
+  }
+  storeBox(J.nodeBase + node, lo, hi);
+  loop {
+    if (node == 0u) { return; }
+    let parent = links[J.srcParent + node];
+    let seen = atomicAdd(&counters[J.counterBase + parent], 1u);
+    if (seen == 0u) { return; }
+    let c = atomicLoad(&nodes[(J.nodeBase + parent) * 8u + 3u]) - J.nodeBase;
+    lo = min(loadLo(J.nodeBase + c), loadLo(J.nodeBase + c + 1u)); hi = max(loadHi(J.nodeBase + c), loadHi(J.nodeBase + c + 1u));
+    storeBox(J.nodeBase + parent, lo, hi);
+    node = parent;
   }
 }
 `;
