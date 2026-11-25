@@ -12,6 +12,8 @@ In flight when the session ended (resume these first):
 
 Session 2 (2026-11-24 23:40): found the 4.6 part 5 agent of the previous session still writing in main (engine/render/volumetric.js, shaders/volumetric.js, renderer.js, screen.js, views.js, engine.js, games/sandbox/fog-test.js uncommitted); left it alone to commit. Restarted lab 3.3 as a lighting-artist in its own worktree (lab/chair-light only; the old worktree `agent-aa8e3c97bf3d6a8b9` holds an unfinished set.js it may reuse, then remove that worktree). Decision: this Claude Code setup has about 100k tokens of fixed overhead (many MCP tools), so the context hook reports 55-60% at the start of every session; the engine owner keeps working past 60% until the real room runs out (about 85%), keeps agent reports short, and hands off then.
 
+Session 2 results (2026-11-25): 4.6 part 5 volumetric fog committed (362a9db); 4.3 light numbers on every shot merged (ed4106c: `<image>.light.json`, `engine.lightStats()`); lab 3.3 done and merged (5f83bbd), its engine parts listed in 4.1g. Next: 4.1g in order (bounce light first), redo 3.3 until excellent, then 3.4. Old worktree `agent-aa8e3c97bf3d6a8b9` can be removed.
+
 The person is offline and asked to carry on alone, deciding everything (engine and the final game). Next after that: remaining lab tests 3.4-3.9 (usable chair, rock/tree/ground, character, sounds, water, night), each followed by the engine parts it reveals; leftovers listed in 4.1-4.9; networking last. The person's standing rules: work in small parts with an image each, critical review always, at most two agents in parallel when the machine is light, refresh the viewer (`serve` on 8131 from a `git archive HEAD` snapshot) after each visible part.
 
 ## 1. Target and philosophy (the person's words, condensed)
@@ -95,6 +97,17 @@ Status: [ ] todo, [~] doing, [x] done.
 - [x] Simplest LOD levels show small wrong-texture patches on leg ends. (relaxed levels chose each triangle's uv chart by the charts its corners touched and charts were split by `uv2` only: a face whose corners sat on a collapsed bevel took the bevel's chart and stretched it, or the atlas's neighbours, over the whole face; now charts are continuous in every uv set, each triangle takes the chart under most of its area, outside corners continue from the chart's nearest point: chair at 778 tris 12% to 1% of area on wrong texels, 428: 13% to 1.6%, 274: 15% to 3.6%; `out/lab/chair/4.1e/legend-*.png`)
 - [x] Inspection zoom does not adjust texture mip selection. (`frame.misc.w` = log2(zoom) on the main pass; `viewMipBias()`/`viewMipScale()` bias every material sample: textureSample becomes textureSampleBias, gradients are scaled; `out/lab/chair/4.1e/zoom-*.png`)
 - [x] Contact shadows leave a small dark fringe at a foot. (rays passing just behind the foot were counted as blocked within a 6 cm thickness, the pixel's own depth was tested at antialiased silhouettes, and the march projected without the TAA jitter the depth was drawn with: own pixel skipped, jittered projection, an occluder counts only within the distance the ray has travelled and within 2 cm plus two pixels; `out/lab/chair/4.1e/contact-*.png`. Found: the same view rendered twice can show different sun shadows (cascade refresh timing), see 4.1e item 4)
+
+### 4.1g Lighting fixes found by test 3.3 (light the chair; lab/chair-light, sheet out/lab/chair-light/chair-light-sheet.png, 2026-11-25)
+Outdoors the chair matches the path-traced reference (contact, sun shadows, specular); indoors it does not. In order:
+- [ ] Real-time indirect light (bounce): the room stays blue-black beside the sun patch and is black outside a lamp's cone; path tracing shows warm bounce filling the room. This is 4.8 DDGI (ray-traced irradiance probes with visibility) plus a raster fallback (baked or screen-space); do it first, it decides every interior.
+- [ ] Room ambient is one number: no falloff from the window; ambient volumes miss walls lying on their edge.
+- [ ] The same lamp lights the room broadly at raster medium and only in a cone at high and ray traced (sheet row 3): tiers must agree on the light, only the quality may differ.
+- [ ] Raster sky light about 25% dimmer than path traced under overcast; `clouds: 1` still gives blue sky light and a sun shadow.
+- [ ] Local-light shadows evenly blurred: light size, contact hardening and contact shadows for spot and point (joins 4.1f).
+- [ ] At medium a lamp shade casts no shadow in the wide view.
+- [ ] GTAO too dark under the seat (ray-traced AO is right).
+- [ ] Path tracer: fireflies from small emissives, noisy indoors at 1024 samples (clamp, next-event estimation on emissive meshes, a denoiser for the reference).
 
 ### 4.1f Shadow quality (the person: better shadows are important)
 - [~] Soft, clean sun shadows: quality filtering (rotated disk, TAA-friendly), contact-hardening penumbra (PCSS) from a light size the game sets, texel density near the camera, no shimmer; quality levels with measured cost.
