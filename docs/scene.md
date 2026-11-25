@@ -35,6 +35,7 @@ Options are checked: an unknown key in `environment`, `transition`, `envKeyframe
 | `player({ position: [x, z], yaw, mode })` | Start point. `mode`: `'walk'` (a capsule character controller: gravity, steps, slopes, collisions) or `'fly'`. |
 | `scene.physics` | The collision and physics world: queries (ray, shape cast, overlap), rigid bodies, joints, triggers, layers, character controllers. See physics.md. |
 | `camera({ position, target \| yaw, pitch, roll, fov, near, far, projection, orthoSize, viewport, clip })` | Sets the camera directly (angles in degrees). See Cameras, views and render targets. |
+| `volumetric(opts)` | Volumetric fog and light: a froxel medium lit by the sun, sky and every local light with shadows, density and color from the game's WGSL hook. See rendering.md, Volumetric fog and light. |
 | `view(opts)` | Another camera that renders the scene into a texture (monitors, mirrors, portraits, minimaps) or into part of the screen (split screen, a minimap overlay), each with its own quality. See Cameras, views and render targets. |
 | `system(fn, order, { group \| fixed })` | Per-frame logic `fn(world, dt, time)` with the `dt` of its time group, or a fixed tick `fn(world, h, tick)`. Returns a function that removes it. See gameplay.md. |
 | `time` | The clock: `scale`, `paused`, `group(name, scale)`, `hitstop`, `slow`, `fixed(rate)`, `step`, `now`, `tick`. See gameplay.md, Time and state. |

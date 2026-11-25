@@ -8,7 +8,7 @@ export const VIEW_FIELDS = [
   'shadowTex', 'shadowLayers', 'shadowBindGroups', 'cascadeCache', 'shadowCached', 'shadowDrawn', 'shadowCacheTex', 'shadowCacheFor', 'upTarget', 'upBG', 'fxTargets',
   'aoHist', 'aoHistView', 'aoOut', 'aoRaw', 'aoRawView', 'aoSize', 'aoView', 'gbuf', 'gbufView', 'linDepth', 'linDepthView', 'mipBGs', 'preDepth', 'preDepthView',
   'sceneColorFrame', 'sceneColorLevels', 'sceneColorMips', 'sceneColorTex', 'sceneColorView', 'screen', 'taaBGs', 'taaFlip', 'taaKey', 'taaOut', 'taaOutView', 'taaTex',
-  'velTex', 'velView', 'gtaoBG', 'aoBlurBG', 'features', 'pendingFeatures', 'dynScale', 'rtLightView',
+  'velTex', 'velView', 'gtaoBG', 'aoBlurBG', 'features', 'pendingFeatures', 'dynScale', 'rtLightView', 'vol',
   'lastFrame', 'framePlanes', 'fov', 'zoom', 'frameNo', 'ortho', 'visible', 'cullPools', 'dirFrame', 'dirShadowWanted', 'refractionCopiesUsed', 'transparentDrawn',
   'wqSet', 'wqResolve', 'wqRead', 'wqBusy', 'waterQuery', 'hzb', 'hzbPrev', 'hzbValid', 'hzbEnabled', 'clusterBuffer', 'clusterPer', 'clusterBG',
   'autoState', 'autoExposure', 'displayExposure', 'preExposure', 'exposureMeter', 'exposureFixed', 'viewGrading', 'shadowShare',

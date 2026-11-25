@@ -21,14 +21,15 @@ The engine grows when a game needs something. This page shows what each kind of 
 | World | Terrain, scatter, water (vegetation built by each game) | ✅ | outdoor games |
 | World | Removing / changing instances at runtime | ✅ | survival, sandbox, RPG |
 | World | Streaming of cells (levels, hysteresis, worker builds, per-frame budgets), regions, terrain tiles, floating origin | ✅ (streaming.md; batched far impostors, region compaction ⬜) | open worlds, flight, driving, large maps |
-| World | Level loading and switching, multiple scenes | ⬜ | most games |
+| World | Level loading and switching (background preload with progress, unload frees what a level made), time control (scale, groups, hitstop, slow motion, pause, fixed deterministic tick), snapshots and save files | ✅ (gameplay.md, Levels; Time and state) | most games |
+| Rendering | Orthographic cameras, viewports and split screen, cameras into textures (monitors, mirrors, minimaps), volumetric fog and light | ✅ (scene.md, Cameras, views and render targets; rendering.md, Volumetric fog and light) | isometric and strategy games, couch co-op, interiors, horror, any game with air |
 | Player | Built-in first person walk and fly (also the dev navigation) | ✅ | FPS, exploration |
 | Player | Walking on objects (decks, stairs, floors, slopes; a capsule character controller) | ✅ | all walkable games |
 | Cameras | The game's own controller object, input helpers, screen picking | ✅ (third person, top-down, orbit, paths are game code) | action, platformer, strategy, racing |
 | Characters | Characters and creatures from code: skeleton, automatic weights, code clips (the look is each game's) | ✅ (animation.md) | any game with people or animals |
 | Animation | Any property: tweens, keyframes, easing, loops, events (`scene.animate`) | ✅ (animation.md) | all |
 | Animation | Skeletal animation (GPU skinning, clips, cross-fades, blends, layers, root motion, IK, animation LOD) | ✅ (animation.md; morph targets, cloth, ragdolls ⬜) | characters |
-| Physics | Collision world, queries (ray, shape cast, overlap), layers, triggers, rigid bodies, joints, character controller | ✅ (physics.md; ragdolls, continuous collision ⬜) | action, puzzle, platformer, any game with things that fall or are pushed |
+| Physics | Collision world, queries (ray, shape cast, overlap), layers, triggers, rigid bodies, joints, character controller | ✅ (physics.md; continuous collision ✅; ragdolls ⬜) | action, puzzle, platformer, any game with things that fall or are pushed |
 | Physics | Vehicles | ⬜ | racing |
 | AI | Navigation: navmeshes baked from the collision world in workers (agent sizes, areas and costs, off-mesh links), paths, crowds with avoidance, streaming and carving (navigation.md); NPC behaviors are game code | ✅ navigation | RPG, action, strategy |
 | Audio | Positional mixer, loops and one-shots, DSP toolkit for the game's recipes, worker rendering | ✅ (scene.md, Sound) | all |

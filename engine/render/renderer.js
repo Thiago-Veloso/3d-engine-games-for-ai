@@ -17,6 +17,7 @@ import { impostors } from './impostors.js';
 import { exposure } from './exposure.js';
 import { gpuCulling } from './gpucull.js';
 import { views } from './views.js';
+import { volumetric } from './volumetric.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
@@ -25,19 +26,19 @@ const RAYTRACE_MODULE = './raytrace.js';
 export { matrixOf } from './batching.js';
 
 export const QUALITY = {
-  low: { rtScale: 0.5, rtRays: 1, shadowFilter: { samples: 8, blockers: 0 }, cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, pixelDensity: 0.75, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureBudgetMB: 384, textureSize: 512, imageSize: 1024, density: 0.35,
+  low: { volumetric: [64, 32], rtScale: 0.5, rtRays: 1, shadowFilter: { samples: 8, blockers: 0 }, cloudOctaves: 4, shadowInterval: [1, 3, 4, 6], lodScale: 0.6, tinyPx: 2.5, pixelDensity: 0.75, msaa: 4, shadowSize: 1024, cascades: 2, shadowDistance: 70, reflection: 0, textureBudgetMB: 384, textureSize: 512, imageSize: 1024, density: 0.35,
     maxLights: 128, lightsPerCluster: 32, lightShadows: { count: 2, atlas: 1024, maxTile: 256, updates: 6 }, ao: 0, ssr: 0, probeSize: 64, refractionCopies: 0,
     grass: { density: 0.45, radius: 0.6, capture: 512, capacity: 60000 }, maxDecals: 128, decalsPerCluster: 16 },
-  medium: { rtScale: 0.5, rtRays: 1, shadowFilter: { samples: 12, blockers: 8 }, cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, pixelDensity: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureBudgetMB: 1024, textureSize: 1024, imageSize: 2048, density: 0.6,
+  medium: { volumetric: [128, 64], rtScale: 0.5, rtRays: 1, shadowFilter: { samples: 12, blockers: 8 }, cloudOctaves: 6, shadowInterval: [1, 2, 3, 4], lodScale: 1, tinyPx: 1.5, pixelDensity: 1, msaa: 4, shadowSize: 2048, cascades: 3, shadowDistance: 110, reflection: 0.5, textureBudgetMB: 1024, textureSize: 1024, imageSize: 2048, density: 0.6,
     maxLights: 256, lightsPerCluster: 64, lightShadows: { count: 8, atlas: 2048, maxTile: 512, updates: 12 }, ao: { scale: 0.5, slices: 2, steps: 6 }, ssr: 24, probeSize: 128, refractionCopies: 2,
     grass: { density: 0.7, radius: 0.85, capture: 1024, capacity: 160000 }, maxDecals: 256, decalsPerCluster: 24 },
-  high: { rtScale: 0.75, rtRays: 1, shadowFilter: { samples: 16, blockers: 12 }, cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, pixelDensity: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureBudgetMB: 1536, textureSize: 1024, imageSize: 4096, density: 1,
+  high: { volumetric: [160, 96], rtScale: 0.75, rtRays: 1, shadowFilter: { samples: 16, blockers: 12 }, cloudOctaves: 6, shadowInterval: [1, 2, 2, 3], lodScale: 1.4, tinyPx: 1, pixelDensity: 1.5, msaa: 4, shadowSize: 2048, cascades: 4, shadowDistance: 170, reflection: 0.5, textureBudgetMB: 1536, textureSize: 1024, imageSize: 4096, density: 1,
     maxLights: 1024, lightsPerCluster: 64, lightShadows: { count: 16, atlas: 4096, maxTile: 1024, updates: 24 }, ao: { scale: 0.5, slices: 3, steps: 8 }, ssr: 40, probeSize: 256, refractionCopies: 4,
     grass: { density: 1, radius: 1, capture: 1024, capacity: 300000 }, maxDecals: 512, decalsPerCluster: 32 },
-  ultra: { rtScale: 1, rtRays: 1, shadowFilter: { samples: 24, blockers: 16 }, cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, pixelDensity: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureBudgetMB: 3072, textureSize: 2048, imageSize: 8192, density: 1.5,
+  ultra: { volumetric: [192, 128], rtScale: 1, rtRays: 1, shadowFilter: { samples: 24, blockers: 16 }, cloudOctaves: 6, shadowInterval: [1, 1, 1, 2], lodScale: 2, tinyPx: 0.6, pixelDensity: 2, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 260, reflection: 1, textureBudgetMB: 3072, textureSize: 2048, imageSize: 8192, density: 1.5,
     maxLights: 1024, lightsPerCluster: 96, lightShadows: { count: 32, atlas: 4096, maxTile: 1024, updates: 48 }, ao: { scale: 1, slices: 4, steps: 8 }, ssr: 64, probeSize: 256, refractionCopies: 8,
     grass: { density: 1.3, radius: 1.25, capture: 2048, capacity: 500000 }, maxDecals: 1024, decalsPerCluster: 32 },
-  max: { rtScale: 1, rtRays: 2, shadowFilter: { samples: 32, blockers: 24 }, cloudOctaves: 8, shadowInterval: [1, 1, 1, 1], lodScale: 3, tinyPx: 0.4, pixelDensity: Infinity, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 400, reflection: 1, textureBudgetMB: 4096, textureSize: 2048, imageSize: 8192, density: 1.5,
+  max: { volumetric: [256, 128], rtScale: 1, rtRays: 2, shadowFilter: { samples: 32, blockers: 24 }, cloudOctaves: 8, shadowInterval: [1, 1, 1, 1], lodScale: 3, tinyPx: 0.4, pixelDensity: Infinity, msaa: 4, shadowSize: 4096, cascades: 4, shadowDistance: 400, reflection: 1, textureBudgetMB: 4096, textureSize: 2048, imageSize: 8192, density: 1.5,
     maxLights: 1024, lightsPerCluster: 128, lightShadows: { count: 48, atlas: 4096, maxTile: 1024, updates: 96 }, ao: { scale: 1, slices: 6, steps: 12 }, ssr: 96, probeSize: 512, refractionCopies: 16,
     grass: { density: 1.5, radius: 1.5, capture: 2048, capacity: 800000 }, maxDecals: 1024, decalsPerCluster: 48 },
 };
@@ -174,6 +175,7 @@ export class Renderer {
     this.rtLightingPass(enc, f);
     if (!this.frameBindGroups) this.makeFrameBindGroups();
     this.mainPass(enc, f, world, stats);
+    this.volumetricPass(enc, f);
     const image = this.taaPass(enc, f);
     if (this.ptView && this.rt && !this.inView) this.rt.pathTrace(enc, f, image, this.screen.taa ? [this.taaTex[0].tex.width, this.taaTex[0].tex.height] : [this.w, this.h]);
     this.postPasses(enc, env, image);
@@ -266,5 +268,5 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views, volumetric);
 Renderer.QUALITY = QUALITY;

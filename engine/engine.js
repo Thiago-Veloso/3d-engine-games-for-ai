@@ -235,6 +235,13 @@ export class SceneAPI {
     return this.engine.renderer.addView(cam, { ...opts, camera: undefined });
   }
   get views() { return this.engine.renderer.views || []; }
+  volumetric(opts = {}) {
+    const r = this.engine.renderer;
+    r.setVolumetric(opts);
+    const h = { get params() { return r.volume.params; }, set: (o) => { r.setVolumetric(o); return h; }, get enabled() { return !!r.volume?.opts.enabled; }, set enabled(x) { if (r.volume) r.volume.opts.enabled = !!x; },
+      remove: () => { r.volume = null; }, stats: () => ({ ...r.volume?.stats }), get opts() { return r.volume?.opts; } };
+    return h;
+  }
   rendering(opts) { checkKeys(opts, RENDER_SCHEMA, 'rendering'); return this.engine.renderer.setFeatures(opts, { defer: !!this.engine.running && !!this.engine.ready }); }
   reflectionProbe(opts) { checkKeys(opts, PROBE_SCHEMA, 'reflectionProbe'); return this.engine.renderer.addProbe(opts); }
   grass(opts = {}) {

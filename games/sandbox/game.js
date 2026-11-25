@@ -21,6 +21,7 @@ import { addViewTest } from './view-test.js';
 import { addTimeTest } from './time-test.js';
 import { addLevelTest } from './level-test.js';
 import { addCcdTest } from './ccd-test.js';
+import { addFogTest } from './fog-test.js';
 
 export async function setup(scene, kit) {
   if (new URLSearchParams(location.search).get('compress') === '1') scene.rendering({ textures: { compress: true } });
@@ -76,4 +77,5 @@ export async function setup(scene, kit) {
   await addTimeTest(scene, kit);
   await addLevelTest(scene);
   await addCcdTest(scene);
+  addFogTest(scene);
 }

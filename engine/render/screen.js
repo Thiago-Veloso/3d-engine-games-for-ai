@@ -105,7 +105,8 @@ export const screen = {
     const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw && !rtAO);
     const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw && !this.ortho);
     const contact = !!(F.contactShadows && !this.skip.has('contactShadows') && !raw);
-    const s = { taa, ao, ssr, contact, rtShadows, rtAO, rt: RT, prepass: taa || ao || ssr || contact || !!RT, velocity: taa, singleSample: this.mainSamples() === 1 };
+    const vol = !raw && !!this.volumeOn?.();
+    const s = { taa, ao, ssr, contact, rtShadows, rtAO, rt: RT, vol, prepass: taa || ao || ssr || contact || !!RT || vol, velocity: taa, singleSample: this.mainSamples() === 1 };
     s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
     s.jitter = [0, 0];
     if (taa) { const n = tu ? Math.min(32, Math.max(8, Math.round(8 / (this.resScale * this.resScale)))) : 8, h = HALTON[(this.frameNo || 0) % n]; s.jitter = [(2 * h[0]) / this.w, (2 * h[1]) / this.h]; }
