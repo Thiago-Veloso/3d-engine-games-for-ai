@@ -1,7 +1,7 @@
 import { GPU_CULL_WGSL, HZB_REDUCE_WGSL } from './shaders/gpucull.js';
 import { sphereInFrustum } from '../core/math.js';
 
-const BATCH_FLOATS = 32, MAX_LEVELS = 9, VIEW_FLOATS = 64, MIN_COPIES = 16, READ_EVERY = 30;
+const BATCH_FLOATS = 32, MAX_LEVELS = 9, VIEW_FLOATS = 120, EXTRA_PLANES = 16, MIN_COPIES = 16, READ_EVERY = 30;
 
 export const gpuCulling = {
   gpuCullActive() { return this.gpuCullEnabled !== false && !this.debug && this.lodForce == null && !this.skip.has('gpuCulling'); },
@@ -156,7 +156,9 @@ export const gpuCulling = {
     }
     const p = v.p, u = v.u, occ = !shadow && pass === 'main' && !this.ortho && this.gpuOccluder();
     p.fill(0);
-    planes.forEach((pl, i) => { p[i * 4] = pl[0]; p[i * 4 + 1] = pl[1]; p[i * 4 + 2] = pl[2]; p[i * 4 + 3] = pl[3]; });
+    const extra = Math.min(Math.max(0, planes.length - 6), EXTRA_PLANES);
+    for (let i = 0; i < Math.min(planes.length, 6 + extra); i++) { const pl = planes[i], o = i < 6 ? i * 4 : 56 + (i - 6) * 4; p[o] = pl[0]; p[o + 1] = pl[1]; p[o + 2] = pl[2]; p[o + 3] = pl[3]; }
+    u[52] = extra;
     p.set([camPos[0], camPos[1], camPos[2], pxPerRad], 24);
     p.set([lodBias / q.lodScale, lodBias, q.lodScale, tiny], 28);
     u.set([0, skip.has('lod') ? 1 : 0, occ ? 1 : 0, gc.items], 32);

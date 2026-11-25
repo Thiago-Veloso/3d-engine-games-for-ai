@@ -32,6 +32,7 @@ export const visibility = {
     for (const job of f.shadowJobs) {
       this.planShadowCache(job);
       const planes = frustumPlanes(job.viewProj);
+      if (job.entry.hull) planes.push(...job.entry.hull.planes);
       if (job.unchanged && !job.cached) {
         const moving = this.cull({ name: 'moving' + job.layer, pass: 'shadows', planes, camPos: f.camPos, filter: castsShadow, movingOnly: true });
         if (!moving.length) { job.skip = true; vis.shadows[job.layer] = moving; continue; }
