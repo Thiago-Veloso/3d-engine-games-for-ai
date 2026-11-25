@@ -1,0 +1,245 @@
+# Capabilities: everything the engine offers a game
+
+One catalog of what exists, so nobody builds what the engine already does or misses a tool that would raise the quality. Each row: what it is, when to use it (and when not), where to start, its default, its cost on the reference machine when measured, and the page with the details. Read this page once when planning; read the linked section before using a feature.
+
+Costs are GPU or CPU milliseconds on the low-end reference (MacBook Air M1, Chrome, 1280x720, quality medium unless said), from the linked docs; a stronger GPU pays less. "Gap" marks something missing or not measured. Every costly feature is a setting the game can offer its players (`agents/knowledge/game-design.md`, settings); `motor profile` measures each one in the game's own scene.
+
+## How to switch things
+
+- `scene.rendering({...})` chooses rendering features (in `setup`; at runtime it switches without a hitch once pipelines compile). `window.engine.setRendering` does the same from tools; URL parameters (`aa`, `ao`, `ssr`, `contact`, `rt`, `rtscale`, `gi`, `res`, `upscale`, `fogcull`, `meshlets`, `culling`, `hzb`) override the game for A/B (tools.md).
+- `scene.environment({...})` sets sky, sun, fog, wind, exposure and grading (scene.md, Environment).
+- Quality levels `low`, `medium`, `high`, `ultra`, `max` set how each feature runs: keys 1-5, `?q=`, `--q`, `engine.setQuality` (rendering.md, Quality levels). `max` is the reference, not a player setting.
+- Everything is off until the game asks, except what is listed as on by default below.
+
+## Rendering and lighting
+
+| Capability | What, when (and when not) | Entry point | Default | Cost (M1) | Details |
+|---|---|---|---|---|---|
+| PBR shading | Metal/roughness, normal maps, specular, sheen, translucency for thin sheets, emission | material spec | on | | assets.md, Materials |
+| Async pipelines | Every shader variant compiles behind loading; later ones in the background, never a stall | automatic | on | load 0.1-0.7 s compiling | rendering.md, Pipelines |
+| Render resolution | Render at a fraction, a pixel count or a frame-time target; offer it as a player setting | `rendering.resolution` (`0.75`, `{ pixels }`, `{ frameMs, min, max }`) | quality density (low 0.75 ... ultra 2 per CSS pixel, max the display) | follows pixels | rendering.md, Resolution and upscaling |
+| Upscaling | `browser` (free, soft), `sharp` (Catmull-Rom plus sharpening), `temporal` (TAAU: render at 0.6-0.7 and rebuild display detail) | `resolution.upscale` | `browser` | sharp 1-2 ms at 2880x1800 | same |
+| Anti-aliasing | MSAA (edges, no ghosting) or TAA (shading aliasing, foliage; needs motion vectors, softer) or none | `rendering.antialias` | `msaa` | TAA about MSAA's cost or less | rendering.md, Anti-aliasing |
+| Sun shadows | Cascades, contact-hardening soft penumbra from the sun's size, cached when nothing moved | `rendering.shadows { samples, blockers, softness, distance, split, cache }` | on; taps by quality; `cache` off | filter about 2 ms at 2160x1350 | rendering.md, Sun shadows |
+| Contact shadows | Screen-space shadow where thin things meet surfaces (feet, legs, cups); sun and shadowed local lights | `rendering.contactShadows`, light `contactShadow` | off (the viewer turns it on) | 14 depth reads a lit pixel; local 1.0-1.6 ms | same; rendering.md, Local lights |
+| Local lights | Point and spot, hundreds, clustered; `flicker`; assets can carry lights | `scene.light`, asset `lights` | none placed | cheaper than any loop past a handful | rendering.md, Local lights; scene.md |
+| Local light shadows | Atlas tiles for the most important lights in view, soft from the light's `radius`, drawn only when something moved | light `shadow: true`, `radius`, `shadowBias`; `rendering.localShadows` | off per light; radius 0.05 m | filter 0.1-3 ms by penumbra area | rendering.md, Soft shadows of local lights |
+| Ambient volumes | Less sky light and sky reflection inside a box; where an irradiance volume covers (the default camera cascades), its diffuse part comes from the volume instead | `scene.ambientVolume` | none | negligible | scene.md, Local lights and interiors |
+| Bounce light (irradiance volumes, DDGI) | Diffuse GI: interiors lit through openings, color bleeding, time of day. Camera cascades follow the camera with no setup; place volumes for finer or baked light | `rendering.gi`, `gi.camera`, `scene.irradianceVolume({ update: 'once' })` | on (camera cascades) | about +2.5 ms medium, +4.2 high (trace, blend, shading 1.8 ms) | rendering.md, Irradiance volumes |
+| Ambient occlusion (GTAO) | Contact darkening of indirect light; screen space, misses what the screen hides | `rendering.ao { intensity, radius, thickness }` | off; off at low | about 1.6 ms high (rough) | rendering.md, Ambient occlusion |
+| Reflection probes | Baked parallax cube maps for rooms; rebake after lights change | `scene.reflectionProbe`, `probe.bake()` | none | bake about 6 scene renders | rendering.md, Reflections |
+| Screen-space reflections | Glossy reflections of what is on screen; pair with a probe indoors | `rendering.ssr` | off; off at low | 0.3-1.5 ms | same |
+| Water | Plane with depth color, shore foam, planar reflection (culled, skipped when no water shows) | `scene.water` | none | reflection pass 4-7 ms in the stress lake | scene.md |
+| Glass and liquids | Sorted transparency, refraction by `ior` and `thickness`, Fresnel, frosted by roughness | material `opacity`, `transmission` | opaque | one draw a copy, plus frame copies by quality | rendering.md, Transparency |
+| Atmosphere and sky | Physical sky (any planet's air), twilight, sun disk, up to 3 directional lights (moons, two suns), sky hook WGSL, `glow` that lights the world (stars, airglow) | `environment.atmosphere`, `sunDisk`, `directional`, `renderer.setSky` | Earth's clear air | Gap: not measured | scene.md, Sky tools |
+| Night sky | No built-in stars or moon: the game draws them with the sky hook and a `directional` moon (`games/sandbox/night-sky.js`) | sky hook, `glow` | dark night | | scene.md, Sky tools |
+| Clouds and sky light | Cloud layer that dims and greys the light, moving cloud shadows | `environment.clouds`, `cloud { thickness, opacity, color, pattern }` | clouds 0.45 | six noise reads a sunlit pixel | rendering.md, Sky light under clouds |
+| Exposure | Auto exposure (histogram, keeps night dark) or a fixed exposure; night vision in the tone map | `environment.autoExposure`, `exposure`, `nightVision`; `engine.exposure()` | auto | Gap: not measured | scene.md, Exposure |
+| Tone map, grading, bloom | ACES with a toe, saturation, contrast, warmth, vignette, bloom | `environment` | neutral, bloom 0.06 | | scene.md, Environment |
+| Post effects | The game's own full-screen WGSL passes (hurt tint, underwater, stylized) | `renderer.setEffects` | none | about 0.2 ms each at 1080p | scene.md, Post effects |
+| Height fog | Fog with height falloff and aerial perspective | `environment.fog { density, heightFalloff, height, max, color }` | density 0.0025, max 0.92 | | scene.md, Environment |
+| Volumetric fog and light | Froxel medium lit by sun, sky and every local light with shadows: shafts, beams, mist; density hook in WGSL | `scene.volumetric` | off | 1.0 ms medium, 1.9 high (+ prepass about 1 ms if none) | rendering.md, Volumetric fog and light |
+| Fog culling | Skips what the fog fully hides; image unchanged | `rendering.fogCulling`, `?fogcull=0` | on (acts only when fog `max` > 254/255) | saves; stress 38.7 to 30-37 ms | rendering.md, Fog culling |
+| Particles | Stateless GPU particles (area, column, burst) with WGSL hooks | `world.create({ particles })` | none | `profile` `particles` | scene.md, Particles |
+| Grass | GPU blades on terrain and `ground` materials: kinds, clumps, wind, benders, WGSL hooks, far tint | `scene.grass` | none | 1.5-2.7 ms (sandbox meadow) | rendering.md, Grass |
+| Decals | Projected boxes onto any opaque surface (stains, puddles, footprints) | `scene.decal` | none | 0.1 ms for 16; needs Chrome or Edge (more than 16 textures) | rendering.md, Decals |
+| Foliage | Translucent thin sheets, wind sway by vertex alpha, alpha-tested cards | material `translucency`, `wind`, `alphaTest` | off | `profile` `alphaTest` | rendering.md, Foliage |
+| Impostors | Far static copies as baked octahedral cards, crossfaded | `scene.impostor(asset, { distance })` | off | bake at load | rendering.md, Impostors |
+| Views and render targets | Another camera into a texture (monitor, mirror, minimap) or a screen viewport (split screen) | `scene.view` | none | 640x360 low monitor 2.9 ms GPU; `every: 2` halves it | scene.md, Cameras, views; rendering.md, Views |
+
+### Ray tracing (software, WebGPU compute)
+
+WebGPU has no hardware ray tracing; rays run in compute shaders over BVHs built in workers. It is a setting games offer their players, available on every machine, off by default. **Each ray-traced effect replaces its raster equivalent, never adds to it**: traced sun shadows replace the sun's shadow maps and contact shadows, traced AO replaces GTAO, traced reflections replace SSR, probes and sky below their roughness cutoff, traced bounce light replaces the irradiance volumes' and the sky's diffuse light. While the ray world builds, and whenever it is off, the raster tier draws, so the picture never lacks shadows.
+
+| Capability | What, when (and when not) | Entry point | Default | Cost (M1, medium, scale 0.5) | Details |
+|---|---|---|---|---|---|
+| Switch | All four effects with the quality's defaults; R key toggles live; `rt=1` URL | `rendering.rayTracing: true \| false \| {...}` | off | | rendering.md, Ray-traced sun shadows, ambient occlusion, reflections and bounce light |
+| Trace resolution | `scale` of the render resolution, `history` frames accumulated | `rayTracing.scale`, `history` | scale 0.5 low/medium, 0.75 high, 1 ultra and max; history 24 | cost follows traced pixels | same |
+| Sun shadows | Penumbra from the sun's size, any-hit, alpha-tested leaves cut out; local and extra directional lights keep shadow maps | `rayTracing.shadows { rays, softness, distance }` | 1 ray (2 at max) | with AO: trace 2.4 + denoise 1.6 ms, frame equal to shadow maps + GTAO (sandbox); dense forest trace 16.8 ms | same |
+| Ambient occlusion | Sees under and behind things the screen hides | `rayTracing.ao { rays, radius, intensity }` | radius 1 | shared with shadows | same |
+| Reflections | Mirror and glossy below a roughness cutoff, hits shaded from their material with sun, lights, sky | `rayTracing.reflections { roughness, intensity, distance, history }` | roughness 0.5, distance 1000 | about 2-3 ms over shadows and AO (rough) | same |
+| Bounce light (GI) | Per-pixel diffuse bounce, replaces irradiance volumes and sky diffuse | `rayTracing.gi { rays, scale, intensity, bounce, distance, history, clamp }` | rays 1, distance 200, history 64 | Gap: not documented yet | same |
+| Ray world | Every drawn copy, moved and skinned copies, vertex-hook and wind deformation near the camera; not grass, particles, water, transparent | automatic; `castShadow`, `rt.minSize` | | about 100 MB per million triangles | rendering.md, Ray tracing |
+| Path-traced reference | Ground truth to judge light and materials (offline, never for play), denoised | `?debug=pathtrace`, `shot --pathtrace 256`, `engine.pathTrace()` | | sandbox 227 ms a sample at 1280x720 | rendering.md, Path-traced reference view |
+| Measure | Rays per second per kind on the current view | `engine.rayBench()`, `engine.rayTracing()` | | | rendering.md, Ray tracing |
+
+Limits now: normal maps do not bend traced rays; reflections do not show transparent surfaces, particles, water or grass; traced shadows cover the sun only; streamed cells keep their BVHs in memory (rendering.md, Ray tracing, Not done yet).
+
+## Geometry, culling and levels of detail
+
+| Capability | What, when (and when not) | Entry point | Default | Cost (M1) | Details |
+|---|---|---|---|---|---|
+| Automatic LOD | QEM levels for every mesh over 300 triangles, cut by error, switched by projected pixels; built in workers, cached | material `lod` (`false` or options) | on | none at runtime | assets.md, Levels of detail |
+| Instancing | Many copies of one asset cheaply (vegetation, rocks, props) | `scene.instances`, `kit.scatter` | | | scene.md, Scatter |
+| GPU culling of static copies | Per-copy frustum, distance, terrain occlusion, LOD on the GPU for 16+ copies | automatic; `?culling=0` | on | compute about 0.2 ms; stress CPU 5.5 to 1.3-2.7 ms | rendering.md, GPU culling |
+| Occlusion culling (Hi-Z) | Two-phase depth pyramid hides copies behind drawn things; needs a prepass (TAA, AO, SSR, contact, RT) | automatic; `?hzb=0` | on with a prepass | 0.2 ms; 31-42% fewer copies | same |
+| Meshlets | GPU cluster culling for many copies of dense opaque meshes (tens of thousands of triangles); not for a handful or light meshes | material `meshlets: true` | off | culling 0.2 ms; 1,500 dense rocks 23 to 18 ms | rendering.md, Meshlets |
+| Distance fade and tiny-object culling | Fade small detail out by distance; tiny copies skipped | material `maxDistance`; automatic | | `profile` `maxDistance` | scene.md, Performance budget |
+| Regions | Batch a group apart so adding or removing it rebuilds only its batches | `add`/`instances` `region` | | a few ms per region rebuild | streaming.md, Regions |
+| Runtime changes | Hide, restore or move one copy without a rebuild; swap an asset; free unused ones | `removeInstance`, `updateInstance`, `setAsset`, `releaseAsset` | | cheap | scene.md, Changing the world |
+
+## Materials and textures
+
+| Capability | What, when (and when not) | Entry point | Default | Cost | Details |
+|---|---|---|---|---|---|
+| GPU texture recipes | The game's WGSL per pixel at load: every surface. Default choice | `kit.tex(name, params, { module, seed })` | | milliseconds a 1024 set | assets.md, Procedural textures |
+| Solid (3D) recipes | Pattern from the 3D point baked over the mesh atlas: grain round edges, veins through stone | recipe `solid: true`, `kit.tex(..., { solid: 'uv2' })` | | at load | same |
+| JS recipes | Whole-image algorithms (flood fill, erosion); about 100x slower, cached | `(t, params) => {}` | | | same |
+| Layered materials | Up to 8 coats by masks (vertex color, map, facing, altitude, noise, WGSL), height-blended | material `layers` | none | per pixel, per layer with weight | assets.md, Layered materials |
+| Surface features | Anti-tiling (hex tiling), detail maps with their own size, parallax occlusion with self-shadow, baked maps, cubic magnification, variation | material `antiTiling`, `detail`, `parallax`, `bake`, `magnify`, `variation` | off (`magnify` cubic on layered) | antiTiling 3 samples; parallax up to `steps` reads | assets.md, Surface features |
+| Trim sheets | One strip texture shared by many props | `trimSheet`, `kit.trim.map` | | memory saving | assets.md, Trim sheets |
+| Terrain materials | Per-pixel layered terrain with splat masks, or the four-layer form | `scene.terrain(t, material)` | | as layered | scene.md, Terrain |
+| Texture compression | BC blocks on the GPU, a quarter of the memory; faint blocks on gradients | `rendering.textures.compress`, material `compress` | off | | assets.md, Texture resolution and memory |
+| Texture budget | Safety net that halves sets past the budget | `rendering.textures.budgetMB` | 384 / 1024 / 1536 / 3072 MB by quality | | same |
+| Image textures | PNG, JPEG, WebP, KTX2 (BC, ASTC, ETC2) in any slot | `albedoMap`, `normalMap`, `ormMap`, `emissiveMap`, `kit.image` | | | import.md |
+| Custom material shaders | WGSL vertex, surface and color hooks; 16 params, 4 extra maps | material `shader`, `params`, `maps` | | one pipeline per distinct shader | assets.md, Custom material shaders |
+| Tangents | MikkTSpace, matching Blender and Substance | `mesh.computeTangents()` | derived per pixel | | rendering.md, Normal maps |
+
+## Modeling and assets
+
+| Capability | What, when (and when not) | Entry point | Details |
+|---|---|---|---|
+| Asset builders | `build(params, kit)` returns parts, colliders, lights, skeleton; same params, same result | `games/<g>/assets/<name>.js`, `scene.asset`, `scene.build` | assets.md |
+| Primitives and mesh methods | box with bevel, extrude with eased bevels and fillets, lathe, sweep, deform, bend, twist, named parts | `kit.*` | assets.md, Mesh kit |
+| Signed distance modeling | Organic and blended forms meshed with sharp features (roots, rocks, creatures, ornament) | `kit.sdf`, `await kit.sdf.mesh` | modeling.md |
+| Mesh booleans | Exact cuts keeping uvs (doors, windows, architecture) | `kit.csg` | modeling.md |
+| Automatic uvs | Charts, conformal flattening, atlas packing | `kit.unwrap` | modeling.md |
+| Baking | Normal, AO and height from a detailed source onto a low mesh | `kit.bake` | modeling.md, Baking |
+| Simplification | An asset's own low-poly variant | `mesh.simplify`, `kit.simplifyChain` | assets.md |
+| Inspection | Open edges, non-manifold, degenerate, uv stretch, texel density | `kit.inspect`, `motor inspect`, `view --inspect` | modeling.md, Inspection |
+| glTF/GLB import | Meshes, materials, node tree, skins, animations | `scene.asset('media/x.glb', { node, scale, collider })` | import.md |
+| Plain data precomputed | Heavy `game.js` work shipped baked in the build | `scene.data(fn, params)` | build.md |
+| Caches | Recipes, LODs, modeling jobs kept in IndexedDB across visits | `?cache=0`, `engine.clearCaches()` | tools.md |
+
+Heavy modeling steps run in the worker pool and are cached; no randomness, no GPU, same mesh everywhere.
+
+## Animation
+
+| Capability | What, when | Entry point | Cost (M1) | Details |
+|---|---|---|---|---|
+| Tweens and keyframes | Any component property: doors, lifts, light pulses, camera moves | `scene.animate(entity, props, opts)` | one system | animation.md |
+| Skeletal animation | GPU skinning, clips, cross-fades, 1D blends, layers with masks, additive, root motion, events | `scene.skeleton(id)` | 10 µs a character; 200 walkers +2.65 ms GPU, 1.1-1.3 ms CPU | animation.md, Skeletal animation |
+| IK | Two-bone, look-at chains, ground adaptation | `anim.ik`, `anim.lookAt` | | animation.md, IK goals |
+| Pose hook | Edit joints after blending (procedural motion, physics-driven joints) | `anim.onPose` | | animation.md |
+| Skeletons from code | Joints, automatic weights, code clips | `kit.skeleton`, `kit.autoWeights` | | animation.md, Skeletons from code |
+| Animation LOD | Update rate by screen size | `engine.skeletal.rates` | automatic | animation.md, Performance |
+
+Not yet: morph targets, cloth and hair, ragdolls, GPU crowds of thousands (roadmap.md).
+
+## Physics
+
+| Capability | What, when | Entry point | Default | Cost (M1) | Details |
+|---|---|---|---|---|---|
+| Collision world | Every solid thing: asset colliders, terrain, bodies, characters; box, cylinder, sphere, capsule, hull, mesh, heightfield, plane | `scene.physics`, asset `collider` | | ray among 11 k colliders 14 µs | physics.md |
+| Queries | Ray, shape cast, overlap with layers and masks | `raycast`, `castShape`, `overlap` | | | physics.md, Queries |
+| Rigid bodies | Dynamic and kinematic, sleeping islands, catch-up cap with interpolation | `add(..., { body })`, `ph.body` | 60 Hz, 4 substeps | 300 bodies 2.8 ms | physics.md, Bodies |
+| Fast bodies | Continuous collision for projectiles and thrown things | body `ccd: true` | off | | physics.md, Bodies |
+| Joints | Hinge, point, fixed, distance with limits | `ph.joint` | | | physics.md, Joints |
+| Triggers | Enter and exit callbacks | collider `trigger`, `onEnter`, `onExit` | | | physics.md, Triggers |
+| Character controller | Capsule with steps, slopes, snapping, pushing; for the player and NPCs | `ph.character` | step 0.35, slope 50 | | physics.md, Character controller |
+
+Physics costs nothing while there are no bodies or characters. Not yet: vehicles, ragdolls.
+
+## Navigation
+
+| Capability | What, when | Entry point | Cost (M1) | Details |
+|---|---|---|---|---|
+| Navmesh | Baked in workers from the collision world; agent sizes, areas and costs, off-mesh links, streamed `around` | `scene.navmesh` | full bake 24 ms (sandbox) | navigation.md |
+| Paths | A* with string pulling, partial paths, filters per query | `nav.findPath`, `nearest`, `raycast`, `moveAlong` | 0.1-0.5 ms across the sandbox | navigation.md, Queries |
+| Crowds | Avoidance, per-frame path budget, re-plan on rebuild | `nav.crowd` | 200 agents 0.8 ms | navigation.md, Crowds |
+| Carving and rebuilds | Moving obstacles and changed tiles rebuilt in workers | `nav.obstacle`, `rebuild` | 2.6 ms a tile in a worker | navigation.md, Rebuilding |
+
+Behaviors (patrols, enemies) are game code.
+
+## Input
+
+| Capability | What, when | Entry point | Details |
+|---|---|---|---|
+| Actions and bindings | Game actions bound to keyboard, mouse, gamepad, touch, virtual controls; code reads actions, never keys | `scene.input.actions` | input.md |
+| Contexts | Menus over play, driving, a stack | `input.context`, `push`, `pop` | input.md, Contexts |
+| Rebinding | Runtime rebinding with save and load | `input.listen`, `bind`, `saveBindings`, `loadBindings` | input.md, Rebinding |
+| Prompts | The glyph for the last-used device (glyphs are the game's) | `input.prompt`, `prompts` | input.md, Prompts |
+| Devices | Pointer lock, raw mouse, gamepad dead zones, rumble, touch gestures | `input.mouse`, `pads`, `touches`, `rumble` | input.md, Devices |
+| Headless | Inject input for scripted checks | `input.inject`, `engine.simulate` | input.md, Driving it headless |
+
+## Audio
+
+| Capability | What, when | Entry point | Details |
+|---|---|---|---|
+| Sound recipes | The game's sounds rendered once from DSP code (in a worker for long loops), normalized by LUFS | `scene.audio.define`, `scene.sound`, `audio.play` | scene.md, Sound |
+| DSP toolkit | Filters, band-limited oscillators, noise, envelopes, modal synthesis for impacts, granular, shaped noise | `dsp` in `render(p, rng, dsp)` | scene.md, Sound |
+| Effects and rooms | EQ, compressor, limiter, saturation, delay, convolution reverb with game-made rooms | `dsp.chain`, `dsp.ir.room` | scene.md, Processing, rooms and mixing |
+| Mixing | Buses, sends, ducking, snapshots, meters, safety limiter | `scene.audio.bus`, `snapshot`, `apply`, `meter` | same |
+| Spatial | Two-ear HRTF cues, air absorption, Doppler, occlusion by rays, reverb zones | `scene.sound({ position \| entity })`, `audio.zone` | same |
+| Sound files | WAV, MP3, M4A, FLAC (Ogg and Opus not in older Safari) | `scene.audio.load` | import.md, Sound files |
+| Offline mix | A whole scene rendered and measured in Node | `renderMix`, `motor audio` | tools.md, Judging sound |
+
+Not yet: music system (beat-synced scheduling, stems), streaming of long recordings.
+
+## Worlds, cameras and views
+
+| Capability | What, when | Entry point | Default | Details |
+|---|---|---|---|---|
+| Terrain | Heightfield with chunks, exact collision, layered per-pixel material | `kit.terrain`, `scene.terrain` | flat ground plane | scene.md, Terrain |
+| Scatter | Poisson placement with density and height | `kit.scatter` | | scene.md, Scatter |
+| Streaming | Cells around the camera at levels of detail, built in workers, placed within a budget | `scene.stream` | off | streaming.md |
+| Floating origin | Exact rendering hundreds of kilometers out | `scene.origin` | auto past 1024 m | streaming.md, Floating origin |
+| Controllers | Built-in first-person walker and fly camera, or the game's own controller object | `scene.player`, `scene.controller` | first person | scene.md, Cameras and controllers |
+| Camera | Perspective or orthographic, roll, viewport, oblique clip plane, inspection zoom | `scene.camera`, `engine.camera.zoom` | perspective | scene.md, Cameras, views and render targets |
+| Picking | Ground, collider and ray under a screen point | `scene.pick.*`, `engine.pickPixel` | | scene.md; tools.md |
+| Views | See Rendering above | `scene.view` | | scene.md |
+
+## Game structure: systems, time, state, levels
+
+| Capability | What, when | Entry point | Details |
+|---|---|---|---|
+| ECS and systems | Components as plain objects, per-frame or fixed-tick systems in groups | `scene.world`, `scene.system` | gameplay.md |
+| Time | Scale, pause, groups, hitstop, slow motion, fixed deterministic tick, step | `scene.time` | gameplay.md, Time and state |
+| Snapshots and saves | World, physics, animation, clock and registered state in one call; JSON saves; rewind, replay, rollback | `scene.snapshot`, `restore`, `state.serialize` | same (0.6-1.3 ms snapshot, sandbox) |
+| Levels | Background preload with progress, setup, unload that frees everything the level made | `scene.load`, `level`, `switchLevel`, `unload` | gameplay.md, Levels |
+| Interface | Plain DOM over the canvas; no engine widgets | DOM, `scene.debugHud(false)` | gameplay.md |
+
+Not yet: networking.
+
+## Build
+
+| Capability | What, when | Entry point | Details |
+|---|---|---|---|
+| Game build | What players receive: bundled, minified code without dev tools, content baked when cheaper to ship than to build, static site, report | `motor build --game <g>`, `serve --site` | build.md |
+| Load measurement | First and repeat visits of dev and build, local and at 10 Mbit/s | `build --compare` | build.md |
+| Runtime content | Content that must build on the player's machine | `export const runtime = true`, `fn.runtime` | build.md, What the game controls |
+| Loading page and events | `ship.html`, `motor:progress`, `shown`, `loaded`, `error` | | same |
+
+## Tools for agents
+
+Every command is `node cli/motor.mjs <command>` and works headless (tools.md has every flag).
+
+| Tool | What, when | Details |
+|---|---|---|
+| `shot` | A picture of the game with performance and light numbers; `--sweep` contact sheet of cameras x hours x qualities; `--labels` names objects; `--frames` filmstrip; `--paused` deterministic; `--debug <view>`; `--pathtrace N` | tools.md |
+| `view` | Contact sheet of one asset or several side by side; named views, lens, figure for scale, lightings, `--lod all`, `--zoom`, `--inspect`, `--turntable` | tools.md |
+| `record` | Video at a fixed step with a flicker map and a stability number: flicker, shimmer, popping, crawling noise one still cannot show; `--frozen` isolates renderer noise; `--analyze` a live recording | tools.md, Recording motion |
+| C key (live) | Records the canvas as the person sees it, saved by `motor serve` in `out/rec/live-*` | tools.md, Recording motion |
+| `diff` | Where two pictures differ, with numbers | tools.md |
+| `inspect` | Mesh report in Node in a second or two | tools.md |
+| `texture` | One recipe as a sheet with channel numbers, seam and repetition | tools.md |
+| `audit` | Floating, sunk, interpenetrating, missing colliders, wrong sizes, low headroom, implausible materials, shared materials, broken geometry | tools.md, Audit |
+| `audio` | Render a recipe or mix to WAV, sheet and numbers (LUFS, peaks, spectrum, loop seam) | tools.md, Judging sound |
+| `stats`, `profile` | fps and counts; cost of each feature, savings, top materials, budget check | tools.md |
+| `baseline` | Fixed scenes and paths, RT off and on, compared with an older baseline | tools.md, Performance baseline |
+| `bench=1` | Benchmark any browser by URL | tools.md, Benchmark |
+| `session` | One warm Chrome kept open for fast commands; `session telemetry` from a person playing with `telemetry=1` | tools.md, Live session |
+| `eval` and `window.engine` | The debug API: `info`, `rendering`, `memory`, `pickPixel`, `lightStats`, `simulate`, `physics`, `audio`, `exposure`, `rayTracing`, `pathTrace` and more | tools.md, Debug API |
+| Debug views | `?debug=` normals, uv, wire, lod, cascades, lights, ao, albedo, roughness, mip, texel, tiling, layers, sunshadow, gi, giprobes, pathtrace, rt views | tools.md, Debug views |
+| Live keys | F fly, H stats, 1-5 quality, V view modes, Z inspection zoom (viewer), R ray tracing, C record, [ ] time, M mute; games can remap or disable them | scene.md; tools.md |
+| `doctor`, `--browser safari` | Check WebGPU; run page commands in Safari | tools.md |
+| `build` | See Build | build.md |
+| `task new` | A task folder for a game | tools.md |
+
+## Gaps found while writing this page
+
+- `scene.rendering` warns `unknown key "reflections"` / `"gi"` in `rayTracing` and `"thickness"` in `ao` (the option schema in `engine/core/validate.js` lags), yet the settings work: an engine fix.
+- Not measured or not documented: cost of auto exposure, of the atmosphere and sky passes, of ray-traced GI.
+- `docs/rendering.md` (Ray tracing intro, Not done yet) still describes ray tracing as shadows and AO only; `docs/internals.md` has no entry for `render/rt-reflect.js` and `render/rt-gi.js`.
+- `docs/scene.md` says every interior needs an ambient volume; with camera cascades on by default that holds only when bounce light is off or no volume covers the room.
+- `context-hook` is still a CLI command and listed in tools.md, but the hook is no longer configured.

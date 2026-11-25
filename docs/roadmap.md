@@ -1,6 +1,6 @@
 # Roadmap: every kind of 3D game
 
-> The current plan and its order live in `ENGINE.md` (section 10, the v1 execution plan: steps A to J done); it overrides this page. Since 2026-11-23 the engine gives only general tools: game pieces (UI, inventory, stats, interaction, prefab cameras, presets, game sounds, texture recipes, vegetation generators) were removed and are written by each game (gameplay.md).
+> The current plan and its order live in `PLAN.md` (`ENGINE.md` section 10 holds the finished v1 plan); they override this page. Everything that exists, with entry points and costs: `capabilities.md`. Since 2026-11-23 the engine gives only general tools: game pieces (UI, inventory, stats, interaction, prefab cameras, presets, game sounds, texture recipes, vegetation generators) were removed and are written by each game (gameplay.md).
 
 The engine grows when a game needs something. This page shows what each kind of game needs, what exists, and the order we build the rest. Status: ✅ exists, 🟡 partial, ⬜ missing.
 
@@ -12,9 +12,10 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Rendering | Local lights (point, spot): hundreds, clustered, with shadows from an atlas; ambient volumes for interiors | ✅ (rendering.md) | interiors, night, torches, any indoor game |
 | Rendering | Anti-aliasing: MSAA or TAA (motion vectors for moving and skinned things) | ✅ (rendering.md) | all |
 | Rendering | Glass, liquids, see-through surfaces (sorted, refraction, Fresnel) | ✅ (rendering.md) | interiors, props, water features |
-| Rendering | Reflections: baked probes (parallax), screen-space reflections | ✅ (rendering.md) | interiors, wet or polished surfaces |
-| Rendering | Bounce light: irradiance volumes (DDGI: ray-traced probes with visibility, relocation, dynamic or baked), at every quality; camera cascades on by default (interiors lit only through their openings with no setup) | ✅ (rendering.md, Irradiance volumes; glossy ray-traced reflections ⬜) | interiors, any lit space, time of day indoors |
-| Rendering | Night sky (moon, stars) | ⬜ (nights fully dark; the game drives `env.time`) | survival, open world |
+| Rendering | Reflections: baked probes (parallax), screen-space reflections, ray-traced mirror and glossy reflections | ✅ (rendering.md) | interiors, wet or polished surfaces |
+| Rendering | Bounce light: irradiance volumes (DDGI: ray-traced probes with visibility, relocation, dynamic or baked), at every quality; camera cascades on by default (interiors lit only through their openings with no setup) | ✅ (rendering.md, Irradiance volumes; per-pixel ray-traced bounce light `rayTracing.gi`) | interiors, any lit space, time of day indoors |
+| Rendering | Night sky (moon, stars) | ✅ tools: the game draws stars and moon with the sky hook and `glow`, a `directional` moon lights and shadows (scene.md, Sky tools; `games/sandbox/night-sky.js`) | survival, open world |
+| Rendering | Ray tracing (software, WebGPU compute): sun shadows, AO, reflections, bounce light, each replacing its raster equivalent; path-traced reference | ✅ (rendering.md; local light shadows, streamed cells ⬜) | any game that offers it as a setting |
 | Rendering | GPU particles (area, column, burst; every look from explicit fields) | ✅ | almost all |
 | Rendering | Ambient occlusion (GTAO) / interior ambient | ✅ (rendering.md) | interiors, cities |
 | Rendering | LOD and impostors for far objects | ✅ (automatic QEM LOD by projected error, octahedral impostors per asset: rendering.md) | open world, forests |
@@ -58,4 +59,4 @@ The engine grows when a game needs something. This page shows what each kind of 
 
 ## Order
 
-The build order is in `ENGINE.md` (section 10); what each step left for later is listed there under its **Remains**. Each item is done by the engine owner (or an engine-developer agent), committed, documented in `docs/`, and measured with `profile` and the benchmark.
+The build order is in `PLAN.md` (sections 4 and 7; `ENGINE.md` section 10 for v1 and what each step left under its **Remains**). Each item is done by the engine owner (or an engine-developer agent), committed, documented in `docs/`, and measured with `profile` and the benchmark.
