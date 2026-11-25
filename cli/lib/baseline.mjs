@@ -181,46 +181,47 @@ export async function runBaseline(root, plan, { log = (m) => console.error(m), o
       const W = parseWindow(win.size);
       const scenes = plan.scenes.filter((s) => !win.scenes || win.scenes.includes(s.id));
       const qualities = win.qualities || plan.qualities, rts = win.rayTracing || Object.keys(plan.rayTracing);
+      const configsOf = (sc) => { const lim = win.limit?.[sc.id] || {}; return (lim.rayTracing || rts).flatMap((rt) => (lim.qualities || qualities).map((quality) => ({ quality, rt }))); };
       log(`window ${W.label}: ${scenes.length} scenes x ${qualities.length} qualities x ${rts.length} RT states x ${plan.runs} runs`);
       const page = await launch({ width: W.width, height: W.height, dpr: W.dpr });
       try {
         result.conditions.browser ||= await page.evaluate(`(async () => { const a = await navigator.gpu?.requestAdapter(); const i = a?.info || {}; return { userAgent: navigator.userAgent, adapter: { vendor: i.vendor, architecture: i.architecture, description: i.description }, features: a ? [...a.features].filter((f) => /timestamp|f16|subgroup|compression/.test(f)) : [] }; })()`);
-        for (let run = 1; run <= plan.runs; run++) {
-          for (const sc of scenes) {
-            await page.navigate('about:blank').catch(() => {});
-            const quiet = await waitQuiet(plan.maxLoad ?? 8, log);
-            let opened;
-            try { opened = await openScene(page, base, sc, log); }
-            catch (err) { log(`  ${sc.id}: failed to open: ${err.message}`); result.runs.push({ scene: sc.id, window: W.label, run, error: String(err.message).slice(0, 400) }); continue; }
-            const lk = `${sc.id} ${W.label}`;
-            (result.load.dev[lk] ||= []).push({ run, readyMs: opened.readyMs, settledMs: opened.idleMs, cold: run === 1 });
-            const keys = sc.path.map((k) => ({ ...k }));
-            const lim = win.limit?.[sc.id] || {};
-            for (const rtName of lim.rayTracing || rts) for (const quality of lim.qualities || qualities) {
-              const rt = plan.rayTracing[rtName];
-              const tc = Date.now();
-              let m;
-              try {
-                const switchMs = await setConfig(page, quality, rt);
-                if (stills && run === 1 && rtName === (lim.rayTracing || rts)[0] && quality === (lim.qualities || qualities)[0]) {
-                  const dur = keys[keys.length - 1].t || sc.seconds || plan.seconds || 6;
-                  await page.evaluate(`(${pageMeasure.toString()})(${JSON.stringify({ path: keys, start: opened.start, warmup: 2, hold: dur / 2, holdOnly: true })})`, { timeout: 120000 });
+        const measureScene = async (sc, configs, run) => {
+          await page.navigate('about:blank').catch(() => {});
+          const quiet = await waitQuiet(plan.maxLoad ?? 0, log);
+          let opened;
+          try { opened = await openScene(page, base, sc, log); }
+          catch (err) { log(`  ${sc.id}: failed to open: ${err.message}`); result.runs.push({ scene: sc.id, window: W.label, run, error: String(err.message).slice(0, 400) }); return; }
+          const lk = `${sc.id} ${W.label}`;
+          const first = !result.load.dev[lk];
+          (result.load.dev[lk] ||= []).push({ run, readyMs: opened.readyMs, settledMs: opened.idleMs, cold: first });
+          const keys = sc.path.map((k) => ({ ...k }));
+          for (const { quality, rt: rtName } of configs) {
+            const tc = Date.now();
+            let m;
+            try {
+              const switchMs = await setConfig(page, quality, plan.rayTracing[rtName]);
+              if (stills && first && quality === configs[0].quality && rtName === configs[0].rt) {
+                const dur = keys[keys.length - 1].t || sc.seconds || plan.seconds || 6;
+                for (const [i, t] of (sc.stills || [dur / 2]).entries()) {
+                  await page.evaluate(`(${pageMeasure.toString()})(${JSON.stringify({ path: keys, start: opened.start, warmup: 2, hold: t, holdOnly: true })})`, { timeout: 120000 });
                   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
                   fs.mkdirSync(stills, { recursive: true });
-                  fs.writeFileSync(path.join(stills, `${sc.id}-${W.label.replace('@', 'at')}.png`), Buffer.from(data, 'base64'));
+                  fs.writeFileSync(path.join(stills, `${sc.id}-${W.label.replace('@', 'at')}${i ? '-' + (i + 1) : ''}.png`), Buffer.from(data, 'base64'));
                 }
-                m = await page.evaluate(`(${pageMeasure.toString()})(${JSON.stringify({ path: keys, start: opened.start, warmup: plan.warmup ?? 1.5, seconds: sc.seconds || plan.seconds || 6, minFrames: sc.minFrames ?? plan.minFrames ?? 0 })})`, { timeout: ((sc.seconds || 6) + 120) * 1000 + 600000 });
-                m.switchMs = switchMs;
-              } catch (err) { m = { error: String(err.message).slice(0, 400) }; }
-              const issues = await page.evaluate('window.engine.issues()').catch(() => null);
-              const rec = { scene: sc.id, window: W.label, quality, rt: rtName, run, wallS: Math.round((Date.now() - tc) / 100) / 10, conditions: quiet, errors: issues?.errors?.slice(-3) || [], ...m };
-              result.runs.push(rec);
-              log(`  run ${run} ${sc.id} ${W.label} ${quality} RT ${rtName}: ${m.error ? 'ERROR ' + m.error : `frame p50 ${m.frameMs.p50} p95 ${m.frameMs.p95} ms, GPU ${m.gpuMs.p50} ms, CPU ${m.cpuMs.p50} ms, ${m.draws.p50} draws, rt ${m.rtState}`} (${rec.wallS} s)`);
-              if (m.failed || /device|lost/i.test(m.error || '')) break;
-            }
-            if (out) fs.writeFileSync(out + '.partial.json', JSON.stringify(result));
+              }
+              m = await page.evaluate(`(${pageMeasure.toString()})(${JSON.stringify({ path: keys, start: opened.start, warmup: plan.warmup ?? 1.5, seconds: sc.seconds || plan.seconds || 6, minFrames: sc.minFrames ?? plan.minFrames ?? 0 })})`, { timeout: ((sc.seconds || 6) + 120) * 1000 + 600000 });
+              m.switchMs = switchMs;
+            } catch (err) { m = { error: String(err.message).slice(0, 400) }; }
+            const issues = await page.evaluate('window.engine.issues()').catch(() => null);
+            const rec = { scene: sc.id, window: W.label, quality, rt: rtName, run, wallS: Math.round((Date.now() - tc) / 100) / 10, conditions: { ...quiet, loadAvg: loadAvg(), otherProcesses: busy() }, errors: issues?.errors?.slice(-3) || [], ...m };
+            result.runs.push(rec);
+            log(`  run ${run} ${sc.id} ${W.label} ${quality} RT ${rtName}: ${m.error ? 'ERROR ' + m.error : `frame p50 ${m.frameMs.p50} p95 ${m.frameMs.p95} ms, GPU ${m.gpuMs.p50} ms, CPU ${m.cpuMs.p50} ms, ${m.draws.p50} draws, rt ${m.rtState}`} (${rec.wallS} s)`);
+            if (m.failed || /device|lost/i.test(m.error || '')) break;
           }
-        }
+          if (out) fs.writeFileSync(out + '.partial.json', JSON.stringify(result));
+        };
+        for (let run = 1; run <= plan.runs; run++) for (const sc of scenes) await measureScene(sc, configsOf(sc), run);
       } finally { await page.close(); }
     }
   } finally { server.closeAllConnections?.(); server.close(); }
@@ -297,46 +298,23 @@ export function topCosts(cases, n = 10) {
 }
 
 export function summaryMarkdown(res) {
-  const C = res.conditions, L = [];
-  const wins = [...new Set(res.cases.map((c) => c.window))];
+  const C = res.conditions, ok = res.cases.filter((c) => !c.error), L = [];
+  const chrome = C.browser?.userAgent?.match(/Chrome\/[\d.]+/)?.[0] || 'Chrome';
+  const line = (rt) => ok.filter((c) => c.rt === rt).map((c) => `${c.scene} ${fmt(c.frameMs.p50, 1)}/${fmt(c.gpuMs.p50, 1)}/${fmt(c.cpuMs.p50, 1)}`).join(', ');
+  const counts = {}; for (const c of ok) counts[c.bound] = (counts[c.bound] || 0) + 1;
+  const rtCost = [...new Set(ok.map((c) => `${c.scene} ${c.window} ${c.quality}`))].map((k) => { const [a, b] = ['off', 'on'].map((rt) => ok.find((c) => `${c.scene} ${c.window} ${c.quality}` === k && c.rt === rt)); return a && b ? `${k.split(' ')[0]} +${fmt(b.gpuMs.p50 - a.gpuMs.p50, 1)}` : null; }).filter(Boolean);
+  const dev = Object.entries(res.load?.dev || {}).map(([k, v]) => `${k.split(' ')[0]} ${fmt(v[0].readyMs / 1000, 1)}/${fmt(v[0].settledMs / 1000, 1)}`);
   L.push(`# Performance baseline ${C.date.slice(0, 10)}`, '');
-  L.push(`Commit \`${C.commit?.slice(0, 10)}\`${C.dirty ? ' (working tree had engine changes)' : ''}. ${C.machine.model}, ${C.machine.cpu}, ${C.machine.memoryGB} GB, macOS ${C.machine.macos}; ${C.browser?.userAgent?.match(/(Headless)?Chrome\/[\d.]+/)?.[0] || 'Chrome'} headless, ${C.browser?.adapter?.description || C.browser?.adapter?.architecture || ''}; Node ${C.node}. Power ${C.power?.source}${C.power?.battery !== null ? ` (battery ${C.power?.battery}%)` : ''}; load average at start ${C.loadAvg.join(' / ')}${C.loadAvgEnd ? `, at the end ${C.loadAvgEnd.join(' / ')}` : ''}; ${res.summary?.totalMinutes ?? res.totalMinutes} min in all.`, '');
-  L.push(`Matrix: ${res.plan.windows.map((w) => `${w.size}: ${(w.scenes || res.plan.scenes.map((s) => s.id)).length} scenes x ${(w.qualities || res.plan.qualities).join('/')} x RT ${(w.rayTracing || Object.keys(res.plan.rayTracing)).join('/')}${w.limit ? ` (${Object.entries(w.limit).map(([k, v]) => `${k} only ${[...(v.qualities || []), ...(v.rayTracing ? ['RT ' + v.rayTracing.join('/')] : [])].join('/')}`).join(', ')})` : ''}`).join('; ')}; ${res.plan.runs} runs each, median. Camera paths, scenes and conditions: \`plan\` in the JSON. Frame times are rAF intervals in headless Chrome (vsync near 16.7 ms caps them); GPU ms from timestamp queries (passes counted from the later of their own start and the end of the pass before, so they add up to the frame); CPU ms is the main thread's whole engine frame, split per system and per renderer step (mean per frame; the page's clock has 0.1 ms steps, so small CPU percentiles move in 0.1 ms steps).`, '');
-  if (C.reruns?.length) { L.push('Re-measured later (these scenes and windows replace the first measurement):'); for (const r of C.reruns) L.push(`- ${r.date.slice(0, 16).replace('T', ' ')} at \`${r.commit?.slice(0, 10)}\`: ${r.scenes.join(', ')}; load ${r.loadAvg?.join(' / ')}; other busy processes: ${r.otherProcesses?.join(', ') || 'none'}`); L.push(''); }
-  if (res.notes?.length) { L.push('Notes:'); for (const n of res.notes) L.push(`- ${n}`); L.push(''); }
-  const top = topCosts(res.cases);
-  L.push('## The 10 most expensive passes and systems', '', '| # | Pass or system | Worst ms (mean per frame) | Where | Median ms over cases where it runs |', '|---|---|---|---|---|');
-  top.forEach((t, i) => L.push(`| ${i + 1} | ${t.id} | ${fmt(t.maxMs)} | ${t.where} | ${fmt(t.medianMs)} (${t.cases} cases) |`));
-  L.push('');
-  const ok = res.cases.filter((c) => !c.error), counts = {};
-  for (const c of ok) counts[c.bound] = (counts[c.bound] || 0) + 1;
-  L.push('## GPU or CPU bound', '', `Of ${ok.length} cases: ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ')} (vsync: GPU and CPU both under a 60 Hz frame). CPU p50 is the engine's main-thread frame; GPU p50 the GPU frame.`, '');
-  for (const w of wins) {
-    L.push(`### ${w}`, '', '| Scene | Quality | RT | Frame p50 / p95 / p99 | GPU p50 / p95 | CPU p50 / p95 | Bound | Draws | Triangles | Render pixels | Top GPU pass | Top CPU step |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
-    for (const c of res.cases.filter((x) => x.window === w)) {
-      if (c.error) { L.push(`| ${c.scene} | ${c.quality} | ${c.rt} | error: ${c.error.slice(0, 80)} |||||||||`); continue; }
-      const tp = Object.entries(c.passes || {})[0], tc = Object.entries(c.cpu || {}).filter(([k]) => k !== 'render')[0];
-      L.push(`| ${c.scene} | ${c.quality} | ${c.rt} | ${fmt(c.frameMs.p50)} / ${fmt(c.frameMs.p95)} / ${fmt(c.frameMs.p99)} | ${fmt(c.gpuMs.p50)} / ${fmt(c.gpuMs.p95)} | ${fmt(c.cpuMs.p50)} / ${fmt(c.cpuMs.p95)} | ${c.bound} | ${c.draws.p50} | ${(c.triangles.p50 / 1e6).toFixed(2)} M | ${c.pixels.render?.join('x')} | ${tp ? `${tp[0]} ${fmt(tp[1].mean)}` : '-'} | ${tc ? `${tc[0]} ${fmt(tc[1].mean)}` : '-'} |`);
-    }
-    L.push('');
-  }
-  const loads = res.load || {};
-  L.push('## Load time', '', 'Dev path in the baseline browser: navigation to ready and to settled (everything built), the first load of the scene in that browser (empty caches for what that scene alone uses) and the later loads (warm caches). Dev and build from `build --compare` (fresh browser, local network, 1280x720, medium, median of runs): first and repeat visit to loaded.', '');
-  L.push('| Scene | Window | Dev ready / settled, first load | Dev ready / settled, later loads |', '|---|---|---|---|');
-  for (const [k, list] of Object.entries(loads.dev || {})) {
-    const cold = list.find((x) => x.cold), warm = list.filter((x) => !x.cold);
-    L.push(`| ${k.split(' ')[0]} | ${k.split(' ')[1]} | ${cold ? `${fmt(cold.readyMs / 1000, 1)} / ${fmt(cold.settledMs / 1000, 1)} s` : '-'} | ${warm.length ? `${fmt(median(warm.map((x) => x.readyMs)) / 1000, 1)} / ${fmt(median(warm.map((x) => x.settledMs)) / 1000, 1)} s` : '-'} |`);
-  }
-  L.push('');
-  if (Object.keys(loads.build || {}).length) {
-    L.push('| Game | Dev first / repeat (loaded) | Build first / repeat (loaded) | Build size (brotli) | First view (brotli) |', '|---|---|---|---|---|');
-    for (const [g, b] of Object.entries(loads.build)) {
-      if (b.error) { L.push(`| ${g} | error: ${b.error.slice(0, 80)} ||||`); continue; }
-      L.push(`| ${g} | ${fmt(b.dev.first.loadedMs / 1000, 1)} / ${fmt(b.dev.repeat.loadedMs / 1000, 1)} s | ${fmt(b.build.first.loadedMs / 1000, 1)} / ${fmt(b.build.repeat.loadedMs / 1000, 1)} s | ${b.buildSizeKB?.brotli} KB | ${b.firstViewKB?.brotli} KB |`);
-    }
-    L.push('');
-  }
-  if (res.compare) L.push(compareMarkdown(res.compare), '');
+  L.push(`- Conditions: commit \`${C.commit?.slice(0, 10)}\`, ${C.machine.model} ${C.machine.cpu} ${C.machine.memoryGB} GB, macOS ${C.machine.macos}, headless ${chrome}, ${C.power?.source}, load ${C.loadAvg.join('/')}, other busy processes: ${C.otherProcesses?.join(', ') || 'none'} (per case in the JSON); ${res.summary?.totalMinutes ?? res.totalMinutes} min${C.parts?.length > 1 ? `, in ${C.parts.length} parts (\`conditions.parts\`)` : ''}.`);
+  L.push(`- Measured: ${[...new Set(res.cases.map((c) => c.scene))].length} scenes (\`perf/baseline-plan.json\`: each looks one way for 3 s, then the other way for 3 s), ${[...new Set(res.cases.map((c) => c.window))].join(', ')}, quality ${[...new Set(res.cases.map((c) => c.quality))].join(', ')}, ray tracing off and on, ${res.plan.runs} run per case${ok.length < res.cases.length ? `; ${res.cases.length - ok.length} cases failed` : ''}.`);
+  L.push(`- Frame p50 / GPU p50 / CPU p50 ms, RT off: ${line('off')}.`);
+  L.push(`- Same, RT on: ${line('on')}.`);
+  L.push(`- Most expensive: ${topCosts(res.cases, 6).map((t) => `${t.id} ${fmt(t.maxMs)} ms (${t.where.split(' ')[0]}${t.where.includes('rt-on') ? ', RT on' : ''})`).join('; ')}.`);
+  L.push(`- Bound: ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ')} of ${ok.length} cases (vsync: GPU and CPU both fit 16.7 ms; headless Chrome caps frames at 60 Hz, so GPU ms is the cost to compare).`);
+  L.push(`- GPU ms added by ray tracing: ${rtCost.join(', ')}.`);
+  L.push(`- Dev load, ready / settled s (first load of each scene in one browser): ${dev.join(', ')}.`);
+  L.push(`- Compare after a change: \`node cli/motor.mjs baseline --out perf/baseline-<date>.json --compare perf/baseline-${C.date.slice(0, 10)}.json\`, or \`baseline diff <before.json> <after.json>\`.`);
+  if (res.compare) L.push('', compareMarkdown(res.compare));
   return L.join('\n');
 }
 
@@ -362,18 +340,18 @@ export function compareMarkdown(cmp) {
 }
 
 export function mergeInto(old, res) {
-  const measured = new Set(res.runs.map((r) => `${r.scene} ${r.window}`));
-  const keep = (x) => !measured.has(`${x.scene} ${x.window}`);
-  const plan = old.plan, order = (c) => [plan.windows.findIndex((w) => w.size === c.window), plan.scenes.findIndex((s) => s.id === c.scene), Object.keys(plan.rayTracing).indexOf(c.rt), plan.qualities.indexOf(c.quality)];
+  const runKey = (r) => (r.quality ? caseKey(r) : `${r.scene} ${r.window} open`);
+  const measured = new Set([...res.runs.map(runKey), ...res.cases.map((c) => c.key)]);
+  const plan = old.plan || res.plan, order = (c) => [plan.windows.findIndex((w) => w.size === c.window), plan.scenes.findIndex((s) => s.id === c.scene), Object.keys(plan.rayTracing).indexOf(c.rt), plan.qualities.indexOf(c.quality)];
   const cmp = (a, b) => { const x = order(a), y = order(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return (a.run || 0) - (b.run || 0); };
-  const dev = { ...(old.load?.dev || {}) };
-  for (const k of Object.keys(res.load.dev)) dev[k] = res.load.dev[k];
-  const reruns = [...(old.conditions.reruns || []), { date: res.conditions.date, commit: res.conditions.commit, scenes: [...measured], loadAvg: res.conditions.loadAvg, otherProcesses: res.conditions.otherProcesses, minutes: res.totalMinutes }];
+  const dev = { ...(old.load?.dev || {}), ...res.load.dev };
+  const parts = [...(old.conditions?.parts || [{ date: old.conditions?.date, commit: old.conditions?.commit, set: old.set || null, cases: old.cases?.length || 0, loadAvg: old.conditions?.loadAvg, otherProcesses: old.conditions?.otherProcesses, minutes: old.summary?.totalMinutes ?? old.totalMinutes }]),
+    { date: res.conditions.date, commit: res.conditions.commit, set: res.set || null, cases: res.cases.length, loadAvg: res.conditions.loadAvg, otherProcesses: res.conditions.otherProcesses, minutes: res.totalMinutes }];
   return {
-    plan, conditions: { ...old.conditions, reruns },
-    cases: [...old.cases.filter(keep), ...res.cases].sort(cmp),
-    runs: [...old.runs.filter(keep), ...res.runs].sort(cmp),
-    load: { dev, build: Object.keys(res.load.build).length ? { ...(old.load?.build || {}), ...res.load.build } : old.load?.build || {} },
-    totalMinutes: Math.round(((old.summary?.totalMinutes || 0) + res.totalMinutes) * 10) / 10,
+    plan, conditions: { ...res.conditions, parts },
+    cases: [...old.cases.filter((c) => !measured.has(c.key)), ...res.cases].sort(cmp),
+    runs: [...old.runs.filter((r) => !measured.has(runKey(r))), ...res.runs].sort(cmp),
+    load: { dev, build: { ...(old.load?.build || {}), ...res.load.build } },
+    totalMinutes: Math.round(((old.summary?.totalMinutes ?? old.totalMinutes ?? 0) + res.totalMinutes) * 10) / 10,
   };
 }

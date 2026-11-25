@@ -1,0 +1,6266 @@
+{
+ "kind": "motor-baseline",
+ "version": 1,
+ "summary": {
+  "file": "baseline-2026-11-25.md",
+  "topCosts": [
+   {
+    "id": "GPU rtTrace",
+    "maxMs": 63.94,
+    "where": "stress-lake 1280x720 high rt-on",
+    "medianMs": 17.83,
+    "cases": 7
+   },
+   {
+    "id": "GPU main",
+    "maxMs": 20.56,
+    "where": "chair-room-night 1280x720 high rt-off",
+    "medianMs": 11.22,
+    "cases": 14
+   },
+   {
+    "id": "CPU render.rtLightingPass",
+    "maxMs": 7.62,
+    "where": "stress-start 1280x720 high rt-on",
+    "medianMs": 0.04,
+    "cases": 14
+   },
+   {
+    "id": "GPU shadows",
+    "maxMs": 5.6,
+    "where": "stress-lake 1280x720 high rt-on",
+    "medianMs": 2.56,
+    "cases": 12
+   },
+   {
+    "id": "CPU render.collectVisible",
+    "maxMs": 5.55,
+    "where": "stress-start 1280x720 high rt-on",
+    "medianMs": 2.06,
+    "cases": 14
+   },
+   {
+    "id": "GPU reflection",
+    "maxMs": 4.92,
+    "where": "stress-lake 1280x720 high rt-on",
+    "medianMs": 4.92,
+    "cases": 2
+   },
+   {
+    "id": "GPU rtDenoise",
+    "maxMs": 4.16,
+    "where": "stress-lake 1280x720 high rt-on",
+    "medianMs": 3.77,
+    "cases": 7
+   },
+   {
+    "id": "GPU giTrace",
+    "maxMs": 3.9,
+    "where": "chair-room-night 1280x720 high rt-on",
+    "medianMs": 3.9,
+    "cases": 2
+   },
+   {
+    "id": "GPU giBlend",
+    "maxMs": 1.87,
+    "where": "chair-room-night 1280x720 high rt-on",
+    "medianMs": 1.87,
+    "cases": 2
+   },
+   {
+    "id": "GPU transparent",
+    "maxMs": 1.4,
+    "where": "sandbox-gallery 1280x720 high rt-on",
+    "medianMs": 1.06,
+    "cases": 4
+   }
+  ],
+  "bound": {
+   "vsync": 5,
+   "GPU": 9
+  },
+  "totalMinutes": 4.4,
+  "cases": 14
+ },
+ "conditions": {
+  "date": "2026-11-25T15:30:41.812Z",
+  "commit": "1528f1e019f8df6d826faa1548bffc28173ebd03",
+  "dirty": true,
+  "machine": {
+   "model": "MacBookAir10,1",
+   "cpu": "Apple M1",
+   "cores": 8,
+   "memoryGB": 8,
+   "os": "Darwin 27.3.0",
+   "macos": "27.3"
+  },
+  "node": "v22.22.0",
+  "power": {
+   "source": "AC Power",
+   "battery": 95,
+   "state": "charging"
+  },
+  "thermal": "no thermal warning",
+  "loadAvg": [
+   5.96,
+   10.99,
+   9.33
+  ],
+  "otherProcesses": [
+   "node 31.1%",
+   "WindowServer 18.8%",
+   "Claude Helper (Renderer) 12.1%"
+  ],
+  "browser": {
+   "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+   "adapter": {},
+   "features": []
+  },
+  "loadAvgEnd": [
+   6.7,
+   10.74,
+   9.31
+  ],
+  "parts": [
+   {
+    "date": "2026-11-25T15:26:29.795Z",
+    "commit": "1528f1e019f8df6d826faa1548bffc28173ebd03",
+    "set": null,
+    "cases": 14,
+    "loadAvg": [
+     9.26,
+     11.65,
+     8.75
+    ],
+    "otherProcesses": [
+     "com.apple.WebKit.WebContent 44.2%",
+     "node 21.5%",
+     "claude 11.7%"
+    ],
+    "minutes": 3.8
+   },
+   {
+    "date": "2026-11-25T15:30:41.812Z",
+    "commit": "1528f1e019f8df6d826faa1548bffc28173ebd03",
+    "set": null,
+    "cases": 2,
+    "loadAvg": [
+     5.96,
+     10.99,
+     9.33
+    ],
+    "otherProcesses": [
+     "node 31.1%",
+     "WindowServer 18.8%",
+     "Claude Helper (Renderer) 12.1%"
+    ],
+    "minutes": 0.6
+   }
+  ]
+ },
+ "plan": {
+  "runs": 1,
+  "warmup": 1.5,
+  "seconds": 6,
+  "minFrames": 30,
+  "maxLoad": 0,
+  "qualities": [
+   "high"
+  ],
+  "rayTracing": {
+   "off": false,
+   "on": {
+    "shadows": true,
+    "ao": true
+   }
+  },
+  "windows": [
+   {
+    "size": "1280x720"
+   }
+  ],
+  "loadGames": [],
+  "scenes": [
+   {
+    "id": "sandbox-start",
+    "query": {
+     "game": "sandbox"
+    },
+    "stills": [
+     1.5,
+     4.5
+    ],
+    "path": [
+     {
+      "t": 0,
+      "position": "start",
+      "turn": 0
+     },
+     {
+      "t": 3,
+      "position": "start",
+      "turn": 0
+     },
+     {
+      "t": 3.05,
+      "position": "start",
+      "turn": 180
+     },
+     {
+      "t": 6,
+      "position": "start",
+      "turn": 180
+     }
+    ]
+   },
+   {
+    "id": "sandbox-gallery",
+    "query": {
+     "game": "sandbox"
+    },
+    "stills": [
+     1.5,
+     4.5
+    ],
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       0,
+       1.7,
+       25
+      ],
+      "target": [
+       0,
+       1.3,
+       36
+      ]
+     },
+     {
+      "t": 3,
+      "position": [
+       0,
+       1.7,
+       25
+      ],
+      "target": [
+       0,
+       1.3,
+       36
+      ]
+     },
+     {
+      "t": 3.05,
+      "position": [
+       0,
+       1.7,
+       25
+      ],
+      "target": [
+       0,
+       1.7,
+       0
+      ]
+     },
+     {
+      "t": 6,
+      "position": [
+       0,
+       1.7,
+       25
+      ],
+      "target": [
+       0,
+       1.7,
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "id": "stress-start",
+    "query": {
+     "game": "stress"
+    },
+    "stills": [
+     1.5,
+     4.5
+    ],
+    "path": [
+     {
+      "t": 0,
+      "position": "start",
+      "turn": 0
+     },
+     {
+      "t": 3,
+      "position": "start",
+      "turn": 0
+     },
+     {
+      "t": 3.05,
+      "position": "start",
+      "turn": 180
+     },
+     {
+      "t": 6,
+      "position": "start",
+      "turn": 180
+     }
+    ]
+   },
+   {
+    "id": "stress-forest",
+    "query": {
+     "game": "stress"
+    },
+    "stills": [
+     1.5,
+     4.5
+    ],
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       -70,
+       {
+        "agl": 1.7
+       },
+       40
+      ],
+      "target": [
+       -70,
+       {
+        "agl": 1.5
+       },
+       -20
+      ]
+     },
+     {
+      "t": 3,
+      "position": [
+       -70,
+       {
+        "agl": 1.7
+       },
+       40
+      ],
+      "target": [
+       -70,
+       {
+        "agl": 1.5
+       },
+       -20
+      ]
+     },
+     {
+      "t": 3.05,
+      "position": [
+       -70,
+       {
+        "agl": 1.7
+       },
+       40
+      ],
+      "target": [
+       -70,
+       {
+        "agl": 1.5
+       },
+       100
+      ]
+     },
+     {
+      "t": 6,
+      "position": [
+       -70,
+       {
+        "agl": 1.7
+       },
+       40
+      ],
+      "target": [
+       -70,
+       {
+        "agl": 1.5
+       },
+       100
+      ]
+     }
+    ]
+   },
+   {
+    "id": "stress-lake",
+    "query": {
+     "game": "stress"
+    },
+    "stills": [
+     1.5,
+     4.5
+    ],
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       86,
+       {
+        "agl": 1.7
+       },
+       -247
+      ],
+      "target": [
+       246,
+       6,
+       -55
+      ]
+     },
+     {
+      "t": 3,
+      "position": [
+       86,
+       {
+        "agl": 1.7
+       },
+       -247
+      ],
+      "target": [
+       246,
+       6,
+       -55
+      ]
+     },
+     {
+      "t": 3.05,
+      "position": [
+       86,
+       {
+        "agl": 1.7
+       },
+       -247
+      ],
+      "target": [
+       -74,
+       {
+        "agl": 1.7
+       },
+       -439
+      ]
+     },
+     {
+      "t": 6,
+      "position": [
+       86,
+       {
+        "agl": 1.7
+       },
+       -247
+      ],
+      "target": [
+       -74,
+       {
+        "agl": 1.7
+       },
+       -439
+      ]
+     }
+    ]
+   },
+   {
+    "id": "bigworld-start",
+    "query": {
+     "game": "bigworld"
+    },
+    "stills": [
+     1.5,
+     4.5
+    ],
+    "path": [
+     {
+      "t": 0,
+      "position": "start",
+      "turn": 0
+     },
+     {
+      "t": 3,
+      "position": "start",
+      "turn": 0
+     },
+     {
+      "t": 3.05,
+      "position": "start",
+      "turn": 180
+     },
+     {
+      "t": 6,
+      "position": "start",
+      "turn": 180
+     }
+    ]
+   },
+   {
+    "id": "chair-room-night",
+    "page": "/view.html",
+    "query": {
+     "game": "sandbox",
+     "asset": "/lab/chair-light/set.js",
+     "params": {
+      "set": "room",
+      "glow": 0.02
+     }
+    },
+    "stills": [
+     1.5,
+     4.5
+    ],
+    "setup": "await window.viewer.loaded; E.setEnv(Object.assign(structuredClone(engine.env), { time: 23, sunIntensity: 0, clouds: 0.2, exposure: 2500 }), { replace: true }); scene.ambientVolume({ center: [-0.55, 1.3, 0.6], size: [5.3, 4.2, 6.0], ambient: 0.035 }); scene.reflectionProbe({ position: [-0.55, 1.3, 0.6], size: [3.7, 2.6, 4.4] }); scene.irradianceVolume({ min: [-2.4, 0, -1.6], max: [1.3, 2.6, 2.8], spacing: 0.5 }); scene.light({ position: [0.62, 1.4, -0.5], color: '#ffc98f', intensity: 0.0045, range: 9, shadow: true, radius: 0.03, contactShadow: true }); engine.camera.fov = 60 * Math.PI / 180",
+    "path": [
+     {
+      "t": 0,
+      "position": [
+       -2.05,
+       1.55,
+       2.45
+      ],
+      "target": [
+       0.4,
+       0.75,
+       -0.45
+      ]
+     },
+     {
+      "t": 3,
+      "position": [
+       -2.05,
+       1.55,
+       2.45
+      ],
+      "target": [
+       0.4,
+       0.75,
+       -0.45
+      ]
+     },
+     {
+      "t": 3.05,
+      "position": [
+       0.6,
+       1.5,
+       -1
+      ],
+      "target": [
+       -2.4,
+       1,
+       2.8
+      ]
+     },
+     {
+      "t": 6,
+      "position": [
+       0.6,
+       1.5,
+       -1
+      ],
+      "target": [
+       -2.4,
+       1,
+       2.8
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "load": {
+  "dev": {
+   "sandbox-start 1280x720": [
+    {
+     "run": 1,
+     "readyMs": 20469,
+     "settledMs": 27510,
+     "cold": true
+    }
+   ],
+   "sandbox-gallery 1280x720": [
+    {
+     "run": 1,
+     "readyMs": 5057,
+     "settledMs": 6083,
+     "cold": true
+    }
+   ],
+   "stress-start 1280x720": [
+    {
+     "run": 1,
+     "readyMs": 2715,
+     "settledMs": 3692,
+     "cold": true
+    }
+   ],
+   "stress-forest 1280x720": [
+    {
+     "run": 1,
+     "readyMs": 2434,
+     "settledMs": 3489,
+     "cold": true
+    }
+   ],
+   "stress-lake 1280x720": [
+    {
+     "run": 1,
+     "readyMs": 1987,
+     "settledMs": 3127,
+     "cold": true
+    }
+   ],
+   "bigworld-start 1280x720": [
+    {
+     "run": 1,
+     "readyMs": 7421,
+     "settledMs": 7804,
+     "cold": true
+    }
+   ],
+   "chair-room-night 1280x720": [
+    {
+     "run": 1,
+     "readyMs": 187,
+     "settledMs": 13038,
+     "cold": true
+    }
+   ]
+  },
+  "build": {}
+ },
+ "cases": [
+  {
+   "key": "sandbox-start 1280x720 high rt-off",
+   "scene": "sandbox-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 16.7,
+     "frameP95": 17.5,
+     "gpuP50": 9.81,
+     "cpuP50": 1.9,
+     "load1": 6.57
+    }
+   ],
+   "frames": 362,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 17.5,
+    "p99": 17.7,
+    "max": 25.3,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 1.9,
+    "p95": 3,
+    "p99": 3.9,
+    "max": 6.1
+   },
+   "gpuMs": {
+    "p50": 9.81,
+    "p95": 13.23,
+    "p99": 15.4,
+    "max": 35.74,
+    "samples": 275
+   },
+   "passes": {
+    "main": {
+     "mean": 7.077,
+     "p95": 8.531
+    },
+    "shadows": {
+     "mean": 0.939,
+     "p95": 1.651
+    },
+    "transparent": {
+     "mean": 0.823,
+     "p95": 2.467
+    },
+    "sceneColor": {
+     "mean": 0.555,
+     "p95": 1.549
+    },
+    "bloom": {
+     "mean": 0.284,
+     "p95": 0.352
+    },
+    "tonemap": {
+     "mean": 0.188,
+     "p95": 0.205
+    },
+    "clusters": {
+     "mean": 0.031,
+     "p95": 0.05
+    },
+    "culling": {
+     "mean": 0.018,
+     "p95": 0.026
+    },
+    "decals": {
+     "mean": 0.011,
+     "p95": 0.014
+    },
+    "meshlets": {
+     "mean": 0.002,
+     "p95": 0.009
+    },
+    "grass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "lightShadows": {
+     "mean": 0.001,
+     "p95": 0
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 1.431,
+     "p95": 2.1
+    },
+    "render.shadowPasses": {
+     "mean": 0.307,
+     "p95": 0.5
+    },
+    "render.setupFrame": {
+     "mean": 0.286,
+     "p95": 0.5
+    },
+    "render.collectVisible": {
+     "mean": 0.271,
+     "p95": 0.5
+    },
+    "system.skeletal": {
+     "mean": 0.193,
+     "p95": 0.3
+    },
+    "system.physics": {
+     "mean": 0.182,
+     "p95": 0.3
+    },
+    "render.mainPass": {
+     "mean": 0.146,
+     "p95": 0.3
+    },
+    "render.uploadInstances": {
+     "mean": 0.083,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.078,
+     "p95": 0.2
+    },
+    "render.postPasses": {
+     "mean": 0.064,
+     "p95": 0.2
+    },
+    "render.lightShadowPass": {
+     "mean": 0.054,
+     "p95": 0.2
+    },
+    "render.watchStatic": {
+     "mean": 0.03,
+     "p95": 0.1
+    },
+    "system.animation": {
+     "mean": 0.027,
+     "p95": 0.1
+    },
+    "render.grassPass": {
+     "mean": 0.022,
+     "p95": 0.1
+    },
+    "render.meshletPass": {
+     "mean": 0.021,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.02,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.018,
+     "p95": 0.1
+    },
+    "system.game5#2": {
+     "mean": 0.017,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.017,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.015,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.015,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.01,
+     "p95": 0.1
+    },
+    "render.decalPass": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "render.uploadPalette": {
+     "mean": 0.006,
+     "p95": 0.1
+    },
+    "render.updateProbes": {
+     "mean": 0.006,
+     "p95": 0.1
+    },
+    "system.game10#3": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game0": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game0#2": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game0#3": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.giPass": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game5": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game10": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game10#2": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.meshletBatches": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.game45": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.game45#2": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.prepass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.rtLightingPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.038,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 449,
+    "max": 957
+   },
+   "triangles": {
+    "p50": 826222,
+    "max": 1755255
+   },
+   "instances": {
+    "p50": 622
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 375,
+    "meshMB": 33.62,
+    "materials": 112,
+    "textures": 121,
+    "textureMB": 912.8,
+    "sharedSets": 31,
+    "pipelines": 172,
+    "instanceMB": 0.03,
+    "staticSlots": 237,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 52.63
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": false,
+    "rtAO": false,
+    "gi": false,
+    "lights": {
+     "lights": 104,
+     "shadowed": 3,
+     "tiles": 13,
+     "tilesRendered": 7,
+     "clustered": true,
+     "total": 104
+    }
+   },
+   "switchMs": 256,
+   "bound": "vsync"
+  },
+  {
+   "key": "sandbox-start 1280x720 high rt-on",
+   "scene": "sandbox-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 17.2,
+     "frameP95": 20.9,
+     "gpuP50": 15.77,
+     "cpuP50": 2.3,
+     "load1": 5.64
+    }
+   ],
+   "frames": 338,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 17.2,
+    "p95": 20.9,
+    "p99": 22.5,
+    "max": 33.4,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 2.3,
+    "p95": 5.6,
+    "p99": 7.5,
+    "max": 8.6
+   },
+   "gpuMs": {
+    "p50": 15.77,
+    "p95": 20.28,
+    "p99": 21.21,
+    "max": 61.46,
+    "samples": 121
+   },
+   "passes": {
+    "main": {
+     "mean": 6.477,
+     "p95": 7.063
+    },
+    "rtTrace": {
+     "mean": 4.166,
+     "p95": 4.717
+    },
+    "rtDenoise": {
+     "mean": 1.912,
+     "p95": 2.286
+    },
+    "shadows": {
+     "mean": 0.917,
+     "p95": 1.859
+    },
+    "transparent": {
+     "mean": 0.576,
+     "p95": 2.562
+    },
+    "sceneColor": {
+     "mean": 0.369,
+     "p95": 1.653
+    },
+    "bloom": {
+     "mean": 0.286,
+     "p95": 0.316
+    },
+    "prepass": {
+     "mean": 0.229,
+     "p95": 0.388
+    },
+    "tonemap": {
+     "mean": 0.188,
+     "p95": 0.21
+    },
+    "occlusion": {
+     "mean": 0.114,
+     "p95": 0.135
+    },
+    "clusters": {
+     "mean": 0.039,
+     "p95": 0.089
+    },
+    "culling": {
+     "mean": 0.021,
+     "p95": 0.026
+    },
+    "lightShadows": {
+     "mean": 0.018,
+     "p95": 0.081
+    },
+    "decals": {
+     "mean": 0.007,
+     "p95": 0.012
+    },
+    "meshlets": {
+     "mean": 0.004,
+     "p95": 0.008
+    },
+    "grass": {
+     "mean": 0.002,
+     "p95": 0
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 2.291,
+     "p95": 4.3
+    },
+    "render.setupFrame": {
+     "mean": 0.439,
+     "p95": 0.8
+    },
+    "render.shadowPasses": {
+     "mean": 0.426,
+     "p95": 0.9
+    },
+    "render.collectVisible": {
+     "mean": 0.352,
+     "p95": 0.7
+    },
+    "system.physics": {
+     "mean": 0.242,
+     "p95": 0.5
+    },
+    "system.skeletal": {
+     "mean": 0.227,
+     "p95": 0.5
+    },
+    "render.mainPass": {
+     "mean": 0.205,
+     "p95": 0.5
+    },
+    "render.rtLightingPass": {
+     "mean": 0.151,
+     "p95": 0.3
+    },
+    "render.prepass": {
+     "mean": 0.112,
+     "p95": 0.3
+    },
+    "render.uploadInstances": {
+     "mean": 0.1,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.095,
+     "p95": 0.2
+    },
+    "render.lightShadowPass": {
+     "mean": 0.093,
+     "p95": 0.3
+    },
+    "render.postPasses": {
+     "mean": 0.088,
+     "p95": 0.2
+    },
+    "render.watchStatic": {
+     "mean": 0.042,
+     "p95": 0.1
+    },
+    "render.grassPass": {
+     "mean": 0.036,
+     "p95": 0.1
+    },
+    "render.meshletPass": {
+     "mean": 0.029,
+     "p95": 0.1
+    },
+    "system.animation": {
+     "mean": 0.028,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.027,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.026,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.02,
+     "p95": 0.1
+    },
+    "system.game5#2": {
+     "mean": 0.019,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.018,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.018,
+     "p95": 0.1
+    },
+    "render.decalPass": {
+     "mean": 0.014,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.011,
+     "p95": 0.1
+    },
+    "render.uploadPalette": {
+     "mean": 0.009,
+     "p95": 0.1
+    },
+    "render.updateProbes": {
+     "mean": 0.008,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.008,
+     "p95": 0.1
+    },
+    "system.game0#3": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "system.game10#3": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "render.giPass": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.meshletBatches": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.game0#2": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game5": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game10": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game10#2": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game45": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game0": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.game45#2": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.067,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 363,
+    "max": 1026
+   },
+   "triangles": {
+    "p50": 447878,
+    "max": 1754906
+   },
+   "instances": {
+    "p50": 444
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 375,
+    "meshMB": 33.62,
+    "materials": 112,
+    "textures": 121,
+    "textureMB": 912.8,
+    "sharedSets": 31,
+    "pipelines": 217,
+    "instanceMB": 0.03,
+    "staticSlots": 237,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 78.02
+   },
+   "rayTracing": {
+    "instances": 293,
+    "triangles": 575154,
+    "nodes": 706588,
+    "memory": {
+     "blasMB": 65.63,
+     "nodesMB": 21.56,
+     "trianglesMB": 29.38,
+     "attributesMB": 14.69,
+     "tlasMB": 0.06,
+     "skinMB": 1.1,
+     "materialAtlasMB": 8,
+     "totalMB": 74.79,
+     "perMillionTrianglesMB": 102.3,
+     "nodesPerTriangle": 1.101
+    }
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": true,
+    "rtAO": true,
+    "gi": false,
+    "lights": {
+     "lights": 104,
+     "shadowed": 3,
+     "tiles": 13,
+     "tilesRendered": 7,
+     "clustered": true,
+     "total": 104
+    }
+   },
+   "switchMs": 1301,
+   "bound": "vsync"
+  },
+  {
+   "key": "sandbox-gallery 1280x720 high rt-off",
+   "scene": "sandbox-gallery",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 17.2,
+     "frameP95": 28,
+     "gpuP50": 8.91,
+     "cpuP50": 2.3,
+     "load1": 4.53
+    }
+   ],
+   "frames": 288,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 17.2,
+    "p95": 28,
+    "p99": 28.4,
+    "max": 29.1,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 2.3,
+    "p95": 5.3,
+    "p99": 5.9,
+    "max": 6.3
+   },
+   "gpuMs": {
+    "p50": 8.91,
+    "p95": 27.23,
+    "p99": 28.02,
+    "max": 28.44,
+    "samples": 179
+   },
+   "passes": {
+    "main": {
+     "mean": 7.814,
+     "p95": 15.36
+    },
+    "transparent": {
+     "mean": 1.055,
+     "p95": 8.205
+    },
+    "shadows": {
+     "mean": 1.048,
+     "p95": 1.834
+    },
+    "bloom": {
+     "mean": 0.318,
+     "p95": 0.436
+    },
+    "tonemap": {
+     "mean": 0.213,
+     "p95": 0.252
+    },
+    "sceneColor": {
+     "mean": 0.173,
+     "p95": 1.299
+    },
+    "lightShadows": {
+     "mean": 0.047,
+     "p95": 0.356
+    },
+    "clusters": {
+     "mean": 0.04,
+     "p95": 0.051
+    },
+    "culling": {
+     "mean": 0.019,
+     "p95": 0.025
+    },
+    "decals": {
+     "mean": 0.01,
+     "p95": 0.014
+    },
+    "meshlets": {
+     "mean": 0.002,
+     "p95": 0.009
+    },
+    "grass": {
+     "mean": 0.001,
+     "p95": 0
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 1.825,
+     "p95": 3.1
+    },
+    "system.physics": {
+     "mean": 0.606,
+     "p95": 1.8
+    },
+    "render.shadowPasses": {
+     "mean": 0.39,
+     "p95": 0.8
+    },
+    "render.setupFrame": {
+     "mean": 0.369,
+     "p95": 0.6
+    },
+    "render.collectVisible": {
+     "mean": 0.357,
+     "p95": 0.7
+    },
+    "system.skeletal": {
+     "mean": 0.212,
+     "p95": 0.4
+    },
+    "render.mainPass": {
+     "mean": 0.183,
+     "p95": 0.3
+    },
+    "render.uploadInstances": {
+     "mean": 0.092,
+     "p95": 0.2
+    },
+    "render.lightShadowPass": {
+     "mean": 0.092,
+     "p95": 0.2
+    },
+    "render.postPasses": {
+     "mean": 0.083,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.071,
+     "p95": 0.2
+    },
+    "render.grassPass": {
+     "mean": 0.032,
+     "p95": 0.1
+    },
+    "render.meshletPass": {
+     "mean": 0.031,
+     "p95": 0.1
+    },
+    "render.watchStatic": {
+     "mean": 0.026,
+     "p95": 0.1
+    },
+    "system.animation": {
+     "mean": 0.021,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.021,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.019,
+     "p95": 0.1
+    },
+    "system.game5#2": {
+     "mean": 0.017,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.017,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.016,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.014,
+     "p95": 0.1
+    },
+    "render.decalPass": {
+     "mean": 0.01,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.009,
+     "p95": 0.1
+    },
+    "render.updateProbes": {
+     "mean": 0.009,
+     "p95": 0.1
+    },
+    "system.navmesh": {
+     "mean": 0.005,
+     "p95": 0
+    },
+    "hud": {
+     "mean": 0.005,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "system.game0": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.game0#3": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.giPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.game0#2": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game10#3": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game45": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game45#2": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game5": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game10": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game10#2": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.meshletBatches": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.prepass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.rtLightingPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.054,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 396,
+    "max": 868
+   },
+   "triangles": {
+    "p50": 648859,
+    "max": 1635740
+   },
+   "instances": {
+    "p50": 561
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 375,
+    "meshMB": 33.62,
+    "materials": 112,
+    "textures": 121,
+    "textureMB": 912.8,
+    "sharedSets": 31,
+    "pipelines": 172,
+    "instanceMB": 0.03,
+    "staticSlots": 237,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 161.51
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": false,
+    "rtAO": false,
+    "gi": false,
+    "lights": {
+     "lights": 104,
+     "shadowed": 2,
+     "tiles": 7,
+     "tilesRendered": 1,
+     "clustered": true,
+     "total": 104
+    }
+   },
+   "switchMs": 165,
+   "bound": "vsync"
+  },
+  {
+   "key": "sandbox-gallery 1280x720 high rt-on",
+   "scene": "sandbox-gallery",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 16.9,
+     "frameP95": 39.3,
+     "gpuP50": 14.01,
+     "cpuP50": 2.3,
+     "load1": 4.36
+    }
+   ],
+   "frames": 255,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 16.9,
+    "p95": 39.3,
+    "p99": 40.5,
+    "max": 40.7,
+    "over33": 82
+   },
+   "cpuMs": {
+    "p50": 2.3,
+    "p95": 6.1,
+    "p99": 6.7,
+    "max": 6.8
+   },
+   "gpuMs": {
+    "p50": 14.01,
+    "p95": 38.27,
+    "p99": 39.55,
+    "max": 39.64,
+    "samples": 101
+   },
+   "passes": {
+    "main": {
+     "mean": 6.897,
+     "p95": 13.948
+    },
+    "rtTrace": {
+     "mean": 4.243,
+     "p95": 8.563
+    },
+    "rtDenoise": {
+     "mean": 2.3,
+     "p95": 3.409
+    },
+    "transparent": {
+     "mean": 1.403,
+     "p95": 8.378
+    },
+    "shadows": {
+     "mean": 1.18,
+     "p95": 1.906
+    },
+    "bloom": {
+     "mean": 0.331,
+     "p95": 0.313
+    },
+    "sceneColor": {
+     "mean": 0.216,
+     "p95": 1.292
+    },
+    "tonemap": {
+     "mean": 0.185,
+     "p95": 0.2
+    },
+    "prepass": {
+     "mean": 0.168,
+     "p95": 0.203
+    },
+    "occlusion": {
+     "mean": 0.121,
+     "p95": 0.139
+    },
+    "lightShadows": {
+     "mean": 0.081,
+     "p95": 0.325
+    },
+    "clusters": {
+     "mean": 0.038,
+     "p95": 0.079
+    },
+    "culling": {
+     "mean": 0.032,
+     "p95": 0.163
+    },
+    "decals": {
+     "mean": 0.008,
+     "p95": 0.014
+    },
+    "meshlets": {
+     "mean": 0.002,
+     "p95": 0.009
+    },
+    "grass": {
+     "mean": 0.001,
+     "p95": 0
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 2.24,
+     "p95": 4.4
+    },
+    "render.setupFrame": {
+     "mean": 0.459,
+     "p95": 0.9
+    },
+    "render.shadowPasses": {
+     "mean": 0.402,
+     "p95": 1
+    },
+    "render.collectVisible": {
+     "mean": 0.344,
+     "p95": 0.8
+    },
+    "system.physics": {
+     "mean": 0.272,
+     "p95": 0.7
+    },
+    "system.skeletal": {
+     "mean": 0.258,
+     "p95": 0.6
+    },
+    "render.mainPass": {
+     "mean": 0.191,
+     "p95": 0.4
+    },
+    "render.rtLightingPass": {
+     "mean": 0.145,
+     "p95": 0.3
+    },
+    "render.prepass": {
+     "mean": 0.111,
+     "p95": 0.2
+    },
+    "render.uploadInstances": {
+     "mean": 0.107,
+     "p95": 0.2
+    },
+    "render.postPasses": {
+     "mean": 0.089,
+     "p95": 0.2
+    },
+    "render.lightShadowPass": {
+     "mean": 0.087,
+     "p95": 0.3
+    },
+    "input": {
+     "mean": 0.084,
+     "p95": 0.2
+    },
+    "render.watchStatic": {
+     "mean": 0.036,
+     "p95": 0.1
+    },
+    "render.grassPass": {
+     "mean": 0.035,
+     "p95": 0.1
+    },
+    "render.meshletPass": {
+     "mean": 0.029,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.029,
+     "p95": 0.1
+    },
+    "system.animation": {
+     "mean": 0.027,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.027,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.022,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.019,
+     "p95": 0.1
+    },
+    "system.game5#2": {
+     "mean": 0.015,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.015,
+     "p95": 0.1
+    },
+    "render.decalPass": {
+     "mean": 0.014,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.013,
+     "p95": 0.1
+    },
+    "render.updateProbes": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "render.uploadPalette": {
+     "mean": 0.006,
+     "p95": 0.1
+    },
+    "system.navmesh": {
+     "mean": 0.005,
+     "p95": 0
+    },
+    "system.game10#3": {
+     "mean": 0.005,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.005,
+     "p95": 0.1
+    },
+    "render.giPass": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "system.game0#2": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.game0#3": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.game0": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game5": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game10": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game45": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game10#2": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game45#2": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.meshletBatches": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.056,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 465,
+    "max": 935
+   },
+   "triangles": {
+    "p50": 650455,
+    "max": 1635560
+   },
+   "instances": {
+    "p50": 563
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 375,
+    "meshMB": 33.62,
+    "materials": 112,
+    "textures": 121,
+    "textureMB": 912.8,
+    "sharedSets": 31,
+    "pipelines": 217,
+    "instanceMB": 0.03,
+    "staticSlots": 237,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 76.82
+   },
+   "rayTracing": {
+    "instances": 293,
+    "triangles": 575154,
+    "nodes": 706588,
+    "memory": {
+     "blasMB": 65.63,
+     "nodesMB": 21.56,
+     "trianglesMB": 29.38,
+     "attributesMB": 14.69,
+     "tlasMB": 0.06,
+     "skinMB": 1.1,
+     "materialAtlasMB": 8,
+     "totalMB": 74.79,
+     "perMillionTrianglesMB": 102.3,
+     "nodesPerTriangle": 1.101
+    }
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": true,
+    "rtAO": true,
+    "gi": false,
+    "lights": {
+     "lights": 104,
+     "shadowed": 2,
+     "tiles": 7,
+     "tilesRendered": 1,
+     "clustered": true,
+     "total": 104
+    }
+   },
+   "switchMs": 1028,
+   "bound": "vsync"
+  },
+  {
+   "key": "stress-start 1280x720 high rt-off",
+   "scene": "stress-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 17,
+     "frameP95": 20.9,
+     "gpuP50": 16.87,
+     "cpuP50": 3.4,
+     "load1": 3.64
+    }
+   ],
+   "frames": 344,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 17,
+    "p95": 20.9,
+    "p99": 22.8,
+    "max": 25.2,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 3.4,
+    "p95": 5.2,
+    "p99": 6.2,
+    "max": 8.3
+   },
+   "gpuMs": {
+    "p50": 16.87,
+    "p95": 20.4,
+    "p99": 24.05,
+    "max": 24.05,
+    "samples": 98
+   },
+   "passes": {
+    "main": {
+     "mean": 13.285,
+     "p95": 15.417
+    },
+    "shadows": {
+     "mean": 2.605,
+     "p95": 4.729
+    },
+    "bloom": {
+     "mean": 0.426,
+     "p95": 1.314
+    },
+    "tonemap": {
+     "mean": 0.286,
+     "p95": 0.333
+    },
+    "culling": {
+     "mean": 0.18,
+     "p95": 0.251
+    },
+    "clusters": {
+     "mean": 0.059,
+     "p95": 0.105
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 3.253,
+     "p95": 4.9
+    },
+    "render.collectVisible": {
+     "mean": 2.218,
+     "p95": 3.6
+    },
+    "render.shadowPasses": {
+     "mean": 0.258,
+     "p95": 0.5
+    },
+    "render.mainPass": {
+     "mean": 0.227,
+     "p95": 0.3
+    },
+    "render.setupFrame": {
+     "mean": 0.191,
+     "p95": 0.3
+    },
+    "system.game0#2": {
+     "mean": 0.174,
+     "p95": 0.3
+    },
+    "render.uploadInstances": {
+     "mean": 0.103,
+     "p95": 0.2
+    },
+    "render.postPasses": {
+     "mean": 0.079,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.062,
+     "p95": 0.2
+    },
+    "render.watchStatic": {
+     "mean": 0.033,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.027,
+     "p95": 0.1
+    },
+    "system.physics": {
+     "mean": 0.021,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.021,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.019,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.014,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.014,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.006,
+     "p95": 0.1
+    },
+    "system.skeletal": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.decalPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.giPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.animation": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.game0": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.prepass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rtLightingPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.updateProbes": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.038,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 452,
+    "max": 763
+   },
+   "triangles": {
+    "p50": 805022,
+    "max": 2835338
+   },
+   "instances": {
+    "p50": 2206
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 694,
+    "meshMB": 36.55,
+    "materials": 91,
+    "textures": 63,
+    "textureMB": 384,
+    "sharedSets": 21,
+    "pipelines": 28,
+    "instanceMB": 4.42,
+    "staticSlots": 48121,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 115.27
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": false,
+    "rtAO": false,
+    "gi": false,
+    "lights": {
+     "lights": 54,
+     "shadowed": 0,
+     "tiles": 0,
+     "tilesRendered": 0,
+     "clustered": true,
+     "total": 54
+    }
+   },
+   "switchMs": 217,
+   "bound": "GPU"
+  },
+  {
+   "key": "stress-start 1280x720 high rt-on",
+   "scene": "stress-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 75,
+     "frameP95": 84.7,
+     "gpuP50": 75.49,
+     "cpuP50": 18.6,
+     "load1": 33.57
+    }
+   ],
+   "frames": 80,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 75,
+    "p95": 84.7,
+    "p99": 87,
+    "max": 87,
+    "over33": 79
+   },
+   "cpuMs": {
+    "p50": 18.6,
+    "p95": 23,
+    "p99": 23.3,
+    "max": 23.3
+   },
+   "gpuMs": {
+    "p50": 75.49,
+    "p95": 86.32,
+    "p99": 86.32,
+    "max": 86.32,
+    "samples": 16
+   },
+   "passes": {
+    "rtTrace": {
+     "mean": 55.787,
+     "p95": 64.27
+    },
+    "main": {
+     "mean": 11.223,
+     "p95": 12.696
+    },
+    "rtDenoise": {
+     "mean": 3.769,
+     "p95": 4.857
+    },
+    "shadows": {
+     "mean": 2.56,
+     "p95": 5.451
+    },
+    "prepass": {
+     "mean": 0.447,
+     "p95": 0.676
+    },
+    "culling": {
+     "mean": 0.359,
+     "p95": 0.56
+    },
+    "bloom": {
+     "mean": 0.307,
+     "p95": 0.351
+    },
+    "tonemap": {
+     "mean": 0.276,
+     "p95": 0.312
+    },
+    "occlusion": {
+     "mean": 0.232,
+     "p95": 1.113
+    },
+    "clusters": {
+     "mean": 0.054,
+     "p95": 0.087
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 16.319,
+     "p95": 22.2
+    },
+    "render.rtLightingPass": {
+     "mean": 7.615,
+     "p95": 9.6
+    },
+    "render.collectVisible": {
+     "mean": 5.554,
+     "p95": 9.3
+    },
+    "render.mainPass": {
+     "mean": 0.704,
+     "p95": 0.9
+    },
+    "render.shadowPasses": {
+     "mean": 0.633,
+     "p95": 1.2
+    },
+    "render.prepass": {
+     "mean": 0.482,
+     "p95": 0.7
+    },
+    "system.game0#2": {
+     "mean": 0.447,
+     "p95": 0.7
+    },
+    "render.setupFrame": {
+     "mean": 0.439,
+     "p95": 0.6
+    },
+    "render.uploadInstances": {
+     "mean": 0.274,
+     "p95": 0.4
+    },
+    "render.postPasses": {
+     "mean": 0.176,
+     "p95": 0.3
+    },
+    "input": {
+     "mean": 0.105,
+     "p95": 0.2
+    },
+    "render.watchStatic": {
+     "mean": 0.079,
+     "p95": 0.2
+    },
+    "render.clusterPass": {
+     "mean": 0.074,
+     "p95": 0.2
+    },
+    "system.physics": {
+     "mean": 0.049,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.047,
+     "p95": 0.2
+    },
+    "render.gpuCullPass": {
+     "mean": 0.046,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.041,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.028,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.021,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.014,
+     "p95": 0.1
+    },
+    "render.decalPass": {
+     "mean": 0.01,
+     "p95": 0.1
+    },
+    "render.giPass": {
+     "mean": 0.008,
+     "p95": 0.1
+    },
+    "system.animation": {
+     "mean": 0.005,
+     "p95": 0.1
+    },
+    "system.game0": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "system.skeletal": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.updateProbes": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.098,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 698,
+    "max": 982
+   },
+   "triangles": {
+    "p50": 803960,
+    "max": 2819690
+   },
+   "instances": {
+    "p50": 2125
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 694,
+    "meshMB": 36.55,
+    "materials": 91,
+    "textures": 63,
+    "textureMB": 384,
+    "sharedSets": 21,
+    "pipelines": 34,
+    "instanceMB": 4.42,
+    "staticSlots": 48121,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 215.65
+   },
+   "rayTracing": {
+    "instances": 48321,
+    "triangles": 908310,
+    "nodes": 904073,
+    "memory": {
+     "blasMB": 89.96,
+     "nodesMB": 27.59,
+     "trianglesMB": 41.58,
+     "attributesMB": 20.79,
+     "tlasMB": 8.98,
+     "skinMB": 0,
+     "materialAtlasMB": 8,
+     "totalMB": 106.94,
+     "perMillionTrianglesMB": 99,
+     "nodesPerTriangle": 0.995
+    }
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": true,
+    "rtAO": true,
+    "gi": false,
+    "lights": {
+     "lights": 54,
+     "shadowed": 0,
+     "tiles": 0,
+     "tilesRendered": 0,
+     "clustered": true,
+     "total": 54
+    }
+   },
+   "switchMs": 2268,
+   "bound": "GPU"
+  },
+  {
+   "key": "stress-forest 1280x720 high rt-off",
+   "scene": "stress-forest",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 17.8,
+     "frameP95": 24.3,
+     "gpuP50": 17.65,
+     "cpuP50": 4.2,
+     "load1": 26.88
+    }
+   ],
+   "frames": 316,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 17.8,
+    "p95": 24.3,
+    "p99": 25.5,
+    "max": 25.7,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 4.2,
+    "p95": 6.2,
+    "p99": 6.9,
+    "max": 9.7
+   },
+   "gpuMs": {
+    "p50": 17.65,
+    "p95": 23.81,
+    "p99": 25.07,
+    "max": 25.07,
+    "samples": 64
+   },
+   "passes": {
+    "main": {
+     "mean": 14.35,
+     "p95": 19.011
+    },
+    "shadows": {
+     "mean": 3.231,
+     "p95": 4.794
+    },
+    "bloom": {
+     "mean": 0.326,
+     "p95": 0.362
+    },
+    "tonemap": {
+     "mean": 0.28,
+     "p95": 0.32
+    },
+    "culling": {
+     "mean": 0.208,
+     "p95": 0.28
+    },
+    "clusters": {
+     "mean": 0.063,
+     "p95": 0.095
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 4,
+     "p95": 5.8
+    },
+    "render.collectVisible": {
+     "mean": 3.015,
+     "p95": 4.5
+    },
+    "render.mainPass": {
+     "mean": 0.212,
+     "p95": 0.4
+    },
+    "render.setupFrame": {
+     "mean": 0.203,
+     "p95": 0.3
+    },
+    "render.shadowPasses": {
+     "mean": 0.201,
+     "p95": 0.4
+    },
+    "system.game0#2": {
+     "mean": 0.139,
+     "p95": 0.2
+    },
+    "render.uploadInstances": {
+     "mean": 0.105,
+     "p95": 0.2
+    },
+    "render.postPasses": {
+     "mean": 0.08,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.059,
+     "p95": 0.1
+    },
+    "render.watchStatic": {
+     "mean": 0.035,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.024,
+     "p95": 0.1
+    },
+    "system.physics": {
+     "mean": 0.022,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.02,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.017,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.016,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.013,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.006,
+     "p95": 0.1
+    },
+    "render.giPass": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "system.skeletal": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.decalPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.game0": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.animation": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.prepass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.rtLightingPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.updateProbes": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.044,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 358,
+    "max": 669
+   },
+   "triangles": {
+    "p50": 1010098,
+    "max": 2821766
+   },
+   "instances": {
+    "p50": 2878
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 694,
+    "meshMB": 36.55,
+    "materials": 91,
+    "textures": 63,
+    "textureMB": 384,
+    "sharedSets": 21,
+    "pipelines": 28,
+    "instanceMB": 4.42,
+    "staticSlots": 48121,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 145.3
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": false,
+    "rtAO": false,
+    "gi": false,
+    "lights": {
+     "lights": 54,
+     "shadowed": 0,
+     "tiles": 0,
+     "tilesRendered": 0,
+     "clustered": true,
+     "total": 54
+    }
+   },
+   "switchMs": 200,
+   "bound": "GPU"
+  },
+  {
+   "key": "stress-forest 1280x720 high rt-on",
+   "scene": "stress-forest",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 61.5,
+     "frameP95": 65,
+     "gpuP50": 61.88,
+     "cpuP50": 9.7,
+     "load1": 23.21
+    }
+   ],
+   "frames": 100,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 61.5,
+    "p95": 65,
+    "p99": 67.1,
+    "max": 67.1,
+    "over33": 99
+   },
+   "cpuMs": {
+    "p50": 9.7,
+    "p95": 12.6,
+    "p99": 13.8,
+    "max": 13.8
+   },
+   "gpuMs": {
+    "p50": 61.88,
+    "p95": 64.84,
+    "p99": 64.84,
+    "max": 64.84,
+    "samples": 20
+   },
+   "passes": {
+    "rtTrace": {
+     "mean": 41.091,
+     "p95": 43.664
+    },
+    "main": {
+     "mean": 11.204,
+     "p95": 14.321
+    },
+    "rtDenoise": {
+     "mean": 3.341,
+     "p95": 4.802
+    },
+    "shadows": {
+     "mean": 3.086,
+     "p95": 4.838
+    },
+    "prepass": {
+     "mean": 0.537,
+     "p95": 0.657
+    },
+    "bloom": {
+     "mean": 0.29,
+     "p95": 0.345
+    },
+    "tonemap": {
+     "mean": 0.247,
+     "p95": 0.308
+    },
+    "culling": {
+     "mean": 0.187,
+     "p95": 0.24
+    },
+    "occlusion": {
+     "mean": 0.152,
+     "p95": 0.347
+    },
+    "clusters": {
+     "mean": 0.076,
+     "p95": 0.103
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 8.927,
+     "p95": 12.2
+    },
+    "render.rtLightingPass": {
+     "mean": 4.159,
+     "p95": 5.2
+    },
+    "render.collectVisible": {
+     "mean": 3.201,
+     "p95": 5.1
+    },
+    "render.mainPass": {
+     "mean": 0.29,
+     "p95": 0.5
+    },
+    "render.setupFrame": {
+     "mean": 0.283,
+     "p95": 0.5
+    },
+    "render.shadowPasses": {
+     "mean": 0.27,
+     "p95": 0.5
+    },
+    "render.prepass": {
+     "mean": 0.234,
+     "p95": 0.4
+    },
+    "system.game0#2": {
+     "mean": 0.213,
+     "p95": 0.4
+    },
+    "render.uploadInstances": {
+     "mean": 0.157,
+     "p95": 0.3
+    },
+    "render.postPasses": {
+     "mean": 0.095,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.079,
+     "p95": 0.2
+    },
+    "render.watchStatic": {
+     "mean": 0.046,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.037,
+     "p95": 0.1
+    },
+    "system.physics": {
+     "mean": 0.036,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.028,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.025,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.015,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.012,
+     "p95": 0.1
+    },
+    "system.animation": {
+     "mean": 0.005,
+     "p95": 0.1
+    },
+    "render.decalPass": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.finishTimestamps": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "hud": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "system.skeletal": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.giPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.game0": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.updateProbes": {
+     "mean": 0,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.068,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 666,
+    "max": 926
+   },
+   "triangles": {
+    "p50": 1068634,
+    "max": 2791134
+   },
+   "instances": {
+    "p50": 3042
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 694,
+    "meshMB": 36.55,
+    "materials": 91,
+    "textures": 63,
+    "textureMB": 384,
+    "sharedSets": 21,
+    "pipelines": 34,
+    "instanceMB": 4.42,
+    "staticSlots": 48121,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 225.35
+   },
+   "rayTracing": {
+    "instances": 48321,
+    "triangles": 908310,
+    "nodes": 904073,
+    "memory": {
+     "blasMB": 89.96,
+     "nodesMB": 27.59,
+     "trianglesMB": 41.58,
+     "attributesMB": 20.79,
+     "tlasMB": 8.98,
+     "skinMB": 0,
+     "materialAtlasMB": 8,
+     "totalMB": 106.94,
+     "perMillionTrianglesMB": 99,
+     "nodesPerTriangle": 0.995
+    }
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": true,
+    "rtAO": true,
+    "gi": false,
+    "lights": {
+     "lights": 54,
+     "shadowed": 0,
+     "tiles": 0,
+     "tilesRendered": 0,
+     "clustered": true,
+     "total": 54
+    }
+   },
+   "switchMs": 1208,
+   "bound": "GPU"
+  },
+  {
+   "key": "stress-lake 1280x720 high rt-off",
+   "scene": "stress-lake",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 18.9,
+     "frameP95": 35.8,
+     "gpuP50": 18.47,
+     "cpuP50": 4.4,
+     "load1": 20.01
+    }
+   ],
+   "frames": 253,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 18.9,
+    "p95": 35.8,
+    "p99": 38.1,
+    "max": 40.8,
+    "over33": 51
+   },
+   "cpuMs": {
+    "p50": 4.4,
+    "p95": 6.9,
+    "p99": 7.7,
+    "max": 8.1
+   },
+   "gpuMs": {
+    "p50": 18.47,
+    "p95": 37.1,
+    "p99": 37.49,
+    "max": 37.49,
+    "samples": 50
+   },
+   "passes": {
+    "main": {
+     "mean": 13.626,
+     "p95": 18.965
+    },
+    "shadows": {
+     "mean": 5.136,
+     "p95": 8.114
+    },
+    "reflection": {
+     "mean": 3.333,
+     "p95": 10.676
+    },
+    "bloom": {
+     "mean": 0.546,
+     "p95": 1.747
+    },
+    "tonemap": {
+     "mean": 0.395,
+     "p95": 1.543
+    },
+    "culling": {
+     "mean": 0.248,
+     "p95": 0.36
+    },
+    "clusters": {
+     "mean": 0.071,
+     "p95": 0.089
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 4.304,
+     "p95": 6.6
+    },
+    "render.collectVisible": {
+     "mean": 3.371,
+     "p95": 5.4
+    },
+    "render.setupFrame": {
+     "mean": 0.188,
+     "p95": 0.3
+    },
+    "render.mainPass": {
+     "mean": 0.163,
+     "p95": 0.3
+    },
+    "render.shadowPasses": {
+     "mean": 0.152,
+     "p95": 0.3
+    },
+    "system.game0#2": {
+     "mean": 0.137,
+     "p95": 0.2
+    },
+    "render.uploadInstances": {
+     "mean": 0.106,
+     "p95": 0.2
+    },
+    "render.postPasses": {
+     "mean": 0.08,
+     "p95": 0.2
+    },
+    "render.reflectionPass": {
+     "mean": 0.058,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.057,
+     "p95": 0.1
+    },
+    "render.watchStatic": {
+     "mean": 0.037,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.034,
+     "p95": 0.1
+    },
+    "system.physics": {
+     "mean": 0.018,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.018,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.016,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.014,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.013,
+     "p95": 0.1
+    },
+    "render.giPass": {
+     "mean": 0.006,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.005,
+     "p95": 0
+    },
+    "system.skeletal": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.finishTimestamps": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.animation": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.game0": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.decalPass": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.prepass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.rtLightingPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.updateProbes": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.045,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 396,
+    "max": 687
+   },
+   "triangles": {
+    "p50": 1997716,
+    "max": 4465806
+   },
+   "instances": {
+    "p50": 6687
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 695,
+    "meshMB": 36.84,
+    "materials": 91,
+    "textures": 66,
+    "textureMB": 388,
+    "sharedSets": 22,
+    "pipelines": 28,
+    "instanceMB": 4.42,
+    "staticSlots": 48121,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 144.08
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": false,
+    "rtAO": false,
+    "gi": false,
+    "lights": {
+     "lights": 54,
+     "shadowed": 0,
+     "tiles": 0,
+     "tilesRendered": 0,
+     "clustered": true,
+     "total": 54
+    }
+   },
+   "switchMs": 360,
+   "bound": "GPU"
+  },
+  {
+   "key": "stress-lake 1280x720 high rt-on",
+   "scene": "stress-lake",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 97.7,
+     "frameP95": 109,
+     "gpuP50": 93.92,
+     "cpuP50": 8.6,
+     "load1": 18.65
+    }
+   ],
+   "frames": 62,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 97.7,
+    "p95": 109,
+    "p99": 148.9,
+    "max": 148.9,
+    "over33": 61
+   },
+   "cpuMs": {
+    "p50": 8.6,
+    "p95": 18.7,
+    "p99": 19.3,
+    "max": 19.3
+   },
+   "gpuMs": {
+    "p50": 93.92,
+    "p95": 104.96,
+    "p99": 104.96,
+    "max": 104.96,
+    "samples": 13
+   },
+   "passes": {
+    "rtTrace": {
+     "mean": 63.938,
+     "p95": 69.628
+    },
+    "main": {
+     "mean": 12.645,
+     "p95": 17.177
+    },
+    "shadows": {
+     "mean": 5.602,
+     "p95": 8.043
+    },
+    "reflection": {
+     "mean": 4.922,
+     "p95": 10.469
+    },
+    "rtDenoise": {
+     "mean": 4.16,
+     "p95": 5.968
+    },
+    "prepass": {
+     "mean": 0.668,
+     "p95": 1.997
+    },
+    "bloom": {
+     "mean": 0.485,
+     "p95": 1.712
+    },
+    "occlusion": {
+     "mean": 0.303,
+     "p95": 1.542
+    },
+    "tonemap": {
+     "mean": 0.297,
+     "p95": 0.313
+    },
+    "culling": {
+     "mean": 0.258,
+     "p95": 0.362
+    },
+    "clusters": {
+     "mean": 0.082,
+     "p95": 0.134
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 9.455,
+     "p95": 17.9
+    },
+    "render.rtLightingPass": {
+     "mean": 4.263,
+     "p95": 7.1
+    },
+    "render.collectVisible": {
+     "mean": 3.508,
+     "p95": 7.8
+    },
+    "render.mainPass": {
+     "mean": 0.303,
+     "p95": 0.6
+    },
+    "render.setupFrame": {
+     "mean": 0.284,
+     "p95": 0.5
+    },
+    "system.game0#2": {
+     "mean": 0.239,
+     "p95": 0.5
+    },
+    "render.shadowPasses": {
+     "mean": 0.218,
+     "p95": 0.5
+    },
+    "render.prepass": {
+     "mean": 0.184,
+     "p95": 0.4
+    },
+    "render.uploadInstances": {
+     "mean": 0.174,
+     "p95": 0.3
+    },
+    "render.reflectionPass": {
+     "mean": 0.126,
+     "p95": 0.3
+    },
+    "render.postPasses": {
+     "mean": 0.103,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.065,
+     "p95": 0.1
+    },
+    "render.watchStatic": {
+     "mean": 0.047,
+     "p95": 0.1
+    },
+    "system.physics": {
+     "mean": 0.042,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.042,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.042,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.023,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.018,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.013,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.013,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.011,
+     "p95": 0.1
+    },
+    "system.game0": {
+     "mean": 0.008,
+     "p95": 0.1
+    },
+    "render.decalPass": {
+     "mean": 0.005,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.giPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.animation": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.skeletal": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.updateProbes": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.089,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 631,
+    "max": 874
+   },
+   "triangles": {
+    "p50": 2208810,
+    "max": 4441996
+   },
+   "instances": {
+    "p50": 7336
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 695,
+    "meshMB": 36.84,
+    "materials": 91,
+    "textures": 66,
+    "textureMB": 388,
+    "sharedSets": 22,
+    "pipelines": 34,
+    "instanceMB": 4.42,
+    "staticSlots": 48121,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 212.83
+   },
+   "rayTracing": {
+    "instances": 48321,
+    "triangles": 908310,
+    "nodes": 904073,
+    "memory": {
+     "blasMB": 89.96,
+     "nodesMB": 27.59,
+     "trianglesMB": 41.58,
+     "attributesMB": 20.79,
+     "tlasMB": 8.98,
+     "skinMB": 0,
+     "materialAtlasMB": 8,
+     "totalMB": 106.94,
+     "perMillionTrianglesMB": 99,
+     "nodesPerTriangle": 0.995
+    }
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": true,
+    "rtAO": true,
+    "gi": false,
+    "lights": {
+     "lights": 54,
+     "shadowed": 0,
+     "tiles": 0,
+     "tilesRendered": 0,
+     "clustered": true,
+     "total": 54
+    }
+   },
+   "switchMs": 1601,
+   "bound": "GPU"
+  },
+  {
+   "key": "bigworld-start 1280x720 high rt-off",
+   "scene": "bigworld-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 16.7,
+     "frameP95": 17.4,
+     "gpuP50": 7.7,
+     "cpuP50": 1.6,
+     "load1": 14.63
+    }
+   ],
+   "frames": 363,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 17.4,
+    "p99": 17.7,
+    "max": 17.7,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 1.6,
+    "p95": 2.2,
+    "p99": 2.6,
+    "max": 2.8
+   },
+   "gpuMs": {
+    "p50": 7.7,
+    "p95": 12.95,
+    "p99": 14.78,
+    "max": 15.45,
+    "samples": 349
+   },
+   "passes": {
+    "main": {
+     "mean": 7.282,
+     "p95": 10.654
+    },
+    "bloom": {
+     "mean": 0.565,
+     "p95": 1.817
+    },
+    "tonemap": {
+     "mean": 0.303,
+     "p95": 1.194
+    },
+    "culling": {
+     "mean": 0.047,
+     "p95": 0.06
+    },
+    "shadows": {
+     "mean": 0.026,
+     "p95": 0
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 1.52,
+     "p95": 2.1
+    },
+    "render.collectVisible": {
+     "mean": 0.987,
+     "p95": 1.4
+    },
+    "render.mainPass": {
+     "mean": 0.167,
+     "p95": 0.3
+    },
+    "render.setupFrame": {
+     "mean": 0.11,
+     "p95": 0.2
+    },
+    "render.postPasses": {
+     "mean": 0.072,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.045,
+     "p95": 0.1
+    },
+    "render.watchStatic": {
+     "mean": 0.036,
+     "p95": 0.1
+    },
+    "system.streaming": {
+     "mean": 0.028,
+     "p95": 0.1
+    },
+    "render.gpuCullPass": {
+     "mean": 0.025,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.021,
+     "p95": 0.1
+    },
+    "system.physics": {
+     "mean": 0.019,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.017,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.014,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.013,
+     "p95": 0.1
+    },
+    "render.uploadInstances": {
+     "mean": 0.011,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.008,
+     "p95": 0.1
+    },
+    "system.skeletal": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.shadowPasses": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.decalPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.giPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.animation": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.clusterPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.prepass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rtLightingPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.updateProbes": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.037,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 176,
+    "max": 268
+   },
+   "triangles": {
+    "p50": 704526,
+    "max": 2486492
+   },
+   "instances": {
+    "p50": 5244
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 513,
+    "meshMB": 29.03,
+    "materials": 20,
+    "textures": 45,
+    "textureMB": 67.5,
+    "sharedSets": 15,
+    "pipelines": 21,
+    "instanceMB": 1.43,
+    "staticSlots": 21333,
+    "staticHoles": 0,
+    "regions": 492,
+    "heapMB": 292.35
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": false,
+    "rtAO": false,
+    "gi": false,
+    "lights": {
+     "lights": 0,
+     "shadowed": 0,
+     "tiles": 0,
+     "tilesRendered": 0,
+     "clustered": false,
+     "total": 0
+    }
+   },
+   "switchMs": 166,
+   "bound": "vsync"
+  },
+  {
+   "key": "bigworld-start 1280x720 high rt-on",
+   "scene": "bigworld-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 27.5,
+     "frameP95": 71.7,
+     "gpuP50": 26.96,
+     "cpuP50": 6.1,
+     "load1": 13.29
+    }
+   ],
+   "frames": 182,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 27.5,
+    "p95": 71.7,
+    "p99": 78.7,
+    "max": 78.7,
+    "over33": 54
+   },
+   "cpuMs": {
+    "p50": 6.1,
+    "p95": 9.4,
+    "p99": 10,
+    "max": 16.2
+   },
+   "gpuMs": {
+    "p50": 26.96,
+    "p95": 71.78,
+    "p99": 71.79,
+    "max": 71.79,
+    "samples": 34
+   },
+   "passes": {
+    "rtTrace": {
+     "mean": 17.83,
+     "p95": 39.049
+    },
+    "main": {
+     "mean": 8.198,
+     "p95": 20.173
+    },
+    "rtDenoise": {
+     "mean": 4.038,
+     "p95": 7.192
+    },
+    "prepass": {
+     "mean": 1.129,
+     "p95": 3.077
+    },
+    "bloom": {
+     "mean": 0.525,
+     "p95": 1.097
+    },
+    "tonemap": {
+     "mean": 0.474,
+     "p95": 1.34
+    },
+    "occlusion": {
+     "mean": 0.163,
+     "p95": 0.232
+    },
+    "culling": {
+     "mean": 0.119,
+     "p95": 0.148
+    },
+    "shadows": {
+     "mean": 0.084,
+     "p95": 0
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 6.359,
+     "p95": 9.1
+    },
+    "render.rtLightingPass": {
+     "mean": 2.743,
+     "p95": 4.2
+    },
+    "render.collectVisible": {
+     "mean": 2.06,
+     "p95": 3
+    },
+    "render.prepass": {
+     "mean": 0.407,
+     "p95": 0.6
+    },
+    "render.mainPass": {
+     "mean": 0.314,
+     "p95": 0.6
+    },
+    "render.setupFrame": {
+     "mean": 0.27,
+     "p95": 0.4
+    },
+    "render.postPasses": {
+     "mean": 0.157,
+     "p95": 0.3
+    },
+    "input": {
+     "mean": 0.105,
+     "p95": 0.2
+    },
+    "render.watchStatic": {
+     "mean": 0.097,
+     "p95": 0.2
+    },
+    "render.gpuCullPass": {
+     "mean": 0.068,
+     "p95": 0.2
+    },
+    "system.streaming": {
+     "mean": 0.059,
+     "p95": 0.1
+    },
+    "system.physics": {
+     "mean": 0.036,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.035,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.035,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.024,
+     "p95": 0.1
+    },
+    "render.shadowPasses": {
+     "mean": 0.016,
+     "p95": 0.1
+    },
+    "render.uploadInstances": {
+     "mean": 0.015,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.009,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.009,
+     "p95": 0.1
+    },
+    "render.followOrigin": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "render.decalPass": {
+     "mean": 0.006,
+     "p95": 0.1
+    },
+    "render.giPass": {
+     "mean": 0.006,
+     "p95": 0.1
+    },
+    "system.animation": {
+     "mean": 0.005,
+     "p95": 0
+    },
+    "system.skeletal": {
+     "mean": 0.005,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.clusterPass": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.updateProbes": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.094,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 364,
+    "max": 452
+   },
+   "triangles": {
+    "p50": 612780,
+    "max": 2355332
+   },
+   "instances": {
+    "p50": 3477
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 513,
+    "meshMB": 29.03,
+    "materials": 20,
+    "textures": 45,
+    "textureMB": 67.5,
+    "sharedSets": 15,
+    "pipelines": 25,
+    "instanceMB": 1.43,
+    "staticSlots": 21333,
+    "staticHoles": 0,
+    "regions": 492,
+    "heapMB": 87.82
+   },
+   "rayTracing": {
+    "instances": 21333,
+    "triangles": 823122,
+    "nodes": 823176,
+    "memory": {
+     "blasMB": 81.64,
+     "nodesMB": 25.12,
+     "trianglesMB": 37.68,
+     "attributesMB": 18.84,
+     "tlasMB": 3.99,
+     "skinMB": 0,
+     "materialAtlasMB": 8,
+     "totalMB": 93.63,
+     "perMillionTrianglesMB": 99.2,
+     "nodesPerTriangle": 1
+    }
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": true,
+    "rtAO": true,
+    "gi": false,
+    "lights": {
+     "lights": 0,
+     "shadowed": 0,
+     "tiles": 0,
+     "tilesRendered": 0,
+     "clustered": false,
+     "total": 0
+    }
+   },
+   "switchMs": 881,
+   "bound": "GPU"
+  },
+  {
+   "key": "chair-room-night 1280x720 high rt-off",
+   "scene": "chair-room-night",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 26.2,
+     "frameP95": 31.2,
+     "gpuP50": 25.97,
+     "cpuP50": 1,
+     "load1": 7.82
+    }
+   ],
+   "frames": 230,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 26.2,
+    "p95": 31.2,
+    "p99": 34.3,
+    "max": 38.1,
+    "over33": 5
+   },
+   "cpuMs": {
+    "p50": 1,
+    "p95": 1.7,
+    "p99": 1.8,
+    "max": 1.9
+   },
+   "gpuMs": {
+    "p50": 25.97,
+    "p95": 30.73,
+    "p99": 37.39,
+    "max": 37.39,
+    "samples": 45
+   },
+   "passes": {
+    "main": {
+     "mean": 20.559,
+     "p95": 24.22
+    },
+    "giTrace": {
+     "mean": 1.565,
+     "p95": 2.969
+    },
+    "prepass": {
+     "mean": 1.356,
+     "p95": 2.84
+    },
+    "giBlend": {
+     "mean": 1.239,
+     "p95": 1.511
+    },
+    "bloom": {
+     "mean": 0.62,
+     "p95": 1.994
+    },
+    "tonemap": {
+     "mean": 0.574,
+     "p95": 1.45
+    },
+    "clusters": {
+     "mean": 0.201,
+     "p95": 0.317
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 0.862,
+     "p95": 1.4
+    },
+    "render.setupFrame": {
+     "mean": 0.283,
+     "p95": 0.5
+    },
+    "render.postPasses": {
+     "mean": 0.121,
+     "p95": 0.2
+    },
+    "render.giPass": {
+     "mean": 0.111,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.088,
+     "p95": 0.2
+    },
+    "render.prepass": {
+     "mean": 0.077,
+     "p95": 0.2
+    },
+    "render.mainPass": {
+     "mean": 0.049,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.029,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.027,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.026,
+     "p95": 0.1
+    },
+    "system.physics": {
+     "mean": 0.024,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.02,
+     "p95": 0.1
+    },
+    "render.collectVisible": {
+     "mean": 0.019,
+     "p95": 0.1
+    },
+    "render.updateProbes": {
+     "mean": 0.011,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.009,
+     "p95": 0.1
+    },
+    "system.skeletal": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "render.uploadInstances": {
+     "mean": 0.006,
+     "p95": 0.1
+    },
+    "render.decalPass": {
+     "mean": 0.005,
+     "p95": 0.1
+    },
+    "render.followOrigin": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.watchStatic": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.animation": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.gpuCullPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.shadowPasses": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.rtLightingPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.067,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 18,
+    "max": 18
+   },
+   "triangles": {
+    "p50": 7886,
+    "max": 7886
+   },
+   "instances": {
+    "p50": 9
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 14,
+    "meshMB": 1.78,
+    "materials": 9,
+    "textures": 11,
+    "textureMB": 89.67,
+    "sharedSets": 3,
+    "pipelines": 29,
+    "instanceMB": 0,
+    "staticSlots": 9,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 27.47
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": false,
+    "rtAO": false,
+    "gi": true,
+    "lights": {
+     "lights": 1,
+     "shadowed": 1,
+     "tiles": 6,
+     "tilesRendered": 0,
+     "clustered": true,
+     "total": 1
+    }
+   },
+   "switchMs": 222,
+   "bound": "GPU"
+  },
+  {
+   "key": "chair-room-night 1280x720 high rt-on",
+   "scene": "chair-room-night",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "runs": 1,
+   "perRun": [
+    {
+     "run": 1,
+     "frameP50": 31.9,
+     "frameP95": 34.9,
+     "gpuP50": 31.17,
+     "cpuP50": 1,
+     "load1": 6.7
+    }
+   ],
+   "frames": 189,
+   "seconds": 6,
+   "heldS": 0.2,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 31.9,
+    "p95": 34.9,
+    "p99": 41.3,
+    "max": 45.4,
+    "over33": 40
+   },
+   "cpuMs": {
+    "p50": 1,
+    "p95": 1.3,
+    "p99": 1.7,
+    "max": 2.1
+   },
+   "gpuMs": {
+    "p50": 31.17,
+    "p95": 35.2,
+    "p99": 41.14,
+    "max": 41.14,
+    "samples": 35
+   },
+   "passes": {
+    "main": {
+     "mean": 14.038,
+     "p95": 15.498
+    },
+    "rtDenoise": {
+     "mean": 4.059,
+     "p95": 5.919
+    },
+    "giTrace": {
+     "mean": 3.904,
+     "p95": 10.798
+    },
+    "rtTrace": {
+     "mean": 3.425,
+     "p95": 7.637
+    },
+    "giBlend": {
+     "mean": 1.867,
+     "p95": 3.193
+    },
+    "prepass": {
+     "mean": 0.913,
+     "p95": 2.676
+    },
+    "bloom": {
+     "mean": 0.343,
+     "p95": 0.628
+    },
+    "tonemap": {
+     "mean": 0.24,
+     "p95": 0.364
+    },
+    "clusters": {
+     "mean": 0.15,
+     "p95": 0.391
+    }
+   },
+   "cpu": {
+    "render": {
+     "mean": 0.835,
+     "p95": 1.1
+    },
+    "render.setupFrame": {
+     "mean": 0.277,
+     "p95": 0.4
+    },
+    "render.postPasses": {
+     "mean": 0.113,
+     "p95": 0.2
+    },
+    "render.giPass": {
+     "mean": 0.084,
+     "p95": 0.2
+    },
+    "input": {
+     "mean": 0.08,
+     "p95": 0.2
+    },
+    "render.prepass": {
+     "mean": 0.079,
+     "p95": 0.2
+    },
+    "render.mainPass": {
+     "mean": 0.049,
+     "p95": 0.2
+    },
+    "render.rtLightingPass": {
+     "mean": 0.04,
+     "p95": 0.1
+    },
+    "system.physics": {
+     "mean": 0.036,
+     "p95": 0.1
+    },
+    "render.ensureTargets": {
+     "mean": 0.032,
+     "p95": 0.1
+    },
+    "render.clusterPass": {
+     "mean": 0.024,
+     "p95": 0.1
+    },
+    "render.submit": {
+     "mean": 0.023,
+     "p95": 0.1
+    },
+    "player": {
+     "mean": 0.018,
+     "p95": 0.1
+    },
+    "render.collectVisible": {
+     "mean": 0.014,
+     "p95": 0.1
+    },
+    "hud": {
+     "mean": 0.011,
+     "p95": 0.1
+    },
+    "render.updateProbes": {
+     "mean": 0.009,
+     "p95": 0.1
+    },
+    "render.finishTimestamps": {
+     "mean": 0.007,
+     "p95": 0.1
+    },
+    "render.watchStatic": {
+     "mean": 0.005,
+     "p95": 0
+    },
+    "system.skeletal": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.uploadInstances": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.decalPass": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.shadowPasses": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "render.lightShadowPass": {
+     "mean": 0.004,
+     "p95": 0
+    },
+    "system.animation": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "render.grassPass": {
+     "mean": 0.003,
+     "p95": 0
+    },
+    "system.streaming": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "environment": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.rebuildRegions": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.uploadPalette": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "render.adaptResolution": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "physicsDebug": {
+     "mean": 0.002,
+     "p95": 0
+    },
+    "system.navmesh": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.crowds": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "system.clockTicks": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "audio": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.followOrigin": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.updateImpostors": {
+     "mean": 0.001,
+     "p95": 0
+    },
+    "render.flushReleases": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.gpuCullPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.reflectionPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.aoPasses": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.volumetricPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.taaPass": {
+     "mean": 0,
+     "p95": 0
+    },
+    "render.other": {
+     "mean": 0.052,
+     "p95": null
+    }
+   },
+   "draws": {
+    "p50": 18,
+    "max": 18
+   },
+   "triangles": {
+    "p50": 7886,
+    "max": 7886
+   },
+   "instances": {
+    "p50": 9
+   },
+   "pixels": {
+    "render": [
+     1280,
+     720
+    ],
+    "count": 921600,
+    "output": [
+     1280,
+     720
+    ],
+    "upscale": "none"
+   },
+   "memory": {
+    "meshes": 14,
+    "meshMB": 1.78,
+    "materials": 9,
+    "textures": 11,
+    "textureMB": 89.67,
+    "sharedSets": 3,
+    "pipelines": 29,
+    "instanceMB": 0,
+    "staticSlots": 9,
+    "staticHoles": 0,
+    "regions": 0,
+    "heapMB": 23.32
+   },
+   "rayTracing": {
+    "instances": 9,
+    "triangles": 10686,
+    "nodes": 10417,
+    "memory": {
+     "blasMB": 1.05,
+     "nodesMB": 0.32,
+     "trianglesMB": 0.49,
+     "attributesMB": 0.24,
+     "tlasMB": 0.01,
+     "skinMB": 0,
+     "materialAtlasMB": 8,
+     "totalMB": 9.06,
+     "perMillionTrianglesMB": 98.4,
+     "nodesPerTriangle": 0.975
+    }
+   },
+   "features": {
+    "taa": false,
+    "ao": false,
+    "ssr": false,
+    "rtShadows": true,
+    "rtAO": true,
+    "gi": true,
+    "lights": {
+     "lights": 1,
+     "shadowed": 1,
+     "tiles": 6,
+     "tilesRendered": 0,
+     "clustered": true,
+     "total": 1
+    }
+   },
+   "switchMs": 343,
+   "bound": "GPU"
+  }
+ ],
+ "runs": [
+  {
+   "scene": "sandbox-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "run": 1,
+   "wallS": 12.7,
+   "conditions": {
+    "loadAvg": [
+     6.57,
+     10.65,
+     8.53
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "mlhostd 63.6%",
+     "com.apple.WebKit.WebContent 56.6%",
+     "WindowServer 22.4%"
+    ]
+   },
+   "errors": [],
+   "frames": 362,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 17.5,
+    "p99": 17.7,
+    "max": 25.3,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 1.9,
+    "p95": 3,
+    "p99": 3.9,
+    "max": 6.1
+   },
+   "gpuMs": {
+    "p50": 9.81,
+    "p95": 13.23,
+    "p99": 15.4,
+    "max": 35.74,
+    "samples": 275
+   },
+   "draws": {
+    "p50": 449,
+    "max": 957
+   },
+   "triangles": {
+    "p50": 826222,
+    "max": 1755255
+   },
+   "instances": {
+    "p50": 622
+   },
+   "switchMs": 256
+  },
+  {
+   "scene": "sandbox-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "run": 1,
+   "wallS": 9,
+   "conditions": {
+    "loadAvg": [
+     5.64,
+     10.31,
+     8.44
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "WindowServer 22.0%",
+     "com.apple.WebKit.WebContent 16.2%"
+    ]
+   },
+   "errors": [],
+   "frames": 338,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 17.2,
+    "p95": 20.9,
+    "p99": 22.5,
+    "max": 33.4,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 2.3,
+    "p95": 5.6,
+    "p99": 7.5,
+    "max": 8.6
+   },
+   "gpuMs": {
+    "p50": 15.77,
+    "p95": 20.28,
+    "p99": 21.21,
+    "max": 61.46,
+    "samples": 121
+   },
+   "draws": {
+    "p50": 363,
+    "max": 1026
+   },
+   "triangles": {
+    "p50": 447878,
+    "max": 1754906
+   },
+   "instances": {
+    "p50": 444
+   },
+   "switchMs": 1301
+  },
+  {
+   "scene": "sandbox-gallery",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "run": 1,
+   "wallS": 12.8,
+   "conditions": {
+    "loadAvg": [
+     4.53,
+     9.84,
+     8.3
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": []
+   },
+   "errors": [],
+   "frames": 288,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 17.2,
+    "p95": 28,
+    "p99": 28.4,
+    "max": 29.1,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 2.3,
+    "p95": 5.3,
+    "p99": 5.9,
+    "max": 6.3
+   },
+   "gpuMs": {
+    "p50": 8.91,
+    "p95": 27.23,
+    "p99": 28.02,
+    "max": 28.44,
+    "samples": 179
+   },
+   "draws": {
+    "p50": 396,
+    "max": 868
+   },
+   "triangles": {
+    "p50": 648859,
+    "max": 1635740
+   },
+   "instances": {
+    "p50": 561
+   },
+   "switchMs": 165
+  },
+  {
+   "scene": "sandbox-gallery",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "run": 1,
+   "wallS": 8.8,
+   "conditions": {
+    "loadAvg": [
+     4.36,
+     9.63,
+     8.24
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "Claude Helper (Renderer) 84.9%",
+     "replayd 63.6%",
+     "Claude Helper (Renderer) 45.9%",
+     "WindowServer 32.9%"
+    ]
+   },
+   "errors": [],
+   "frames": 255,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 16.9,
+    "p95": 39.3,
+    "p99": 40.5,
+    "max": 40.7,
+    "over33": 82
+   },
+   "cpuMs": {
+    "p50": 2.3,
+    "p95": 6.1,
+    "p99": 6.7,
+    "max": 6.8
+   },
+   "gpuMs": {
+    "p50": 14.01,
+    "p95": 38.27,
+    "p99": 39.55,
+    "max": 39.64,
+    "samples": 101
+   },
+   "draws": {
+    "p50": 465,
+    "max": 935
+   },
+   "triangles": {
+    "p50": 650455,
+    "max": 1635560
+   },
+   "instances": {
+    "p50": 563
+   },
+   "switchMs": 1028
+  },
+  {
+   "scene": "stress-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "run": 1,
+   "wallS": 12.5,
+   "conditions": {
+    "loadAvg": [
+     3.64,
+     9.12,
+     8.09
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "claude 45.9%",
+     "WindowServer 27.7%",
+     "Claude 15.4%",
+     "Claude Helper (Renderer) 14.8%"
+    ]
+   },
+   "errors": [],
+   "frames": 344,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 17,
+    "p95": 20.9,
+    "p99": 22.8,
+    "max": 25.2,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 3.4,
+    "p95": 5.2,
+    "p99": 6.2,
+    "max": 8.3
+   },
+   "gpuMs": {
+    "p50": 16.87,
+    "p95": 20.4,
+    "p99": 24.05,
+    "max": 24.05,
+    "samples": 98
+   },
+   "draws": {
+    "p50": 452,
+    "max": 763
+   },
+   "triangles": {
+    "p50": 805022,
+    "max": 2835338
+   },
+   "instances": {
+    "p50": 2206
+   },
+   "switchMs": 217
+  },
+  {
+   "scene": "stress-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "run": 1,
+   "wallS": 10.2,
+   "conditions": {
+    "loadAvg": [
+     33.57,
+     15.22,
+     10.26
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "claude 100.6%",
+     "Claude 89.5%",
+     "Claude Helper (Renderer) 49.5%",
+     "CommCenter 43.7%"
+    ]
+   },
+   "errors": [],
+   "frames": 80,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 75,
+    "p95": 84.7,
+    "p99": 87,
+    "max": 87,
+    "over33": 79
+   },
+   "cpuMs": {
+    "p50": 18.6,
+    "p95": 23,
+    "p99": 23.3,
+    "max": 23.3
+   },
+   "gpuMs": {
+    "p50": 75.49,
+    "p95": 86.32,
+    "p99": 86.32,
+    "max": 86.32,
+    "samples": 16
+   },
+   "draws": {
+    "p50": 698,
+    "max": 982
+   },
+   "triangles": {
+    "p50": 803960,
+    "max": 2819690
+   },
+   "instances": {
+    "p50": 2125
+   },
+   "switchMs": 2268
+  },
+  {
+   "scene": "stress-forest",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "run": 1,
+   "wallS": 12.8,
+   "conditions": {
+    "loadAvg": [
+     26.88,
+     14.64,
+     10.14
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "WindowServer 29.2%"
+    ]
+   },
+   "errors": [],
+   "frames": 316,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 17.8,
+    "p95": 24.3,
+    "p99": 25.5,
+    "max": 25.7,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 4.2,
+    "p95": 6.2,
+    "p99": 6.9,
+    "max": 9.7
+   },
+   "gpuMs": {
+    "p50": 17.65,
+    "p95": 23.81,
+    "p99": 25.07,
+    "max": 25.07,
+    "samples": 64
+   },
+   "draws": {
+    "p50": 358,
+    "max": 669
+   },
+   "triangles": {
+    "p50": 1010098,
+    "max": 2821766
+   },
+   "instances": {
+    "p50": 2878
+   },
+   "switchMs": 200
+  },
+  {
+   "scene": "stress-forest",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "run": 1,
+   "wallS": 9,
+   "conditions": {
+    "loadAvg": [
+     23.21,
+     14.26,
+     10.05
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "com.apple.WebKit.WebContent 109.2%",
+     "WindowServer 36.0%",
+     "Claude Helper (Renderer) 11.6%"
+    ]
+   },
+   "errors": [],
+   "frames": 100,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 61.5,
+    "p95": 65,
+    "p99": 67.1,
+    "max": 67.1,
+    "over33": 99
+   },
+   "cpuMs": {
+    "p50": 9.7,
+    "p95": 12.6,
+    "p99": 13.8,
+    "max": 13.8
+   },
+   "gpuMs": {
+    "p50": 61.88,
+    "p95": 64.84,
+    "p99": 64.84,
+    "max": 64.84,
+    "samples": 20
+   },
+   "draws": {
+    "p50": 666,
+    "max": 926
+   },
+   "triangles": {
+    "p50": 1068634,
+    "max": 2791134
+   },
+   "instances": {
+    "p50": 3042
+   },
+   "switchMs": 1208
+  },
+  {
+   "scene": "stress-lake",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "run": 1,
+   "wallS": 14.8,
+   "conditions": {
+    "loadAvg": [
+     20.01,
+     14.01,
+     10.04
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "WindowServer 33.2%"
+    ]
+   },
+   "errors": [],
+   "frames": 253,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 18.9,
+    "p95": 35.8,
+    "p99": 38.1,
+    "max": 40.8,
+    "over33": 51
+   },
+   "cpuMs": {
+    "p50": 4.4,
+    "p95": 6.9,
+    "p99": 7.7,
+    "max": 8.1
+   },
+   "gpuMs": {
+    "p50": 18.47,
+    "p95": 37.1,
+    "p99": 37.49,
+    "max": 37.49,
+    "samples": 50
+   },
+   "draws": {
+    "p50": 396,
+    "max": 687
+   },
+   "triangles": {
+    "p50": 1997716,
+    "max": 4465806
+   },
+   "instances": {
+    "p50": 6687
+   },
+   "switchMs": 360
+  },
+  {
+   "scene": "stress-lake",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "run": 1,
+   "wallS": 9.3,
+   "conditions": {
+    "loadAvg": [
+     18.65,
+     13.92,
+     10.06
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "Claude Helper (Renderer) 283.0%",
+     "WindowServer 30.7%",
+     "Claude 18.8%",
+     "Claude Helper 13.0%"
+    ]
+   },
+   "errors": [],
+   "frames": 62,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 97.7,
+    "p95": 109,
+    "p99": 148.9,
+    "max": 148.9,
+    "over33": 61
+   },
+   "cpuMs": {
+    "p50": 8.6,
+    "p95": 18.7,
+    "p99": 19.3,
+    "max": 19.3
+   },
+   "gpuMs": {
+    "p50": 93.92,
+    "p95": 104.96,
+    "p99": 104.96,
+    "max": 104.96,
+    "samples": 13
+   },
+   "draws": {
+    "p50": 631,
+    "max": 874
+   },
+   "triangles": {
+    "p50": 2208810,
+    "max": 4441996
+   },
+   "instances": {
+    "p50": 7336
+   },
+   "switchMs": 1601
+  },
+  {
+   "scene": "bigworld-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "run": 1,
+   "wallS": 12.6,
+   "conditions": {
+    "loadAvg": [
+     14.63,
+     13.34,
+     9.94
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "WindowServer 29.7%",
+     "Claude Helper (Renderer) 19.5%",
+     "claude 13.3%",
+     "Claude 12.7%"
+    ]
+   },
+   "errors": [],
+   "frames": 363,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 16.7,
+    "p95": 17.4,
+    "p99": 17.7,
+    "max": 17.7,
+    "over33": 0
+   },
+   "cpuMs": {
+    "p50": 1.6,
+    "p95": 2.2,
+    "p99": 2.6,
+    "max": 2.8
+   },
+   "gpuMs": {
+    "p50": 7.7,
+    "p95": 12.95,
+    "p99": 14.78,
+    "max": 15.45,
+    "samples": 349
+   },
+   "draws": {
+    "p50": 176,
+    "max": 268
+   },
+   "triangles": {
+    "p50": 704526,
+    "max": 2486492
+   },
+   "instances": {
+    "p50": 5244
+   },
+   "switchMs": 166
+  },
+  {
+   "scene": "bigworld-start",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "run": 1,
+   "wallS": 8.6,
+   "conditions": {
+    "loadAvg": [
+     13.29,
+     13.09,
+     9.89
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "WindowServer 29.1%",
+     "git 10.3%"
+    ]
+   },
+   "errors": [],
+   "frames": 182,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 27.5,
+    "p95": 71.7,
+    "p99": 78.7,
+    "max": 78.7,
+    "over33": 54
+   },
+   "cpuMs": {
+    "p50": 6.1,
+    "p95": 9.4,
+    "p99": 10,
+    "max": 16.2
+   },
+   "gpuMs": {
+    "p50": 26.96,
+    "p95": 71.78,
+    "p99": 71.79,
+    "max": 71.79,
+    "samples": 34
+   },
+   "draws": {
+    "p50": 364,
+    "max": 452
+   },
+   "triangles": {
+    "p50": 612780,
+    "max": 2355332
+   },
+   "instances": {
+    "p50": 3477
+   },
+   "switchMs": 881
+  },
+  {
+   "scene": "chair-room-night",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "off",
+   "run": 1,
+   "wallS": 13.1,
+   "conditions": {
+    "loadAvg": [
+     7.82,
+     11.08,
+     9.42
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "WindowServer 25.5%"
+    ]
+   },
+   "errors": [],
+   "frames": 230,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "off",
+   "frameMs": {
+    "p50": 26.2,
+    "p95": 31.2,
+    "p99": 34.3,
+    "max": 38.1,
+    "over33": 5
+   },
+   "cpuMs": {
+    "p50": 1,
+    "p95": 1.7,
+    "p99": 1.8,
+    "max": 1.9
+   },
+   "gpuMs": {
+    "p50": 25.97,
+    "p95": 30.73,
+    "p99": 37.39,
+    "max": 37.39,
+    "samples": 45
+   },
+   "draws": {
+    "p50": 18,
+    "max": 18
+   },
+   "triangles": {
+    "p50": 7886,
+    "max": 7886
+   },
+   "instances": {
+    "p50": 9
+   },
+   "switchMs": 222
+  },
+  {
+   "scene": "chair-room-night",
+   "window": "1280x720",
+   "quality": "high",
+   "rt": "on",
+   "run": 1,
+   "wallS": 8.1,
+   "conditions": {
+    "loadAvg": [
+     6.7,
+     10.74,
+     9.31
+    ],
+    "waitedS": 0,
+    "power": "AC Power",
+    "thermal": "no thermal warning",
+    "otherProcesses": [
+     "WindowServer 29.8%",
+     "Claude Helper (Renderer) 22.8%",
+     "Claude 12.5%"
+    ]
+   },
+   "errors": [],
+   "frames": 189,
+   "seconds": 6,
+   "heldS": 0.2,
+   "failed": null,
+   "rtState": "shadows+ao",
+   "frameMs": {
+    "p50": 31.9,
+    "p95": 34.9,
+    "p99": 41.3,
+    "max": 45.4,
+    "over33": 40
+   },
+   "cpuMs": {
+    "p50": 1,
+    "p95": 1.3,
+    "p99": 1.7,
+    "max": 2.1
+   },
+   "gpuMs": {
+    "p50": 31.17,
+    "p95": 35.2,
+    "p99": 41.14,
+    "max": 41.14,
+    "samples": 35
+   },
+   "draws": {
+    "p50": 18,
+    "max": 18
+   },
+   "triangles": {
+    "p50": 7886,
+    "max": 7886
+   },
+   "instances": {
+    "p50": 9
+   },
+   "switchMs": 343
+  }
+ ]
+}

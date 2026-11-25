@@ -80,12 +80,11 @@ const HELP = `motor <command> [options]
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
-  baseline [--plan perf/baseline-plan.json] The performance baseline: fixed scenes and camera paths at every quality, ray tracing off
-       [--scenes a,b] [--qualities a,b]    and on, each window, several runs (median): frame p50/p95/p99, GPU ms per pass, CPU ms per
-       [--rt off,on] [--windows 1280x720]  system and renderer step, draws, triangles, pixels, memory, load time (dev and build).
-       [--runs 3] [--load false]           Writes perf/baseline-<date>.json and .md (--out); --compare <old.json> adds the delta
-       [--compare old.json] [--out f.json] (geometric mean and the largest changes); --merge <baseline.json> replaces in that
-       [--merge baseline.json]             baseline only the scenes and windows measured now. Hours for the whole plan: docs/tools.md
+  baseline [--plan perf/baseline-plan.json] A few numbers to compare after every performance change: each scene of the plan looks one
+       [--scenes a,b] [--qualities high]   way, then the other, at quality high with ray tracing off and on (1280x720, one run, a few
+       [--rt off,on] [--windows 1280x720]  minutes): frame p50/p95/p99, GPU ms per pass, CPU ms per system and renderer step, draws,
+       [--runs 1] [--compare old.json]     triangles, pixels, memory, dev load. Writes perf/baseline-<date>.json and a short .md (--out);
+       [--merge f.json] [--out f.json]     --compare <old.json> adds the delta; --merge <f.json> replaces only the cases measured now
   baseline diff <before.json> <after.json> The delta between two baselines as a Markdown table
   audio --module <file.js> [--export x]    Render a sound recipe in Node (no browser) to a WAV, a sheet (waveform and
        [--params '{json}'] [--seed 1]      spectrogram, PNG) and numbers (JSON): peak, true peak, RMS, loudness (LUFS
