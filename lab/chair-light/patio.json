@@ -15,6 +15,6 @@
     "overcast": { "label": "overcast", "env": { "time": 13, "clouds": 1, "sunIntensity": 0.04, "haze": 2, "exposure": 2.4 } },
     "dusk": { "label": "dusk, sun -4 deg", "env": { "time": 18.27, "clouds": 0.15, "exposure": 320 } },
     "night": { "label": "night, wall lantern", "page": "night", "env": { "time": 23, "sunIntensity": 0, "clouds": 0.2, "exposure": 9000 },
-      "lights": [{ "position": [-0.9, 1.5, -2.16], "color": "#ffc98f", "intensity": 0.0026, "range": 9, "shadow": true }] }
+      "lights": [{ "position": [-0.9, 1.5, -2.16], "color": "#ffc98f", "intensity": 0.0026, "range": 9, "shadow": true, "radius": 0.06, "contactShadow": true }] }
   }
 }

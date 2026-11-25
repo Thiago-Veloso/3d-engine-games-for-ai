@@ -9,11 +9,12 @@ function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % 
 export const AA_MODES = ['msaa', 'taa', 'none'];
 export const UPSCALE_MODES = ['sharp', 'browser', 'temporal'];
 export const RESOLUTION_KEYS = ['scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness'];
-export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, rayTracing: false, gi: true, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
+export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, rayTracing: false, gi: true, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 }, localShadows: { minRadius: 1.5, maxRadius: 24, search: 3 } };
 export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'];
+export const LOCAL_SHADOW_KEYS = ['samples', 'blockers', 'minRadius', 'maxRadius', 'search'];
 export const RT_KEYS = ['shadows', 'ao', 'scale', 'history'];
 const RT_SHADOW_DEFAULTS = { rays: null, softness: null, distance: 10000 }, RT_AO_DEFAULTS = { rays: null, radius: 1, intensity: 1 };
-const AO_DEFAULTS = { intensity: 1, radius: 1, thickness: 0.1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.02 };
+const AO_DEFAULTS = { intensity: 1, radius: 1, thickness: 0.1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.02, lights: false };
 
 function resolutionOf(v, prev) {
   if (v === null || v === false || v === 'quality') return prev ? { ...prev, mode: 'quality' } : null;
@@ -62,6 +63,10 @@ export const screen = {
       for (const k of Object.keys(opts.shadows)) if (!SHADOW_KEYS.includes(k)) warn(`rendering.shadows: unknown key "${k}" (use ${SHADOW_KEYS.join(', ')})`);
       f.shadows = { ...f.shadows, ...opts.shadows };
     }
+    if (opts.localShadows) {
+      for (const k of Object.keys(opts.localShadows)) if (!LOCAL_SHADOW_KEYS.includes(k)) warn(`rendering.localShadows: unknown key "${k}" (use ${LOCAL_SHADOW_KEYS.join(', ')})`);
+      f.localShadows = { ...f.localShadows, ...opts.localShadows };
+    }
     if (opts.resolution !== undefined) f.resolution = resolutionOf(opts.resolution, f.resolution);
     if (opts.rayTracing !== undefined) {
       const v = opts.rayTracing, prev = f.rayTracing || {};
@@ -103,6 +108,11 @@ export const screen = {
     return { samples: Math.max(1, Math.round(o.samples)), blockers: Math.max(0, Math.round(o.blockers)), softness: Math.max(0, o.softness), minRadius: Math.max(0, o.minRadius), split: Math.min(1, Math.max(0, o.split)), distance: o.distance > 0 ? o.distance : 0 };
   },
 
+  localShadowFilter() {
+    const o = { ...(this.q.localShadowFilter || { samples: 12, blockers: 8 }), ...this.features.localShadows };
+    return { samples: Math.max(1, Math.round(o.samples)), blockers: Math.max(0, Math.round(o.blockers)), minRadius: Math.max(0, o.minRadius), maxRadius: Math.max(0.5, o.maxRadius), search: Math.max(0, o.search) };
+  },
+
   screenState(env, viewProjNJ, camPos) {
     const F = this.features, Q = this.q, raw = this.debugRaw?.(), prev = this.screen || {};
     const taa = this.taaWanted() && !this.skip.has('taa') && !raw, tu = taa && this.upscaleMode === 'temporal';
@@ -110,9 +120,11 @@ export const screen = {
     const rtShadows = rtOn && !!RT.shadows, rtAO = rtOn && !!RT.ao;
     const ao = !!(F.ao && Q.ao && !this.skip.has('ao') && !raw && !rtAO);
     const ssr = !!(F.ssr && Q.ssr && !this.skip.has('ssr') && !raw && !this.ortho);
-    const contact = !!(F.contactShadows && !this.skip.has('contactShadows') && !raw);
+    const sunContact = !!(F.contactShadows && !this.skip.has('contactShadows') && !raw);
+    const localContact = !!(this.localContact && !this.skip.has('contactShadows') && !this.skip.has('localContact') && !raw);
+    const contact = sunContact || localContact;
     const vol = !raw && !!this.volumeOn?.();
-    const s = { taa, ao, ssr, contact, rtShadows, rtAO, rt: RT, vol, prepass: taa || ao || ssr || contact || !!RT || vol, velocity: taa, singleSample: this.mainSamples() === 1 };
+    const s = { taa, ao, ssr, contact, localContact, rtShadows, rtAO, rt: RT, vol, prepass: taa || ao || ssr || contact || !!RT || vol, velocity: taa, singleSample: this.mainSamples() === 1 };
     s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
     s.jitter = [0, 0];
     if (taa) { const n = tu ? Math.min(32, Math.max(8, Math.round(8 / (this.resScale * this.resScale)))) : 8, h = HALTON[(this.frameNo || 0) % n]; s.jitter = [(2 * h[0]) / this.w, (2 * h[1]) / this.h]; }
@@ -125,7 +137,7 @@ export const screen = {
     s.prevTime = prev.time ?? this.time; s.time = this.time;
     if (ssr) { const o = F.ssr; s.ssrParams = [o.intensity, o.maxDistance, o.thickness, Q.ssr]; }
     if (ao || rtAO || rtShadows) s.aoParams = [rtAO ? RT.ao.intensity : ao ? F.ao.intensity : 0, rtAO ? RT.ao.radius : ao ? F.ao.radius : 0, rtShadows ? 1 : 0, 0];
-    s.contactParams = contact ? [F.contactShadows.length, F.contactShadows.thickness] : [0, 0];
+    s.contactParams = contact ? [sunContact ? F.contactShadows.length : 0, F.contactShadows?.thickness ?? CONTACT_DEFAULTS.thickness] : [0, 0];
     s.colorMips = this.sceneColorMips || 1;
     this.screen = s;
     return s;

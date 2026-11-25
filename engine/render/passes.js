@@ -563,6 +563,9 @@ export const passes = {
     const cl = this.cloudsFor(env, sunDir);
     f.set([cl.height, cl.scale, cl.tau, cl.pattern], 432);
     f.set([cl.sun, cl.opacity, cl.on ? 1 : 0, 0], 436);
+    const lf = this.localShadowFilter();
+    f.set(this.skip.has('localShadowFilter') ? [1, 0, 0, 0.5] : [lf.samples, lf.blockers, lf.minRadius, lf.maxRadius], 440);
+    f.set([lf.search, opts.main && sc.localContact ? 1 : 0, 0, 0], 444);
     return f;
   },
 };

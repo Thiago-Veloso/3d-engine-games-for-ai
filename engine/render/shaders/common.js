@@ -1,4 +1,4 @@
-export const FRAME_FLOATS = 440;
+export const FRAME_FLOATS = 448;
 export const MAX_VOLUMES = 16;
 export const MAX_GI_VOLUMES = 8;
 export const GI_IRR = 8, GI_DIST = 16;
@@ -151,6 +151,8 @@ struct Frame {
   exposure: vec4f,
   cloud: vec4f,
   cloudMix: vec4f,
+  localSoft: vec4f,
+  localSoft2: vec4f,
 };
 struct DirLight { dir: vec4f, color: vec4f, disk: vec4f, shadow: vec4f };
 struct Light { posRange: vec4f, colorInt: vec4f, dirCos: vec4f, params: vec4f };
@@ -222,8 +224,9 @@ fn viewDepth(wpos: vec3f) -> f32 { return -(frame.view * vec4f(wpos, 1.0)).z; }
 
 fn sampleShadow(wpos: vec3f, n: vec3f) -> f32 { return sampleCascades(wpos, n, -1, frame.sunDir.xyz); }
 
-fn contactShadow(wpos: vec3f, n: vec3f, L: vec3f) -> f32 {
-  let len = frame.prev.z;
+fn contactShadow(wpos: vec3f, n: vec3f, L: vec3f) -> f32 { return contactShadowLen(wpos, n, L, frame.prev.z); }
+
+fn contactShadowLen(wpos: vec3f, n: vec3f, L: vec3f, len: f32) -> f32 {
   if (len <= 0.0 || screenFx < 0.5 || dot(n, L) <= 0.0) { return 1.0; }
   let d0 = viewDepth(wpos);
   let px = fragXY;
@@ -352,27 +355,140 @@ fn clusterOf(wpos: vec3f) -> u32 {
   return (sz * gy + ty) * gx + tx;
 }
 
-fn localShadow(lt: Light, wpos: vec3f, n: vec3f) -> f32 {
+fn lshadowTile(lt: Light, toP: vec3f) -> u32 {
   var e = u32(lt.params.y - 0.5);
-  let toP = wpos - lt.posRange.xyz;
   if (lt.params.z < 0.5) {
     let a = abs(toP);
     if (a.x >= a.y && a.x >= a.z) { e += select(1u, 0u, toP.x > 0.0); }
     else if (a.y >= a.z) { e += select(3u, 2u, toP.y > 0.0); }
     else { e += select(5u, 4u, toP.z > 0.0); }
   }
-  let sh = lshadows[e];
-  let dist = length(toP);
-  let p = sh.m * vec4f(wpos + n * dist * sh.info.x * 1.5, 1.0);
-  let q = p.xyz / p.w;
+  return e;
+}
+
+fn lshadowUV(sh: LShadow, q: vec3f) -> vec2f { return clamp(vec2f(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5), sh.rect.xy, sh.rect.zw); }
+
+fn lshadowRef(sh: LShadow, far: f32, z: f32) -> f32 {
+  let n = sh.info.z;
+  let zb = max(z * (1.0 - sh.info.x * sh.info.y), n);
+  return far * (zb - n) / ((far - n) * zb);
+}
+
+fn lshadowTap(lt: Light, p: vec3f) -> f32 {
+  let sh = lshadows[lshadowTile(lt, p - lt.posRange.xyz)];
+  return lshadowTapIn(sh, lt.posRange.w, p);
+}
+
+fn lshadowTapIn(sh: LShadow, far: f32, p: vec3f) -> f32 {
+  let c = sh.m * vec4f(p, 1.0);
+  let q = c.xyz / c.w;
   if (q.z >= 1.0 || q.z <= 0.0) { return 1.0; }
-  let uv = vec2f(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
-  let ts = frame.misc.x;
-  var sum = 0.0;
-  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    sum += textureSampleCompareLevel(lshadowMap, shadowSampler, clamp(uv + vec2f(f32(x), f32(y)) * ts, sh.rect.xy, sh.rect.zw), q.z - sh.info.y);
-  } }
-  return sum / 9.0;
+  return textureSampleCompareLevel(lshadowMap, shadowSampler, lshadowUV(sh, q), lshadowRef(sh, far, c.w));
+}
+
+struct LDisk { lp: vec3f, p: vec3f, T: vec3f, B: vec3f, c0: vec4f, cT: vec4f, cB: vec4f, rect: vec4f, nd: f32, tn: f32, bn: f32, cube: bool };
+struct LTap { uv: vec2f, z: f32 };
+
+fn ldiskTap(lt: Light, k: LDisk, o: vec2f) -> LTap {
+  let den = k.nd + k.tn * o.x + k.bn * o.y;
+  let s = select(1.0, clamp(k.nd / den, 0.5, 2.0), abs(den) > 1e-5 && k.nd * den > 0.0);
+  let c = k.c0 + k.cT * o.x + k.cB * o.y;
+  var t: LTap;
+  t.uv = vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+  t.z = c.w * s;
+  if (k.cube && (c.w <= 1e-4 || any(t.uv < k.rect.xy) || any(t.uv > k.rect.zw))) {
+    let x = k.lp + (k.p + k.T * o.x + k.B * o.y - k.lp) * s;
+    let sh = lshadows[lshadowTile(lt, x - k.lp)];
+    let c2 = sh.m * vec4f(x, 1.0);
+    t.z = c2.w;
+    t.uv = clamp(vec2f(c2.x / c2.w * 0.5 + 0.5, 0.5 - c2.y / c2.w * 0.5), sh.rect.xy, sh.rect.zw);
+  } else { t.uv = clamp(t.uv, k.rect.xy, k.rect.zw); }
+  return t;
+}
+
+fn localShadowSimple(lt: Light, wpos: vec3f, n: vec3f) -> f32 {
+  let toP = wpos - lt.posRange.xyz;
+  let sh = lshadows[lshadowTile(lt, toP)];
+  return lshadowTap(lt, wpos + n * length(toP) * sh.info.x * 1.5);
+}
+
+fn localShadow(lt: Light, wpos: vec3f, n: vec3f) -> f32 {
+  let lp = lt.posRange.xyz;
+  let toW = wpos - lp;
+  let dist = length(toW);
+  let sh0 = lshadows[lshadowTile(lt, toW)];
+  let far = lt.posRange.w;
+  let near = sh0.info.z;
+  let NoL = clamp(abs(dot(n, toW)) / max(dist, 1e-6), 0.0, 1.0);
+  var k: LDisk;
+  k.lp = lp; k.cube = lt.params.z < 0.5; k.rect = sh0.rect;
+  k.p = wpos + n * dist * sh0.info.x * (0.75 + 1.5 * (1.0 - NoL));
+  let toP = k.p - lp;
+  let D = toP / max(length(toP), 1e-6);
+  let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(D.y) > 0.9);
+  k.T = normalize(cross(up, D));
+  k.B = cross(D, k.T);
+  k.c0 = sh0.m * vec4f(k.p, 1.0);
+  k.cT = sh0.m * vec4f(k.T, 0.0);
+  k.cB = sh0.m * vec4f(k.B, 0.0);
+  k.nd = dot(toP, n); k.tn = dot(k.T, n); k.bn = dot(k.B, n);
+  let texelW = sh0.info.x * max(k.c0.w, 1e-3);
+  let bias = 1.0 - sh0.info.x * sh0.info.y;
+  let A = 1.0 / frame.misc.x;
+  let S = frame.localSoft;
+  let R = lt.params.w;
+  let rot = shadowNoise() * 6.2831853;
+  var radius = S.z * texelW;
+  let maxR = max(S.w * texelW, radius);
+  var shadow = 1.0;
+  var done = false;
+  if (R > 0.0 && S.y > 0.5) {
+    let search = clamp(R * frame.localSoft2.x, radius, maxR);
+    var dir = vec2f(cos(rot + 1.3), sin(rot + 1.3));
+    let st = search / texelW;
+    let nb = clamp(ceil(st * st * 0.75), min(4.0, S.y), S.y);
+    var sum = 0.0; var found = 0.0;
+    let first = min(4.0, nb);
+    var ring = vec2f(cos(rot + 0.5), sin(rot + 0.5)) * search * 0.7;
+    for (var i = -first - 1.0; i < nb; i += 1.0) {
+      var o = vec2f(0.0);
+      if (i >= -first && i < 0.0) { o = ring; ring = vec2f(-ring.y, ring.x); }
+      if (i >= 0.0) {
+        if (found < 0.5 || found > first + 0.5) { break; }
+        o = dir * sqrt((i + 0.5) / nb) * search; dir = GOLDEN * dir;
+      }
+      let t = ldiskTap(lt, k, o);
+      let zb = max(t.z * bias, near);
+      if (t.z >= far || t.z <= near) { continue; }
+      let d = textureLoad(lshadowMap, vec2i(t.uv * A), 0);
+      if (d < far * (zb - near) / ((far - near) * zb)) { sum += far * near / (far - d * (far - near)) / t.z; found += 1.0; }
+    }
+    if (found < 0.5) { done = true; }
+    else {
+      let kz = clamp(sum / found, 1e-3, 1.0);
+      radius = clamp(R * (1.0 - kz) / kz, radius, maxR);
+    }
+  }
+  if (!done) {
+    var lit = 0.0;
+    var dir = vec2f(cos(rot), sin(rot));
+    let rt = radius / texelW;
+    let nt = clamp(ceil(rt * rt * 2.0), min(4.0, S.x), S.x);
+    for (var i = 0.0; i < nt; i += 1.0) {
+      let o = dir * sqrt((i + 0.5) / nt) * radius;
+      dir = GOLDEN * dir;
+      let t = ldiskTap(lt, k, o);
+      if (t.z >= far || t.z <= near) { lit += 1.0; continue; }
+      let zb = max(t.z * bias, near);
+      lit += textureSampleCompareLevel(lshadowMap, shadowSampler, t.uv, far * (zb - near) / ((far - near) * zb));
+    }
+    shadow = lit / nt;
+  }
+  let cl = sh0.info.w;
+  if (cl > 0.0 && frame.localSoft2.y > 0.5 && shadow > 0.5) {
+    shadow *= mix(1.0, contactShadowLen(wpos, n, -toW / max(dist, 1e-6), min(cl, dist * 0.9)), smoothstep(0.5, 1.0, shadow));
+  }
+  return shadow;
 }
 
 fn screenAO(albedo: vec3f) -> f32 {

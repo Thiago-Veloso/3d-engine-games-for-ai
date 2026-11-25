@@ -117,7 +117,7 @@ fn froxelHistory(wpos: vec3f) -> vec4f {
         var att = fall * fall / (d2 + 0.3);
         if (lt.params.z > 0.5) { att *= smoothstep(lt.dirCos.w, lt.params.x, dot(-Ll, lt.dirCos.xyz)); }
         if (att <= 0.0) { continue; }
-        if (lt.params.y > 0.5) { att *= localShadow(lt, wpos, Ll); }
+        if (lt.params.y > 0.5) { att *= localShadowSimple(lt, wpos, Ll); }
         L += lt.colorInt.rgb * lt.colorInt.w * att * phaseHG(dot(rd, Ll), g) * V.light.z;
       }
     }
