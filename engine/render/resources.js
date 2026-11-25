@@ -350,12 +350,14 @@ export const resources = {
     const S = this.mainSamples();
     if (this.size[0] === this.w && this.size[1] === this.h && this.samples === S) return;
     this.size = [this.w, this.h]; this.samples = S;
-    for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth]) t?.destroy();
-    this.color = S > 1 ? tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, S, 'color msaa') : null;
+    for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth, ...(this.keptTargets?.list || [])]) t?.destroy();
+    const T = S > 1 && typeof U.TRANSIENT_ATTACHMENT === 'number' ? U.TRANSIENT_ATTACHMENT : 0;
+    this.transientTargets = !!T; this.keptTargets = null;
+    this.color = S > 1 ? tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | T, S, 'color msaa') : null;
     this.colorView = this.color?.createView();
     this.resolved = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC, 1, 'color');
     this.resolvedView = this.resolved.createView(); this.toneBG = null;
-    this.depth = tex(this.w, this.h, DEPTH, U.RENDER_ATTACHMENT, S, 'depth');
+    this.depth = tex(this.w, this.h, DEPTH, U.RENDER_ATTACHMENT | T, S, 'depth');
     this.depthView = this.depth.createView();
     const rs = this.q.reflection;
     if (rs > 0) {
@@ -366,6 +368,15 @@ export const resources = {
     this.reflView = this.refl.createView(); this.reflDepthView = this.reflDepth?.createView();
     this.toneBuf = this.toneBuf || this.gpu.uniform(80, 'tone');
     this.frameBindGroups = null; this.screenKey = null;
+  },
+  mainTargets(keep) {
+    if (!keep || !this.transientTargets) return { color: this.colorView, depth: this.depthView };
+    if (!this.keptTargets) {
+      const U = GPUTextureUsage, S = this.samples, mk = (format, label) => this.device.createTexture({ size: [this.w, this.h], format, usage: U.RENDER_ATTACHMENT, sampleCount: S, label });
+      const color = mk(HDR, 'color msaa kept'), depth = mk(DEPTH, 'depth kept');
+      this.keptTargets = { list: [color, depth], color: color.createView(), depth: depth.createView() };
+    }
+    return this.keptTargets;
   },
   frameExtEntries(dm) {
     const ds = this.decalSet, arr = (t, f) => t ? t.createView({ dimension: '2d-array', ...(f ? { format: f } : {}) }) : dm.array;

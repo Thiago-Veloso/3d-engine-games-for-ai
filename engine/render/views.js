@@ -8,7 +8,7 @@ export const VIEW_FIELDS = [
   'shadowTex', 'shadowLayers', 'shadowBindGroups', 'cascadeCache', 'shadowCached', 'shadowDrawn', 'shadowCacheTex', 'shadowCacheFor', 'upTarget', 'upBG', 'fxTargets',
   'aoHist', 'aoHistView', 'aoOut', 'aoRaw', 'aoRawView', 'aoSize', 'aoView', 'gbuf', 'gbufView', 'linDepth', 'linDepthView', 'mipBGs', 'preDepth', 'preDepthView',
   'sceneColorFrame', 'sceneColorLevels', 'sceneColorMips', 'sceneColorTex', 'sceneColorView', 'screen', 'taaBGs', 'taaFlip', 'taaKey', 'taaOut', 'taaOutView', 'taaTex',
-  'velTex', 'velView', 'gtaoBG', 'aoBlurBG', 'features', 'pendingFeatures', 'dynScale', 'rtLightView', 'vol',
+  'velTex', 'velView', 'transientTargets', 'keptTargets', 'gtaoBG', 'aoBlurBG', 'features', 'pendingFeatures', 'dynScale', 'rtLightView', 'vol',
   'lastFrame', 'framePlanes', 'fov', 'zoom', 'frameNo', 'ortho', 'visible', 'cullPools', 'dirFrame', 'dirShadowWanted', 'refractionCopiesUsed', 'transparentDrawn',
   'wqSet', 'wqResolve', 'wqRead', 'wqBusy', 'waterQuery', 'hzb', 'hzbPrev', 'hzbValid', 'hzbEnabled', 'clusterBuffer', 'clusterPer', 'clusterBG',
   'autoState', 'autoExposure', 'displayExposure', 'preExposure', 'exposureMeter', 'exposureFixed', 'viewGrading', 'shadowShare',
@@ -102,7 +102,7 @@ export const views = {
     const list = this.views || [], i = list.indexOf(v);
     if (i < 0) return;
     list.splice(i, 1); v.removed = true;
-    const s = v.state, own = [s.color, s.resolved, s.depth, s.refl, s.reflDepth, s.gbuf, s.linDepth, s.velTex, s.preDepth, s.aoRaw, s.aoOut, s.aoHist, s.sceneColorTex,
+    const s = v.state, own = [s.color, s.resolved, s.depth, ...(s.keptTargets?.list || []), s.refl, s.reflDepth, s.gbuf, s.linDepth, s.velTex, s.preDepth, s.aoRaw, s.aoOut, s.aoHist, s.sceneColorTex,
       ...(s.bloom || []).flatMap((b) => [b.tex, b.up]), ...(s.taaTex || []).map((t) => t.tex), s.upTarget?.tex, ...(s.fxTargets?.list || []).map((t) => t.tex), s.hzb?.tex, s.shadowCacheTex];
     if (v.shadows === 'own') own.push(s.shadowTex);
     const out = v.out;
