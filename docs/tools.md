@@ -5,6 +5,8 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 | Command | Use |
 |---|---|
 | `serve --port 8080` | For a human to play: open `http://localhost:8080/?game=<g>`. |
+| `build --game <g> [--q medium] [--seconds 4] [--record '<js>'] [--compare] [--runs 3]` | The game as players receive it, in `out/build/<g>/site`, and `out/build/<g>/report.json` (sizes, what was baked, what to cut); `--compare` measures first and repeat visits of the dev path and the build and diffs a still of each (docs/build.md). |
+| `serve --site out/build/<g>/site [--port 8080]` | Serves a build as a static host would: precompressed `.br`/`.gz`, hashed files cached for a year, `index.html` revalidated. |
 | `doctor` | Checks that headless Chrome (or `--browser safari`) can render with WebGPU; also says whether GPU timestamps exist there and which compressed texture formats it has (`compressedTextures`: bc, astc, etc2). Run it first if anything fails. |
 | `shot --game <g> [--cam x,y,z] [--look x,y,z] [--time h] [--q low\|medium\|high\|ultra\|max] [--size WxH] [--env '{json}'] [--before '<js>'] [--out f.png]` | Screenshot of the game. `--before` runs JS first (`engine`, `scene` in scope) to set up a state, a UI, an effect. Without `--cam` it uses the player start. Prints performance as JSON. |
 | `shot ... --debug normals\|uv\|wire\|wirelod\|wireframe\|overdraw\|lod\|cascades\|lights\|atlas\|ao\|velocity\|gbuffer\|scenecolor\|albedo\|roughness\|metallic\|occlusion\|height\|mip\|texel\|tiling\|layers` | Debug view (see Debug views below). Works with `--paused`. |

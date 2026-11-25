@@ -13,7 +13,8 @@ Compare qualities where people stand: `shot --sweep --qualities low,high` shows 
 | Frame | 60 fps: GPU under 12 ms, CPU under 4 ms |
 | Visible triangles | under 5 M |
 | Draw calls | under 2500 |
-| Load (first visit / cached) | under 20 s / under 5 s |
+| Load (first visit / cached) | under 20 s / under 5 s, measured on the game build (`motor build --game <g> --compare`, docs/build.md) |
+| Download (game build, first view) | under 30 MB transferred; the build report lists what is largest |
 | One asset build | under 200 ms if placed many times |
 
 ## Where the cost comes from

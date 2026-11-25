@@ -17,6 +17,7 @@ Read only the page you need:
 | [input.md](input.md) | read the player: actions and bindings (keyboard, mouse, gamepad, touch), menus over play (contexts), rebinding with save and load, button prompts for the device in use, rumble, gestures, testing input headless |
 | [gameplay.md](gameplay.md) | write the game's own code: systems, input, UI, saving, and how to reuse code inside a game |
 | [tools.md](tools.md) | run, look at or measure anything: CLI, screenshots, contact sheets, debug API |
+| [build.md](build.md) | ship the game: `motor build` makes what players receive (bundled code without dev tools, content built ahead as packs, a static site) and reports its size and load time |
 | [internals.md](internals.md) | change the engine itself: renderer, shaders, systems, adding features |
 | [roadmap.md](roadmap.md) | need something the engine may not have yet: what exists, what is planned, in which order |
 
@@ -51,7 +52,7 @@ When adding to the engine, ask: "would a fighting game, a flight game and a mana
 - Colors are `'#rrggbb'` in sRGB; the engine converts to linear.
 - Determinism: an asset is `build(params, kit)`. Same params, same result. Randomness only through `kit.noise.rng(seed)`.
 - One asset per file in `games/<g>/assets/<name>.js`. One concern per file.
-- No external dependencies, no build step. ES modules loaded straight by the browser. Node 22+ for the CLI.
+- No external dependencies, no build step while developing: ES modules loaded straight by the browser. Node 22+ for the CLI. Shipping is one command (`motor build`, build.md), written with Node's built-ins.
 
 ## Reuse convention for game code
 
