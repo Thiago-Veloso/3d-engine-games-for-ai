@@ -17,6 +17,7 @@ export function parseWindow(s) {
 
 function sh(cmd, args) { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } }
 function thermal() { const t = sh('pmset', ['-g', 'therm']); if (!t) return null; const m = t.match(/CPU_Speed_Limit\s*=\s*(\d+)/); return m ? `CPU speed limit ${m[1]}%` : /No thermal warning/.test(t) ? 'no thermal warning' : t.split('\n').filter(Boolean).slice(-1)[0]; }
+function busy() { const t = sh('ps', ['-Ao', 'pcpu=,comm=', '-r']); if (!t) return null; return t.split('\n').map((l) => l.trim().match(/^([\d.]+)\s+(.*)$/)).filter((m) => m && Number(m[1]) >= 10 && !/Google Chrome|motor-chrome/.test(m[2])).slice(0, 4).map((m) => `${path.basename(m[2])} ${m[1]}%`); }
 function loadAvg() { return os.loadavg().map((x) => +x.toFixed(2)); }
 function power() { const s = sh('pmset', ['-g', 'batt']); if (!s) return null; const m = s.match(/'([^']+)'/), b = s.match(/(\d+)%;\s*([^;]+);/); return { source: m ? m[1] : null, battery: b ? Number(b[1]) : null, state: b ? b[2].trim() : null }; }
 
@@ -26,7 +27,7 @@ export function conditions(root) {
     commit: sh('git', ['-C', root, 'rev-parse', 'HEAD']),
     dirty: !!sh('git', ['-C', root, 'status', '--porcelain', '--', 'engine', 'cli', 'tools', 'games', 'lab', 'index.html', 'view.html']),
     machine: { model: sh('sysctl', ['-n', 'hw.model']), cpu: sh('sysctl', ['-n', 'machdep.cpu.brand_string']) || os.cpus()[0]?.model, cores: os.cpus().length, memoryGB: +(os.totalmem() / 2 ** 30).toFixed(1), os: `${os.type()} ${os.release()}`, macos: sh('sw_vers', ['-productVersion']) },
-    node: process.version, power: power(), thermal: thermal(), loadAvg: loadAvg(),
+    node: process.version, power: power(), thermal: thermal(), loadAvg: loadAvg(), otherProcesses: busy(),
   };
 }
 
@@ -34,7 +35,7 @@ async function waitQuiet(maxLoad, log) {
   const t0 = Date.now();
   let l = loadAvg();
   while (maxLoad > 0 && l[0] > maxLoad) { log(`load ${l[0]} > ${maxLoad}: waiting`); await sleep(20000); l = loadAvg(); }
-  return { loadAvg: l, waitedS: Math.round((Date.now() - t0) / 1000), power: power()?.source || null, thermal: thermal() };
+  return { loadAvg: l, waitedS: Math.round((Date.now() - t0) / 1000), power: power()?.source || null, thermal: thermal(), otherProcesses: busy() };
 }
 
 function pageMeasure(cfg) {
