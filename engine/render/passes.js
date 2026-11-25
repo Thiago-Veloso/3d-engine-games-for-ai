@@ -88,6 +88,8 @@ export const passes = {
     const shadowCount = shadowOn ? Math.min(nC, this.shadowLayers.length) : 0;
     const f = { env, camera, camPos: camera.position, sunDir, sunCol, dirs, fov, aspect, near, view, proj, viewProj, planes, water, cascades, shadowJobs: shadowOn && !share ? jobs : [], shadowCount };
     this.lastFrame = f;
+    f.fogDist = this.fogCullDistance(f, cullVP, far, sc.vol);
+    if (!this.inView) this.fogCullDist = f.fogDist;
 
     f.waterRect = water ? this.waterRect(water, viewProj, planes, camera.position) : null;
     f.waterOn = !!f.waterRect;

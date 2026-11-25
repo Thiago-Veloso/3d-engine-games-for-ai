@@ -117,7 +117,7 @@ export const gpuCulling = {
     return v;
   },
 
-  gpuViewItems(index, { pass, planes, camPos, filter, distanceScale = 1, pxPerRad, lodBias }, put) {
+  gpuViewItems(index, { pass, planes, camPos, filter, distanceScale = 1, pxPerRad, lodBias, fogDist = 0 }, put) {
     const gc = this.gc;
     if (!gc?.list.length) return;
     this.gpuBounds(gc);
@@ -138,7 +138,7 @@ export const gpuCulling = {
           dn += e * e; df += f * f;
         }
         const dNear = Math.sqrt(dn), near = this.lodNear(dNear), far = this.lodNear(Math.sqrt(df)), rMax = b.mesh.bounds.radius * b.scaleMax;
-        let draw = !(m.maxDistance && dNear > m.maxDistance * distanceScale);
+        let draw = !(m.maxDistance && dNear > m.maxDistance * distanceScale) && !(fogDist && dNear > fogDist);
         if (draw && b.imp && !shadow) draw = b.impPart ? Math.sqrt(df) + 2 * rMax >= b.imp.distance * (1 - b.imp.fade) : dNear <= b.imp.distance;
         if (draw && tiny && near > 0 && (rMax / near) * pxPerRad < tiny) draw = false;
         if (draw) {
@@ -162,7 +162,7 @@ export const gpuCulling = {
     u.set([0, skip.has('lod') ? 1 : 0, occ ? 1 : 0, gc.items], 32);
     p.set([distanceScale, shadow ? 1 : 0, 30, this.ortho ? 1 : 0], 36);
     if (occ) { const hm = this.occluder; p.set([hm.res, hm.size, hm.center?.[0] || 0, hm.center?.[1] || 0], 40); }
-    p.set([this.origin[0], this.origin[1], this.origin[2], 0], 44);
+    p.set([this.origin[0], this.origin[1], this.origin[2], fogDist], 44);
     if (v.twoPhase) u.set([v.levelCap, v.regionCap, v.regionCap * 2, hz], 48);
     v.frame = this.frameNo;
     (this.gcPending || (this.gcPending = [])).push(v);

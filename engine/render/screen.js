@@ -9,7 +9,7 @@ function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % 
 export const AA_MODES = ['msaa', 'taa', 'none'];
 export const UPSCALE_MODES = ['sharp', 'browser', 'temporal'];
 export const RESOLUTION_KEYS = ['scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness'];
-export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, rayTracing: false, gi: true, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 }, localShadows: { minRadius: 1.5, maxRadius: 24, search: 3 } };
+export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, fogCulling: true, rayTracing: false, gi: true, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 }, localShadows: { minRadius: 1.5, maxRadius: 24, search: 3 } };
 export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'];
 export const LOCAL_SHADOW_KEYS = ['samples', 'blockers', 'minRadius', 'maxRadius', 'search'];
 export const RT_KEYS = ['shadows', 'ao', 'scale', 'history'];
@@ -67,6 +67,7 @@ export const screen = {
       for (const k of Object.keys(opts.localShadows)) if (!LOCAL_SHADOW_KEYS.includes(k)) warn(`rendering.localShadows: unknown key "${k}" (use ${LOCAL_SHADOW_KEYS.join(', ')})`);
       f.localShadows = { ...f.localShadows, ...opts.localShadows };
     }
+    if (opts.fogCulling !== undefined) f.fogCulling = !!opts.fogCulling;
     if (opts.resolution !== undefined) f.resolution = resolutionOf(opts.resolution, f.resolution);
     if (opts.rayTracing !== undefined) {
       const v = opts.rayTracing, prev = f.rayTracing || {};

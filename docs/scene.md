@@ -57,7 +57,7 @@ scene.environment({
   maxElevation: 62,        // sun height at noon
   haze: 1,                 // Mie scattering: 1 clear, 2 hazy
   clouds: 0.45, cloudSpeed: 4,
-  fog: { density: 0.004, heightFalloff: 0.05, height: 0, max: 0.92 },
+  fog: { density: 0.004, heightFalloff: 0.05, height: 0, max: 0.92 },   // max: the most the fog covers; above 254/255 it can hide fully, then it also covers the sky and what it hides is not drawn (rendering.md, Fog culling)
   wind: { direction: 60, strength: 0.25, gust: 0.4 },
   sky: { ambient: 1.5, reflections: 1 },
   groundAlbedo: 0.22,      // bounce light from the ground
