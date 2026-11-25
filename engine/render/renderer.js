@@ -19,7 +19,8 @@ import { gpuCulling } from './gpucull.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
-  'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers'];
+  'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers', 'rt', 'rtdepth', 'rtheat', 'rtao', 'rtshadow'];
+const RAYTRACE_MODULE = './raytrace.js';
 export { matrixOf } from './batching.js';
 
 export const QUALITY = {
@@ -82,8 +83,14 @@ export class Renderer {
   setDebugView(name = '') {
     name = name || '';
     if (name && !DEBUG_VIEWS.includes(name)) { warn(`unknown debug view "${name}" (use ${DEBUG_VIEWS.join(', ')})`); return this.debug; }
-    this.debug = name;
+    this.rtView = name.startsWith('rt') ? name : '';
+    this.debug = this.rtView ? (name === 'rt' ? 'normals' : '') : name;
+    if (this.rtView) this.rayTracer();
     return name;
+  }
+
+  rayTracer() {
+    return this.rtLoad || (this.rtLoad = import(RAYTRACE_MODULE).then((m) => (this.rt = new m.RayTracer(this))));
   }
 
   initTimestamps() {
@@ -150,6 +157,7 @@ export class Renderer {
     this.mainPass(enc, f, world, stats);
     const image = this.taaPass(enc, f);
     this.postPasses(enc, env, image);
+    if (this.rt && (this.rtView || this.rt.keep)) this.rt.frame(enc, f, this.rtView);
     this.submit(enc);
     if (this.afterSubmit?.length) { const l = this.afterSubmit; this.afterSubmit = []; for (const fn of l) fn(); }
     this.updateImpostors();
