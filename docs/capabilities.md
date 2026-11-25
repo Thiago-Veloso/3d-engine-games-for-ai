@@ -146,7 +146,7 @@ Physics costs nothing while there are no bodies or characters. Not yet: vehicles
 |---|---|---|---|---|
 | Navmesh | Baked in workers from the collision world (terrain triangulated in the worker too); agent sizes, areas and costs, off-mesh links, streamed `around` | `scene.navmesh` | full bake 24 ms (sandbox) | navigation.md |
 | Paths | A* with string pulling, partial paths, filters per query; sliced searches spread over frames; wall segments near a point | `nav.findPath`, `pathSearch`, `walls`, `nearest`, `raycast`, `moveAlong` | 0.1-0.5 ms across the sandbox | navigation.md, Queries |
-| Crowds | Avoidance of each other and of walls (agents keep a margin and steer away instead of sliding), sliced path searches within a per-frame time and node budget, cached corners, re-plan on rebuild | `nav.crowd({ walls, wallMargin, wallHorizon, budget, nodeBudget })` | 200 agents 0.8 ms (before walls and slicing; not measured again) | navigation.md, Crowds |
+| Crowds | Avoidance of each other and of walls (agents keep a margin and steer away instead of sliding), sliced path searches within a per-frame time and node budget, cached corners, re-plan on rebuild | `nav.crowd({ walls, wallMargin, wallHorizon, budget, nodeBudget })` | 200 agents 0.8 ms median, walls about 0.2 ms of it; p99 about 3 ms while carving, bounded by `budget` | navigation.md, Crowds |
 | Carving and rebuilds | Moving obstacles and changed tiles rebuilt in workers | `nav.obstacle`, `rebuild` | 2.6 ms a tile in a worker | navigation.md, Rebuilding |
 
 Behaviors (patrols, enemies) are game code.
