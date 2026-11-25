@@ -262,3 +262,11 @@ Rule: every change is measured against the same baseline, in the same scenes, sa
 - Variable rate shading: software coarse shading on the visibility buffer: classify screen tiles by contrast, motion and depth of field, shade low-detail tiles at half or quarter rate and reconstruct, opt-in with quality levels.
 
 7.5 After each part: rerun the baseline scenes, commit the new JSON, report the delta.
+
+## 8. Research track: unified matter (the person, 2026-11-25; thinking aloud, never interferes with the engine work)
+
+The person's question: today 3D is expensive and feels like a pile of patches (a render mesh, LODs, a collision hull, a navmesh, lights set by hand, hand-made animations kept from passing through things). Is there a different essence, closer to how reality works: matter with properties and laws, where shape, look, collision, light and motion all come from one representation and emerge instead of being configured piece by piece?
+
+Direction: one representation of matter (a field or particles carrying materials) from which rendering, collision, lighting, sound and behavior all derive; simulate each phenomenon at the scale the machine can afford (coarse far away, fine where the player interacts). References: distance-field worlds (Claybook, Dreams, Lumen's distance fields), unified particle physics (NVIDIA Flex: rigid, soft, cloth, fluid as one particle solver; MPM), systemic material rules (Zelda BotW chemistry, Noita), physics-driven and learned character motion.
+
+How: one research agent at a time, POCs only, in its own worktree or `lab/`, never merged into the engine without the person. POC 1 (running): trace RT shadows and AO in a scene distance field instead of the triangle BVH. Next candidates: one SDF object that is rendered, collides and is lit from the same data; a small unified particle solver (sand, cloth, water, rigid pieces) on the GPU.
