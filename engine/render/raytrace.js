@@ -604,8 +604,12 @@ export class RayTracer {
       if (full) this.framesSinceBuild = 0;
       if (this.tlasMode !== 'lbvh' && (this.listChanged || !this.topoBusy)) this.requestTopology();
     }
-    this.encodeBuild(enc, { full });
+    const moving = this.skinJobs.length > 0 || this.hookJobs.length > 0;
+    const key = (this.r.instanceVersion || 0) + '|' + this.listVersion + '|' + this.n + '|' + (fresh ? 's' + this.topoVersion + ':' + this.built_n : 'l') + '|' + this.bindVersion + '|' + this.r.origin.join();
     this.tlasKind = fresh ? 'sah' : 'lbvh';
+    if (!moving && key === this.builtKey && !this.listChanged && this.built_n === this.n) { this.stats.idleUpdates = (this.stats.idleUpdates || 0) + 1; return true; }
+    this.encodeBuild(enc, { full });
+    this.builtKey = key;
     return true;
   }
 
@@ -735,7 +739,7 @@ export class RayTracer {
     let alpha = 0, shadowless = 0;
     for (let i = 2; i < this.list.length; i += 3) { if (this.list[i] & RT_MASK.alpha) alpha++; if (!(this.list[i] & RT_MASK.shadow)) shadowless++; }
     return { meshes: this.entries.length, pending: this.pending + this.queue.length, instances: this.n, triangles: s.triangles, nodes: this.nodes.used,
-      sceneTriangles: this.sceneTriangles(), alphaTested: alpha, noShadow: shadowless, materials: this.slotMats.length,
+      sceneTriangles: this.sceneTriangles(), idleUpdates: s.idleUpdates || 0, alphaTested: alpha, noShadow: shadowless, materials: this.slotMats.length,
       skinned: { copies: s.skinned || 0, triangles: s.skinTriangles },
       hooked: { copies: s.hooked || 0, triangles: s.hookTriangles || 0 },
       wind: { copies: s.wind || 0, triangles: s.windTriangles || 0, range: this.windRange, max: this.windCopies },

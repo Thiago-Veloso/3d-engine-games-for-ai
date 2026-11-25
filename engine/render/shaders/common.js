@@ -655,7 +655,8 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let Na = select(N, s.N, thin);
   let R = reflect(-V, N);
   var gi: GISample; gi.w = 0.0;
-  if (giCount() > 0u) { gi = giSample(wpos, Na, V, R, false); }
+  let giG = frame.localSoft2.w > 0.5 && screenFx > 0.5;
+  if (giG) { let gt = rtIrradiance(vec2i(fragXY)); gi.e = gt.rgb; gi.w = gt.a; } else if (giCount() > 0u) { gi = giSample(wpos, Na, V, R, false); }
   let ks = 1.0 - gi.w;
   var rtG = vec4f(0.0);
   if (frame.localSoft2.z > 0.5 && screenFx > 0.5) { rtG = rtIrradiance(vec2i(fragXY)); }
@@ -680,7 +681,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   if (frame.counts.z > 0.5) { pr = probeEnv(wpos, R, lod); }
   if (gi.w > 0.0 && pr.a < 0.999) {
     var gr = gi.e;
-    if (s.rough < 0.75) { gr = mix(giSample(wpos, Na, V, R, true).r, gi.e, smoothstep(0.45, 0.75, s.rough)); }
+    if (s.rough < 0.75) { var gs = gi.e; if (giG) { gs = rtIrradiance(vec2i(fragXY) + vec2i(i32(frame.res.x), 0)).rgb; } else { gs = giSample(wpos, Na, V, R, true).r; } gr = mix(gs, gi.e, smoothstep(0.45, 0.75, s.rough)); }
     env = env * ks + gr / PI * frame.sky.w;
   }
   var localW = 0.0;

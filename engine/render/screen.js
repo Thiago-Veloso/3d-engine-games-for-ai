@@ -125,7 +125,8 @@ export const screen = {
     const localContact = !!(this.localContact && !this.skip.has('contactShadows') && !this.skip.has('localContact') && !raw);
     const contact = sunContact || localContact;
     const vol = !raw && !!this.volumeOn?.();
-    const s = { taa, ao, ssr, contact, localContact, rtShadows, rtAO, rtRefl, rtGI, rt: RT, vol, prepass: taa || ao || ssr || contact || !!RT || vol, velocity: taa, singleSample: this.mainSamples() === 1 };
+    const giGather = !raw && !rtGI && !!this.giGatherWanted?.();
+    const s = { taa, ao, ssr, contact, localContact, rtShadows, rtAO, rtRefl, rtGI, giGather, rt: RT, vol, prepass: taa || ao || ssr || contact || !!RT || vol || giGather, velocity: taa, singleSample: this.mainSamples() === 1 };
     s.sharedDepth = s.prepass && s.singleSample && !(this.debug && !this.debugScreen());
     s.jitter = [0, 0];
     if (taa) { const n = tu ? Math.min(32, Math.max(8, Math.round(8 / (this.resScale * this.resScale)))) : 8, h = HALTON[(this.frameNo || 0) % n]; s.jitter = [(2 * h[0]) / this.w, (2 * h[1]) / this.h]; }

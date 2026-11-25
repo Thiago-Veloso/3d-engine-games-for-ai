@@ -20,6 +20,7 @@ import { views } from './views.js';
 import { volumetric } from './volumetric.js';
 import { lightStats } from './lightstats.js';
 import { irradiance } from './irradiance.js';
+import { giGather } from './gi-gather.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
@@ -196,6 +197,7 @@ export class Renderer {
     this.prepass(enc, f, stats);
     this.aoPasses(enc, f);
     this.giPass(enc, f);
+    this.giGatherPass(enc);
     this.rtLightingPass(enc, f);
     if (!this.frameBindGroups) this.makeFrameBindGroups();
     this.mainPass(enc, f, world, stats);
@@ -292,5 +294,5 @@ export class Renderer {
   }
 }
 
-Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views, volumetric, lightStats, irradiance);
+Object.assign(Renderer.prototype, resources, pipelines, batching, visibility, passes, post, skinning, lighting, screen, probes, meshlets, grass, decals, impostors, exposure, gpuCulling, views, volumetric, lightStats, irradiance, giGather);
 Renderer.QUALITY = QUALITY;

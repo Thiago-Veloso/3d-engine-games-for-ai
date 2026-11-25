@@ -630,7 +630,7 @@ export const passes = {
     f.set([cl.sun, cl.opacity, cl.on ? 1 : 0, 0], 436);
     const lf = this.localShadowFilter();
     f.set(this.skip.has('localShadowFilter') ? [1, 0, 0, 0.5] : [lf.samples, lf.blockers, lf.minRadius, lf.maxRadius], 440);
-    f.set([lf.search, opts.main && sc.localContact ? 1 : 0, opts.main && sc.rtGI ? 1 : 0, 0], 444);
+    f.set([lf.search, opts.main && sc.localContact ? 1 : 0, opts.main && sc.rtGI ? 1 : 0, opts.main && sc.giGather ? 1 : 0], 444);
     return f;
   },
 };
