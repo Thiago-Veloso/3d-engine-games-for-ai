@@ -6,10 +6,11 @@ import { checkKeys, reportError, warn, MATERIAL_SCHEMA } from '../core/validate.
 import { SHADOW_WGSL } from './shaders/mesh.js';
 import { skyDrawWGSL } from './shaders/sky.js';
 import { WATER_WGSL } from './shaders/water.js';
-import { BLOOM_DOWN_WGSL, BLOOM_UP_WGSL, TONEMAP_WGSL, UPSCALE_WGSL } from './shaders/post.js';
+import { TONEMAP_WGSL, UPSCALE_WGSL } from './shaders/post.js';
 import { PARTICLES_WGSL } from './shaders/particles.js';
 import { GI_ACCESS, GI_STUB, RT_REFL_ACCESS, RT_REFL_STUB, RT_GI_ACCESS, RT_GI_STUB, RT_LOCAL_ACCESS, RT_LOCAL_STUB } from './shaders/common.js';
 
+export const BLOOM_LEVELS = 6;
 export const HDR = 'rgba16float', DEPTH = 'depth32float', GBUF = 'rgba8unorm', LINDEPTH = 'r32float', VELOCITY = 'rg16float';
 export const VERTEX_LAYOUT = vertexLayout([]);
 
@@ -89,7 +90,7 @@ export const resources = {
     this.particlePL = d.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.particleLayout] });
     this.modules = {
       shadow: this.compile(slotInput(SHADOW_WGSL), 'shadow'), sky: this.compile(skyDrawWGSL(), 'sky'), water: this.compile(WATER_WGSL, 'water'),
-      down: this.compile(BLOOM_DOWN_WGSL, 'bloom down'), up: this.compile(BLOOM_UP_WGSL, 'bloom up'), tone: this.compile(TONEMAP_WGSL, 'tone map'), upscale: this.compile(UPSCALE_WGSL, 'upscale'),
+      tone: this.compile(TONEMAP_WGSL, 'tone map'), upscale: this.compile(UPSCALE_WGSL, 'upscale'),
       particles: this.compile(PARTICLES_WGSL, 'particles'),
     };
   },
@@ -338,24 +339,27 @@ export const resources = {
       this.cascadeCache = null; this.frameBindGroups = null;
     }
     if (!this.bloom || this.bloomSize !== this.w + 'x' + this.h) {
-      for (const b of this.bloom || []) { b.tex.destroy(); b.buf.destroy?.(); b.upBuf?.destroy?.(); }
+      for (const b of this.bloom || []) { b.tex.destroy(); b.up?.destroy(); b.buf.destroy?.(); b.upBuf?.destroy?.(); }
       this.bloom = []; this.bloomSize = this.w + 'x' + this.h; this.toneBG = null;
       let bw = this.w, bh = this.h;
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < BLOOM_LEVELS; i++) {
         bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1);
-        const t = tex(bw, bh, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, 1, 'bloom' + i);
-        this.bloom.push({ tex: t, view: t.createView(), w: bw, h: bh, buf: this.gpu.uniform(16) });
+        const t = tex(bw, bh, HDR, U.STORAGE_BINDING | U.TEXTURE_BINDING, 1, 'bloom' + i);
+        const up = i < BLOOM_LEVELS - 1 ? tex(bw, bh, HDR, U.STORAGE_BINDING | U.TEXTURE_BINDING, 1, 'bloom up' + i) : null;
+        this.bloom.push({ tex: t, view: t.createView(), up, upView: up?.createView(), w: bw, h: bh, buf: this.gpu.uniform(16) });
       }
     }
     const S = this.mainSamples();
     if (this.size[0] === this.w && this.size[1] === this.h && this.samples === S) return;
     this.size = [this.w, this.h]; this.samples = S;
-    for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth]) t?.destroy();
-    this.color = S > 1 ? tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT, S, 'color msaa') : null;
+    for (const t of [this.color, this.resolved, this.depth, this.refl, this.reflDepth, ...(this.keptTargets?.list || [])]) t?.destroy();
+    const T = S > 1 && typeof U.TRANSIENT_ATTACHMENT === 'number' ? U.TRANSIENT_ATTACHMENT : 0;
+    this.transientTargets = !!T; this.keptTargets = null;
+    this.color = S > 1 ? tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | T, S, 'color msaa') : null;
     this.colorView = this.color?.createView();
     this.resolved = tex(this.w, this.h, HDR, U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC, 1, 'color');
     this.resolvedView = this.resolved.createView(); this.toneBG = null;
-    this.depth = tex(this.w, this.h, DEPTH, U.RENDER_ATTACHMENT, S, 'depth');
+    this.depth = tex(this.w, this.h, DEPTH, U.RENDER_ATTACHMENT | T, S, 'depth');
     this.depthView = this.depth.createView();
     const rs = this.q.reflection;
     if (rs > 0) {
@@ -366,6 +370,15 @@ export const resources = {
     this.reflView = this.refl.createView(); this.reflDepthView = this.reflDepth?.createView();
     this.toneBuf = this.toneBuf || this.gpu.uniform(80, 'tone');
     this.frameBindGroups = null; this.screenKey = null;
+  },
+  mainTargets(keep) {
+    if (!keep || !this.transientTargets) return { color: this.colorView, depth: this.depthView };
+    if (!this.keptTargets) {
+      const U = GPUTextureUsage, S = this.samples, mk = (format, label) => this.device.createTexture({ size: [this.w, this.h], format, usage: U.RENDER_ATTACHMENT, sampleCount: S, label });
+      const color = mk(HDR, 'color msaa kept'), depth = mk(DEPTH, 'depth kept');
+      this.keptTargets = { list: [color, depth], color: color.createView(), depth: depth.createView() };
+    }
+    return this.keptTargets;
   },
   frameExtEntries(dm) {
     const ds = this.decalSet, arr = (t, f) => t ? t.createView({ dimension: '2d-array', ...(f ? { format: f } : {}) }) : dm.array;

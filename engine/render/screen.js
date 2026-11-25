@@ -1,5 +1,5 @@
 import { m4, v3 } from '../core/math.js';
-import { TAA_WGSL, TAAU_WGSL, GTAO_WGSL, AO_BLUR_WGSL, MIP_WGSL, SCREEN_DEBUG_WGSL } from './shaders/screen.js';
+import { TAA_WGSL, TAAU_WGSL, GTAO_WGSL, AO_BLUR_WGSL, MIP_WGSL, MIP_COMPUTE_WGSL, SCREEN_DEBUG_WGSL } from './shaders/screen.js';
 import { HDR, DEPTH, GBUF, LINDEPTH, VELOCITY } from './resources.js';
 import { warn } from '../core/validate.js';
 import { GI_KEYS } from './irradiance.js';
@@ -180,7 +180,7 @@ export const screen = {
     this.sceneColorTex?.destroy();
     const mips = Math.max(1, Math.min(6, Math.floor(Math.log2(Math.min(w, h))) - 3));
     this.sceneColorTex = this.device.createTexture({ size: [w, h], format: HDR, mipLevelCount: mips, label: 'scene color',
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.sceneColorMips = mips;
     this.sceneColorView = this.sceneColorTex.createView();
     this.sceneColorLevels = Array.from({ length: mips }, (_, i) => this.sceneColorTex.createView({ baseMipLevel: i, mipLevelCount: 1 }));
@@ -191,12 +191,22 @@ export const screen = {
     this.ensureSceneColor();
     if (!this.frameBindGroups) this.makeFrameBindGroups();
     enc.copyTextureToTexture({ texture: this.resolved }, { texture: this.sceneColorTex, mipLevel: 0 }, [this.w, this.h]);
-    if (!this.mipBGs) this.mipBGs = this.sceneColorLevels.slice(0, -1).map((v) => this.device.createBindGroup({ layout: this.mipLayout, entries: [{ binding: 0, resource: v }, { binding: 1, resource: this.samplerClamp }] }));
-    for (let i = 1; i < this.sceneColorMips; i++) {
-      const pass = enc.beginRenderPass({ label: 'scene color mip', colorAttachments: [{ view: this.sceneColorLevels[i], loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }], timestampWrites: this.tsw('sceneColor') });
-      pass.setPipeline(this.screenPipeline('mip', HDR, this.mipLayout)); pass.setBindGroup(0, this.mipBGs[i - 1]); pass.draw(3); pass.end();
+    if (this.sceneColorMips > 1) {
+      const pipe = this.mipComputePipeline(), L = this.sceneColorLevels;
+      if (!this.mipBGs) this.mipBGs = L.slice(1).map((v, i) => this.device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: L[i] }, { binding: 1, resource: this.samplerClamp }, { binding: 2, resource: v }] }));
+      const pass = enc.beginComputePass({ label: 'scene color mips', timestampWrites: this.tsw('sceneColor') });
+      pass.setPipeline(pipe);
+      for (let i = 1; i < this.sceneColorMips; i++) {
+        const w = Math.max(1, this.w >> i), h = Math.max(1, this.h >> i);
+        pass.setBindGroup(0, this.mipBGs[i - 1]); pass.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8));
+      }
+      pass.end();
     }
     this.sceneColorFrame = this.frameNo;
+  },
+  mipComputePipeline() {
+    return this.mipCompute || (this.mipCompute = this.device.createComputePipeline({ label: 'scene color mips', layout: 'auto',
+      compute: { module: this.device.createShaderModule({ code: MIP_COMPUTE_WGSL, label: 'scene color mips' }), entryPoint: 'main' } }));
   },
   screenPipeline(name, format, layout) {
     const key = 'screen|' + name + '|' + format;
