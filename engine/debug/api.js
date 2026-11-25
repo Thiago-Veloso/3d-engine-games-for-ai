@@ -17,7 +17,7 @@ export function installDebugApi(e) {
         game: e.gameName, quality: e.renderer?.qualityName, fps: Math.round(e.fps || 0), frames: e.frames,
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer), meshlets: e.renderer?.mlBatches?.length ? { active: e.renderer.meshletsActive(), ...(e.renderer.meshletStats || {}) } : null, gpuCulling: e.renderer?.gc?.list.length ? { active: e.renderer.gpuCullActive(), occlusion: !!e.renderer.gcRes?.views[0]?.hz, ...(e.renderer.gpuCullStats || {}) } : null,
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
-        errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
+        errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.rtView || e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
         physics: e.physics ? physicsStats(e.physics) : null, navmesh: e.navmeshes?.length ? e.navmeshes.map((n) => n.summary()) : null, rendering: api.rendering(), memory: api.memory(),
         origin: e.renderer?.origin?.slice(), streaming: e.streams?.length ? e.streams.map((s) => s.summary()) : null,
       };
@@ -84,6 +84,17 @@ export function installDebugApi(e) {
     setEnv(partial, opts) { checkKeys(partial, ENV_SCHEMA, 'setEnv'); return applyEnv(e.env, partial, opts); },
     setQuality(name) { e.renderer.setQuality(name); return name; },
     debugView(name) { return e.renderer.setDebugView(name || ''); },
+    async rayTracing({ wait = true } = {}) {
+      const rt = await e.renderer.rayTracer();
+      rt.keep = true;
+      if (wait) { for (let i = 0; i < 3; i++) { e.render(); await rt.idle(); } e.render(); }
+      return rt.info();
+    },
+    async rayBench(opts = {}) {
+      const rt = await e.renderer.rayTracer(), was = e.running;
+      e.running = false; rt.keep = true;
+      try { e.render(); await rt.idle(); e.render(); await rt.idle(); return await rt.bench(opts); } finally { e.running = was; }
+    },
     forceLod(level = null) { e.renderer.lodForce = level === null || level === undefined || level === false ? null : Math.max(0, level | 0); return e.renderer.lodForce; },
     lodDrawn() {
       const seen = new Map();
