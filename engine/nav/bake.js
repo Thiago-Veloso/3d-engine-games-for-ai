@@ -747,7 +747,7 @@ export function bakeTile(input, cfg, cached = null) {
   return {
     key: input.key, tx: input.tx, tz: input.tz, bmin: input.bmin, bmax: input.bmax,
     verts, polys: mesh.P, neis: mesh.N, areas: Uint8Array.from(mesh.areas), npolys: mesh.np, nvp: cfg.nvp,
-    detail, stats: { triangles: input.tris.length / 9, spans: cf.n, regions: regions - 1, contours: contours.length, polys: mesh.np, verts: nv, failed: mesh.failed, ms: T },
+    detail, stats: { triangles: input.tris ? input.tris.length / 9 : 0, reused: !!cached, spans: cf.n, regions: regions - 1, contours: contours.length, polys: mesh.np, verts: nv, failed: mesh.failed, ms: T },
     compact: cf,
   };
 }

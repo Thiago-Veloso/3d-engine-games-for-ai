@@ -34,14 +34,14 @@ export class NavMesh {
     this.cfg = navConfig(opts);
     this.bounds = opts.bounds || null;
     this.around = opts.around ? { radius: 160, hysteresis: 32, focus: () => engine.camera.position, ...opts.around } : null;
-    this.budget = opts.budget ?? 2;
+    this.budget = opts.budget ?? 2; this.carveInterval = opts.carveInterval ?? 0.25; this.lastBuilt = new Map();
     this.areaNames = [null, 'walkable']; this.areaIds = { walkable: 1 };
     this.costs = new Float32Array(64).fill(1);
     for (const [name, a] of Object.entries(opts.areas || {})) this.defineArea(name, a);
     this.areaOfFn = opts.areaOf || null;
     this.gatherOpts = { mask: opts.mask !== undefined ? engine.physics.maskOf(opts.mask) : undefined, include: opts.include || null, kinematic: !!opts.kinematic, areaOf: (c) => this.areaOfCollider(c) };
     this.tiles = new Map(); this.byId = new Map(); this.nextTileId = 0;
-    this.dirty = new Set(); this.pending = new Map(); this.done = [];
+    this.dirty = new Set(); this.geomDirty = new Set(); this.geomVersion = new Map(); this.cached = new Map(); this.carving = new Set(); this.pending = new Map(); this.done = [];
     this.wanted = null; this.lastFocus = null;
     this.volumes = new Set(); this.obstacles = new Set(); this.links = new Set(); this.nextLinkId = 1; this.linkById = new Map();
     this.sink = new TriangleSink();
@@ -51,8 +51,8 @@ export class NavMesh {
     this.listeners = [];
     this.version = 0;
     this.debug = opts.debug === false ? false : typeof opts.debug === 'object' ? opts.debug : true;
-    this.stats = { tiles: 0, polys: 0, building: 0, queued: 0, builds: 0, bakeMs: { last: 0, max: 0, total: 0 }, workMs: { last: 0, max: 0, total: 0 }, gatherMs: { last: 0, max: 0 }, applyMs: { last: 0, max: 0 }, frameMs: 0, frameMaxMs: 0, triangles: 0 };
-    this.onStatic = (box) => this.markBox(box);
+    this.stats = { tiles: 0, polys: 0, building: 0, queued: 0, builds: 0, bakeMs: { last: 0, max: 0, total: 0 }, workMs: { last: 0, max: 0, total: 0 }, carveMs: { last: 0, max: 0, total: 0 }, misses: 0, gatherMs: { last: 0, max: 0 }, applyMs: { last: 0, max: 0 }, frameMs: 0, frameMaxMs: 0, triangles: 0 };
+    this.onStatic = (box, c) => { if (!(c && c.terrain && c.name === 'safety floor')) this.markBox(box); };
     engine.physics.staticListeners.push(this.onStatic);
     if (opts.auto !== false) this.markAll();
   }
@@ -93,20 +93,22 @@ export class NavMesh {
     return (tx + 1) * s > b.min[0] && tx * s < b.max[0] && (tz + 1) * s > b.min[2] && tz * s < b.max[2];
   }
   isWanted(tx, tz) { return this.inBounds(tx, tz) && (!this.wanted || this.wanted.has(this.tileKey(tx, tz))); }
-  markBox(box) {
+  markBox(box, geometry = true) {
     if (!this.bounds && !this.around && (box[3] - box[0] > 1e5 || box[5] - box[2] > 1e5)) { this.boundless = true; return; }
-    const pad = this.cfg.border * this.cfg.cs;
+    const pad = (this.cfg.border + 1) * this.cfg.cs;
     let [x0, x1, z0, z1] = this.tileRange(box, pad);
     if (this.bounds) {
       const r = this.tileRange([this.bounds.min[0], 0, this.bounds.min[2], this.bounds.max[0] - 1e-6, 0, this.bounds.max[2] - 1e-6]);
       x0 = Math.max(x0, r[0]); x1 = Math.min(x1, r[1]); z0 = Math.max(z0, r[2]); z1 = Math.min(z1, r[3]);
     }
+    const mark = (k) => { this.dirty.add(k); if (geometry) { this.geomDirty.add(k); this.geomVersion.set(k, (this.geomVersion.get(k) || 0) + 1); } };
     if (this.wanted) {
-      for (const k of this.wanted) { const [tx, tz] = k.split(',').map(Number); if (tx >= x0 && tx <= x1 && tz >= z0 && tz <= z1) this.dirty.add(k); }
+      if ((x1 - x0 + 1) * (z1 - z0 + 1) <= this.wanted.size) { for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) { const k = this.tileKey(tx, tz); if (this.wanted.has(k)) mark(k); } }
+      else for (const k of this.wanted) { const [tx, tz] = k.split(',').map(Number); if (tx >= x0 && tx <= x1 && tz >= z0 && tz <= z1) mark(k); }
       return;
     }
     if ((x1 - x0 + 1) * (z1 - z0 + 1) > 1e5) return;
-    for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) this.dirty.add(this.tileKey(tx, tz));
+    for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) mark(this.tileKey(tx, tz));
   }
   markAll() {
     if (this.around) { this.wanted = null; this.lastFocus = null; return; }
@@ -135,8 +137,8 @@ export class NavMesh {
     for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) if (this.inBounds(tx, tz) && dist(tx, tz) <= R) want.add(this.tileKey(tx, tz));
     for (const [k, t] of this.tiles) if (!want.has(k) && dist(t.tx, t.tz) <= H) want.add(k);
     for (const k of want) if (!this.tiles.has(k) && !this.pending.has(k)) this.dirty.add(k);
-    for (const k of [...this.tiles.keys()]) if (!want.has(k)) this.removeTile(this.tiles.get(k));
-    for (const k of [...this.dirty]) if (!want.has(k)) this.dirty.delete(k);
+    for (const k of [...this.tiles.keys()]) if (!want.has(k)) { this.removeTile(this.tiles.get(k)); this.cached.delete(k); this.carving.delete(k); }
+    for (const k of [...this.dirty]) if (!want.has(k)) { this.dirty.delete(k); this.cached.delete(k); }
     this.wanted = want;
   }
 
@@ -144,6 +146,7 @@ export class NavMesh {
     const t0 = now(), st = this.stats;
     this.lastUpdate = t0;
     if (this.around) this.updateWanted();
+    if (this.obstacles.size) this.updateFollowers();
     while (this.done.length && (now() - t0 < this.budget || !st.applied)) { st.applied = true; this.apply(this.done.shift()); }
     st.applied = false;
     let dispatched = 0;
@@ -153,6 +156,7 @@ export class NavMesh {
         if (this.pending.size >= this.inflightMax) break;
         if (dispatched && now() - t0 > this.budget) break;
         if (this.pending.has(key)) continue;
+        if (!this.geomDirty.has(key) && this.cached.has(key) && t0 - (this.lastBuilt.get(key) || -1e9) < this.carveInterval * 1000) continue;
         this.dirty.delete(key);
         this.dispatch(key); dispatched++;
       }
@@ -184,43 +188,119 @@ export class NavMesh {
     tick();
   }
 
-  tileInput(key) {
+  shapesFor(box) {
+    const over = (sh) => sh.bounds[0] <= box[3] && sh.bounds[2] >= box[0] && sh.bounds[1] <= box[5] && sh.bounds[3] >= box[2];
+    const volumes = [], obstacles = [];
+    for (const v of this.volumes) if (over(v)) volumes.push(v.shape);
+    for (const o of this.obstacles) if (o.enabled && over(o)) obstacles.push(o.shape);
+    return { volumes, obstacles };
+  }
+  tileBox(key) {
     const [tx, tz] = key.split(',').map(Number), c = this.cfg, s = c.tileSize, pad = (c.border + 1) * c.cs;
-    let bmin = [tx * s, -1e9, tz * s], bmax = [(tx + 1) * s, 1e9, (tz + 1) * s];
-    if (this.bounds) { bmin[1] = this.bounds.min[1] ?? -1e9; bmax[1] = this.bounds.max[1] ?? 1e9; }
-    const box = [bmin[0] - pad, bmin[1], bmin[2] - pad, bmax[0] + pad, bmax[1], bmax[2] + pad];
+    const bmin = [tx * s, this.bounds?.min[1] ?? -1e9, tz * s], bmax = [(tx + 1) * s, this.bounds?.max[1] ?? 1e9, (tz + 1) * s];
+    return { tx, tz, bmin, bmax, box: [bmin[0] - pad, bmin[1], bmin[2] - pad, bmax[0] + pad, bmax[1], bmax[2] + pad] };
+  }
+  tileInput(key) {
+    const { tx, tz, box } = this.tileBox(key), c = this.cfg;
+    let { bmin, bmax } = this.tileBox(key);
     const t0 = now();
     const n = gatherTile(this.engine.physics, box, this.gatherOpts, this.sink);
     const ms = now() - t0; this.stats.gatherMs.last = ms; this.stats.gatherMs.max = Math.max(this.stats.gatherMs.max, ms);
     if (!this.sink.n) return null;
     bmin = [bmin[0], Math.max(bmin[1], this.sink.ymin - 1), bmin[2]]; bmax = [bmax[0], Math.min(bmax[1], this.sink.ymax + c.height + 1), bmax[2]];
     const { tris, areas } = this.sink.take();
-    const over = (sh) => sh.bounds[0] <= box[3] && sh.bounds[2] >= box[0] && sh.bounds[1] <= box[5] && sh.bounds[3] >= box[2];
-    const volumes = [...this.volumes].filter(over).map((v) => v.shape);
-    const obstacles = [...this.obstacles].filter((o) => o.enabled && over(o)).map((o) => o.shape);
-    return { key, tx, tz, bmin, bmax, tris, areas, volumes, obstacles, colliders: n };
+    return { key, tx, tz, bmin, bmax, tris, areas, ...this.shapesFor(box), colliders: n };
   }
   dispatch(key) {
-    const input = this.tileInput(key);
-    if (!input) { const t = this.tiles.get(key); if (t) this.removeTile(t); return; }
-    this.stats.triangles = input.tris.length / 9;
-    const job = { key, started: now() };
+    const geom = this.geomDirty.has(key) || !this.cached.has(key);
+    this.geomDirty.delete(key);
+    const version = this.geomVersion.get(key) || 0, { box } = this.tileBox(key);
+    let input;
+    if (geom) {
+      input = this.tileInput(key);
+      if (!input) { this.cached.delete(key); const t = this.tiles.get(key); if (t) this.removeTile(t); return; }
+      this.stats.triangles = input.tris.length / 9;
+      this.cached.set(key, { bmin: input.bmin, bmax: input.bmax, version });
+    } else {
+      const c = this.cached.get(key);
+      input = { key, tx: Number(key.split(',')[0]), tz: Number(key.split(',')[1]), bmin: c.bmin, bmax: c.bmax, reuse: true, ...this.shapesFor(box) };
+    }
+    input.version = version;
+    input.keep = this.carving.has(key) || input.obstacles.length > 0;
+    if (input.keep) this.carving.add(key);
+    const job = { key, started: now(), reuse: !geom };
+    this.lastBuilt.set(key, job.started);
     this.pending.set(key, job);
     const cfg = this.cfg;
     const run = this.workers.size
-      ? this.workers.run(hash(key), { op: 'bake', input, cfg }, [input.tris.buffer, input.areas.buffer]).then((d) => d.tile)
-      : Promise.resolve().then(() => { const r = bakeTile(input, cfg); delete r.compact; return r; });
-    run.then((tile) => {
+      ? this.workers.run(hash(key), { op: 'bake', input, cfg }, geom ? [input.tris.buffer, input.areas.buffer] : [])
+      : Promise.resolve().then(() => this.bakeHere(input, cfg));
+    run.then((d) => {
       if (this.pending.get(key) !== job) return;
       this.pending.delete(key);
+      if (d.miss) { this.cached.delete(key); this.dirty.add(key); this.stats.misses++; return; }
+      const tile = d.tile;
       const ms = now() - job.started, B = this.stats.bakeMs; B.last = ms; B.max = Math.max(B.max, ms); B.total += ms; this.stats.builds++;
-      const wms = tile.stats.ms.total, W = this.stats.workMs; W.last = wms; W.max = Math.max(W.max, wms); W.total += wms;
+      const wms = tile.stats.ms.total, W = job.reuse ? this.stats.carveMs : this.stats.workMs; W.last = wms; W.max = Math.max(W.max, wms); W.total += wms; W.count = (W.count || 0) + 1;
       if (!this.isWanted(tile.tx, tile.tz) || this.closed) return;
       this.done.push(tile);
     }, (err) => {
       if (this.pending.get(key) === job) this.pending.delete(key);
       console.error(`[motor] navmesh ${this.name}: tile ${key} failed:`, err);
     });
+  }
+  bakeHere(input, cfg) {
+    const c = this.localCache || (this.localCache = new Map());
+    let cached = null;
+    if (input.reuse) { const e = c.get(input.key); if (!e || e.version !== input.version) return { miss: true }; cached = e.cf; }
+    const tile = bakeTile(input, cfg, cached);
+    if (input.keep) { c.delete(input.key); c.set(input.key, { version: input.version, cf: tile.compact }); while (c.size > 32) c.delete(c.keys().next().value); }
+    delete tile.compact;
+    return { tile };
+  }
+
+  obstacle(o) {
+    const nav = this, follow = o.body || o.entity !== undefined ? o : null;
+    const ob = {
+      shape: null, bounds: null, _enabled: o.enabled !== false, threshold: o.threshold ?? Math.max(0.1, this.cfg.cs * 2), follow, last: null, userData: o.userData,
+      get enabled() { return this._enabled; }, set enabled(v) { v = !!v; if (v === this._enabled) return; this._enabled = v; nav.markBox(boxOf(this), false); },
+      move(position, yaw) {
+        const old = boxOf(this);
+        const spec = { ...this.spec, position: position ? position.slice() : this.spec.position, ...(yaw !== undefined ? { yaw } : {}) };
+        this.setSpec(spec);
+        if (this._enabled) { nav.markBox(old, false); nav.markBox(boxOf(this), false); }
+        return this;
+      },
+      setSpec(spec) { this.spec = spec; this.shape = shapeOf(spec, 0); this.bounds = boundsOf(this.shape); this.last = [spec.position[0], spec.position[1], spec.position[2], spec.yaw ?? 0]; },
+      remove() { nav.obstacles.delete(this); if (this._enabled) nav.markBox(boxOf(this), false); },
+    };
+    ob.setSpec(follow ? this.followSpec(o) : o);
+    this.obstacles.add(ob);
+    if (ob._enabled) this.markBox(boxOf(ob), false);
+    return ob;
+  }
+  followSpec(o) {
+    const pad = o.padding ?? 0;
+    if (o.body) {
+      const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (const c of o.body.colliders) { const a = c.aabb(); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], a[k]); b[k + 3] = Math.max(b[k + 3], a[k + 3]); } }
+      return { position: [(b[0] + b[3]) / 2, b[1], (b[2] + b[5]) / 2], size: [b[3] - b[0] + pad * 2, b[4] - b[1], b[5] - b[2] + pad * 2], ymin: b[1] - 0.5, ymax: b[4] };
+    }
+    const t = this.engine.world.get(o.entity, 'transform');
+    const p = t ? t.position : [0, 0, 0], yaw = t?.rotation ? t.rotation[1] : 0;
+    return o.radius !== undefined ? { position: p.slice(), radius: o.radius + pad, height: o.height ?? 2 } : { position: p.slice(), size: (o.size || [1, 2, 1]).map((v, i) => (i === 1 ? v : v + pad * 2)), yaw };
+  }
+  updateFollowers() {
+    for (const ob of this.obstacles) {
+      if (!ob.follow) continue;
+      if (ob.follow.body && !this.engine.physics.bodies.has(ob.follow.body)) { ob.remove(); continue; }
+      const spec = this.followSpec(ob.follow), L = ob.last;
+      const moved = Math.hypot(spec.position[0] - L[0], spec.position[2] - L[2]) > ob.threshold || Math.abs(spec.position[1] - L[1]) > ob.threshold * 2 || Math.abs(((spec.yaw ?? 0) - L[3] + 540) % 360 - 180) > 10;
+      if (moved || (spec.size && ob.spec.size && Math.abs(spec.size[0] - ob.spec.size[0]) + Math.abs(spec.size[2] - ob.spec.size[2]) > ob.threshold)) {
+        const old = boxOf(ob); ob.setSpec(spec);
+        if (ob._enabled) { this.markBox(old, false); this.markBox(boxOf(ob), false); }
+      }
+    }
   }
 
   apply(data) {
@@ -408,9 +488,9 @@ export class NavMesh {
   }
 
   volume(o) {
-    const nav = this, v = { shape: shapeOf(o, this.area(o.area ?? 'walkable')), bounds: null, remove() { nav.volumes.delete(v); nav.markBox(boxOf(v)); } };
+    const nav = this, v = { shape: shapeOf(o, this.area(o.area ?? 'walkable')), bounds: null, remove() { nav.volumes.delete(v); nav.markBox(boxOf(v), false); } };
     v.bounds = boundsOf(v.shape);
-    this.volumes.add(v); this.markBox(boxOf(v));
+    this.volumes.add(v); this.markBox(boxOf(v), false);
     return v;
   }
 
@@ -419,7 +499,8 @@ export class NavMesh {
     return {
       name: this.name, tiles: this.tiles.size, polys: s.polys, building: this.pending.size, queued: this.dirty.size, ready: this.ready, builds: s.builds,
       bakeMs: { last: +s.bakeMs.last.toFixed(1), max: +s.bakeMs.max.toFixed(1), mean: s.builds ? +(s.bakeMs.total / s.builds).toFixed(1) : 0 },
-      workMs: { last: +s.workMs.last.toFixed(1), max: +s.workMs.max.toFixed(1), mean: s.builds ? +(s.workMs.total / s.builds).toFixed(1) : 0, total: +s.workMs.total.toFixed(0) },
+      workMs: { last: +s.workMs.last.toFixed(1), max: +s.workMs.max.toFixed(1), mean: s.workMs.count ? +(s.workMs.total / s.workMs.count).toFixed(1) : 0, total: +s.workMs.total.toFixed(0), count: s.workMs.count || 0 },
+      carveMs: { last: +s.carveMs.last.toFixed(1), max: +s.carveMs.max.toFixed(1), mean: s.carveMs.count ? +(s.carveMs.total / s.carveMs.count).toFixed(1) : 0, count: s.carveMs.count || 0 }, misses: s.misses,
       gatherMs: { last: +s.gatherMs.last.toFixed(2), max: +s.gatherMs.max.toFixed(2) }, applyMs: { last: +s.applyMs.last.toFixed(2), max: +s.applyMs.max.toFixed(2) },
       frameMs: +s.frameMs.toFixed(2), frameMaxMs: +s.frameMaxMs.toFixed(2), links: this.links.size, volumes: this.volumes.size, obstacles: this.obstacles.size,
       cell: [+this.cfg.cs.toFixed(3), +this.cfg.ch.toFixed(3)], tileSize: +this.cfg.tileSize.toFixed(2), areas: this.areaNames.slice(1),

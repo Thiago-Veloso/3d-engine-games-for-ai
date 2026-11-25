@@ -89,15 +89,28 @@ Agents re-snap and replan by themselves when tiles under them are rebuilt. `wind
 
 Numbers (M1, Chrome, sandbox `?agents=200`: 200 agents walking to random goals, each new goal on arrival): crowd step 0.8 ms median, 1.0 ms p99; the frame holds 60 fps (p99 18.4 ms). 60 agents in two lines crossing head-on: 0.2 ms median, closest approach 9 mm of overlap over 840 steps.
 
-## Rebuilding
+## Rebuilding, streaming and carving
 
-Any static collider added, removed, moved or switched on or off marks the tiles it touches, which rebuild in the background within `budget`; `nav.rebuild(box?)` forces it and returns a promise. `nav.whenReady()` resolves when nothing is waiting. `nav.onChange(fn)` is called when a tile changes. `nav.close()` removes the navmesh.
+Any static collider added, removed, moved or switched on or off marks the tiles it touches, which rebuild in the background within `budget`, nearest the focus first: streamed cells that load or unload their terrain and colliders rebuild the tiles under them by themselves. With `around`, tiles exist only near the focus, are baked as it moves and are dropped behind it. `nav.rebuild(box?)` forces a rebuild and returns a promise; `nav.whenReady()` resolves when nothing is waiting (it also works during `setup`, before the frame loop runs). `nav.onChange(fn)` is called when a tile changes. `nav.close()` removes the navmesh.
+
+**Obstacles** carve the mesh without touching the collision world: things that move or come and go (a cart, a parked car, a barricade, a crate pushed around, a closed gate):
+
+```js
+const ob = nav.obstacle({ position, size: [w, h, d], yaw });     // or { position, radius, height }
+ob.move(position, yaw); ob.enabled = false; ob.remove();
+nav.obstacle({ body, padding: 0.05 });                           // follows a physics body (its colliders' box)
+nav.obstacle({ entity, size, padding });                         // follows an entity's transform
+```
+
+A followed obstacle rebuilds only when it has moved more than `threshold` (two cells by default) or turned more than 10 degrees; a tile carved again is rebuilt at most every `carveInterval` (0.25 s). Carving does not voxelize the tile again: the worker keeps the tile's voxels (for the tiles that have obstacles, 32 per worker) and only marks the obstacles, erodes and rebuilds the polygons, about a tenth of a full bake. Agents whose path crossed a rebuilt tile plan again, within the crowd's budget.
+
+Numbers (M1, Chrome). Sandbox with `?agents=200`, a cart crossing back and forth and 42 physics bodies followed as obstacles: carving rebuilds take 2.6 ms per tile in a worker (a full bake 24 ms), and the frame holds 60 fps (p99 19.4 ms). Bigworld with `?agents=200` (navmesh `around: { radius: 96 }`, 32 m tiles, 0.25 m cells): 40 tiles and 2758 polygons at the start, 7 to 10 ms per tile in a worker. Flying 300 m at 25 m/s baked 114 more tiles in 12 s with every frame at 16.7 ms. The navmesh's main-thread work peaked at 8.4 ms in one frame (gathering one terrain tile). The crowd costs 1.0 ms median and 2.8 ms p99 standing, and 4.7 ms p99 while the camera flies away, because agents left behind are moved and plan again.
 
 ## Seeing it
 
 `?nav=debug`, `shot --query nav=debug` or `window.engine.navDebug(true)` draws every navmesh over the game (in screenshots and contact sheets too): polygons filled by area (walkable teal, each area its own color), borders against walls red, tile borders connected to the next tile blue (orange when nothing connects), off-mesh links as yellow arcs (grey when not attached, red when disabled), volumes dashed. `window.engine.navPath(start, end, opts)` finds a path on the first navmesh (or `opts.navmesh` by name) and draws it (white; orange when partial; `keep: true` adds to the ones drawn). `window.engine.navmesh()` gives each navmesh's tiles, polygons, bake times (`workMs`: worker compute per tile; `bakeMs`: wall time from request to result) and main-thread cost.
 
-`games/sandbox/nav-test.js` bakes the sandbox (80 m square, 16 tiles) with a mud volume and a jump link off the stairs' landing; `?agents=200` adds a crowd walking to random goals (`agentSeed` changes them).
+`games/sandbox/nav-test.js` bakes the sandbox (80 m square, 16 tiles) with a mud volume and a jump link off the stairs' landing; `?agents=200` adds a crowd walking to random goals (`agentSeed` changes them) and a cart that carves the mesh as it moves (`?carve=1` without the crowd), and the physics test's bodies become obstacles. `games/bigworld` takes `?navmesh=1` (a streamed navmesh around the camera) and `?agents=N`.
 
 ## Cost (M1, Chrome)
 

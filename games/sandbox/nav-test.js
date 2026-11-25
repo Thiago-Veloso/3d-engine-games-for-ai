@@ -12,6 +12,10 @@ export async function addNavTest(scene, kit) {
   nav.link({ start: [31, 1.44, 4.2], end: [33.4, 0, 4.2], bidirectional: false, kind: 'jump' });
   scene.engine.sandboxNav = nav;
   const count = Number(q.get('agents') || 0);
+  if (count > 0 || q.get('carve') === '1') {
+    for (const b of scene.physics.bodies) if (b.type === 'dynamic' && b.entity !== null && b.entity !== undefined) nav.obstacle({ body: b, padding: 0.05 });
+    await addCart(scene, nav);
+  }
   if (count > 0) await addCrowd(scene, kit, nav, count, bounds, Number(q.get('agentSeed') || 1));
   return nav;
 }
@@ -44,4 +48,13 @@ async function addCrowd(scene, kit, nav, count, bounds, seed) {
   scene.system(() => { for (const a of crowd.agents) if (a.state === 'failed' || a.state === 'partial') a.moveTo(randomPoint()); }, 5);
   scene.engine.sandboxCrowd = crowd;
   return crowd;
+}
+
+async function addCart(scene, nav) {
+  const cart = await scene.build((p, k) => ({ mesh: k.box(3, 1.2, 1.6, { radius: 0.05, base: true }), material: { name: 'nav cart', color: '#8a5a2b', roughness: 0.7 } }));
+  const id = scene.add(cart, { position: [-20, 0, -15], static: false, name: 'nav cart', collider: false });
+  const ob = nav.obstacle({ entity: id, size: [3, 1.2, 1.6], padding: 0.05 });
+  const t = scene.world.get(id, 'transform');
+  scene.system((w, dt, time) => { t.position[0] = -10 + Math.sin(time * 0.12) * 12; }, 4);
+  return ob;
 }
