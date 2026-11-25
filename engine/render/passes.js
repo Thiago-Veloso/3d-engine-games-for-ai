@@ -552,6 +552,9 @@ export const passes = {
     f.set(this.skip.has('shadowFilter') ? [1, 0, 0, 0] : [sf.samples, sf.blockers, 2 * Math.tan(sf.softness * Math.PI / 360), sf.minRadius], 424);
     const pe = this.preExposure || 1;
     f.set([pe, 1 / pe, 1 / this.sky.scale, 0], 428);
+    const lf = this.localShadowFilter();
+    f.set(this.skip.has('localShadowFilter') ? [1, 0, 0, 0.5] : [lf.samples, lf.blockers, lf.minRadius, lf.maxRadius], 432);
+    f.set([lf.search, opts.main && sc.localContact ? 1 : 0, 0, 0], 436);
     return f;
   },
 };

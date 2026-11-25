@@ -59,7 +59,7 @@ export const ENV_SCHEMA = {
   wind: keys('direction', 'strength', 'gust'),
   sky: keys('ambient', 'reflections', 'intensity'),
 };
-export const RENDER_SCHEMA = { antialias: true, taa: keys('feedback', 'sharpness'), ao: keys('intensity', 'radius'), ssr: keys('intensity', 'maxDistance', 'thickness'), contactShadows: keys('length', 'thickness'), shadows: keys('samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'), textures: keys('compress', 'budgetMB'), rayTracing: keys('shadows', 'ao', 'scale', 'history'), gi: keys('rays', 'probes', 'hysteresis', 'distance', 'sharpness', 'lights', 'bounce', 'relocate', 'classify', 'change', 'settle'), resolution: keys('scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness') };
+export const RENDER_SCHEMA = { antialias: true, taa: keys('feedback', 'sharpness'), ao: keys('intensity', 'radius'), ssr: keys('intensity', 'maxDistance', 'thickness'), contactShadows: keys('length', 'thickness', 'lights'), shadows: keys('samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'), localShadows: keys('samples', 'blockers', 'minRadius', 'maxRadius', 'search'), textures: keys('compress', 'budgetMB'), rayTracing: keys('shadows', 'ao', 'scale', 'history'), gi: keys('rays', 'probes', 'hysteresis', 'distance', 'sharpness', 'lights', 'bounce', 'relocate', 'classify', 'change', 'settle'), resolution: keys('scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness') };
 export const PROBE_SCHEMA = keys('position', 'center', 'size', 'min', 'max', 'blend', 'intensity');
 export const GI_VOLUME_SCHEMA = keys('position', 'center', 'size', 'min', 'max', 'spacing', 'counts', 'blend', 'intensity', 'bias', 'update', 'iterations', 'enabled', 'name');
 export const GRASS_SCHEMA = {
@@ -74,4 +74,4 @@ export const ADD_SCHEMA = keys('position', 'rotation', 'scale', 'static', 'name'
 export const INSTANCES_SCHEMA = keys('collider', 'name', 'region', 'cell');
 export const NAVMESH_SCHEMA = { ...keys('name', 'cellSize', 'cellHeight', 'tileSize', 'bounds', 'areas', 'areaOf', 'include', 'mask', 'kinematic', 'bodies', 'maxError', 'maxEdge', 'minRegion', 'regionSize', 'detailSpacing', 'detailError', 'workers', 'budget', 'carveInterval', 'auto', 'debug'), agent: keys('radius', 'height', 'maxSlope', 'stepHeight'), around: keys('radius', 'hysteresis', 'focus') };
 export const COPY_SCHEMA = keys('position', 'rotation', 'scale', 'removed');
-export const LIGHT_SCHEMA = keys('position', 'type', 'color', 'intensity', 'range', 'direction', 'angle', 'softness', 'flicker', 'offset', 'enabled', 'name', 'shadow', 'shadowBias');
+export const LIGHT_SCHEMA = keys('position', 'type', 'color', 'intensity', 'range', 'direction', 'angle', 'softness', 'flicker', 'offset', 'enabled', 'name', 'shadow', 'shadowBias', 'radius', 'contactShadow');

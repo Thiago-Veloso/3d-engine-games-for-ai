@@ -226,10 +226,20 @@ fn rnd(s: ptr<function, u32>) -> f32 { return rand(s); }
         let fall = clamp(1.0 - pow(d2 / (r * r), 2.0), 0.0, 1.0);
         var att = fall * fall / (d2 + 0.3);
         if (lt.params.z > 0.5) { att *= smoothstep(lt.dirCos.w, lt.params.x, dot(-Ll, lt.dirCos.xyz)); }
-        let f = brdf(m, N, V, Ll);
-        if (att > 0.0 && dot(f, vec3f(1.0)) > 0.0 && dot(Ng, Ll) > 0.0) {
-          let sh = traceScene(po, Ll, sqrt(d2) - 0.02, true, 1u);
-          if (sh.inst == NONE) { addL(&rad, thr * f * max(dot(N, Ll), 0.0) * lt.colorInt.rgb * lt.colorInt.w * att * f32(nl), ind); }
+        var toS = toL;
+        let lr = min(lt.params.w, sqrt(d2) * 0.9);
+        if (lr > 0.0) {
+          let tu = normalize(cross(select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(Ll.y) > 0.9), Ll));
+          let tv = cross(Ll, tu);
+          let a = rnd(&seed) * 6.2831853; let rr = lr * sqrt(rnd(&seed));
+          toS = toL + (tu * cos(a) + tv * sin(a)) * rr;
+        }
+        let ds = length(toS);
+        let Ls = toS / max(ds, 1e-8);
+        let f = brdf(m, N, V, Ls);
+        if (att > 0.0 && dot(f, vec3f(1.0)) > 0.0 && dot(Ng, Ls) > 0.0) {
+          let sh = traceScene(po, Ls, ds - 0.02, true, 1u);
+          if (sh.inst == NONE) { addL(&rad, thr * f * max(dot(N, Ls), 0.0) * lt.colorInt.rgb * lt.colorInt.w * att * f32(nl), ind); }
         }
       }
     }

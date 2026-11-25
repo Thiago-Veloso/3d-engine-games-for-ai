@@ -13,6 +13,6 @@
     "sun": { "label": "morning sun through the window", "page": "sun", "env": { "sun": { "elevation": 30, "azimuth": 104 }, "clouds": 0.12, "exposure": 5 } },
     "sky": { "label": "sky only (sun behind the house)", "page": "sky", "env": { "sun": { "elevation": 40, "azimuth": 280 }, "clouds": 0.12, "exposure": 14 } },
     "lamp": { "label": "night, floor lamp", "page": "lamp", "env": { "time": 23, "sunIntensity": 0, "clouds": 0.2, "exposure": 2500 },
-      "lights": [{ "position": [0.62, 1.4, -0.5], "color": "#ffc98f", "intensity": 0.0045, "range": 9, "shadow": true }] }
+      "lights": [{ "position": [0.62, 1.4, -0.5], "color": "#ffc98f", "intensity": 0.0045, "range": 9, "shadow": true, "radius": 0.03, "contactShadow": true }] }
   }
 }

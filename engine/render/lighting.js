@@ -5,7 +5,8 @@ import { castsShadow } from './visibility.js';
 
 export const CLUSTER_GRID = [16, 9, 24];
 export const CLUSTER_NEAR = 0.5, CLUSTER_FAR = 300;
-export const LIGHT_FLOATS = 16, LSHADOW_FLOATS = 24;
+export const LIGHT_FLOATS = 16, LSHADOW_FLOATS = 24, LIGHT_RADIUS = 0.05;
+export const lightRadius = (l) => Math.max(0, Number(l.radius ?? LIGHT_RADIUS) || 0);
 const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const FACE_UP = [[0, -1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, -1, 0]];
 
@@ -64,7 +65,7 @@ export const lighting = {
       const dir = v3.norm(l.direction || [0, -1, 0]);
       const outer = Math.cos(((l.angle ?? 45) / 2) * DEG), inner = Math.cos(((l.angle ?? 45) / 2) * DEG * (1 - (l.softness ?? 0.3)));
       const sh = shadows.get(id);
-      data.set([...pos, l.range || 8, ...c, intensity, ...dir, outer, inner, sh ? sh.first + 1 : 0, l.type === 'spot' ? 1 : 0, 0], i * LIGHT_FLOATS);
+      data.set([...pos, l.range || 8, ...c, intensity, ...dir, outer, inner, sh ? sh.first + 1 : 0, l.type === 'spot' ? 1 : 0, lightRadius(l)], i * LIGHT_FLOATS);
     }
     if (n) this.gpu.write(this.lightBuffer, data);
     this.lightCount = n;
@@ -115,7 +116,7 @@ export const lighting = {
     }
     cand.sort((a, b) => b.screen - a.screen);
     const chosen = cand.slice(0, Q.count);
-    if (!chosen.length) { this.lightStats.shadowed = 0; this.lightStats.tiles = 0; return out; }
+    if (!chosen.length) { this.lightStats.shadowed = 0; this.lightStats.tiles = 0; this.localContact = false; return out; }
     this.ensureAtlas(Q.atlas);
     const area = Q.atlas * Q.atlas;
     for (const c of chosen) {
@@ -138,22 +139,25 @@ export const lighting = {
       let x = 0, y = 0; for (let b = 0; b < 16; b++) { x |= ((k >> (2 * b)) & 1) << b; y |= ((k >> (2 * b + 1)) & 1) << b; }
       t.x = x * unit; t.y = y * unit; at += t.size * t.size;
     }
-    const next = new Map(); let first = 0;
+    const next = new Map(); let first = 0, contactAny = false;
+    const CS = this.features?.contactShadows, contactAll = CS && CS.lights ? CS.length : 0;
     const data = new Float32Array(Math.max(1, tiles.length) * LSHADOW_FLOATS);
     for (const c of chosen) {
       const own = tiles.filter((t) => t.c === c).sort((a, b) => a.f - b.f);
       const prev = this.shadowed.get(c.id);
       const key = [c.pos.map((v) => v.toFixed(3)), c.r, c.l.type, c.l.direction, c.l.angle, own.map((t) => t.x + ',' + t.y + ',' + t.size)].join('|');
       const rec = { id: c.id, first, size: c.size, key, tiles: own, pos: c.pos, r: c.r, light: c.l, rendered: prev?.key === key ? prev.rendered : false, groups: prev?.key === key ? prev.groups : null, staticVersion: prev?.staticVersion };
+      const cl = c.l.contactShadow, contact = cl === false ? 0 : cl === true ? (CS?.length ?? 0.3) : cl > 0 ? Number(cl) : contactAll;
+      if (contact > 0) contactAny = true;
       own.forEach((t, i) => {
-        const { vp, tanHalf } = this.tileMatrix(c, t.f);
+        const { vp, tanHalf, near } = this.tileMatrix(c, t.f);
         t.vp = vp;
         const A = this.atlasSize, sx = t.size / A, ox = (2 * (t.x + t.size / 2)) / A - 1, oy = 1 - (2 * (t.y + t.size / 2)) / A;
         const T = new Float32Array([sx, 0, 0, 0, 0, sx, 0, 0, 0, 0, 1, 0, ox, oy, 0, 1]);
         const pad = 1.5;
         data.set(m4.mul(T, vp), (first + i) * LSHADOW_FLOATS);
         data.set([(t.x + pad) / A, (t.y + pad) / A, (t.x + t.size - pad) / A, (t.y + t.size - pad) / A], (first + i) * LSHADOW_FLOATS + 16);
-        data.set([(2 * tanHalf) / t.size, c.l.shadowBias ?? 0.0006, 0, 0], (first + i) * LSHADOW_FLOATS + 20);
+        data.set([(2 * tanHalf) / t.size, c.l.shadowBias ?? 1, near, contact], (first + i) * LSHADOW_FLOATS + 20);
       });
       first += own.length;
       next.set(c.id, rec); out.set(c.id, rec);
@@ -164,7 +168,7 @@ export const lighting = {
       this.frameBindGroups = null;
     }
     this.gpu.write(this.lshadowBuffer, data.subarray(0, first * LSHADOW_FLOATS));
-    this.shadowed = next;
+    this.shadowed = next; this.localContact = contactAny;
     this.lightStats.shadowed = chosen.length; this.lightStats.tiles = tiles.length;
     return out;
   },
@@ -173,10 +177,10 @@ export const lighting = {
     if (c.l.type === 'spot') {
       const dir = v3.norm(c.l.direction || [0, -1, 0]), up = Math.abs(dir[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
       const fov = Math.min(170 * DEG, (c.l.angle ?? 45) * DEG + 4 * DEG), tanHalf = Math.tan(fov / 2) * (1 + 4 / size);
-      return { vp: m4.mul(m4.perspective(2 * Math.atan(tanHalf), 1, near, c.r), m4.lookAt(c.pos, v3.add(c.pos, dir), up)), tanHalf };
+      return { vp: m4.mul(m4.perspective(2 * Math.atan(tanHalf), 1, near, c.r), m4.lookAt(c.pos, v3.add(c.pos, dir), up)), tanHalf, near };
     }
     const tanHalf = 1 + 4 / size;
-    return { vp: m4.mul(m4.perspective(2 * Math.atan(tanHalf), 1, near, c.r), m4.lookAt(c.pos, v3.add(c.pos, FACES[face]), FACE_UP[face])), tanHalf };
+    return { vp: m4.mul(m4.perspective(2 * Math.atan(tanHalf), 1, near, c.r), m4.lookAt(c.pos, v3.add(c.pos, FACES[face]), FACE_UP[face])), tanHalf, near };
   },
   ensureAtlas(size) {
     if (this.atlas && this.atlasSize === size) return;
