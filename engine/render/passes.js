@@ -78,7 +78,8 @@ export const passes = {
 
     f.waterRect = water ? this.waterRect(water, viewProj, planes, camera.position) : null;
     f.waterOn = !!f.waterRect;
-    f.reflOn = !!(f.waterOn && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection'));
+    const wr = f.waterRect, wpx = wr ? (wr[2] - wr[0]) * (wr[3] - wr[1]) * this.w * this.h / 4 : 0;
+    f.reflOn = !!(f.waterOn && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection') && wpx >= 64 && !this.waterHidden());
     f.waterLevel = water ? water.level - this.origin[1] : 0;
     if (f.reflOn) {
       const R = m4.reflectY(f.waterLevel);
@@ -204,7 +205,9 @@ export const passes = {
     const refract = this.q.refractionCopies > 0 && tItems.some((t) => t.refract);
     this.transparentDrawn = tItems.length; this.refractionCopiesUsed = 0;
     this.gpu.write(this.frameMain, new Float32Array([refract ? 1 : 0]), 222 * 4);
-    const begin = (first, keep, label) => enc.beginRenderPass({ label,
+    const wq = f.waterOn && !raw && !this.skip.has('water') && this.q.reflection > 0 && !this.wqBusy;
+    if (wq && !this.wqSet) { const d = this.device; this.wqSet = d.createQuerySet({ type: 'occlusion', count: 1 }); this.wqResolve = d.createBuffer({ size: 256, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }); this.wqRead = d.createBuffer({ size: 8, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }); }
+    const begin = (first, keep, label) => enc.beginRenderPass({ label, ...(first && wq ? { occlusionQuerySet: this.wqSet } : {}),
       colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: keep ? 'store' : 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: first ? 'clear' : 'load', clearValue: clear }],
       depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: first && !sc.sharedDepth ? 'clear' : 'load', depthStoreOp: keep ? 'store' : 'discard' },
       timestampWrites: this.tsw(first ? 'main' : 'transparent') });
@@ -225,7 +228,7 @@ export const passes = {
     this.drawGrass(main, sc.sharedDepth ? 'equal' : 'main', S, stats);
     if (dbg.startsWith('wire')) this.drawWire(main, this.visible.main, S, dbg);
     if (!raw) {
-      if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
+      if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats, wq);
       if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.setBindGroup(1, this.skyBG); main.draw(3); }
       if (tItems.length) {
         let copies = 0;
@@ -241,6 +244,13 @@ export const passes = {
       if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
     }
     main.end();
+    if (wq) {
+      enc.resolveQuerySet(this.wqSet, 0, 1, this.wqResolve, 0); enc.copyBufferToBuffer(this.wqResolve, 0, this.wqRead, 0, 8);
+      this.wqBusy = true; const frame = this.frameNo, pos = f.camPos.slice(), fwd = f.camera.forward();
+      (this.afterSubmit || (this.afterSubmit = [])).push(() => this.wqRead.mapAsync(GPUMapMode.READ).then(() => {
+        this.waterQuery = { samples: Number(new BigUint64Array(this.wqRead.getMappedRange())[0]), frame, pos, fwd, origin: this.origin.slice() }; this.wqRead.unmap();
+      }).catch(() => {}).finally(() => { this.wqBusy = false; }));
+    }
     if (sc.ssr && !refract) this.copySceneColor(enc);
   },
 
@@ -353,7 +363,13 @@ export const passes = {
     flush();
   },
 
-  drawWater(pass, water, samples, reflOn, stats) {
+  waterHidden() {
+    const r = this.waterQuery, c = this.lastFrame?.camera;
+    if (!r || r.samples !== 0 || r.frame < this.frameNo - 20 || this.skip.has('waterQuery') || !c || r.origin.some((v, k) => v !== this.origin[k])) return false;
+    const p = c.position, fw = c.forward();
+    return Math.hypot(p[0] - r.pos[0], p[1] - r.pos[1], p[2] - r.pos[2]) < 1 && fw[0] * r.fwd[0] + fw[1] * r.fwd[1] + fw[2] * r.fwd[2] > 0.9986;
+  },
+  drawWater(pass, water, samples, reflOn, stats, query = false) {
     if (!water.gpu) {
       const g = this.gpu;
       const size = water.size || 2000, n = 64;
@@ -383,9 +399,10 @@ export const passes = {
         { binding: 2, resource: wg.height.createView() }, { binding: 3, resource: this.reflView }, { binding: 4, resource: this.samplerRepeatClampless() }] });
       wg.bgRefl = reflKey; wg.bgSize = this.size.join();
     }
-    pass.setPipeline(this.waterPipeline(samples));
     pass.setBindGroup(1, wg.bg);
     pass.setVertexBuffer(0, wg.mesh.vb); pass.setIndexBuffer(wg.mesh.ib, 'uint32');
+    if (query) { pass.setPipeline(this.waterProxyPipeline(samples)); pass.beginOcclusionQuery(0); pass.drawIndexed(wg.mesh.indexCount); pass.endOcclusionQuery(); }
+    pass.setPipeline(this.waterPipeline(samples));
     pass.drawIndexed(wg.mesh.indexCount);
     stats.draws++; stats.triangles += wg.mesh.triangles;
   },

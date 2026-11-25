@@ -156,6 +156,15 @@ export const pipelines = {
       });
     }, true);
   },
+  waterProxyPipeline(samples) {
+    return this.pipe(`waterProxy|${samples}`, () => ({
+      label: 'water visibility', layout: this.waterPL,
+      vertex: { module: this.modules.water, entryPoint: 'vsProxy', buffers: VERTEX_LAYOUT },
+      fragment: { module: this.modules.water, entryPoint: 'fsProxy', targets: [{ format: HDR, writeMask: 0 }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'greater' }, multisample: { count: samples },
+    }), true);
+  },
   particlePipeline(samples, shader) {
     const code = shader ? JSON.stringify(shader) : '';
     const key = `particles|${samples}|${code}`;
@@ -214,7 +223,7 @@ export const pipelines = {
     }
     this.prewarmGrass(S, prepass, shared, vel);
     this.skyPipeline(S); if (this.q.reflection > 0) this.skyPipeline(1);
-    this.waterPipeline(S); this.particlePipeline(S);
+    this.waterPipeline(S); this.waterProxyPipeline(S); this.particlePipeline(S);
     if (this.taaWanted()) { this.screenPipeline('taa', HDR, this.taaLayout); this.screenPipeline('taau', HDR, this.taaLayout); }
     if (F.ao && Q.ao) { this.screenPipeline('gtao', 'rg16float', this.gtaoLayout); this.screenPipeline('aoBlur', 'rg16float', this.aoBlurLayout); }
     if (F.ssr || Q.refractionCopies > 0) this.screenPipeline('mip', HDR, this.mipLayout);
