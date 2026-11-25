@@ -8,6 +8,8 @@ struct View {
   occl: vec4f,
   origin: vec4f,
   caps: vec4u,
+  more: vec4u,
+  extra: array<vec4f, 16>,
 };
 struct Occ {
   prev: mat4x4f,
@@ -61,6 +63,7 @@ fn occluded(wc: vec3f, wr: f32, vp: mat4x4f, view: mat4x4f) -> bool {
 
 fn inView(c: vec3f, r: f32) -> bool {
   for (var i = 0; i < 6; i++) { let p = V.planes[i]; if (dot(p.xyz, c) + p.w < -r) { return false; } }
+  for (var i = 0u; i < V.more.x; i++) { let p = V.extra[i]; if (dot(p.xyz, c) + p.w < -r) { return false; } }
   return true;
 }
 fn lvErr(b: Batch, l: u32) -> f32 { return b.errs[(l - 1u) / 4u][(l - 1u) % 4u]; }

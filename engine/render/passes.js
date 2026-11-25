@@ -12,7 +12,42 @@ function screenRect(vp, p, r) {
   const e = (r / (w - r)) * Math.max(Math.abs(vp[0]), Math.abs(vp[5]));
   return [x - e, y - e, x + e, y + e];
 }
-const CASCADE_REACH = 400, CASCADE_SLACK = 0.1;
+const CASCADE_REACH = 400, CASCADE_SLACK = 0.1, RECEIVER_TEXELS = 32, BLEND = 0.12;
+
+function convexHull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+  lo.pop(); hi.pop();
+  return lo.concat(hi);
+}
+
+function receiverHull(L, pts, dmax, margin, motion) {
+  const poly = convexHull(pts), edges = [], planes = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+    if (l < 1e-9) continue;
+    const nx = dy / l, ny = -dx / l, c = nx * a[0] + ny * a[1];
+    edges.push([nx, ny, c]);
+    planes.push([-(nx * L[0] + ny * L[1]), -(nx * L[4] + ny * L[5]), -(nx * L[8] + ny * L[9]), c + margin - (nx * L[12] + ny * L[13])]);
+  }
+  if (poly.length < 3) return null;
+  planes.push([L[2], L[6], L[10], L[14] + dmax + margin]);
+  return { edges, dmax, motion, planes };
+}
+function receiversInside(old, c) {
+  const h = old.hull;
+  if (!h) return true;
+  if (!c.recv) return false;
+  for (const p of c.recv) {
+    if (p[2] > h.dmax + h.motion) return false;
+    for (const e of h.edges) if (e[0] * p[0] + e[1] * p[1] > e[2] + h.motion) return false;
+  }
+  return true;
+}
 const overlaps = (a, b) => !a || !b || (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]);
 
 export const passes = {
@@ -54,13 +89,14 @@ export const passes = {
     const cacheKey = this.qualityName;
     if (!this.cascadeCache || this.cascadeCache.key !== cacheKey) this.cascadeCache = { key: cacheKey, lights: [] };
     const jobs = [];
+    const rc = this.shadowReceivers(water);
     const plan = (li, dir, lit) => {
-      const cascades = this.computeCascades(camera, fwd, this.fov, aspect, near, dir);
+      const cascades = this.computeCascades(camera, fwd, this.fov, aspect, near, dir, rc);
       const cache = this.cascadeCache.lights[li] || (this.cascadeCache.lights[li] = []);
       cascades.list.forEach((c, i) => {
         const every = this.q.shadowInterval?.[i] || 1, old = cache[i];
         const turned = old && old.dir[0] * dir[0] + old.dir[1] * dir[1] + old.dir[2] * dir[2] < 0.99996;
-        const moved = old && (old.r !== c.r || Math.abs(old.cx - c.cx) > old.slack || Math.abs(old.cy - c.cy) > old.slack || Math.abs(old.cz - c.cz) > old.slack);
+        const moved = old && (old.r !== c.r || Math.abs(old.cx - c.cx) > old.slack || Math.abs(old.cy - c.cy) > old.slack || Math.abs(old.cz - c.cz) > old.slack || !receiversInside(old, c));
         const fresh = !old || turned || moved, due = lit && shadowOn && (fresh || (this.frameNo + i) % every === 0);
         if (due && fresh) cache[i] = { ...c, dir: dir.slice() };
         else if (old) cascades.list[i] = old;
@@ -479,7 +515,13 @@ export const passes = {
     return [Math.cos(a), Math.sin(a), s, gust];
   },
 
-  computeCascades(camera, fwd, fov, aspect, near, sunDir) {
+  shadowReceivers(water) {
+    if (this.shadowCullEnabled === false || this.skip.has('shadowCulling') || this.debug === 'cascades') return null;
+    if ((this.views || []).some((v) => v.shadows === 'main') || (this.probes || []).some((p) => !p.baked)) return null;
+    return { mirror: water ? water.level - this.origin[1] : null };
+  },
+
+  computeCascades(camera, fwd, fov, aspect, near, sunDir, rc = null) {
     const sf = this.shadowFilter(), n = this.q.cascades, O3 = this.ortho, far = (O3 ? near : 0) + (sf.distance || this.q.shadowDistance), size = this.q.shadowSize, lambda = O3 ? 0 : sf.split;
     const splits = [];
     const nr = O3 ? near : Math.max(near, 0.5);
@@ -508,7 +550,21 @@ export const passes = {
       const ox = RO[0] % texel, oy = RO[1] % texel;
       const sx = Math.floor((lc[0] + ox) / texel) * texel - ox, sy = Math.floor((lc[1] + oy) / texel) * texel - oy;
       const proj = m4.ortho(sx - r, sx + r, sy - r, sy + r, -lc[2] - r - CASCADE_REACH, -lc[2] + r);
-      list.push({ viewProj: m4.mul(proj, lightView), split: df, texel, r: need, cx: lc[0], cy: lc[1], cz: lc[2], slack });
+      let recv = null, hull = null;
+      if (rc) {
+        const rn = i ? dn - BLEND * (dn - (i > 1 ? splits[i - 2] : 0)) : dn, pts = [];
+        let dmax = -Infinity;
+        const add = (w) => { const l = m4.point(lightView, w); pts.push([l[0], l[1], -l[2]]); if (-l[2] > dmax) dmax = -l[2]; };
+        for (const dd of [rn, df]) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+          const ex = O3 ? O3.hw : th * aspect * dd, ey = O3 ? O3.hh : th * dd;
+          const w = v3.add(camera.position, v3.add(v3.scale(fwd, dd), v3.add(v3.scale(right, sx * ex), v3.scale(camUp, sy * ey))));
+          add(w);
+          if (rc.mirror !== null) add([w[0], 2 * rc.mirror - w[1], w[2]]);
+        }
+        recv = pts;
+        hull = receiverHull(lightView, pts, dmax, RECEIVER_TEXELS * texel + 2 * slack, 2 * slack + 1e-4);
+      }
+      list.push({ viewProj: m4.mul(proj, lightView), split: df, texel, r: need, cx: lc[0], cy: lc[1], cz: lc[2], slack, recv, hull });
       prev = df;
     }
     return { list, splits };
