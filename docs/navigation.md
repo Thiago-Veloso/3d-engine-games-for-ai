@@ -29,7 +29,7 @@ await nav.whenReady();
 | `areaOf(collider)` | by `collider.surface` | Returns an area name, `null` (walkable) or `false` (an obstacle, never walkable). By default a collider whose `surface` names an area gives that area (stairs with `surface: 'wood'` are area `wood` if it is defined). |
 | `include(collider)`, `mask` | all | Which colliders count. Triggers, characters and dynamic bodies never do; `kinematic: true` adds kinematic bodies. |
 | `workers` | 1 to 3 | Bake workers; 0 bakes on the main thread. |
-| `budget` | 2 ms | Main-thread time per frame for gathering triangles and adding finished tiles. |
+| `budget` | 2 ms | Main-thread time per frame for gathering triangles and adding finished tiles. Heightfields (terrain) are not turned into triangles on the main thread: their heights in the tile are copied and triangulated in the bake worker. |
 | `debug` | true | Whether this navmesh is drawn when the navigation debug view is on (an object passes draw options: `range`). |
 
 ## Areas, volumes and off-mesh links
@@ -46,6 +46,8 @@ All positions are world meters; a query snaps its points to the mesh first (`ext
 | `nav.findPath(start, end, opts)` | `{ status, points, links, refs, length, nodes }`. `status` is `'complete'`, `'partial'` (the end cannot be reached, or lies off the mesh: the path goes to the reachable point nearest to it) or `'none'` (the start is off the mesh). `points` are the corners of the shortest path through the polygons (A* on polygons, then string pulling), with heights on the surface. `links` lists the off-mesh links the path takes: `{ index, link, side }`, where `points[index]` is where the link starts and `points[index + 1]` where it lands. |
 | `nav.nearest(point, { extents, filter })` | `{ ref, point, inside, distance }`: the nearest point on the mesh, or null. |
 | `nav.raycast(start, end, { filter })` | `{ hit, t, point, normal, refs }`: walks the mesh along the straight line in plan; `hit` when a wall (or an excluded area) stops it, at fraction `t` with the wall's normal facing back. Line of sight on the ground, for shortcuts and "can I walk straight there". |
+| `nav.pathSearch(start, end, opts)` | The same search as `findPath`, run in slices: `q.step(maxNodes, deadline)` expands up to that many nodes or until `performance.now()` passes `deadline` and returns true when done; `q.result()` gives what `findPath` gives (`points: false` in `opts` skips the string pulling when only `refs` are needed). For a game's own planners that spread work over frames. |
+| `nav.walls(ref, point, range, filter, out)` | The mesh borders within `range` of `point` reachable from `ref`: a flat list of `[ax, az, bx, bz, nx, nz]` per segment, `n` the normal facing into the mesh. Borders are walls, drops, excluded areas and edges no tile connects. |
 | `nav.moveAlong(ref, start, end)` | `{ point, ref, visited }`: the point nearest to `end` reachable from `start` without leaving the mesh (slides along walls). The step a game's own movement code takes each frame. |
 | `nav.heightAt(x, z, y?)` | The mesh's height there (nearest layer to `y`), or null. |
 | `nav.closestOnPoly(ref, point)`, `nav.polyHeight`, `nav.areaName(ref)`, `nav.valid(ref)` | Lower-level helpers; `ref` numbers stay valid until their tile is rebuilt (`valid` says). |
@@ -56,7 +58,7 @@ Numbers (M1, Chrome): a path across the 80 m sandbox, 40 to 80 polygons visited,
 
 ## Crowds
 
-A crowd moves many agents on one navmesh: each follows its path, steers around the others (reciprocal velocity obstacles: every pair shares the work of avoiding, so groups pass through each other without touching), stays on the mesh (sliding along walls) and crosses off-mesh links. Which agent goes where, and when, is the game's.
+A crowd moves many agents on one navmesh: each follows its path, steers around the others (reciprocal velocity obstacles: every pair shares the work of avoiding, so groups pass through each other without touching), keeps off walls (it steers away from them and never heads into one, instead of sliding along) and crosses off-mesh links. Which agent goes where, and when, is the game's.
 
 ```js
 const crowd = nav.crowd({ budget: 1.5, onArrive: (a) => game.arrived(a), onLink: (a, link, side, state) => game.onLink(a, link, state) });
@@ -69,7 +71,12 @@ a.stop(); a.teleport(p); a.remove();
 
 | Crowd option | Default | What it does |
 |---|---|---|
-| `budget` | 1.5 ms | Main-thread time per frame for path requests (at least one per frame); the rest wait in a queue (`waiting`). |
+| `budget` | 1.5 ms | Main-thread time per frame for path requests. A long search is not finished in one frame: it continues in the next frames where it stopped (sliced A*), so many agents planning at once cost at most the budget per frame; the rest wait in a queue (`waiting`; an agent already walking keeps its old path meanwhile). |
+| `nodeBudget`, `maxNodes` | 4096, 2048 | Search nodes expanded per frame across all requests; nodes one path may visit before it ends partial. |
+| `walls` | true | Agents keep `wallMargin` from the mesh's borders when there is room (a gentle push away, stronger the closer they are) and never move toward a wall faster than they can stop within `wallHorizon`: wall constraints are hard lines in the same velocity solve as the other agents, so a crowd squeezing through a door slows rather than scraping along the jambs. false: the old behavior (only `moveAlong` keeps them on the mesh, sliding along walls). |
+| `wallMargin` | half the agent's radius | Extra clearance from walls, on top of the erosion the mesh already has for the agent's radius. Near its target an agent may come closer, so targets next to walls are still reached. |
+| `wallHorizon` | 1 s | How early agents slow down toward a wall. |
+| `cornerEvery` | 0.25 s | How often an agent's next corners are recomputed while nothing else changes (also when its polygon or path changes, or it nears its next corner); spread over agents. |
 | `neighborDist`, `maxNeighbors` | 4 m, 8 | Who each agent avoids. |
 | `timeHorizon` | 1.6 s | How far ahead agents avoid each other: longer is calmer and earlier, shorter is more crowded. |
 | `replan` | 2 s | An agent on a partial path asks again this often (a door may have opened). |
@@ -83,11 +90,12 @@ a.stop(); a.teleport(p); a.remove();
 | `arrive`, `slowDown` | radius / 2, from speed and acceleration | Arrival distance; distance over which it slows before the target. |
 | `filter` | none | Area costs and exclusions for this agent's paths (`moveTo(p, { filter })` changes it). |
 | `avoidance` | true | false: it does not steer around others (others still avoid it). |
+| `walls`, `wallMargin` | the crowd's | Per-agent wall avoidance and clearance. |
 | `entity`, `face` | none, true | Its transform follows the agent (position, and yaw toward where it walks). |
 
-Agents re-snap and replan by themselves when tiles under them are rebuilt. `window.engine.crowds()` gives each crowd's agents by state and its cost (`ms` split into paths, corners, avoidance and movement; `timing`: median, p95, p99 and max over the last 300 frames). The navigation debug view draws agents as circles (white moving, blue waiting, green arrived, orange partial, red failed, yellow on a link) with their velocity and next corners.
+Agents re-snap and replan by themselves when tiles under them are rebuilt. `window.engine.crowds()` gives each crowd's agents by state and its cost (`ms` split into paths, corners, avoidance and movement; `expanded` search nodes this frame and `searching` requests in progress; `timing`: median, p95, p99 and max over the last 300 frames). The navigation debug view draws agents as circles (white moving, blue waiting, green arrived, orange partial, red failed, yellow on a link) with their velocity and next corners.
 
-Numbers (M1, Chrome, sandbox `?agents=200`: 200 agents walking to random goals, each new goal on arrival): crowd step 0.8 ms median, 1.0 ms p99; the frame holds 60 fps (p99 18.4 ms). 60 agents in two lines crossing head-on: 0.2 ms median, closest approach 9 mm of overlap over 840 steps.
+Numbers (M1, Chrome, sandbox `?agents=200`: 200 agents walking to random goals, each new goal on arrival, a cart carving the mesh 4 to 7 times a second): crowd step 0.8 ms median with walls on or off (wall avoidance costs about 0.2 ms for 200 agents); p99 about 3 ms on a machine busy with other work, set by the path budget, because every carve makes the agents whose path crossed that tile plan again (200 to 340 requests a second); earlier, without carving and before slicing, 0.8 ms median and 1.0 ms p99; the frame holds 60 fps (p99 18.4 ms). 60 agents in two lines crossing head-on: 0.2 ms median, closest approach 9 mm of overlap over 840 steps.
 
 ## Rebuilding, streaming and carving
 
@@ -104,7 +112,7 @@ nav.obstacle({ entity, size, padding });                         // follows an e
 
 A followed obstacle rebuilds only when it has moved more than `threshold` (two cells by default) or turned more than 10 degrees; a tile carved again is rebuilt at most every `carveInterval` (0.25 s). Carving does not voxelize the tile again: the worker keeps the tile's voxels (for the tiles that have obstacles, 32 per worker) and only marks the obstacles, erodes and rebuilds the polygons, about a tenth of a full bake. Agents whose path crossed a rebuilt tile plan again, within the crowd's budget.
 
-Numbers (M1, Chrome). Sandbox with `?agents=200`, a cart crossing back and forth and 42 physics bodies followed as obstacles: carving rebuilds take 2.6 ms per tile in a worker (a full bake 24 ms), and the frame holds 60 fps (p99 19.4 ms). Bigworld with `?agents=200` (navmesh `around: { radius: 96 }`, 32 m tiles, 0.25 m cells): 40 tiles and 2758 polygons at the start, 7 to 10 ms per tile in a worker. Flying 300 m at 25 m/s baked 114 more tiles in 12 s with every frame at 16.7 ms. The navmesh's main-thread work peaked at 8.4 ms in one frame (gathering one terrain tile). The crowd costs 1.0 ms median and 2.8 ms p99 standing, and 4.7 ms p99 while the camera flies away, because agents left behind are moved and plan again.
+Numbers (M1, Chrome). Sandbox with `?agents=200`, a cart crossing back and forth and 42 physics bodies followed as obstacles: carving rebuilds take 2.6 ms per tile in a worker (a full bake 24 ms), and the frame holds 60 fps (p99 19.4 ms). Bigworld with `?agents=200` (navmesh `around: { radius: 96 }`, 32 m tiles, 0.25 m cells): 40 tiles and 2758 polygons at the start, 7 to 10 ms per tile in a worker. Flying 300 m at 25 m/s baked 114 more tiles in 12 s with every frame at 16.7 ms. The navmesh's main-thread work peaked at 8.4 ms in one frame (gathering one terrain tile); terrain is now copied as a height patch and triangulated in the worker: the same 40 tiles and 2758 polygons, gathering at most 2.6 ms and the navmesh's main-thread frame at most 3.3 ms (machine busy with other work), the worker's share per tile larger (about 20 ms). The crowd costs 1.0 ms median and 2.8 ms p99 standing, and 4.7 ms p99 while the camera flies away, because agents left behind are moved and plan again.
 
 ## Seeing it
 

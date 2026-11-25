@@ -1,8 +1,20 @@
 const RING = 8;
 
 export class TriangleSink {
-  constructor() { this.v = new Float32Array(9 * 1024); this.a = new Uint8Array(1024); this.n = 0; this.ymin = Infinity; this.ymax = -Infinity; }
-  reset() { this.n = 0; this.ymin = Infinity; this.ymax = -Infinity; }
+  constructor() { this.v = new Float32Array(9 * 1024); this.a = new Uint8Array(1024); this.n = 0; this.ymin = Infinity; this.ymax = -Infinity; this.patches = []; this.cells = 0; }
+  reset() { this.n = 0; this.ymin = Infinity; this.ymax = -Infinity; this.patches = []; this.cells = 0; }
+  heights(S, p, box, area) {
+    const i0 = Math.max(0, Math.floor((box[0] - p[0] - S.x0) / S.step)), i1 = Math.min(S.nx - 2, Math.floor((box[3] - p[0] - S.x0) / S.step));
+    const j0 = Math.max(0, Math.floor((box[2] - p[2] - S.z0) / S.step)), j1 = Math.min(S.nz - 2, Math.floor((box[5] - p[2] - S.z0) / S.step));
+    if (i1 < i0 || j1 < j0) return;
+    const w = i1 - i0 + 2, d = j1 - j0 + 2, h = new Float32Array(w * d), diag = new Uint8Array((w - 1) * (d - 1)), src = S.h, nx = S.nx, y0 = p[1];
+    let lo = Infinity, hi = -Infinity;
+    for (let j = 0; j < d; j++) { const row = (j0 + j) * nx + i0, o = j * w; for (let i = 0; i < w; i++) { const y = y0 + src[row + i]; h[o + i] = y; if (y < lo) lo = y; if (y > hi) hi = y; } }
+    for (let j = 0; j < d - 1; j++) for (let i = 0; i < w - 1; i++) diag[j * (w - 1) + i] = S.diag(i0 + i, j0 + j) ? 1 : 0;
+    this.patches.push({ x0: p[0] + S.x0 + i0 * S.step, z0: p[2] + S.z0 + j0 * S.step, step: S.step, w, d, h, diag, area });
+    this.cells += (w - 1) * (d - 1);
+    if (lo < this.ymin) this.ymin = lo; if (hi > this.ymax) this.ymax = hi;
+  }
   grow() { const v = new Float32Array(this.v.length * 2); v.set(this.v); this.v = v; const a = new Uint8Array(this.a.length * 2); a.set(this.a); this.a = a; }
   tri(a, b, c, area, twoSided) {
     if (this.n * 9 + 9 > this.v.length) this.grow();
@@ -17,7 +29,8 @@ export class TriangleSink {
     const lo = Math.min(a[1], b[1], c[1]), hi = Math.max(a[1], b[1], c[1]);
     if (lo < this.ymin) this.ymin = lo; if (hi > this.ymax) this.ymax = hi;
   }
-  take() { return { tris: this.v.slice(0, this.n * 9), areas: this.a.slice(0, this.n) }; }
+  take() { return { tris: this.v.slice(0, this.n * 9), areas: this.a.slice(0, this.n), heights: this.patches }; }
+  get empty() { return !this.n && !this.patches.length; }
 }
 
 function polyTris(sink, P, area) {
@@ -65,6 +78,7 @@ export function gatherTile(physics, box, opts, sink) {
     if (area < 0) return;
     const P = c.proxy();
     colliders++;
+    if (P.kind === 'tris' && c.shape?.type === 'heightfield' && c.p) { sink.heights(c.shape, c.p, box, area); return; }
     if (P.kind === 'poly') polyTris(sink, P, area);
     else if (P.kind === 'core') coreTris(sink, P, area);
     else if (P.kind === 'tris') P.each(box, 0, (T) => sink.tri(T.v[0], T.v[1], T.v[2], area, !T.tri.oneSided));
@@ -79,4 +93,25 @@ export function gatherTile(physics, box, opts, sink) {
   physics.static.query(box, visit);
   if (opts.bodies !== false) physics.dynamic.query(box, (c) => { if (c.body && (c.body.type === 'static' || (opts.kinematic && c.body.type === 'kinematic'))) visit(c); });
   return colliders;
+}
+
+export function expandHeights(input) {
+  const H = input.heights;
+  if (!H || !H.length) return input;
+  let cells = 0;
+  for (const P of H) cells += (P.w - 1) * (P.d - 1);
+  const n0 = input.tris.length / 9, tris = new Float32Array((n0 + cells * 2) * 9), areas = new Uint8Array(n0 + cells * 2);
+  tris.set(input.tris); areas.set(input.areas);
+  let o = n0 * 9, t = n0;
+  for (const P of H) {
+    const { w, d, h, diag, step, x0, z0, area } = P;
+    const put = (i, j) => { tris[o++] = x0 + i * step; tris[o++] = h[j * w + i]; tris[o++] = z0 + j * step; };
+    for (let j = 0; j < d - 1; j++) for (let i = 0; i < w - 1; i++) {
+      if (diag[j * (w - 1) + i]) { put(i, j); put(i, j + 1); put(i + 1, j + 1); put(i, j); put(i + 1, j + 1); put(i + 1, j); }
+      else { put(i, j); put(i, j + 1); put(i + 1, j); put(i + 1, j); put(i, j + 1); put(i + 1, j + 1); }
+      areas[t++] = area; areas[t++] = area;
+    }
+  }
+  input.tris = tris; input.areas = areas; input.heights = null;
+  return input;
 }

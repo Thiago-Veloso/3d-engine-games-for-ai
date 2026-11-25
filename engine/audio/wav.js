@@ -20,6 +20,20 @@ export function encodeWav(channels, sampleRate, { bits = 24 } = {}) {
   return new Uint8Array(buf);
 }
 
+export function wavLoop(bytes) {
+  const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (u.length < 12) return null;
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength), tag = (o) => String.fromCharCode(u[o], u[o + 1], u[o + 2], u[o + 3]);
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+  let o = 12;
+  while (o + 8 <= u.length) {
+    const id = tag(o), size = v.getUint32(o + 4, true), d = o + 8;
+    if (id === 'smpl' && size >= 36 && v.getUint32(d + 28, true) > 0 && d + 60 <= u.length) return { start: v.getUint32(d + 44, true), end: v.getUint32(d + 48, true) + 1 };
+    o = d + size + (size & 1);
+  }
+  return null;
+}
+
 export function decodeWav(bytes) {
   const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), v = new DataView(u.buffer, u.byteOffset, u.byteLength);
   const tag = (o) => String.fromCharCode(u[o], u[o + 1], u[o + 2], u[o + 3]);

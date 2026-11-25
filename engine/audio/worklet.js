@@ -13,8 +13,13 @@ class MotorDynamics extends AudioWorkletProcessor {
     this.cap = this.opts.ceiling !== undefined && this.opts.ceiling !== null ? Math.pow(10, this.opts.ceiling / 20) : 0;
   }
   process(inputs, outputs) {
-    const main = inputs[0], side = inputs[1] && inputs[1].length ? inputs[1] : null, out = outputs[0];
+    const main = inputs[0], out = outputs[0];
     if (!main || !main.length) return true;
+    let side = inputs[1] && inputs[1].length ? inputs[1] : null;
+    if (!side && this.opts.sidechain) {
+      if (!this.silent || this.silent[0].length !== out[0].length) this.silent = [new Float32Array(out[0].length)];
+      side = this.silent;
+    }
     const ins = out.map((_, c) => main[Math.min(c, main.length - 1)]);
     const len = out[0].length;
     for (let i = 0; i < len; i++) this.dyn.frame(ins, out, i, side);

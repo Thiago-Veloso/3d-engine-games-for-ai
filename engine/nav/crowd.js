@@ -1,7 +1,7 @@
 import { NavMesh } from './navmesh.js';
 
 const now = () => performance.now();
-const EPS = 1e-5;
+const EPS = 1e-5, NONE = [];
 
 class Agent {
   constructor(crowd, id, o) {
@@ -18,6 +18,8 @@ class Agent {
     this.ref = 0; this.corridor = []; this.sides = []; this.corners = []; this.cornerLinks = [];
     this.target = null; this.targetRef = 0; this.state = 'idle'; this.partial = false; this.replanAt = 0;
     this.link = null; this.neighbors = []; this.disp = [0, 0];
+    this.walls = []; this.wallsOn = o.walls !== false; this.wallMargin = o.wallMargin ?? crowd.wallMargin ?? this.radius * 0.5; this.wallAt = null; this.wallRef = 0;
+    this.search = null; this.cornerKey = null;
     this.yaw = 0; this.enabled = true;
     this.teleport(o.position || [0, 0, 0]);
   }
@@ -31,12 +33,12 @@ class Agent {
     return this;
   }
   moveTo(p, opts = {}) {
-    this.target = p.slice(); this.targetRef = 0; this.state = 'waiting'; this.partial = false;
+    this.target = p.slice(); this.targetRef = 0; this.state = 'waiting'; this.partial = false; this.search = null;
     if (opts.filter !== undefined) { this.filterSpec = opts.filter; this.filter = this.crowd.nav.filter(opts.filter); }
     this.crowd.request(this);
     return this;
   }
-  stop() { this.target = null; this.state = 'idle'; this.corridor = this.ref ? [this.ref] : []; this.sides = [0]; this.corners = []; return this; }
+  stop() { this.target = null; this.search = null; this.state = 'idle'; this.corridor = this.ref ? [this.ref] : []; this.sides = [0]; this.corners = []; return this; }
   remove() { this.crowd.remove(this); }
   get speed() { return Math.hypot(this.velocity[0], this.velocity[2]); }
   get path() { return this.corners; }
@@ -54,16 +56,17 @@ export class Crowd {
     this.nav = nav; this.engine = nav.engine;
     this.agents = []; this.nextId = 1;
     this.neighborDist = opts.neighborDist ?? 4; this.maxNeighbors = opts.maxNeighbors ?? 8; this.timeHorizon = opts.timeHorizon ?? 1.6;
-    this.budget = opts.budget ?? 1.5; this.cornerPolys = opts.cornerPolys ?? 24; this.replanTime = opts.replan ?? 2;
+    this.budget = opts.budget ?? 1.5; this.nodeBudget = opts.nodeBudget ?? 4096; this.maxNodes = opts.maxNodes ?? 2048; this.cornerPolys = opts.cornerPolys ?? 24; this.replanTime = opts.replan ?? 2;
     this.onLink = opts.onLink || null; this.onArrive = opts.onArrive || null;
+    this.wallsOn = opts.walls !== false; this.wallMargin = opts.wallMargin; this.wallHorizon = opts.wallHorizon ?? 1; this.cornerEvery = opts.cornerEvery ?? 0.25;
     this.queue = []; this.grid = new Map();
     this.enabled = true; this.debug = opts.debug !== false;
     this.time = 0;
     this.frameTimes = new Float32Array(300); this.frameIndex = 0; this.frameCount = 0;
     this.stats = { agents: 0, moving: 0, ms: 0, pathMs: 0, cornerMs: 0, avoidMs: 0, moveMs: 0, paths: 0, queued: 0 };
     this.offChange = nav.onChange(() => { this.navChanged = true; });
-    this.lines = []; for (let i = 0; i < 64; i++) this.lines.push({ px: 0, pz: 0, dx: 0, dz: 0 });
-    this.proj = []; for (let i = 0; i < 64; i++) this.proj.push({ px: 0, pz: 0, dx: 0, dz: 0 });
+    this.lines = []; for (let i = 0; i < 96; i++) this.lines.push({ px: 0, pz: 0, dx: 0, dz: 0 });
+    this.proj = []; for (let i = 0; i < 96; i++) this.proj.push({ px: 0, pz: 0, dx: 0, dz: 0 });
   }
 
   add(o = {}) { const a = new Agent(this, this.nextId++, o); this.agents.push(a); return a; }
@@ -72,13 +75,36 @@ export class Crowd {
   close() { this.offChange(); for (const L of [this.engine.crowds, this.nav.crowds]) { const i = L ? L.indexOf(this) : -1; if (i >= 0) L.splice(i, 1); } }
 
   plan(a) {
-    if (!a.target) return;
-    if (!a.ref || !this.nav.valid(a.ref)) { const r = this.nav.nearest(a.position, { filter: a.filter }); if (!r) { a.state = 'failed'; return; } a.ref = r.ref; a.position = r.point.slice(); }
-    const r = this.nav.findPath(a.position, a.target, { filter: a.filter, startRef: a.ref, maxNodes: 2048 });
+    if (!this.startPlan(a)) return;
+    a.search.step(Infinity);
+    this.finishPlan(a);
+  }
+  startPlan(a) {
+    if (!a.target || !a.enabled) return false;
+    if (!a.ref || !this.nav.valid(a.ref)) { const r = this.nav.nearest(a.position, { filter: a.filter }); if (!r) { a.state = 'failed'; return false; } a.ref = r.ref; a.position = r.point.slice(); }
+    a.search = this.nav.pathSearch(a.position, a.target, { filter: a.filter, startRef: a.ref, maxNodes: this.maxNodes, points: false });
+    return true;
+  }
+  finishPlan(a) {
+    const r = a.search.result();
+    a.search = null;
     this.stats.paths++;
     if (r.status === 'none' || !r.refs.length) { a.state = 'failed'; a.corridor = [a.ref]; a.sides = [0]; return; }
-    a.corridor = r.refs; a.sides = r.sides; a.targetPoint = r.end; a.partial = r.status === 'partial';
+    a.corridor = r.refs; a.sides = r.sides; a.targetPoint = r.end; a.partial = r.status === 'partial'; a.cornerKey = null;
     a.state = 'moving'; a.replanAt = this.time + (a.partial ? this.replanTime : 1e9);
+  }
+  planQueued(deadline) {
+    let nodes = this.nodeBudget, expanded = 0;
+    while (this.queue.length && nodes > 0) {
+      const a = this.queue[0];
+      if (!a.search && !this.startPlan(a)) { this.queue.shift(); continue; }
+      const before = a.search.expanded, done = a.search.step(nodes, deadline);
+      nodes -= a.search.expanded - before; expanded += a.search.expanded - before;
+      if (!done) break;
+      this.queue.shift(); this.finishPlan(a);
+      if (now() > deadline) break;
+    }
+    return expanded;
   }
 
   corners(a) {
@@ -103,15 +129,17 @@ export class Crowd {
     if (this.navChanged) {
       this.navChanged = false;
       for (const a of A) {
+        a.wallStale = true;
         if (a.ref && nav.valid(a.ref) && a.corridor.every((r) => nav.valid(r))) continue;
         const r = nav.nearest(a.position, { filter: a.filter });
         if (r) { a.ref = r.ref; if (!a.link) a.position[1] = r.point[1]; }
+        a.search = null; a.wallAt = null; a.cornerKey = null;
         if (a.target) this.request(a); else { a.corridor = a.ref ? [a.ref] : []; a.sides = [0]; }
       }
     }
     st.paths = 0;
     const tp = now();
-    while (this.queue.length && (st.paths === 0 || now() - t0 < this.budget)) this.plan(this.queue.shift());
+    st.expanded = this.planQueued(tp + this.budget);
     st.pathMs = now() - tp; st.queued = this.queue.length;
 
     const tc = now();
@@ -124,7 +152,11 @@ export class Crowd {
         const i = a.corridor.indexOf(a.ref);
         if (i > 0) { a.corridor = a.corridor.slice(i); a.sides = a.sides.slice(i); } else { a.corridor.unshift(a.ref); a.sides.unshift(0); }
       }
-      this.corners(a);
+      const c0 = a.corners[0];
+      if (a.cornerKey !== a.corridor || a.cornerRef !== a.ref || a.cornerLen !== a.corridor.length || !c0 || this.time >= a.cornerAt || (c0[0] - a.position[0]) ** 2 + (c0[2] - a.position[2]) ** 2 < (a.radius * 2) ** 2) {
+        this.corners(a);
+        a.cornerKey = a.corridor; a.cornerRef = a.ref; a.cornerLen = a.corridor.length; a.cornerAt = this.time + this.cornerEvery * (0.75 + 0.5 * ((a.id * 0.618034) % 1));
+      }
       const c = a.corners[0];
       if (!c) continue;
       const lk = a.cornerLinks[0];
@@ -139,6 +171,7 @@ export class Crowd {
       let speed = a.maxSpeed;
       if (finalCorner) speed *= Math.min(1, d / a.slowDown);
       a.desired[0] = (dx / (d || 1)) * speed; a.desired[2] = (dz / (d || 1)) * speed;
+      if (this.wallsOn && a.wallsOn) this.steerFromWalls(a, finalCorner ? d : Infinity, speed);
       moving++;
     }
     st.cornerMs = now() - tc;
@@ -148,7 +181,8 @@ export class Crowd {
     for (const a of A) {
       if (a.link) continue;
       this.findNeighbors(a);
-      if (a.avoidance && a.neighbors.length && (a.state === 'moving' || a.speed > 0.01)) this.orca(a, dt);
+      const active = a.state === 'moving' || a.speed > 0.01, walls = this.wallsOn && a.wallsOn && active && a.walls.length > 0;
+      if (active && (walls || (a.avoidance && a.neighbors.length))) this.orca(a, dt, walls);
       else { a.next[0] = a.desired[0]; a.next[2] = a.desired[2]; }
     }
     st.avoidMs = now() - ta;
@@ -201,7 +235,7 @@ export class Crowd {
   summary() {
     const s = this.stats, f = (x) => +x.toFixed(3);
     const states = {}; for (const a of this.agents) states[a.state] = (states[a.state] || 0) + 1;
-    return { agents: s.agents, states, ms: f(s.ms), pathMs: f(s.pathMs), cornerMs: f(s.cornerMs), avoidMs: f(s.avoidMs), moveMs: f(s.moveMs), paths: s.paths, queued: s.queued, timing: this.timing() };
+    return { agents: s.agents, states, ms: f(s.ms), pathMs: f(s.pathMs), cornerMs: f(s.cornerMs), avoidMs: f(s.avoidMs), moveMs: f(s.moveMs), paths: s.paths, expanded: s.expanded || 0, queued: s.queued, searching: this.queue.filter((a) => a.search).length, timing: this.timing() };
   }
 
   buildGrid() {
@@ -231,10 +265,54 @@ export class Crowd {
     }
   }
 
-  orca(a, dt) {
-    const lines = this.lines, invT = 1 / this.timeHorizon, vx = a.velocity[0], vz = a.velocity[2];
+  wallRange(a) { return a.radius + a.wallMargin + a.maxSpeed * this.wallHorizon; }
+  updateWalls(a) {
+    const range = this.wallRange(a), w = a.wallAt;
+    if (a.wallStale && w && ((a.id + this.frameIndex) & 3) === 0) a.wallStale = false, a.wallAt = null;
+    else if (w && a.wallRef === a.ref && (w[0] - a.position[0]) ** 2 + (w[2] - a.position[2]) ** 2 < (range * 0.25) ** 2) return;
+    if (!a.ref) { a.walls.length = 0; return; }
+    this.nav.walls(a.ref, a.position, range * 1.25, a.filter, a.walls);
+    a.wallAt = a.position.slice(); a.wallRef = a.ref; a.wallStale = false;
+  }
+  steerFromWalls(a, toTarget, speed) {
+    this.updateWalls(a);
+    const W = a.walls, m = a.wallMargin * Math.min(1, toTarget / Math.max(1e-3, 4 * a.wallMargin)), px = a.position[0], pz = a.position[2];
+    if (m <= 1e-4) return;
+    let fx = 0, fz = 0;
+    for (let k = 0; k < W.length; k += 6) {
+      const ax = W[k], az = W[k + 1], ex = W[k + 2] - ax, ez = W[k + 3] - az, inx = W[k + 4], inz = W[k + 5];
+      if ((px - ax) * inx + (pz - az) * inz < -0.05) continue;
+      const L2 = ex * ex + ez * ez; let u = L2 > 0 ? ((px - ax) * ex + (pz - az) * ez) / L2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const dx = px - ax - ex * u, dz = pz - az - ez * u, d = Math.hypot(dx, dz);
+      if (d >= m) continue;
+      let nx = inx, nz = inz; if (d > 1e-3 && dx * inx + dz * inz > 0) { nx = dx / d; nz = dz / d; }
+      const k2 = (m - d) / m; fx += nx * k2; fz += nz * k2;
+    }
+    if (!fx && !fz) return;
+    const dx = a.desired[0] + fx * speed * 0.6, dz = a.desired[2] + fz * speed * 0.6, l = Math.hypot(dx, dz);
+    const k = l > speed ? speed / l : 1;
+    a.desired[0] = dx * k; a.desired[2] = dz * k;
+  }
+  wallLines(a) {
+    const W = a.walls, lines = this.lines, tau = this.wallHorizon, m = a.wallMargin, range = this.wallRange(a), px = a.position[0], pz = a.position[2];
     let n = 0;
-    for (const b of a.neighbors) {
+    for (let k = 0; k < W.length && n < 32; k += 6) {
+      const ax = W[k], az = W[k + 1], ex = W[k + 2] - ax, ez = W[k + 3] - az, inx = W[k + 4], inz = W[k + 5];
+      if ((px - ax) * inx + (pz - az) * inz < -0.05) continue;
+      const L2 = ex * ex + ez * ez; let u = L2 > 0 ? ((px - ax) * ex + (pz - az) * ez) / L2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const dx = px - ax - ex * u, dz = pz - az - ez * u, d = Math.hypot(dx, dz);
+      if (d > range) continue;
+      let nx = inx, nz = inz; if (d > 1e-3 && dx * inx + dz * inz > 0) { nx = dx / d; nz = dz / d; }
+      const allow = Math.max(0, d - m) / tau, L = lines[n++];
+      L.px = -nx * allow; L.pz = -nz * allow; L.dx = nz; L.dz = -nx;
+    }
+    return n;
+  }
+  orca(a, dt, walls = false) {
+    const lines = this.lines, invT = 1 / this.timeHorizon, vx = a.velocity[0], vz = a.velocity[2];
+    const nw = walls ? this.wallLines(a) : 0;
+    let n = nw;
+    for (const b of (a.avoidance ? a.neighbors : NONE)) {
       const px = b.position[0] - a.position[0], pz = b.position[2] - a.position[2];
       const share = b.state === 'moving' || b.speed > 0.05 ? (b.avoidance ? 0.5 : 1) : 1;
       const rvx = vx - b.velocity[0], rvz = vz - b.velocity[2], d2 = px * px + pz * pz, R = a.radius + b.radius, R2 = R * R;
@@ -262,7 +340,7 @@ export class Crowd {
     }
     const out = a.next, max = a.maxSpeed;
     const fail = lp2(lines, n, max, a.desired[0], a.desired[2], false, out);
-    if (fail < n) lp3(lines, n, fail, max, out, this.proj);
+    if (fail < n) lp3(lines, n, nw, fail, max, out, this.proj);
   }
 
   startLink(a, lk) {
@@ -292,6 +370,7 @@ export class Crowd {
     const exit = k.side === 0 ? k.link.endRef : k.link.startRef;
     a.ref = exit;
     const i = a.corridor.indexOf(k.link.ref);
+    a.cornerKey = null; a.wallAt = null;
     if (i >= 0) { a.corridor = a.corridor.slice(i + 1); a.sides = a.sides.slice(i + 1); }
     if (!a.corridor.length || a.corridor[0] !== exit) { a.corridor.unshift(exit); a.sides.unshift(0); }
     a.sync();
@@ -339,13 +418,14 @@ function lp2(lines, n, radius, ox, oz, dirOpt, out) {
   }
   return n;
 }
-function lp3(lines, n, begin, radius, out, proj) {
+function lp3(lines, n, nw, begin, radius, out, proj) {
   let distance = 0;
-  for (let i = begin; i < n; i++) {
+  for (let i = Math.max(begin, nw); i < n; i++) {
     const Li = lines[i];
     if (Li.dx * (Li.pz - out[2]) - Li.dz * (Li.px - out[0]) <= distance) continue;
     let m = 0;
-    for (let j = 0; j < i; j++) {
+    for (let j = 0; j < nw; j++) { const P = proj[m++], Lj = lines[j]; P.px = Lj.px; P.pz = Lj.pz; P.dx = Lj.dx; P.dz = Lj.dz; }
+    for (let j = nw; j < i; j++) {
       const Lj = lines[j], P = proj[m];
       const det = Li.dx * Lj.dz - Li.dz * Lj.dx;
       if (Math.abs(det) <= EPS) {

@@ -152,9 +152,9 @@ Physics costs nothing while there are no bodies or characters. Not yet: vehicles
 
 | Capability | What, when | Entry point | Cost (M1) | Details |
 |---|---|---|---|---|
-| Navmesh | Baked in workers from the collision world; agent sizes, areas and costs, off-mesh links, streamed `around` | `scene.navmesh` | full bake 24 ms (sandbox) | navigation.md |
-| Paths | A* with string pulling, partial paths, filters per query | `nav.findPath`, `nearest`, `raycast`, `moveAlong` | 0.1-0.5 ms across the sandbox | navigation.md, Queries |
-| Crowds | Avoidance, per-frame path budget, re-plan on rebuild | `nav.crowd` | 200 agents 0.8 ms | navigation.md, Crowds |
+| Navmesh | Baked in workers from the collision world (terrain triangulated in the worker too); agent sizes, areas and costs, off-mesh links, streamed `around` | `scene.navmesh` | full bake 24 ms (sandbox) | navigation.md |
+| Paths | A* with string pulling, partial paths, filters per query; sliced searches spread over frames; wall segments near a point | `nav.findPath`, `pathSearch`, `walls`, `nearest`, `raycast`, `moveAlong` | 0.1-0.5 ms across the sandbox | navigation.md, Queries |
+| Crowds | Avoidance of each other and of walls (agents keep a margin and steer away instead of sliding), sliced path searches within a per-frame time and node budget, cached corners, re-plan on rebuild | `nav.crowd({ walls, wallMargin, wallHorizon, budget, nodeBudget })` | 200 agents 0.8 ms median, walls about 0.2 ms of it; p99 about 3 ms while carving, bounded by `budget` | navigation.md, Crowds |
 | Carving and rebuilds | Moving obstacles and changed tiles rebuilt in workers | `nav.obstacle`, `rebuild` | 2.6 ms a tile in a worker | navigation.md, Rebuilding |
 
 Behaviors (patrols, enemies) are game code.
@@ -181,8 +181,11 @@ Behaviors (patrols, enemies) are game code.
 | Spatial | Two-ear HRTF cues, air absorption, Doppler, occlusion by rays, reverb zones | `scene.sound({ position \| entity })`, `audio.zone` | same |
 | Sound files | WAV, MP3, M4A, FLAC (Ogg and Opus not in older Safari) | `scene.audio.load` | import.md, Sound files |
 | Offline mix | A whole scene rendered and measured in Node | `renderMix`, `motor audio` | tools.md, Judging sound |
+| Music | Beat clock with sections of stems started on the same sample, transitions on beat, bar or section end with stingers and fades, states and params that set stem levels, beat and bar callbacks scheduled ahead; off until the game makes one; a gain node per stem | `scene.audio.music(spec)`, `play`, `set`, `param`, `on`, `next` | scene.md, Music |
+| Variation | Pitch, volume and timing spread per play, recipe takes, pick groups without repeats, layers; seeded | recipe or `play` `variation`, `{ pick }`, `layers`, `scene.audio.seed` | scene.md, Variation, loop points and streaming |
+| Loop points and timing | Intro then a sample-accurate loop region; WAV `smpl` loops read; exact start times | `loopStart`, `loopEnd`; `play(name, { when, delay })` | same |
+| Streaming | Long recordings played while they download, through the same buses and spatial graph; start and loop timing not sample accurate | `scene.audio.stream(name, path, opts)`, `load(..., { stream: true })` | same; import.md |
 
-Not yet: music system (beat-synced scheduling, stems), streaming of long recordings.
 
 ## Worlds, cameras and views
 

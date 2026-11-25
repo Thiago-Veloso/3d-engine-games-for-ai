@@ -59,7 +59,7 @@ export function effectNode(ctx, e, audio) {
         const fx = { input, output: node, node, reduction: 0 };
         node.port.onmessage = ({ data }) => { fx.reduction = data.reduction; };
         input.connect(node, 0, 0);
-        fx.sidechain = (src) => src.connect(node, 0, 1);
+        fx.sidechain = (src) => { node.port.postMessage({ sidechain: true }); src.connect(node, 0, 1); };
         return fx;
       }
       const c = new DynamicsCompressorNode(ctx, { threshold: e.type === 'limiter' ? e.ceiling ?? -1 : e.threshold ?? -18, ratio: e.type === 'limiter' ? 20 : Math.min(20, e.ratio ?? 4), knee: e.knee ?? (e.type === 'limiter' ? 0 : 6), attack: opts.attack ?? 0.005, release: opts.release ?? 0.12 });

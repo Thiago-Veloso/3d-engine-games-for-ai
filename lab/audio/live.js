@@ -80,8 +80,8 @@ window.liveCheck = {
     for (const x of [6, 2, 0.5, 0]) {
       camera.position = [x, 1.6, 0];
       for (let i = 0; i < 20; i++) { audio.update(0.016); await wait(16); }
-      const b = audio.buses.get('sfx');
-      out.push({ x, weight: audio.info().zones[0].weight, send: +b.sends.room.gain.value.toFixed(3), lowpass: Math.round(b.filters.lowpass.frequency.value), error: audio.error, state: audio.ctx.state, t: +audio.ctx.currentTime.toFixed(2), zonesN: audio.zones.size, sfx: !!audio.buses.get('sfx') });
+      const b = audio.buses.get('sfx'), lv = audio.busValues('sfx');
+      out.push({ x, weight: audio.info().zones[0].weight, send: +lv.sends.room.toFixed(3), lowpass: Math.round(lv.lowpass ?? 22050), paramSend: +b.sends.room.gain.value.toFixed(3), paramLowpass: Math.round(b.filters.lowpass.frequency.value), error: audio.error, state: audio.ctx.state, t: +audio.ctx.currentTime.toFixed(2), zonesN: audio.zones.size, sfx: !!audio.buses.get('sfx') });
     }
     camera.position = listener.position.slice();
     audio.zone('cave', null);
