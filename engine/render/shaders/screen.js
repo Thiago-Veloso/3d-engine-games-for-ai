@@ -190,6 +190,18 @@ export const MIP_WGSL = FULLSCREEN + `
 }
 `;
 
+export const MIP_COMPUTE_WGSL = `
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  let size = textureDimensions(dst);
+  if (g.x >= size.x || g.y >= size.y) { return; }
+  let c = textureSampleLevel(src, samp, (vec2f(g.xy) + 0.5) / vec2f(size), 0.0).rgb;
+  textureStore(dst, g.xy, vec4f(select(min(c, vec3f(6e4)), vec3f(0.0), c != c), 1.0));
+}
+`;
+
 export const SCREEN_DEBUG_WGSL = FULLSCREEN + `
 struct P { mode: vec4f };
 @group(0) @binding(0) var tex: texture_2d<f32>;

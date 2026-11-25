@@ -228,7 +228,7 @@ export const pipelines = {
     this.waterPipeline(S); this.waterProxyPipeline(S); this.particlePipeline(S);
     if (this.taaWanted()) { this.screenPipeline('taa', HDR, this.taaLayout); this.screenPipeline('taau', HDR, this.taaLayout); }
     if (F.ao && Q.ao) { this.screenPipeline('gtao', 'rg16float', this.gtaoLayout); this.screenPipeline('aoBlur', 'rg16float', this.aoBlurLayout); }
-    if (F.ssr || Q.refractionCopies > 0) this.screenPipeline('mip', HDR, this.mipLayout);
+    if (F.ssr || Q.refractionCopies > 0) this.mipComputePipeline();
     for (const fx of this.effects || []) if (fx.code) { this.effectPipeline(fx, 'rgba8unorm'); this.effectPipeline(fx, this.gpu.format); }
     this.bloomPipelines(); this.postPipeline('tone', this.gpu.format); this.postPipeline('tone', 'rgba8unorm'); this.postPipeline('upscale', this.gpu.format);
   },
