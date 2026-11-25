@@ -23,6 +23,25 @@ export function installDebugApi(e) {
       };
     },
     views() { return e.renderer?.viewsInfo?.() || []; },
+    time() { return e.clock?.info() || null; },
+    async replayCheck({ ticks = 300, rate = 60 } = {}) {
+      const C = e.clock, wasRate = C.rate, wasRunning = e.running;
+      e.running = false;
+      if (!C.rate) C.fixed(rate);
+      const run = () => { const hashes = []; let ms = 0; for (let i = 0; i < ticks; i++) { const t0 = performance.now(); C.step(); ms += performance.now() - t0; hashes.push(e.physics.hashState()); } return { hashes, ms }; };
+      const t0 = performance.now(), snap = e.state.snapshot(), snapMs = performance.now() - t0;
+      const json = e.state.serialize(snap);
+      const a = run();
+      const t1 = performance.now(); e.state.restore(snap); const restoreMs = performance.now() - t1;
+      const b = run();
+      const back = e.state.deserialize(json); e.state.restore(back);
+      const c = run();
+      let firstDiff = -1, firstDiffJson = -1;
+      for (let i = 0; i < ticks; i++) { if (firstDiff < 0 && a.hashes[i] !== b.hashes[i]) firstDiff = i; if (firstDiffJson < 0 && a.hashes[i] !== c.hashes[i]) firstDiffJson = i; }
+      C.fixed(wasRate || false); e.running = wasRunning;
+      return { ticks, bodies: e.physics.bodies.size, entities: snap.entities.ids.length, identical: firstDiff < 0, firstDiff, identicalFromJson: firstDiffJson < 0, firstDiffJson, final: [a.hashes[ticks - 1], b.hashes[ticks - 1], c.hashes[ticks - 1]],
+        snapshotMs: +snapMs.toFixed(2), restoreMs: +restoreMs.toFixed(2), jsonKB: +(json.length / 1024).toFixed(1), tickMs: +(a.ms / ticks).toFixed(3), skipped: JSON.parse(json).skipped };
+    },
     rendering() {
       const r = e.renderer; if (!r) return null;
       const s = r.screen || {};

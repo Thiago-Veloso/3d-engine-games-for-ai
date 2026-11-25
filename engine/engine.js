@@ -22,6 +22,8 @@ import { drawNavmesh } from './nav/debug-draw.js';
 import './nav/query.js';
 import './nav/crowd.js';
 import { DEG, m4 } from './core/math.js';
+import { Clock } from './core/time.js';
+import { StateStore } from './core/state.js';
 import { matrixOf } from './render/renderer.js';
 import { isTerrainLayers } from './render/shaders/layers.js';
 import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, NAVMESH_SCHEMA, warn } from './core/validate.js';
@@ -71,13 +73,16 @@ export class Engine {
     this.physics = new EnginePhysics(this);
     this.colliders = new Colliders(this.physics.recordHooks());
     this.physicsDebug = new PhysicsDebug(this);
-    this.world.addSystem((w, dt) => this.physics.update(dt), 40);
+    this.clock = new Clock(this);
+    this.state = new StateStore(this);
+    this.world.addSystem(() => this.clock.runTicks(this), 39, 'real');
+    this.world.addSystem((w, dt) => { if (this.clock.drivesPhysics()) this.physics.follow(this.clock.alpha); else this.physics.update(dt); }, 40, 'physics');
     this.streams = [];
-    this.world.addSystem(() => { for (const s of this.streams) s.update(); }, -50);
+    this.world.addSystem(() => { for (const s of this.streams) s.update(); }, -50, 'real');
     this.navmeshes = [];
-    this.world.addSystem(() => { for (let i = 0; i < this.navmeshes.length; i++) this.navmeshes[i].update(); }, -40);
+    this.world.addSystem(() => { for (let i = 0; i < this.navmeshes.length; i++) this.navmeshes[i].update(); }, -40, 'real');
     this.crowds = [];
-    this.world.addSystem((w, dt) => { for (let i = 0; i < this.crowds.length; i++) this.crowds[i].update(dt); }, 10);
+    this.world.addSystem((w, dt) => { for (let i = 0; i < this.crowds.length; i++) this.crowds[i].update(dt); }, 10, 'navigation');
     this.world.onDestroy((id) => {
       this.colliders.removeOwner(id);
       this.physics.entityDestroyed(id);
@@ -175,14 +180,16 @@ export class Engine {
   frame(dt) {
     if (!this.frames) performance.mark('motor:first-frame');
     this.input.update(dt);
-    this.world.update(dt, this.renderer.time);
+    const C = this.clock;
+    C.advance(dt);
+    this.world.update(dt, this.renderer.time, C);
     if (this.controller) {
       if (this.player.ctrl) this.player.ctrl.enabled = false;
-      if (this.player.enabled) this.controller.update(dt, this.input, this);
-    } else this.player.update(dt, this.input);
-    this.envAnim.update(dt);
+      if (this.player.enabled) this.controller.update(C.dtFor('controller', dt), this.input, this);
+    } else this.player.update(this.player.mode === 'fly' ? dt : C.dtFor('controller', dt), this.input);
+    this.envAnim.update(C.dtFor('environment', dt));
     this.audio.update(dt);
-    this.renderer.render(this.world, this.camera, this.env, this.canvas, dt);
+    this.renderer.render(this.world, this.camera, this.env, this.canvas, dt, C.dtFor('render', dt));
     this.physicsDebug.frame();
     this.frames++;
     this.fps = this.fps ? this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05 : 60;
@@ -406,7 +413,15 @@ export class SceneAPI {
     return { origin: r.origin.slice(), auto: r.originAuto };
   }
   camera(o = {}) { return this.engine.camera.set(o); }
-  system(fn, order = 0) { this.engine.world.addSystem(fn, order); }
+  system(fn, order = 0, opts = {}) {
+    if (typeof opts === 'string') opts = { group: opts };
+    if (opts.fixed) return this.engine.clock.addTick(fn, order);
+    return this.engine.world.addSystem(fn, order, opts.group || 'game');
+  }
+  get time() { return this.engine.clock; }
+  get state() { return this.engine.state; }
+  snapshot(opts) { return this.engine.state.snapshot(opts); }
+  restore(snap) { return this.engine.state.restore(snap); }
   get world() { return this.engine.world; }
 
   animate(entity, props, opts) { return this.engine.animator.animate(entity, props, opts); }

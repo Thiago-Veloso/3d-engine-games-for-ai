@@ -85,6 +85,7 @@ export class EnginePhysics extends PhysicsWorld {
     if (owner !== undefined) this.own(owner, c);
     return c;
   }
+  readd(b) { super.readd(b); if (b.entity != null && this.ecs?.alive.has(b.entity)) this.own(b.entity, b); return true; }
   own(id, thing) { if (!this.owned.has(id)) this.owned.set(id, new Set()); this.owned.get(id).add(thing); }
   entityDestroyed(id) {
     const set = this.owned.get(id);

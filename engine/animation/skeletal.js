@@ -312,7 +312,7 @@ export class SkeletalSystem {
     this.engine = engine; this.list = new Map(); this.refs = new Map(); this.frame = 0;
     this.lod = true; this.rates = [[160, 1], [70, 2], [30, 4], [0, 8]]; this.offscreenRate = 8;
     this.stats = { characters: 0, updated: 0, ms: 0 };
-    engine.world.addSystem((w, dt) => this.update(dt), 50);
+    engine.world.addSystem((w, dt) => this.update(dt), 50, 'animation');
     engine.world.onDestroy((id) => this.remove(id));
   }
   create(id, asset) {
@@ -323,6 +323,23 @@ export class SkeletalSystem {
     return a;
   }
   remove(id) { const a = this.list.get(id); if (!a) return; a.dispose(); this.list.delete(id); }
+  saveState() {
+    const out = [];
+    for (const a of this.list.values()) out.push({ a, speed: a.speed, paused: a.paused, acc: a.acc, params: { ...a.params }, pose: a.pose.slice(), model: a.model.slice(), rootDelta: a.rootDelta.slice(),
+      layers: a.order.map((L) => ({ L, weight: L.weight, states: L.states.map((st) => ({ st, time: st.time, phase: st.phase, weight: st.weight, target: st.target, rate: st.rate, done: st.done, speed: st.speed, loop: st.loop })) })) });
+    return out;
+  }
+  loadState(list) {
+    for (const r of list) {
+      const a = r.a;
+      if (this.list.get(a.entity) !== a) continue;
+      a.speed = r.speed; a.paused = r.paused; a.acc = r.acc; a.params = { ...r.params }; a.pose.set(r.pose); a.model.set(r.model); a.rootDelta = r.rootDelta.slice();
+      const seen = new Set(r.layers.map((x) => x.L));
+      for (const x of r.layers) { x.L.weight = x.weight; x.L.states = x.states.map((y) => Object.assign(y.st, { time: y.time, phase: y.phase, weight: y.weight, target: y.target, rate: y.rate, done: y.done, speed: y.speed, loop: y.loop })); }
+      for (const L of a.order) if (!seen.has(L)) L.states = [];
+      a.pending = true;
+    }
+  }
   rateOf(a) {
     if (!this.lod || !a.lod) return 1;
     const r = this.engine.renderer, t = this.engine.world.get(a.entity, 'transform');

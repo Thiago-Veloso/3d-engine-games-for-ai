@@ -73,6 +73,12 @@ export class World {
     }
   }
   count(name) { return this.stores.get(name)?.size || 0; }
-  addSystem(fn, order = 0) { this.systems.push({ fn, order }); this.systems.sort((a, b) => a.order - b.order); }
-  update(dt, time) { for (const s of this.systems) s.fn(this, dt, time); }
+  addSystem(fn, order = 0, group = 'game') {
+    const s = { fn, order, group }; this.systems.push(s); this.systems.sort((a, b) => a.order - b.order);
+    return () => { const i = this.systems.indexOf(s); if (i >= 0) this.systems.splice(i, 1); };
+  }
+  update(dt, time, clock) {
+    if (!clock) { for (const s of this.systems) s.fn(this, dt, time); return; }
+    for (const s of this.systems) s.fn(this, s.group === 'real' ? dt : clock.dtFor(s.group, dt), time);
+  }
 }

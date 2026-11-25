@@ -124,9 +124,9 @@ export class Renderer {
     return ready.then(apply);
   }
 
-  render(world, camera, env, canvas, dt) {
+  render(world, camera, env, canvas, dt, gameDt = dt) {
     const t0 = performance.now();
-    this.time += dt; this.frameDt = dt;
+    this.time += gameDt; this.frameDt = dt;
     this.world = world;
     this.followOrigin(camera);
     this.watchStatic(world);

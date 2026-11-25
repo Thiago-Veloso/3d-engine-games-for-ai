@@ -24,7 +24,7 @@ const clone = (v) => (Array.isArray(v) ? v.slice() : v);
 export class Animator {
   constructor(engine) {
     this.engine = engine; this.list = new Set();
-    engine.world.addSystem((world, dt) => this.update(dt), -10);
+    engine.world.addSystem((world, dt) => this.update(dt), -10, 'animation');
   }
   animate(entity, props, opts = {}) {
     const w = this.engine.world;
@@ -85,6 +85,19 @@ export class Animator {
       setPath(tr.target, tr.field, mixValue(k0.v, k1.v, ease(Math.max(0, Math.min(1, u)))));
     }
     a.onUpdate?.(a.time / a.length, a);
+  }
+  saveState() { return [...this.list].map((a) => ({ a, time: a.time, dir: a.dir, loops: a.loops, paused: a.paused, speed: a.speed, fired: a.events.map((e) => e.fired) })); }
+  loadState(list) {
+    const keep = new Set(list.map((r) => r.a));
+    for (const a of this.list) if (!keep.has(a)) this.list.delete(a);
+    for (const r of list) {
+      const a = r.a;
+      if (!this.engine.world.alive.has(a.entity)) continue;
+      Object.assign(a, { time: r.time, dir: r.dir, loops: r.loops, paused: r.paused, speed: r.speed, done: false });
+      a.events.forEach((e, i) => (e.fired = r.fired[i]));
+      this.list.add(a);
+      if (a.time >= 0) this.apply(a);
+    }
   }
   finish(a) { if (!this.list.has(a)) return; this.list.delete(a); a.done = true; a.onDone?.(this.engine, a); a.resolve?.(a); }
 }

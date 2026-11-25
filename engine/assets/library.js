@@ -1,3 +1,4 @@
+import { REF } from '../core/state.js';
 import * as meshKit from '../../tools/mesh/index.js';
 import * as noise from '../../tools/noise.js';
 import * as math from '../core/math.js';
@@ -213,6 +214,7 @@ export class AssetLibrary {
     const parts = (res.parts || [res]).filter((p) => (p.mesh && p.mesh.vertexCount > 0) || (p.data && p.data.indices.length > 0));
     const skel = res.skeleton || null;
     const asset = { name, params, parts: [], collider: res.collider, lights: res.lights, triangles: 0, buildMs: ms };
+    Object.defineProperty(asset, REF, { value: true });
     if (skel) {
       asset.skeleton = skel;
       const list = Array.isArray(res.clips) ? res.clips : Object.values(res.clips || {});

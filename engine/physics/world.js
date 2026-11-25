@@ -56,6 +56,9 @@ class Contact {
   constructor(a, b, key) { this.a = a; this.b = b; this.key = key; this.points = []; this.trigger = a.trigger || b.trigger; this.inside = false; this.touching = false; this.snap = null; }
 }
 
+const byKey = (a, b) => a.key - b.key;
+const JOINT_STATE = ['lambda', 'angLambda', 'lower', 'upper', 'motorL', 'springL', 'angL', 'dl', 'dLower', 'dUpper', 'dSpring'];
+
 export class PhysicsWorld {
   constructor(o = {}) {
     this.gravity = o.gravity || [0, -9.81, 0];
@@ -63,7 +66,7 @@ export class PhysicsWorld {
     this.contactHertz = 30; this.contactDamping = 10; this.jointHertz = 60; this.jointDamping = 2;
     this.pushMax = 3; this.restitutionThreshold = 1; this.margin = 0.04; this.fatMargin = 0.1;
     this.sleepVelocity = 0.05; this.sleepTime = 0.5; this.maxSpeed = 400; this.maxSpin = 100;
-    this.interpolate = true;
+    this.interpolate = true; this.ordered = false;
     this.static = new AABBTree(1024); this.dynamic = new AABBTree(64);
     this.colliders = new Set(); this.bodies = new Set(); this.joints = new Set(); this.characters = new Set();
     this.pairs = new Map(); this.fresh = new Set(); this.qc = null;
@@ -138,7 +141,7 @@ export class PhysicsWorld {
     b.version = 0;
     for (const s of o.shapes || []) this.attach(b, s);
     b.updateMass();
-    this.bodies.add(b);
+    this.bodies.add(b); this.list = [];
     return b;
   }
   attach(b, spec) {
@@ -150,6 +153,7 @@ export class PhysicsWorld {
   }
   removeBody(b) {
     if (!this.bodies.delete(b)) return;
+    this.list = [];
     for (const c of b.colliders.slice()) {
       for (const ct of [...c.contacts]) { const o = ct.a === c ? ct.b.body : ct.a.body; if (o && o !== b) o.wake(); this.dropPair(ct); }
       this.colliders.delete(c); c.tree.destroy(c.proxyId); c.proxyId = -1; this.fresh.delete(c);
@@ -158,6 +162,12 @@ export class PhysicsWorld {
     if (b.group) for (const o of b.group) if (o !== b) o.wake();
   }
   moved(b) { b.version++; }
+  readd(b) {
+    if (this.bodies.has(b)) return true;
+    this.bodies.add(b); this.list = [];
+    for (const c of b.colliders) if (!this.colliders.has(c)) this.insert(c);
+    return true;
+  }
 
   joint(type, opts) {
     for (const bb of [opts.a, opts.b]) if (bb) { bb.syncCenter(); bb.wake(); }
@@ -198,6 +208,15 @@ export class PhysicsWorld {
     return n;
   }
 
+  tick(h) {
+    const t0 = performance.now();
+    this.step(h);
+    const st = this.stats; st.frameSteps = (st.frameSteps || 0) + 1; st.frameMs = (st.frameMs || 0) + performance.now() - t0;
+  }
+  follow(alpha) {
+    this.alpha = this.interpolate ? Math.max(0, Math.min(1, alpha)) : 1;
+    this.syncEntities();
+  }
   step(h) {
     const t0 = performance.now();
     this.steps++; this.time += h;
@@ -283,6 +302,7 @@ export class PhysicsWorld {
       const ba = ct.a.body, bb = ct.b.body;
       if ((ba && ba.dynamic && ba.awake) || (bb && bb.dynamic && bb.awake)) cts.push(ct);
     }
+    if (this.ordered) cts.sort(byKey);
     for (const j of this.joints) if ((j.a.dynamic && j.a.awake) || (j.b && j.b.dynamic && j.b.awake)) joints.push(j);
     const sh = h / this.substeps;
     for (const b of dyn) b.syncCenter();
@@ -335,6 +355,65 @@ export class PhysicsWorld {
     if (this.jointed(a.body, b.body)) return;
     const ct = new Contact(a, b, key);
     this.pairs.set(key, ct); a.contacts.add(ct); b.contacts.add(ct);
+  }
+
+  saveState() {
+    const cp = (v) => (Array.isArray(v) ? v.slice() : v && typeof v === 'object' && v.p ? { p: v.p.slice(), q: v.q.slice() } : v);
+    const bodies = [], joints = [], chars = [], pairs = [], fats = [];
+    for (const b of this.bodies) bodies.push([b, b.p.slice(), b.q.slice(), b.v.slice(), b.w.slice(), b.c.slice(), b.prevP.slice(), b.prevQ.slice(), b.force.slice(), b.torque.slice(), b.awake, b.sleepTime, b.group ? b.group.slice() : null, b.moving, cp(b.target), cp(b.kinTarget)]);
+    for (const j of this.joints) { const o = { j }; for (const k of JOINT_STATE) if (j[k] !== undefined) o[k] = cp(j[k]); joints.push(o); }
+    for (const c of this.characters) chars.push([c, c.position.slice(), c.velocity.slice(), c.grounded, c.groundNormal.slice(), c.groundCollider, c.groundPoint ? c.groundPoint.slice() : null, c.ceiling, c.stepped, c._enabled]);
+    for (const ct of this.pairs.values()) pairs.push([ct.key, ct.a, ct.b, ct.points.map((p) => ({ mid: p.mid.slice(), n: p.n.slice(), sep: p.sep, ni: p.ni, t1i: p.t1i, t2i: p.t2i })), ct.touching, ct.inside, ct.snap ? Array.from(ct.snap) : null]);
+    for (const c of this.colliders) if (c.body && c.fat) fats.push([c, c.fat.slice()]);
+    return { bodies, joints, chars, pairs, fats, acc: this.acc, alpha: this.alpha, time: this.time, steps: this.steps, gravity: this.gravity.slice() };
+  }
+  loadState(s) {
+    const cp = (v) => (Array.isArray(v) ? v.slice() : v && typeof v === 'object' && v.p ? { p: v.p.slice(), q: v.q.slice() } : v);
+    const keep = new Set(s.bodies.map((r) => r[0])), missing = [];
+    const ck = new Set(s.chars.map((r) => r[0]));
+    for (const c of [...this.characters]) if (!ck.has(c)) c.remove();
+    for (const b of [...this.bodies]) if (!keep.has(b)) this.removeBody(b);
+    for (const r of s.bodies) {
+      const b = r[0];
+      if (!this.bodies.has(b)) { if (!this.readd || !this.readd(b)) { missing.push(b); continue; } }
+      b.p = r[1].slice(); b.q = r[2].slice(); b.v = r[3].slice(); b.w = r[4].slice(); b.c = r[5].slice(); b.prevP = r[6].slice(); b.prevQ = r[7].slice();
+      b.force = r[8].slice(); b.torque = r[9].slice(); b.awake = r[10]; b.sleepTime = r[11]; b.group = r[12] ? r[12].slice() : null; b.moving = r[13]; b.target = cp(r[14]); b.kinTarget = cp(r[15]);
+      b.syncCenter(); b.c = r[5].slice(); b.version++;
+    }
+    const order = new Set(s.bodies.map((r) => r[0]).filter((b) => this.bodies.has(b)));
+    for (const b of this.bodies) order.add(b);
+    this.bodies = order; this.list = [];
+    const jk = new Set(s.joints.map((o) => o.j));
+    for (const j of [...this.joints]) if (!jk.has(j)) this.joints.delete(j);
+    for (const o of s.joints) { if (this.bodies.has(o.j.a) && (!o.j.b || this.bodies.has(o.j.b))) this.joints.add(o.j); for (const k of JOINT_STATE) if (o[k] !== undefined) o.j[k] = cp(o[k]); }
+    for (const r of s.chars) {
+      const c = r[0];
+      if (!this.characters.has(c)) continue;
+      c.position = r[1].slice(); c.velocity = r[2].slice(); c.grounded = r[3]; c.groundNormal = r[4].slice(); c.groundCollider = r[5]; c.groundPoint = r[6] ? r[6].slice() : null; c.ceiling = r[7]; c.stepped = r[8];
+      if (c._enabled !== r[9]) c.enabled = r[9];
+    }
+    for (const [c, fat] of s.fats) if (this.colliders.has(c) && c.proxyId >= 0) { c.fat = fat.slice(); this.dynamic.move(c.proxyId, c.fat); }
+    const old = this.pairs;
+    this.pairs = new Map();
+    for (const [key, a, b, points, touching, inside, snapArr] of s.pairs) {
+      if (!this.colliders.has(a) || !this.colliders.has(b)) continue;
+      let ct = old.get(key);
+      if (ct) old.delete(key); else ct = new Contact(a, b, key);
+      ct.points = points.map((p) => ({ mid: p.mid.slice(), n: p.n.slice(), sep: p.sep, ni: p.ni, t1i: p.t1i, t2i: p.t2i })); ct.touching = touching; ct.inside = inside; ct.snap = snapArr ? Float64Array.from(snapArr) : null;
+      this.pairs.set(key, ct); a.contacts.add(ct); b.contacts.add(ct);
+    }
+    for (const ct of old.values()) { ct.a.contacts.delete(ct); ct.b.contacts.delete(ct); }
+    this.fresh.clear();
+    this.acc = s.acc; this.alpha = s.alpha; this.time = s.time; this.steps = s.steps; this.gravity = s.gravity.slice();
+    this.syncEntities();
+    return missing;
+  }
+  hashState() {
+    let h = 2166136261 >>> 0;
+    const f = new Float64Array(1), u = new Uint32Array(f.buffer);
+    const mix = (x) => { f[0] = x; h = Math.imul(h ^ u[0], 16777619) >>> 0; h = Math.imul(h ^ u[1], 16777619) >>> 0; };
+    for (const b of this.bodies) { for (let k = 0; k < 3; k++) { mix(b.p[k]); mix(b.v[k]); mix(b.w[k]); } for (let k = 0; k < 4; k++) mix(b.q[k]); }
+    return h.toString(16).padStart(8, '0');
   }
 
   slot(b) {

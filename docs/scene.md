@@ -36,7 +36,9 @@ Options are checked: an unknown key in `environment`, `transition`, `envKeyframe
 | `scene.physics` | The collision and physics world: queries (ray, shape cast, overlap), rigid bodies, joints, triggers, layers, character controllers. See physics.md. |
 | `camera({ position, target \| yaw, pitch, roll, fov, near, far, projection, orthoSize, viewport, clip })` | Sets the camera directly (angles in degrees). See Cameras, views and render targets. |
 | `view(opts)` | Another camera that renders the scene into a texture (monitors, mirrors, portraits, minimaps) or into part of the screen (split screen, a minimap overlay), each with its own quality. See Cameras, views and render targets. |
-| `system(fn, order)` | Per-frame logic `fn(world, dt, time)`. See gameplay.md. |
+| `system(fn, order, { group \| fixed })` | Per-frame logic `fn(world, dt, time)` with the `dt` of its time group, or a fixed tick `fn(world, h, tick)`. Returns a function that removes it. See gameplay.md. |
+| `time` | The clock: `scale`, `paused`, `group(name, scale)`, `hitstop`, `slow`, `fixed(rate)`, `step`, `now`, `tick`. See gameplay.md, Time and state. |
+| `snapshot(opts)`, `restore(snap)`, `state` | Save and bring back the world, physics, animation, clock and the game's registered state; `state.serialize` / `deserialize` for save files. See gameplay.md, Time and state. |
 | `animate(entity, props, opts)` | Tweens and keyframes on any component property. See animation.md. |
 | `controller(name \| object)` | Who drives the camera: `'first-person'`, `'fly'`, `'none'` or the game's own object. See Cameras below. |
 | `sound(name, { position \| entity, offset, volume, ... })` | A sound in the scene: ambient loop, or positional source. See Sound below. |
