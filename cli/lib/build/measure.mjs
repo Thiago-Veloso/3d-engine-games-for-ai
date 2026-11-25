@@ -4,6 +4,7 @@ import { startServer } from '../server.mjs';
 import { startStatic } from './static.mjs';
 import { launch } from '../chrome.mjs';
 import { decodePng, encodePng, compareImages } from '../png.mjs';
+import { link as makeLink } from './throttle.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -51,10 +52,11 @@ async function still(page, file) {
   return file;
 }
 
-async function measure(mode, root, game, { quality, site, images, shot }) {
+async function measure(mode, root, game, { quality, site, images, shot, mbit }) {
   const counter = { bytes: 0, requests: 0 };
   const onServe = (p, n) => { counter.bytes += n; counter.requests++; };
-  const { server, url } = mode === 'dev' ? await startServer(root, 0, { onServe, revalidate: true }) : await startStatic(site, 0, { onServe });
+  const link = mbit ? makeLink({ mbit, latency: 40 }) : null;
+  const { server, url } = mode === 'dev' ? await startServer(root, 0, { onServe, revalidate: true, link }) : await startStatic(site, 0, { onServe, link });
   const page = await launch({ width: 1280, height: 720 });
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: WATCH });
   const target = mode === 'dev' ? `${url}/?${new URLSearchParams({ game, q: quality, hud: '0', mute: '1' })}` : `${url}/`;
@@ -79,18 +81,23 @@ const median = (list) => {
   return out;
 };
 
-export async function compareBuild(root, game, { quality = 'medium', site, images, log = () => {}, runs = 3 } = {}) {
+export async function compareBuild(root, game, { quality = 'medium', site, images, log = () => {}, runs = 3, networks = [0, 10] } = {}) {
   fs.mkdirSync(images, { recursive: true });
-  const res = { dev: [], build: [] };
-  for (let i = 0; i < runs; i++) for (const mode of ['dev', 'build']) {
-    log(`measuring ${mode} ${i + 1}/${runs}: a first visit in a fresh browser, then a repeat visit`);
-    res[mode].push(await measure(mode, root, game, { quality, site, images, shot: i === 0 }));
+  const out = {};
+  for (const mbit of networks) {
+    const res = { dev: [], build: [] }, label = mbit ? `${mbit} Mbit/s` : 'local';
+    for (let i = 0; i < runs; i++) for (const mode of ['dev', 'build']) {
+      log(`measuring ${mode} over ${label} ${i + 1}/${runs}: a first visit in a fresh browser, then a repeat visit`);
+      res[mode].push(await measure(mode, root, game, { quality, site, images, shot: i === 0 && !mbit, mbit }));
+    }
+    const sum = (mode) => ({ first: median(res[mode].map((r) => r.first)), repeat: median(res[mode].map((r) => r.repeat)), runs: res[mode].map((r) => [r.first.loadedMs, r.repeat.loadedMs]), errors: res[mode].flatMap((r) => r.errors).slice(0, 10), image: res[mode][0].image });
+    out[label] = { dev: sum('dev'), build: sum('build') };
+    if (!mbit) {
+      const a = decodePng(fs.readFileSync(out[label].dev.image)), b = decodePng(fs.readFileSync(out[label].build.image));
+      const d = compareImages(a, b, { tolerance: 4 }), diffFile = path.join(images, `${game}-diff.png`);
+      fs.writeFileSync(diffFile, encodePng(d.image));
+      out.image = { score: d.score, psnr: Number.isFinite(d.psnr) ? d.psnr : 'identical', changed: d.changed + '%', maxDiff: d.maxDiff, diff: diffFile };
+    }
   }
-  const sum = (mode) => ({ first: median(res[mode].map((r) => r.first)), repeat: median(res[mode].map((r) => r.repeat)), runs: res[mode].map((r) => [r.first.loadedMs, r.repeat.loadedMs]), errors: res[mode].flatMap((r) => r.errors).slice(0, 10), image: res[mode][0].image });
-  const dev = sum('dev'), build = sum('build');
-  const a = decodePng(fs.readFileSync(dev.image)), b = decodePng(fs.readFileSync(build.image));
-  const d = compareImages(a, b, { tolerance: 4 });
-  const diffFile = path.join(images, `${game}-diff.png`);
-  fs.writeFileSync(diffFile, encodePng(d.image));
-  return { dev, build, image: { score: d.score, psnr: Number.isFinite(d.psnr) ? d.psnr : 'identical', changed: d.changed + '%', maxDiff: d.maxDiff, diff: diffFile } };
+  return out;
 }

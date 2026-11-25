@@ -11,7 +11,7 @@ export const MIME = {
   '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.webm': 'audio/webm', '.avif': 'image/avif', '.gif': 'image/gif',
 };
 
-export function startServer(root, port = 0, { quiet = true, publicGame = null, routes = null, revalidate = false, onRequest = null, onServe = null } = {}) {
+export function startServer(root, port = 0, { quiet = true, publicGame = null, routes = null, revalidate = false, onRequest = null, onServe = null, link = null } = {}) {
   const allow = publicGame && [
     /^\/index\.html$/, /^\/engine\/.+\.js$/, /^\/tools\/.+\.js$/,
     new RegExp(`^/games/${publicGame}/((?!tasks/|memory/)[\\w/-]+\\.js|media/.+)$`),
@@ -42,9 +42,9 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null, r
     fs.stat(file, (err, st) => {
       if (err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
       const tag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
-      if (revalidate && req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'no-cache' }); return res.end(); }
+      if (revalidate && req.headers['if-none-match'] === tag) { const end = () => { res.writeHead(304, { ETag: tag, 'Cache-Control': 'no-cache' }); res.end(); }; return link ? link.delay().then(end) : end(); }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', ...(revalidate ? { 'Cache-Control': 'no-cache', ETag: tag } : { 'Cache-Control': 'no-store' }) });
-      fs.createReadStream(file).pipe(res);
+      if (link) fs.createReadStream(file).pipe(link.stream()).pipe(res); else fs.createReadStream(file).pipe(res);
       if (onServe) onServe(p, st.size);
       if (!quiet) console.log(req.method, p);
     });

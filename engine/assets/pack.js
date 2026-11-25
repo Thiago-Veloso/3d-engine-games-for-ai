@@ -4,20 +4,24 @@ const TYPES = { Float32Array, Uint32Array, Uint16Array, Uint8Array, Int32Array, 
 export function encodePack(value) {
   const blobs = [];
   let offset = 0;
-  const walk = (v, stride = 1) => {
+  const blob = (bytes, ref) => { ref.$b = blobs.length; ref.$o = offset; blobs.push(bytes); offset += Math.ceil(bytes.byteLength / 16) * 16; return ref; };
+  const walk = (v, mesh = null) => {
     if (v === null || typeof v !== 'object') return typeof v === 'function' || typeof v === 'symbol' ? undefined : v;
     if (ArrayBuffer.isView(v)) {
-      const s = v.BYTES_PER_ELEMENT > 1 && v.length % stride === 0 ? stride : 0;
-      const bytes = s ? shuffle(v, s) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-      const ref = { $b: blobs.length, $t: v.constructor.name, $o: offset, $n: v.length, ...(s ? { $s: s } : {}) };
-      blobs.push(bytes); offset += Math.ceil(bytes.byteLength / 16) * 16;
-      return ref;
+      if (mesh && v instanceof Float32Array && v.length % mesh.stride === 0) {
+        const { data, cols } = encodeVertices(v, mesh.stride);
+        return blob(shuffle(data, 1), { $t: 'Float32Array', $n: v.length, $v: { stride: mesh.stride, cols, n: data.length } });
+      }
+      const ints = v instanceof Uint32Array || v instanceof Int32Array || v instanceof Uint16Array || v instanceof Int16Array;
+      if (ints) return blob(shuffle(zigzag(v), 1), { $t: v.constructor.name, $n: v.length, $z: 1 });
+      const s = v.BYTES_PER_ELEMENT > 1 ? 1 : 0;
+      return blob(s ? shuffle(v, 1) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength), { $t: v.constructor.name, $n: v.length, ...(s ? { $s: 1 } : {}) });
     }
     if (v instanceof ArrayBuffer) return walk(new Uint8Array(v));
     if (Array.isArray(v)) return v.map((x) => { const w = walk(x); return w === undefined ? null : w; });
     if (v instanceof Map) return { $map: [...v].map(([k, x]) => [k, walk(x)]) };
-    const o = {}, vs = typeof v.stride === 'number' && ArrayBuffer.isView(v.vertices) ? v.stride : 1;
-    for (const k of Object.keys(v)) { const w = walk(v[k], k === 'vertices' ? vs : 1); if (w !== undefined) o[k] = w; }
+    const o = {}, isMesh = typeof v.stride === 'number' && v.vertices instanceof Float32Array;
+    for (const k of Object.keys(v)) { const w = walk(v[k], isMesh && k === 'vertices' ? v : null); if (w !== undefined) o[k] = w; }
     return o;
   };
   const json = new TextEncoder().encode(JSON.stringify(walk(value)));
@@ -38,13 +42,90 @@ export function decodePack(buffer) {
   const walk = (v) => {
     if (v === null || typeof v !== 'object') return v;
     if (Array.isArray(v)) return v.map(walk);
-    if (v.$t !== undefined && v.$b !== undefined) { const T = TYPES[v.$t]; return v.$s ? unshuffle(bytes, base - bytes.byteOffset + v.$o, T, v.$n, v.$s) : new T(bytes.buffer, base + v.$o, v.$n); }
+    if (v.$t !== undefined && v.$b !== undefined) {
+      const T = TYPES[v.$t], at = base - bytes.byteOffset + v.$o;
+      if (v.$v) return decodeVertices(unshuffle(bytes, at, Int32Array, v.$v.n, 1), v.$n, v.$v);
+      if (v.$z) return unzigzag(unshuffle(bytes, at, T.BYTES_PER_ELEMENT === 4 ? Uint32Array : Uint16Array, v.$n, 1), T);
+      return v.$s ? unshuffle(bytes, at, T, v.$n, v.$s) : new T(bytes.buffer, base + v.$o, v.$n);
+    }
     if (v.$map) return new Map(v.$map.map(([k, x]) => [k, walk(x)]));
     const o = {};
     for (const k of Object.keys(v)) o[k] = walk(v[k]);
     return o;
   };
   return walk(json);
+}
+
+const STEP = { position: 1 / 16384, color: 1 / 4096, other: 1 / 65536 };
+
+function encodeVertices(v, stride) {
+  const rows = v.length / stride, cols = [], out = [];
+  const unit = stride >= 6 && (() => { for (let r = 0; r < rows; r++) { const o = r * stride + 3, l = Math.hypot(v[o], v[o + 1], v[o + 2]); if (Math.abs(l - 1) > 1e-3) return false; } return true; })();
+  for (let c = 0; c < stride; c++) {
+    if (unit && c === 3) {
+      const a = new Int32Array(rows), b = new Int32Array(rows);
+      for (let r = 0; r < rows; r++) {
+        const o = r * stride + 3, x = v[o], y = v[o + 1], z = v[o + 2], l = Math.abs(x) + Math.abs(y) + Math.abs(z);
+        let u = x / l, w = y / l;
+        if (z < 0) { const pu = u; u = (1 - Math.abs(w)) * (pu >= 0 ? 1 : -1); w = (1 - Math.abs(pu)) * (w >= 0 ? 1 : -1); }
+        a[r] = Math.round(u * 32767); b[r] = Math.round(w * 32767);
+      }
+      cols.push('oct'); out.push(a, b); c += 2; continue;
+    }
+    const step = c < 3 ? STEP.position : c >= 8 && c < 12 ? STEP.color : STEP.other, q = new Int32Array(rows);
+    let fits = true;
+    for (let r = 0; r < rows && fits; r++) { const x = v[r * stride + c] / step; if (!(Math.abs(x) < 1073741823)) fits = false; else q[r] = Math.round(x); }
+    if (!fits) { const bits = new Int32Array(rows), f = new Float32Array(1), i = new Int32Array(f.buffer); for (let r = 0; r < rows; r++) { f[0] = v[r * stride + c]; bits[r] = i[0]; } cols.push('raw'); out.push(bits); continue; }
+    cols.push(step); out.push(q);
+  }
+  const data = new Int32Array(rows * out.length);
+  out.forEach((col, k) => { let prev = 0; for (let r = 0; r < rows; r++) { const d = (col[r] - prev) | 0; data[k * rows + r] = (d << 1) ^ (d >> 31); prev = col[r]; } });
+  return { data, cols };
+}
+
+function decodeVertices(data, count, { stride, cols }) {
+  const rows = count / stride, v = new Float32Array(count), col = new Int32Array(rows), f = new Float32Array(1), fi = new Int32Array(f.buffer);
+  let k = 0, c = 0;
+  const read = () => { let prev = 0; for (let r = 0; r < rows; r++) { const z = data[k * rows + r]; prev = (prev + ((z >>> 1) ^ -(z & 1))) | 0; col[r] = prev; } k++; return col; };
+  for (const kind of cols) {
+    if (kind === 'oct') {
+      const a = Int32Array.from(read()), b = read();
+      for (let r = 0; r < rows; r++) {
+        let x = a[r] / 32767, y = b[r] / 32767, z = 1 - Math.abs(x) - Math.abs(y);
+        if (z < 0) { const px = x; x = (1 - Math.abs(y)) * (px >= 0 ? 1 : -1); y = (1 - Math.abs(px)) * (y >= 0 ? 1 : -1); }
+        const l = Math.hypot(x, y, z), o = r * stride + c;
+        v[o] = x / l; v[o + 1] = y / l; v[o + 2] = z / l;
+      }
+      c += 3; continue;
+    }
+    const q = read();
+    if (kind === 'raw') for (let r = 0; r < rows; r++) { fi[0] = q[r]; v[r * stride + c] = f[0]; }
+    else for (let r = 0; r < rows; r++) v[r * stride + c] = q[r] * kind;
+    c++;
+  }
+  return v;
+}
+
+function zigzag(a) {
+  const n = a.BYTES_PER_ELEMENT * 8, out = n === 32 ? new Uint32Array(a.length) : new Uint16Array(a.length);
+  let prev = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = n === 32 ? (a[i] - prev) | 0 : ((a[i] - prev) << 16) >> 16;
+    out[i] = n === 32 ? ((d << 1) ^ (d >> 31)) >>> 0 : ((d << 1) ^ (d >> 15)) & 0xffff;
+    prev = a[i];
+  }
+  return out;
+}
+
+function unzigzag(z, T) {
+  const out = new T(z.length), n = z.BYTES_PER_ELEMENT * 8;
+  let prev = 0;
+  for (let i = 0; i < z.length; i++) {
+    const d = (z[i] >>> 1) ^ -(z[i] & 1);
+    prev = n === 32 ? prev + d : (prev + d) & 0xffff;
+    out[i] = prev;
+  }
+  return out;
 }
 
 function shuffle(a, s) {

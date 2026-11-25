@@ -57,6 +57,22 @@ export async function record(root, game, { quality = 'medium', seconds = 4, scri
   return { requested: [...requested], items: decoded, stats, logs, ms: Date.now() - t0 };
 }
 
+export function decide(all, { bandwidth = 10 } = {}) {
+  const rate = bandwidth * 125, kept = [], runtime = [];
+  const q5 = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_LGWIN]: 24 } };
+  for (const it of all) {
+    if (it.kind === 'runtime' || it.kind === 'px') { kept.push(it); continue; }
+    const ms = it.kind === 'lod' ? it.value?.ms : it.meta?.ms;
+    it.bytes = zlib.brotliCompressSync(encodePack(it.value), q5).length;
+    const download = it.bytes / rate;
+    if (!bandwidth || ms === undefined || ms >= download) { kept.push(it); continue; }
+    runtime.push({ kind: 'runtime', key: (it.kind === 'data' ? 'data:' : it.kind === 'asset' ? '' : it.kind + ':') + it.key, phase: it.phase, meta: {},
+      value: { name: it.meta?.name || it.key.split('|')[0], ms: Math.round(ms), reason: `cheaper to compute (${Math.round(ms)} ms) than to download (${Math.round(it.bytes / 1024)} KB, ${Math.round(download)} ms at ${bandwidth} Mbit/s)` } });
+  }
+  const assetText = kept.filter((x) => x.kind === 'asset').map((x) => JSON.stringify(x.value.parts.map((p) => p.material))).join('\n');
+  return [...kept.filter((x) => x.kind !== 'px' || assetText.includes(JSON.stringify(x.key))), ...runtime];
+}
+
 function walkFiles(dir, base = '') {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -99,7 +115,7 @@ function bundle(b, { entries, extra = [], numbering, urlFor, prelude = '', tail 
 }
 
 export async function buildGame(root, game, opts = {}) {
-  const { quality = 'medium', out = path.join(root, 'out', 'build', game, 'site'), log = () => {}, bake = true, seconds = 4, script = '' } = opts;
+  const { quality = 'medium', out = path.join(root, 'out', 'build', game, 'site'), log = () => {}, bake = true, seconds = 4, script = '', bandwidth = 10 } = opts;
   const t0 = Date.now();
   const gameDir = path.join(root, 'games', game);
   if (!fs.existsSync(path.join(gameDir, 'game.js'))) throw new Error(`games/${game}/game.js not found`);
@@ -116,9 +132,10 @@ export async function buildGame(root, game, opts = {}) {
   const gamePrefix = `/games/${game}/`;
   const gameFiles = walkFiles(gameDir).map((f) => gamePrefix + f);
   const requested = new Set(rec.requested);
-  const items = bake ? rec.items : [];
+  const items = bake ? decide(rec.items, { bandwidth }) : [];
   const byKind = (k) => items.filter((x) => x.kind === k);
-  const bakedNames = new Set(byKind('asset').filter((x) => !x.key.startsWith('fn:')).map((x) => x.key.split('|')[0]));
+  const runtimeNames = new Set(byKind('runtime').map((x) => x.key.split('|')[0]));
+  const bakedNames = new Set(byKind('asset').filter((x) => !x.key.startsWith('fn:')).map((x) => x.key.split('|')[0]).filter((n) => !runtimeNames.has(n)));
   const assetPath = (n) => (n.startsWith('/') ? (n.endsWith('.js') ? n : n + '.js') : `${gamePrefix}assets/${n}.js`);
   const bakedModules = new Set([...bakedNames].map(assetPath));
 

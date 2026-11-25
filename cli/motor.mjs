@@ -126,10 +126,10 @@ const commands = {
     const game = need('game');
     const { buildGame } = await import('./lib/build/build.mjs');
     const out = typeof args.out === 'string' ? path.resolve(args.out) : undefined;
-    const report = await buildGame(ROOT, game, { quality: args.q || 'medium', out, seconds: Number(args.seconds ?? 4), script: typeof args.record === 'string' ? args.record : '', bake: args.bake !== 'false', log: (m) => console.error(m) });
+    const report = await buildGame(ROOT, game, { quality: args.q || 'medium', out, seconds: Number(args.seconds ?? 4), script: typeof args.record === 'string' ? args.record : '', bake: args.bake !== 'false', bandwidth: Number(args.bandwidth ?? 10), log: (m) => console.error(m) });
     if (args.compare) {
       const { compareBuild } = await import('./lib/build/measure.mjs');
-      report.compare = await compareBuild(ROOT, game, { quality: args.q || 'medium', site: path.join(ROOT, report.out), images: path.join(ROOT, 'out', 'build', game), log: (m) => console.error(m), runs: Number(args.runs || 3) });
+      report.compare = await compareBuild(ROOT, game, { quality: args.q || 'medium', site: path.join(ROOT, report.out), images: path.join(ROOT, 'out', 'build', game), log: (m) => console.error(m), runs: Number(args.runs || 3), networks: String(args.networks || 'local,10').split(',').map((x) => (x === 'local' ? 0 : Number(x))) });
       fs.writeFileSync(path.join(ROOT, 'out', 'build', game, 'report.json'), JSON.stringify(report, null, 2));
     }
     console.log(JSON.stringify(report, null, 2));

@@ -259,7 +259,7 @@ export class AssetLibrary {
     const key = contentKey(data) + JSON.stringify(opts);
     this.lodShared = this.lodShared || new Map();
     if (!this.lodShared.has(key) && this.pack?.has('lod', key)) this.lodShared.set(key, this.pack.get('lod', key));
-    if (sync && !this.lodShared.has(key)) { const levels = buildLods(data, opts); this.recorder?.put('lod', key, { levels, meshlets: null }); return attach(levels); }
+    if (sync && !this.lodShared.has(key)) { const t0 = performance.now(), levels = buildLods(data, opts); this.recorder?.put('lod', key, { levels, meshlets: null, ms: performance.now() - t0 }); return attach(levels); }
     if (!this.lodShared.has(key)) {
       const copy = { vertices: data.vertices.slice(), indices: data.indices.slice(), triangles: data.triangles, stride: data.stride, attributes: data.attributes, bounds: data.bounds };
       const run = pool.run({ type: 'lods', mesh: copy, opts }, [copy.vertices.buffer, copy.indices.buffer], true);

@@ -5,7 +5,7 @@ import { MIME } from '../server.mjs';
 
 const HASHED = /\.[0-9a-z]{10}\.[a-z0-9]+$/;
 
-export function startStatic(dir, port = 0, { onServe = null, compress = true } = {}) {
+export function startStatic(dir, port = 0, { onServe = null, compress = true, link = null } = {}) {
   const root = path.resolve(dir);
   const server = http.createServer((req, res) => {
     let p;
@@ -23,10 +23,10 @@ export function startStatic(dir, port = 0, { onServe = null, compress = true } =
       }
       const tag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
       const cache = HASHED.test(p) ? 'public, max-age=31536000, immutable' : 'no-cache';
-      if (req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': cache }); onServe?.(p, 0); return res.end(); }
+      if (req.headers['if-none-match'] === tag) { onServe?.(p, 0); const end = () => { res.writeHead(304, { ETag: tag, 'Cache-Control': cache }); res.end(); }; return link ? link.delay().then(end) : end(); }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': size, 'Cache-Control': cache, ETag: tag,
         Vary: 'Accept-Encoding', ...(encoding ? { 'Content-Encoding': encoding } : {}) });
-      fs.createReadStream(send).pipe(res);
+      if (link) fs.createReadStream(send).pipe(link.stream()).pipe(res); else fs.createReadStream(send).pipe(res);
       onServe?.(p, size);
     });
   });
