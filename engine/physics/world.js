@@ -66,7 +66,7 @@ export class PhysicsWorld {
     this.contactHertz = 30; this.contactDamping = 10; this.jointHertz = 60; this.jointDamping = 2;
     this.pushMax = 3; this.restitutionThreshold = 1; this.margin = 0.04; this.fatMargin = 0.1;
     this.sleepVelocity = 0.05; this.sleepTime = 0.5; this.maxSpeed = 400; this.maxSpin = 100;
-    this.interpolate = true; this.ordered = false;
+    this.interpolate = true; this.ordered = false; this.ccdSlop = 0.005;
     this.static = new AABBTree(1024); this.dynamic = new AABBTree(64);
     this.colliders = new Set(); this.bodies = new Set(); this.joints = new Set(); this.characters = new Set();
     this.pairs = new Map(); this.fresh = new Set(); this.qc = null;
@@ -329,6 +329,7 @@ export class PhysicsWorld {
     const CF = this.CF, pts = this.cpts;
     for (let i = 0, o = 0; i < nc; i++, o += CS) { const p = pts[i]; p.ni = CF[o + 33]; p.t1i = CF[o + 34]; p.t2i = CF[o + 35]; }
     for (const b of dyn) { b.syncOrigin(); b.force[0] = b.force[1] = b.force[2] = 0; b.torque[0] = b.torque[1] = b.torque[2] = 0; b.version++; }
+    this.continuous(dyn);
     for (const b of kin) {
       if (b.kinTarget) { b.p = b.kinTarget.p.slice(); b.q = b.kinTarget.q.slice(); b.syncCenter(); } else b.syncOrigin();
       b.version++;
@@ -554,6 +555,33 @@ export class PhysicsWorld {
       const sv = len(b.v); if (sv > ms) { const k = ms / sv; b.v[0] *= k; b.v[1] *= k; b.v[2] *= k; }
       const sw = len(b.w); if (sw > mw) { const k = mw / sw; b.w[0] *= k; b.w[1] *= k; b.w[2] *= k; }
     }
+  }
+  continuous(dyn) {
+    const st = this.stats;
+    st.ccdBodies = 0; st.ccdHits = 0; st.ccdMs = 0;
+    let t0 = 0;
+    for (const b of dyn) {
+      if (!b.ccd) continue;
+      if (!t0) t0 = performance.now();
+      st.ccdBodies++; b.ccdHit = null;
+      const d = sub(b.p, b.prevP), dist = len(d);
+      let size = Infinity;
+      for (const c of b.colliders) { if (c.trigger) continue; const a = c.proxy().aabb; size = Math.min(size, a[3] - a[0], a[4] - a[1], a[5] - a[2]); }
+      if (!Number.isFinite(size) || dist < size * 0.25) continue;
+      let best = 1, hit = null;
+      for (const c of b.colliders) {
+        if (c.trigger) continue;
+        const P = worldProxy(c.shape, add(b.prevP, qrot(b.prevQ, c.localP)), qmul(b.prevQ, c.localQ));
+        const r = this.castProxy(P, d, { exclude: [b], filter: (o) => (o.layer & c.mask) !== 0 && (c.layer & o.mask) !== 0 && !(o.body && o.body.ccd && o.body.dynamic) && !o.character, target: this.ccdSlop });
+        if (r && !r.initial && r.fraction < best) { best = r.fraction; hit = r; }
+      }
+      if (!hit) continue;
+      st.ccdHits++;
+      b.p = add(b.prevP, scale(d, best)); b.q = qslerp(b.prevQ, b.q, best);
+      b.syncCenter(); b.version++;
+      b.ccdHit = hit;
+    }
+    if (t0) st.ccdMs = performance.now() - t0;
   }
   integratePositions(list, h) {
     for (const b of list) {

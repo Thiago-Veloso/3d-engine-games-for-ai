@@ -16,7 +16,7 @@ export class Body {
     this.gravityScale = o.gravityScale ?? 1;
     this.canSleep = o.sleep !== false;
     this.lockRotation = !!o.lockRotation;
-    this.bullet = !!o.bullet;
+    this.ccd = !!(o.ccd ?? o.bullet); this.ccdHit = null;
     this.colliders = [];
     this.massOverride = o.mass;
     this.invMass = 0; this.mass = 0;
@@ -99,6 +99,8 @@ export class Body {
   toWorld(local) { return add(this.p, qrot(this.q, local)); }
   toLocal(world) { return qinvrot(this.q, sub(world, this.p)); }
   get speed() { return len(this.v); }
+  get bullet() { return this.ccd; }
+  set bullet(v) { this.ccd = !!v; }
   remove() { this.world.removeBody(this); }
   normalize() { this.q = qnorm(this.q); }
 }
