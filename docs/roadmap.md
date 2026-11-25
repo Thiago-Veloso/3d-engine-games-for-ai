@@ -12,7 +12,8 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Rendering | Local lights (point, spot): hundreds, clustered, with shadows from an atlas; ambient volumes for interiors | ✅ (rendering.md) | interiors, night, torches, any indoor game |
 | Rendering | Anti-aliasing: MSAA or TAA (motion vectors for moving and skinned things) | ✅ (rendering.md) | all |
 | Rendering | Glass, liquids, see-through surfaces (sorted, refraction, Fresnel) | ✅ (rendering.md) | interiors, props, water features |
-| Rendering | Reflections: baked probes (parallax), screen-space reflections | ✅ (rendering.md; dynamic GI ⬜) | interiors, wet or polished surfaces |
+| Rendering | Reflections: baked probes (parallax), screen-space reflections | ✅ (rendering.md) | interiors, wet or polished surfaces |
+| Rendering | Bounce light: irradiance volumes (DDGI: ray-traced probes with visibility, relocation, dynamic or baked), at every quality | ✅ (rendering.md, Irradiance volumes; glossy ray-traced reflections ⬜) | interiors, any lit space, time of day indoors |
 | Rendering | Night sky (moon, stars) | ⬜ (nights fully dark; the game drives `env.time`) | survival, open world |
 | Rendering | GPU particles (area, column, burst; every look from explicit fields) | ✅ | almost all |
 | Rendering | Ambient occlusion (GTAO) / interior ambient | ✅ (rendering.md) | interiors, cities |

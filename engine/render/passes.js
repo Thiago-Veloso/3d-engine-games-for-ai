@@ -243,6 +243,7 @@ export const passes = {
     if (!raw) {
       if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats, wq);
       if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.setBindGroup(1, this.skyBG); main.draw(3); }
+      if (this.gi.debug) this.drawGIProbes(main, S);
       if (tItems.length) {
         let copies = 0;
         const done = [];
@@ -353,7 +354,7 @@ export const passes = {
     for (const it of list) {
       const m = it.material, mesh = it.mesh;
       const pipe = pipelineFor(m, it.skin ? skinKey(mesh) : mesh);
-      if (!pipe) continue;
+      if (!pipe) { this.drawSkips = (this.drawSkips || 0) + 1; continue; }
       if (pend.on && !it.indirect && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
       else {
         flush();

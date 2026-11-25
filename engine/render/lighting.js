@@ -215,6 +215,7 @@ export const lighting = {
     for (const rec of work) {
       if (used + rec.tiles.length > budget && used > 0) { rec.waited = (rec.waited || 0) + 1; continue; }
       rec.waited = 0;
+      const skips = this.drawSkips || 0;
       for (const t of rec.tiles) {
         const tv = this.tileView(this.lightStats.tilesRendered++);
         this.gpu.write(tv.buf, new Float32Array([...t.vp, ...f.camPos, this.time, ...this.windVec(f.env), ...this.origin, 0]));
@@ -225,7 +226,7 @@ export const lighting = {
         const list = this.cull({ pass: 'shadows', planes, camPos: f.camPos, filter: castsShadow, groups: [rec.groups, rec.dynamic] });
         this.drawList(pass, list, (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout), stats, 'lightShadows');
       }
-      used += rec.tiles.length; rec.rendered = true;
+      used += rec.tiles.length; rec.rendered = (this.drawSkips || 0) === skips;
     }
     pass.end();
   },

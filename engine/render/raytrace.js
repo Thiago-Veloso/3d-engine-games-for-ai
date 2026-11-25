@@ -4,6 +4,7 @@ import { buildBVH } from './bvh-worker.js';
 import { castsShadow } from './visibility.js';
 import { rtLighting } from './rt-lighting.js';
 import { pathTracing } from './pathtrace.js';
+import { rtIrradiance } from './rt-irradiance.js';
 
 export const RT_VIEWS = { rt: 0, rtdepth: 1, rtheat: 2, rtao: 3, rtshadow: 4 };
 const KIND = { primary: 0, diffuse: 1, ao: 2, shadow: 3 };
@@ -320,6 +321,7 @@ export class RayTracer {
     let f = 0;
     if (castsShadow(m)) f |= RT_MASK.shadow;
     if (!m.transparent) f |= RT_MASK.opaque; else f |= RT_MASK.transparent;
+    if (m.doubleSided) f |= RT_MASK.twoSided;
     let slot = NO_SLOT;
     const textured = !!(m.hasTexture && m.baseTexture !== false) || !!m.images?.albedo;
     if (m.alpha && textured && this.alphaTest !== false) { slot = this.matSlot(m); if (slot !== NO_SLOT) f |= RT_MASK.alpha; }
@@ -751,4 +753,4 @@ export class RayTracer {
   }
 }
 
-Object.assign(RayTracer.prototype, rtLighting, pathTracing);
+Object.assign(RayTracer.prototype, rtLighting, pathTracing, rtIrradiance);

@@ -2,13 +2,14 @@ import { m4, v3 } from '../core/math.js';
 import { TAA_WGSL, TAAU_WGSL, GTAO_WGSL, AO_BLUR_WGSL, MIP_WGSL, SCREEN_DEBUG_WGSL } from './shaders/screen.js';
 import { HDR, DEPTH, GBUF, LINDEPTH, VELOCITY } from './resources.js';
 import { warn } from '../core/validate.js';
+import { GI_KEYS } from './irradiance.js';
 
 const HALTON = Array.from({ length: 32 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
 export const AA_MODES = ['msaa', 'taa', 'none'];
 export const UPSCALE_MODES = ['sharp', 'browser', 'temporal'];
 export const RESOLUTION_KEYS = ['scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness'];
-export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, rayTracing: false, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
+export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, rayTracing: false, gi: true, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
 export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'];
 export const RT_KEYS = ['shadows', 'ao', 'scale', 'history'];
 const RT_SHADOW_DEFAULTS = { rays: null, softness: null, distance: 10000 }, RT_AO_DEFAULTS = { rays: null, radius: 1, intensity: 1 };
@@ -73,6 +74,11 @@ export const screen = {
         if (!f.rayTracing.shadows && !f.rayTracing.ao) f.rayTracing = false;
       }
       if (f.rayTracing) this.rayTracer?.();
+    }
+    if (opts.gi !== undefined) {
+      const v = opts.gi;
+      if (v && typeof v === 'object') for (const k of Object.keys(v)) if (!GI_KEYS.includes(k)) warn(`rendering.gi: unknown key "${k}" (use ${GI_KEYS.join(', ')})`);
+      f.gi = !v ? false : { ...(typeof f.gi === 'object' ? f.gi : {}), ...(v === true ? {} : v) };
     }
     const defs = { ao: AO_DEFAULTS, ssr: SSR_DEFAULTS, contactShadows: CONTACT_DEFAULTS };
     for (const k of ['ao', 'ssr', 'contactShadows']) if (opts[k] !== undefined) f[k] = opts[k] === false ? false : { ...defs[k], ...(typeof f[k] === 'object' ? f[k] : {}), ...(opts[k] === true ? {} : opts[k]) };
@@ -260,7 +266,8 @@ export const screen = {
     this.taaOut = dst.tex; this.taaOutView = dst.view;
     return dst.view;
   },
-  settleFrames() { const s = this.screen || {}; if (this.ptView) return 1; return s.rtShadows || s.rtAO ? Math.max(s.upscale ? 32 : 0, (s.rt?.history || 24) + 4) : (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
+  settleFrames() { const s = this.screen || {}; if (this.ptView) return 1; return Math.max(this.giSettleFrames?.() || 0, this.screenSettle(s)); },
+  screenSettle(s) { return s.rtShadows || s.rtAO ? Math.max(s.upscale ? 32 : 0, (s.rt?.history || 24) + 4) : (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
   rtLightingPass(enc, f) {
     const s = this.screen, RT = this.features.rayTracing;
     if (!RT || !this.rt || this.inView) { if (this.rtLightView) { this.rtLightView = null; this.frameBindGroups = null; } return; }
