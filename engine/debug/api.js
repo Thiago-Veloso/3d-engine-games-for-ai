@@ -378,6 +378,7 @@ export function installDebugApi(e) {
     physicsDebug(on = true) { return e.physicsDebug.set(on); },
     colliders() { return e.colliders.map((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v]))); },
   };
+  import('./video.js').then((m) => m.installLiveRecorder(e)).catch(() => {});
   return api;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

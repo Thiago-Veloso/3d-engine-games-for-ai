@@ -11,6 +11,7 @@ import { newTask } from './lib/tasks.mjs';
 import { findSession, startSession, stopSession, serveSession, remotePage, telemetry as sessionTelemetry } from './lib/session.mjs';
 import { decodePng, encodePng, compareImages } from './lib/png.mjs';
 import { audioCommand } from './lib/audio.mjs';
+import { recordCommand, cleanRec, recRoot } from './lib/rec.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [cmd, ...rest] = process.argv.slice(2);
@@ -45,6 +46,19 @@ const HELP = `motor <command> [options]
   --query 'k=v&k2=v2'                      Any page command: extra URL parameters for the game (read with location.search)
   --window 1440x900 --dpr 2                Any page command: browser window in CSS pixels and its devicePixelRatio, without
                                            fixing the drawn size (--size fixes it): measures a full window on a Retina screen
+  record --game <g> | --asset <name>      Video of motion, headless, at a fixed frame step (no frame dropped), into out/rec/<name>/:
+       [--seconds 2] [--fps 60]            video.png (APNG, plays in a browser at the recorded rate), sheet.png (evenly spaced
+       [--size 1280x720] [--dpr 1|2]       frames), flicker.png (per-pixel temporal change as a heat map, worst region boxed)
+       [--cam x,y,z[,yaw,pitch]] [--look x,y,z]  and report.json with one stability number (% of steady pixels).
+       [--path '[{t,position,yaw,pitch|target}]' | @path.json]  Camera path keys (seconds), linear between keys
+       [--orbit cx,cy,cz] [--radius r] [--height h] [--degrees 360]  Orbit around a point (from --cam if given)
+       [--crop x,y,w,h] [--magnify n]      Record one region at native resolution (CSS px of the window), enlarged
+       [--q high] [--rt 1|shadows,ao] [--time h] [--env '{json}'] [--before '<js>'] [--frozen] [--motion on|off]
+       [--name n] [--keep] [--sheet 8] [--apng false] [--rec-dir dir]
+  record --analyze <file.webm|name>        The same sheet, flicker map and numbers for a video (a live recording: key C in
+       [--crop x,y,w,h] [--rate 0.25]      the dev page and the viewer, saved by motor serve to out/rec/live-...)
+  record --list | --keep <name> | --clean [<name>]  Recordings kept, marked kept, removed; cleanup also runs at every
+                                           record and serve: unkept recordings older than 24 h go, oldest first past 2 GB
   diff <a.png> <b.png> [--out d.png]       Compare two images for a reviewer's eyes: a diff image (changes in red) and
        [--tolerance 4]                     numbers: score (mean difference, % of range), psnr, changed pixels
   view --game <g> --asset <name>           Contact sheet of one asset (4 views + triangle count); <name> may be an
@@ -125,8 +139,9 @@ const commands = {
       const { url } = await startStatic(path.resolve(args.site), Number(args.port || 8080));
       return console.log(`Game build served as static files at ${url.replace('127.0.0.1', 'localhost')}/ (precompressed .br/.gz, hashed files cached for a year)`);
     }
-    const publicGame = typeof args.public === 'string' ? args.public : null;
-    const { url } = await startServer(ROOT, Number(args.port || 8080), { quiet: !args.verbose, publicGame });
+    const publicGame = typeof args.public === 'string' ? args.public : null, recDir = recRoot(ROOT, args['rec-dir']);
+    try { const c = cleanRec(recDir); if (c.removed.length) console.log('rec cleanup: removed ' + c.removed.join(', ')); } catch {}
+    const { url } = await startServer(ROOT, Number(args.port || 8080), { quiet: !args.verbose, publicGame, recDir });
     if (publicGame) console.log(`Public mode: only the files needed to play "${publicGame}" at ${url.replace('127.0.0.1', 'localhost')}/?game=${publicGame}`);
     else console.log(`Engine served at ${url.replace('127.0.0.1', 'localhost')}  (games: ${listGames().join(', ')})`);
   },
@@ -422,6 +437,7 @@ const commands = {
     console.log(JSON.stringify({ task: path.relative(process.cwd(), dir) }, null, 2));
   },
   audio: async () => audioCommand(ROOT, args),
+  record: async () => recordCommand(ROOT, args, { withPage, readyPage, need, jsonArg, rawPage }),
   'context-hook': async () => contextHook(),
 };
 
@@ -535,6 +551,13 @@ async function withPage(url, size, fn, { mutates = false, session = true } = {})
     await page.close();
     server.closeAllConnections?.(); server.close();
   }
+}
+async function rawPage(routes, url) {
+  const { server, url: base } = await startServer(ROOT, 0, { routes });
+  const page = await launch({ width: 960, height: 540 }), close = page.close;
+  page.close = async () => { await close(); server.closeAllConnections?.(); server.close(); };
+  await page.navigate(base + url);
+  return page;
 }
 async function checkIssues(page, before) {
   await page.flushLogs?.();
