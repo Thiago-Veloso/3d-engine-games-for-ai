@@ -200,6 +200,7 @@ export const RT_CORE_WGSL = /* wgsl */`
 
 const NONE = 0xffffffffu;
 const INF = 1e30;
+const RT_MAX_STEPS = 8192u;
 struct Hit { t: f32, u: f32, v: f32, tri: u32, inst: u32, steps: u32 };
 
 fn safeInv(d: vec3f) -> vec3f {
@@ -231,8 +232,9 @@ fn traceBlas(root: u32, o: vec3f, d: vec3f, hit: ptr<function, Hit>, ii: u32, an
     let a = bnodes[node * 2u]; let b = bnodes[node * 2u + 1u];
     let first = bitcast<u32>(a.w); let count = bitcast<u32>(b.w);
     (*hit).steps += 1u;
+    if ((*hit).steps > RT_MAX_STEPS || (first <= node && count == 0u)) { break; }
     if (count > 0u) {
-      for (var k = first; k < first + count; k++) {
+      for (var k = first; k < first + min(count, 64u); k++) {
         let v0 = tris[k * 3u]; let e1 = tris[k * 3u + 1u].xyz; let e2 = tris[k * 3u + 2u].xyz;
         let pv = cross(d, e2); let det = dot(e1, pv);
         if (det == 0.0 || det * cull < 0.0) { continue; }
@@ -292,6 +294,9 @@ fn traceScene(o: vec3f, d: vec3f, tmax: f32, anyHit: bool, mask: u32) -> Hit {
   var hit: Hit;
   hit.t = tmax; hit.inst = NONE; hit.tri = NONE; hit.steps = 0u;
   if (P.misc.x == 0u) { return hit; }
+  let badO = (bitcast<vec3u>(o) & vec3u(0x7f800000u)) == vec3u(0x7f800000u);
+  let badD = (bitcast<vec3u>(d) & vec3u(0x7f800000u)) == vec3u(0x7f800000u);
+  if (any(badO) || any(badD) || !(tmax > 0.0)) { return hit; }
   let id = safeInv(d); let oid = o * id;
   var stack: array<u32, 48>;
   var sp = 0u;
@@ -299,6 +304,7 @@ fn traceScene(o: vec3f, d: vec3f, tmax: f32, anyHit: bool, mask: u32) -> Hit {
   loop {
     let a = tlas[node * 4u]; let b = tlas[node * 4u + 1u]; let c = tlas[node * 4u + 2u]; let e = tlas[node * 4u + 3u];
     hit.steps += 1u;
+    if (hit.steps > RT_MAX_STEPS) { break; }
     var c0 = bitcast<u32>(a.w); var c1 = bitcast<u32>(b.w);
     var d0 = slab(a.xyz, b.xyz, oid, id, hit.t);
     var d1 = slab(c.xyz, e.xyz, oid, id, hit.t);

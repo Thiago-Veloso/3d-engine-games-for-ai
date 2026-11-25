@@ -66,7 +66,7 @@ export async function sweep(e, api, { cams = 'auto', count = 6, hours = null, qu
         const v = views[ri];
         api.setCamera(v);
         await e.renderer.settleExposure(() => e.render());
-        for (let k = 0, n = Math.max(4, e.renderer.settleFrames()); k < n - 1; k++) e.render();
+        await e.renderer.renderPaced(() => e.render(), Math.max(4, e.renderer.settleFrames()) - 1);
         const pending = L ? e.renderer.armLightStats() : null;
         e.render();
         const th = light === true ? {} : light || {}, display = L ? L.grabDisplay(e, th) : null;
