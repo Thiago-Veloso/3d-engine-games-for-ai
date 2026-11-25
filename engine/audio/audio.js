@@ -2,6 +2,8 @@ import { renderRecipe, SR } from './synth.js';
 import { DEG } from '../core/math.js';
 import { analyze, loudness } from './analyze.js';
 import { buildChain, limiterOptions } from './live.js';
+import { Music } from './music.js';
+import { wavLoop } from './wav.js';
 import { spatialParams, spatialize, occlusionFilter, attenuation as attenuationModel } from './spatial.js';
 
 const GESTURES = ['pointerdown', 'keydown', 'touchend'];
@@ -31,6 +33,7 @@ export class AudioSystem {
     this.maxOneShots = 24; this.time = 0;
     this.events = [];
     this.spatialMode = 'hrtf'; this.occlusion = null; this.zones = new Map();
+    this.musics = []; this.seed(1); this.lastPick = new Map();
     this.busSpecs = new Map([['master', {}]]); this.buses = new Map(); this.snapshots = {}; this.worklet = false;
     this.onGesture = () => this.unlock();
     if (this.available) for (const g of GESTURES) addEventListener(g, this.onGesture, true);
@@ -150,7 +153,7 @@ export class AudioSystem {
     if (spec === null) {
       const z = this.zones.get(name);
       this.zones.delete(name);
-      if (z && this.ctx) for (const bn of Object.keys(z.buses || {})) { const sp = this.busSpecs.get(bn), st = {}; if (!sp) continue; for (const k of ['volume', 'lowpass', 'highpass']) if (k in z.buses[bn]) st[k] = sp[k]; if (z.buses[bn].sends) st.sends = Object.fromEntries(Object.keys(z.buses[bn].sends).map((t) => [t, sp.sends?.[t] ?? 0])); this.apply({ [bn]: st }, { fade: 0.3 }); }
+      if (z && this.ctx) for (const bn of Object.keys(z.buses || {})) { const lb = this.buses.get(bn); if (lb) lb.zone = null; const sp = this.busSpecs.get(bn), st = {}; if (!sp) continue; for (const k of ['volume', 'lowpass', 'highpass']) if (k in z.buses[bn]) st[k] = sp[k]; if (z.buses[bn].sends) st.sends = Object.fromEntries(Object.keys(z.buses[bn].sends).map((t) => [t, sp.sends?.[t] ?? 0])); this.apply({ [bn]: st }, { fade: 0.3 }); }
       return name;
     }
     this.zones.set(name, { blend: 2, ...spec, base: null });
@@ -183,14 +186,22 @@ export class AudioSystem {
     for (const [bn, m] of Object.entries(mixed)) {
       const b = this.buses.get(bn);
       if (!b) continue;
-      if (m.volume !== undefined && bn !== 'master') b.fader.gain.setTargetAtTime(this.busSpecs.get(bn).mute ? 0 : m.volume, now, 0.05);
-      if (m.lowpass !== undefined) b.filters.lowpass.frequency.setTargetAtTime(Math.min(this.ctx.sampleRate / 2, m.lowpass), now, 0.05);
-      if (m.highpass !== undefined) b.filters.highpass.frequency.setTargetAtTime(m.highpass, now, 0.05);
+      const live = b.zone || (b.zone = { sends: {} }), changed = (k, v, o = live) => { if (o[k] !== undefined && Math.abs(o[k] - v) <= Math.abs(v) * 1e-4 + 1e-6) return false; o[k] = v; return true; };
+      if (m.volume !== undefined && bn !== 'master') { const v = this.busSpecs.get(bn).mute ? 0 : m.volume; if (changed('volume', v)) b.fader.gain.setTargetAtTime(v, now, 0.05); }
+      if (m.lowpass !== undefined) { const v = Math.min(this.ctx.sampleRate / 2, m.lowpass); if (changed('lowpass', v)) b.filters.lowpass.frequency.setTargetAtTime(v, now, 0.05); }
+      if (m.highpass !== undefined && changed('highpass', m.highpass)) b.filters.highpass.frequency.setTargetAtTime(m.highpass, now, 0.05);
       for (const [to, g] of Object.entries(m.sends || {})) {
         if (!b.sends[to]) { const n = new GainNode(this.ctx, { gain: 0 }); b.fader.connect(n).connect(this.busNode(to).input); b.sendNodes.push(n); b.sends[to] = n; }
-        b.sends[to].gain.setTargetAtTime(g, now, 0.05);
+        if (changed(to, g, live.sends)) b.sends[to].gain.setTargetAtTime(g, now, 0.05);
       }
     }
+  }
+  busValues(name) {
+    const spec = this.busSpecs.get(name), b = this.buses.get(name);
+    if (!spec) return null;
+    const z = b?.zone || { sends: {} }, sends = { ...(spec.sends || {}) };
+    for (const [to, g] of Object.entries(z.sends)) sends[to] = g;
+    return { volume: name === 'master' ? spec.volume ?? 1 : z.volume ?? (spec.mute ? 0 : spec.volume ?? 1), lowpass: z.lowpass ?? spec.lowpass ?? null, highpass: z.highpass ?? spec.highpass ?? null, sends };
   }
   snapshot(name, spec) { this.snapshots[name] = spec; return name; }
   apply(name, { fade = 0.5 } = {}) {
@@ -203,6 +214,7 @@ export class AudioSystem {
       Object.assign(spec, st, st.sends ? { sends: { ...(spec.sends || {}), ...st.sends } } : {});
       const b = this.buses.get(bn);
       if (!b) continue;
+      b.zone = null;
       const now = this.ctx.currentTime, tc = Math.max(0.001, fade / 3);
       const target = (param, v) => { param.cancelScheduledValues(now); param.setValueAtTime(param.value, now); param.setTargetAtTime(v, now, tc); };
       if ('volume' in st || 'mute' in st) target(b.fader.gain, spec.mute || (bn === 'master' && this._muted) ? 0 : (bn === 'master' ? this._volume : 1) * (spec.volume ?? 1));
@@ -239,6 +251,22 @@ export class AudioSystem {
     return { bus: name, peakDb: +(20 * Math.log10(peak + 1e-9)).toFixed(1), rmsDb: +(10 * Math.log10(sq / (2 * tl.length) + 1e-12)).toFixed(1), lufsMomentary: lu.momentaryMax, bandsDb: bands, reductionDb: red };
   }
 
+  seed(n) { let a = (Number(n) >>> 0) || 1; this.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; return this; }
+  music(spec = {}) { const m = new Music(this, spec); this.musics.push(m); return m; }
+  bufferFor(name, params = {}) {
+    const key = this.keyOf(name, params);
+    let b = this.buffers.get(key);
+    if (b) return b;
+    if (!this.ctx) return null;
+    const s = this.samples.get(key);
+    if (!s) { this.prepare(name, params); return null; }
+    b = new AudioBuffer({ length: s.channels[0].length, numberOfChannels: s.channels.length, sampleRate: s.sampleRate });
+    s.channels.forEach((c, i) => b.copyToChannel(c, i));
+    this.buffers.set(key, b);
+    return b;
+  }
+  stream(name, path, opts = {}) { return this.define(name, { url: path, stream: true, ...opts }); }
+
   preload(name, params = {}) {
     this.recipe(name);
     if (this.unlocked) this.prepare(name, params); else this.preloads.push([name, params]);
@@ -249,6 +277,7 @@ export class AudioSystem {
     return name;
   }
   async load(name, path, opts = {}) {
+    if (opts.stream) { this.stream(name, path, opts); return { name, stream: true }; }
     this.define(name, { url: path, ...opts });
     const s = await this.prepare(name, {});
     if (!s) throw new Error(`sound "${name}" (${path}) could not be decoded: ${this.error}`);
@@ -263,6 +292,7 @@ export class AudioSystem {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`sound file ${url}: HTTP ${res.status}`);
         const data = await res.arrayBuffer();
+        const marks = wavLoop(data);
         const ctx = new OfflineAudioContext(1, 1, this.ctx?.sampleRate || SR);
         const buf = await ctx.decodeAudioData(data);
         const channels = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i).slice());
@@ -273,7 +303,8 @@ export class AudioSystem {
           const k = lv.peak ? lv.peak / (peak || 1) : lv.rms ? lv.rms / (Math.sqrt(sq / n) || 1) : 1;
           for (const c of channels) for (let i = 0; i < c.length; i++) c[i] *= k;
         }
-        return { channels, loop: !!rec.loop, sampleRate: buf.sampleRate, seconds: buf.duration, ms: Math.round(performance.now() - t0), file: url };
+        const loopStart = rec.loopStart ?? (marks ? marks.start / buf.sampleRate : undefined), loopEnd = rec.loopEnd ?? (marks ? marks.end / buf.sampleRate : undefined);
+        return { channels, loop: !!(rec.loop ?? marks), loopStart, loopEnd, sampleRate: buf.sampleRate, seconds: buf.duration, ms: Math.round(performance.now() - t0), file: url };
       })());
       const job = this.files.get(url);
       job.catch(() => { if (this.files.get(url) === job) this.files.delete(url); });
@@ -304,6 +335,8 @@ export class AudioSystem {
     if (this.samples.has(key)) return Promise.resolve(this.samples.get(key));
     if (this.pending.has(key)) return this.pending.get(key);
     const rec = this.recipe(name);
+    if (rec.stream) return Promise.resolve(null);
+    if (rec.pick && !rec.render && !rec.url) return Promise.all(rec.pick.map((n) => this.prepare(n, params)));
     let pr;
     if (rec.url) pr = this.decodeFile(rec).then((smp) => { this.samples.set(key, smp); return smp; });
     else if (!rec.module || typeof Worker !== 'function') pr = Promise.resolve(this.sample(name, params));
@@ -335,6 +368,7 @@ export class AudioSystem {
 
   add(name, opts = {}) {
     const rec = this.recipe(name);
+    if (rec.pick && !rec.render && !rec.url) { const x = this.vary(name, opts); return this.add(x.name, x.opts); }
     const positional = !!(opts.position || opts.entity !== undefined);
     const loop = opts.loop ?? !!rec.loop;
     const params = { ...(loop && !positional ? { stereo: true } : {}), ...(opts.params || {}) };
@@ -347,6 +381,7 @@ export class AudioSystem {
       bus: opts.bus || 'master', sends: opts.sends || null, effects: opts.effects || null,
       spatial: opts.spatial || this.spatialMode, model: opts.model || 'inverse', air: opts.air ?? 1, doppler: opts.doppler ?? 0, width: opts.width ?? 1,
       occlusion: opts.occlusion ?? this.occlusion, occ: 0, occTarget: 0, occAt: -1,
+      when: opts.when, delay: opts.delay || 0, loopStart: opts.loopStart ?? rec.loopStart, loopEnd: opts.loopEnd ?? rec.loopEnd, stream: !!rec.stream,
     };
     v.play = () => { v.playing = true; if (!v.loop) this.trigger(v); return v; };
     v.stop = (fade = 0.2) => { v.playing = false; v.fade = fade; return v; };
@@ -355,9 +390,40 @@ export class AudioSystem {
     return v;
   }
   play(name, opts = {}) {
-    const v = this.add(name, { ...opts, loop: false, playing: false, transient: true });
+    const x = this.vary(name, opts);
+    const v = this.add(x.name, { ...x.opts, loop: false, playing: false, transient: true });
     this.trigger(v);
+    for (const L of x.layers || []) {
+      const l = typeof L === 'string' ? { sound: L } : L;
+      if (l.chance !== undefined && this.random() >= l.chance) continue;
+      const { sound, chance, volume = 1, delay = 0, ...lo } = l;
+      this.play(sound, { ...opts, ...lo, volume: (x.opts.volume ?? 1) * volume, delay: (x.opts.delay ?? 0) + delay, when: x.opts.when !== undefined ? x.opts.when + (x.opts.delay ?? 0) + delay : undefined, layers: false, pick: undefined, variation: l.variation ?? opts.variation });
+    }
     return v;
+  }
+  vary(name, opts = {}) {
+    let rec = this.recipe(name);
+    const r = this.random, out = { ...opts };
+    const pool = opts.pick ?? rec.pick;
+    if (pool?.length) {
+      const last = this.lastPick.get(name);
+      let i = Math.floor(r() * pool.length);
+      if (pool.length > 1 && i === last) i = (last + 1 + Math.floor(r() * (pool.length - 1))) % pool.length;
+      this.lastPick.set(name, i);
+      const own = rec;
+      name = pool[i]; rec = this.recipe(name);
+      if (!opts.variation && own.variation) out.variation = own.variation;
+      if (opts.layers === undefined && own.layers) out.layers = own.layers;
+    }
+    const v = out.variation === false ? {} : { ...(rec.variation || {}), ...(out.variation || {}) };
+    const span = (x) => (Array.isArray(x) ? x[0] + (x[1] - x[0]) * r() : (r() * 2 - 1) * x);
+    if (v.pitch) out.rate = (opts.rate ?? 1) * Math.pow(2, span(v.pitch) / 12);
+    if (v.volume) out.volume = (opts.volume ?? 1) * Math.pow(10, span(v.volume) / 20);
+    if (v.delay) out.delay = (opts.delay ?? 0) + (Array.isArray(v.delay) ? span(v.delay) : r() * v.delay);
+    if (v.variants) out.params = { ...(opts.params || {}), variant: Math.floor(r() * v.variants) };
+    const layers = out.layers === false ? null : out.layers ?? rec.layers ?? null;
+    delete out.variation; delete out.layers; delete out.pick;
+    return { name, opts: out, layers };
   }
   trigger(v) {
     v.playing = true;
@@ -395,6 +461,7 @@ export class AudioSystem {
       const now = ctx.currentTime;
       for (const v of this.voices) this.updateVoice(v, now);
       this.applyZones();
+      for (const m of this.musics) m.update();
       this.voices = this.voices.filter((v) => !v.done);
     } catch (err) {
       if (!this.error) console.error(err);
@@ -434,6 +501,7 @@ export class AudioSystem {
       else v.gain.gain.setTargetAtTime(target, now, audible ? 0.04 : Math.max(0.01, (v.fade ?? 0.2) / 3));
     }
     if (v.src && v.src.playbackRate.value !== v.rate) v.src.playbackRate.value = v.rate;
+    if (v.src?.stream && v.loop && v.loopEnd !== undefined && v.media.currentTime >= v.loopEnd) v.media.currentTime = v.loopStart ?? 0;
   }
   nodes(v) {
     if (v.gain) return;
@@ -458,6 +526,9 @@ export class AudioSystem {
     v.sendNodes = Object.entries(v.sends || {}).map(([to, g]) => { const n = new GainNode(ctx, { gain: g }); head.connect(n).connect(this.busNode(to).input); return n; });
   }
   startSource(v, now) {
+    const at = Math.max(now, v.when ?? now + (v.delay || 0));
+    v.when = undefined; v.delay = 0;
+    if (v.stream) return this.startStream(v, now, at);
     const buf = this.bufferOf(v);
     if (!buf) return;
     this.nodes(v);
@@ -465,13 +536,51 @@ export class AudioSystem {
     src.connect(v.gain);
     if (!v.loop) v.gain.gain.setValueAtTime(v.level, now);
     if (v.loop) {
-      if (v.t0 === undefined) v.t0 = now - (v.phase0 * buf.duration) / v.rate;
-      const off = ((((now - v.t0) * v.rate) % buf.duration) + buf.duration) % buf.duration;
-      src.start(now, off);
+      const smp = this.samples.get(v.key), ls = v.loopStart ?? smp?.loopStart, le = Math.min(buf.duration, v.loopEnd ?? smp?.loopEnd ?? buf.duration);
+      let off;
+      if (ls !== undefined || le < buf.duration) {
+        const s0 = Math.max(0, Math.min(ls ?? 0, le - 1e-3));
+        src.loopStart = s0; src.loopEnd = le;
+        if (v.t0 === undefined) v.t0 = at;
+        const e = Math.max(0, (now - v.t0) * v.rate);
+        off = e < le ? e : s0 + ((e - s0) % (le - s0));
+      } else {
+        if (v.t0 === undefined) v.t0 = now - (v.phase0 * buf.duration) / v.rate;
+        off = ((((now - v.t0) * v.rate) % buf.duration) + buf.duration) % buf.duration;
+      }
+      src.start(at, off);
     } else {
-      src.start(now);
+      src.start(at);
       src.onended = () => { if (v.src !== src) return; v.src = null; v.playing = false; if (v.transient) { this.disconnect(v); v.done = true; } };
     }
+    v.src = src; v.stopAt = undefined;
+  }
+  startStream(v, now, at) {
+    const rec = this.recipe(v.name), ctx = this.ctx;
+    this.nodes(v);
+    if (!v.media) {
+      const el = new Audio();
+      el.crossOrigin = 'anonymous'; el.preload = 'auto';
+      el.preservesPitch = false; el.mozPreservesPitch = false; el.webkitPreservesPitch = false;
+      el.src = this.engine.assets ? this.engine.assets.resolve(rec.url) : rec.url;
+      el.addEventListener('error', () => { this.error = `stream "${v.name}": ${el.error?.message || 'could not load ' + el.src}`; });
+      v.media = el; v.mediaNode = new MediaElementAudioSourceNode(ctx, { mediaElement: el });
+    }
+    const el = v.media, ls = v.loopStart, le = v.loopEnd;
+    try { v.mediaNode.disconnect(); } catch { }
+    v.mediaNode.connect(v.gain);
+    el.loop = !!v.loop && ls === undefined && le === undefined;
+    el.playbackRate = v.rate;
+    if (!v.loop) { el.currentTime = 0; v.gain.gain.setValueAtTime(v.level, now); }
+    const src = {
+      stream: true, onended: null,
+      playbackRate: { get value() { return el.playbackRate; }, set value(x) { el.playbackRate = x; } },
+      stop: (when) => setTimeout(() => { if (v.streamOwner === src) { v.streamOwner = null; el.pause(); } }, Math.max(0, when - ctx.currentTime) * 1000),
+    };
+    v.streamOwner = src;
+    el.onended = () => { if (v.streamOwner !== src) return; if (v.loop) { el.currentTime = ls ?? 0; el.play().catch(() => { }); return; } v.streamOwner = null; if (v.src === src) { v.src = null; v.playing = false; } if (v.transient) { this.disconnect(v); v.done = true; } };
+    const go = () => { if (v.streamOwner === src) el.play().catch((err) => { this.error = `stream "${v.name}": ${err.message || err}`; }); };
+    if (at > now + 0.005) setTimeout(go, (at - now) * 1000); else go();
     v.src = src; v.stopAt = undefined;
   }
   release(v, when) {
@@ -481,7 +590,7 @@ export class AudioSystem {
     try { src.stop(Math.max(when, this.ctx.currentTime)); } catch { }
     if (v.transient) src.onended = () => { this.disconnect(v); v.done = true; };
   }
-  disconnect(v) { try { v.airF?.disconnect(); v.occF?.disconnect(); for (const e of v.ears || []) for (const n of Object.values(e)) n.disconnect?.(); v.gain?.disconnect(); v.panner?.disconnect(); v.chain?.output.disconnect(); for (const n of v.sendNodes || []) n.disconnect(); } catch { } v.gain = v.panner = v.chain = v.airF = v.occF = v.ears = null; v.sendNodes = []; }
+  disconnect(v) { try { v.airF?.disconnect(); v.occF?.disconnect(); for (const e of v.ears || []) for (const n of Object.values(e)) n.disconnect?.(); v.gain?.disconnect(); v.panner?.disconnect(); v.chain?.output.disconnect(); for (const n of v.sendNodes || []) n.disconnect(); v.mediaNode?.disconnect(); } catch { } if (v.media && (v.removed || v.transient)) { v.streamOwner = null; v.media.pause(); v.media.removeAttribute('src'); v.media.load(); v.media = v.mediaNode = null; } v.gain = v.panner = v.chain = v.airF = v.occF = v.ears = null; v.sendNodes = []; }
 
   outputLevel() {
     if (!this.analyser) return -120;
@@ -538,9 +647,9 @@ export class AudioSystem {
     return {
       available: this.available, unlocked: this.unlocked, state: this.ctx ? this.ctx.state : 'locked', volume: this._volume, muted: this._muted,
       sampleRate: this.ctx?.sampleRate || null, outputDb: this.outputLevel(), error: this.error, worklet: this.worklet,
-      buses: [...this.busSpecs].map(([name, b]) => ({ name, parent: name === 'master' ? null : b.parent || 'master', volume: b.volume ?? 1, mute: !!b.mute, effects: (b.effects || []).map((e) => e.type), sends: b.sends || {}, duck: b.duck?.by || null, lowpass: b.lowpass ?? null, highpass: b.highpass ?? null, reductionDb: this.buses.get(name)?.chain.effects.filter((e) => e.reduction !== undefined).map((e) => +e.reduction.toFixed(1)) || [] })), snapshots: Object.keys(this.snapshots),
-      zones: [...this.zones].map(([name, z]) => ({ name, weight: z.weight ?? 0 })), spatial: this.spatialMode,
-      voices: this.voices.map((v) => ({ id: v.id, name: v.name, bus: v.bus, spatial: v.positional ? v.spatial : null, occlusion: +(v.occ || 0).toFixed(2), loop: v.loop, playing: v.playing, positional: v.positional, active: !!v.src,
+      buses: [...this.busSpecs].map(([name, b]) => ({ name, parent: name === 'master' ? null : b.parent || 'master', volume: b.volume ?? 1, mute: !!b.mute, effects: (b.effects || []).map((e) => e.type), sends: b.sends || {}, duck: b.duck?.by || null, lowpass: b.lowpass ?? null, highpass: b.highpass ?? null, live: this.busValues(name), reductionDb: this.buses.get(name)?.chain.effects.filter((e) => e.reduction !== undefined).map((e) => +e.reduction.toFixed(1)) || [] })), snapshots: Object.keys(this.snapshots),
+      zones: [...this.zones].map(([name, z]) => ({ name, weight: z.weight ?? 0 })), spatial: this.spatialMode, music: this.musics.map((m) => m.info()),
+      voices: this.voices.map((v) => ({ id: v.id, name: v.name, bus: v.bus, spatial: v.positional ? v.spatial : null, occlusion: +(v.occ || 0).toFixed(2), loop: v.loop, stream: v.stream, playing: v.playing, positional: v.positional, active: !!v.src,
         distance: +v.distance.toFixed(2), pan: v.positional ? +(v.pan || 0).toFixed(3) : null, level: +v.level.toFixed(4) })),
       samples: [...this.samples].map(([key, s]) => ({ key, seconds: +s.seconds.toFixed(2), renderMs: s.ms })),
       events: this.events.slice(-12), recipes: Object.keys(this.recipes),

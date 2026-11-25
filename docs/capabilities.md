@@ -173,8 +173,11 @@ Behaviors (patrols, enemies) are game code.
 | Spatial | Two-ear HRTF cues, air absorption, Doppler, occlusion by rays, reverb zones | `scene.sound({ position \| entity })`, `audio.zone` | same |
 | Sound files | WAV, MP3, M4A, FLAC (Ogg and Opus not in older Safari) | `scene.audio.load` | import.md, Sound files |
 | Offline mix | A whole scene rendered and measured in Node | `renderMix`, `motor audio` | tools.md, Judging sound |
+| Music | Beat clock with sections of stems started on the same sample, transitions on beat, bar or section end with stingers and fades, states and params that set stem levels, beat and bar callbacks scheduled ahead; off until the game makes one; a gain node per stem | `scene.audio.music(spec)`, `play`, `set`, `param`, `on`, `next` | scene.md, Music |
+| Variation | Pitch, volume and timing spread per play, recipe takes, pick groups without repeats, layers; seeded | recipe or `play` `variation`, `{ pick }`, `layers`, `scene.audio.seed` | scene.md, Variation, loop points and streaming |
+| Loop points and timing | Intro then a sample-accurate loop region; WAV `smpl` loops read; exact start times | `loopStart`, `loopEnd`; `play(name, { when, delay })` | same |
+| Streaming | Long recordings played while they download, through the same buses and spatial graph; start and loop timing not sample accurate | `scene.audio.stream(name, path, opts)`, `load(..., { stream: true })` | same; import.md |
 
-Not yet: music system (beat-synced scheduling, stems), streaming of long recordings.
 
 ## Worlds, cameras and views
 

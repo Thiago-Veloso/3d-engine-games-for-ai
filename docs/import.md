@@ -111,7 +111,7 @@ scene.sound('rain', { volume: 0.5 });                                 // then li
 scene.audio.play('door', { position: [x, 1, z] });
 ```
 
-`scene.audio.load(name, path, { loop, level })` fetches and decodes with `decodeAudioData` (WAV, MP3, AAC/M4A and FLAC everywhere; Ogg Vorbis and Opus in Chrome, Edge, Firefox and recent Safari: use M4A or MP3 when Safari matters). `level` normalizes like a recipe (`{ peak }` or `{ rms }`); default as recorded. Await it before the first `play` of a one-shot. `audioInspect(name)` reports the decoded file's levels.
+`scene.audio.load(name, path, { loop, level, loopStart, loopEnd, stream })` fetches and decodes with `decodeAudioData` (WAV, MP3, AAC/M4A and FLAC everywhere; Ogg Vorbis and Opus in Chrome, Edge, Firefox and recent Safari: use M4A or MP3 when Safari matters). `level` normalizes like a recipe (`{ peak }` or `{ rms }`); default as recorded. Await it before the first `play` of a one-shot. `audioInspect(name)` reports the decoded file's levels. `loopStart`/`loopEnd` (seconds; a WAV's own `smpl` loop is read when they are not given) loop a region after an intro; `stream: true` (or `scene.audio.stream(name, path, opts)`) does not decode at all and plays long recordings while they download (scene.md, Variation, loop points and streaming).
 
 ## Checking an import
 

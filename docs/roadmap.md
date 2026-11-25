@@ -37,7 +37,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Audio | Positional mixer, loops and one-shots, DSP toolkit for the game's recipes, worker rendering | ✅ (scene.md, Sound) | all |
 | Audio | Sound files (decodeAudioData) | ✅ (import.md) | all |
 | Audio | Synthesis toolkit (modal, granular, band-limited oscillators, filters, shaped noise), effects (EQ, compression, limiter, saturation, delay, convolution with game-made rooms), buses, sends, ducking, snapshots, meters, two-ear spatial audio, Doppler, occlusion by rays, reverb zones, offline render and analysis (`motor audio`) | ✅ (scene.md, Sound; tools.md, Judging sound) | all |
-| Audio | Music system (beat-synced scheduling, stems), streaming of long recorded files | ⬜ | all |
+| Audio | Music system (sample-accurate beat clock, sections of stems, transitions on beat, bar or end with stingers, states and params), recorded audio (streaming, loop points, variation by pitch, timing, takes and layers) | ✅ (scene.md, Music; Variation, loop points and streaming) | all |
 | Assets | Import: glTF/GLB models, image textures, KTX2 compressed textures (BC, ASTC, ETC2) | ✅ (import.md; Basis/Draco/meshopt need decoders, not shipped) | any game with outside assets |
 | Assets | Modeling in code: signed distance shapes with smooth booleans meshed with sharp features, mesh booleans, automatic uvs, inspection, see-each-step views | ✅ (modeling.md; sculpting brushes, texture baking to the atlas ⬜) | every game: all its objects are modeled by agents |
 | Input | Action mapping in contexts, keyboard, mouse (pointer lock, raw), gamepad (dead zones, rumble), touch gestures, rebinding with save and load, device prompts, headless injection | ✅ (input.md) | all |
