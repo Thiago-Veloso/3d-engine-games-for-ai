@@ -52,7 +52,7 @@ fn giMat(h: Hit) -> GM {
 
 fn giSky(d: vec3f) -> vec3f {
   if (d.y < 0.0) {
-    var down = frame.sunColor.rgb * max(frame.sunDir.y, 0.0);
+    var down = frame.sunColor.rgb * max(frame.sunDir.y, 0.0) * cloudMean();
     for (var di = 0u; di < u32(frame.dirInfo.x); di++) { down += frame.dirs[di].color.rgb * max(frame.dirs[di].dir.y, 0.0); }
     return frame.sunDir.w * (down * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
   }
@@ -65,11 +65,11 @@ fn giDirect(p: vec3f, po: vec3f, N: vec3f, Ng: vec3f, seed0: u32) -> vec3f {
   var E = vec3f(0.0);
   let L = frame.sunDir.xyz;
   let sl = dot(N, L);
-  if (sl > 0.0 && dot(Ng, L) > 0.0 && dot(frame.sunColor.rgb, vec3f(1.0)) > 0.0) { if (giVisible(po, L, INF)) { E += frame.sunColor.rgb * sl; } }
+  if (sl > 0.0 && dot(Ng, L) > 0.0 && dot(frame.sunColor.rgb, vec3f(1.0)) > 0.0) { if (giVisible(po, L, INF)) { E += frame.sunColor.rgb * sl * cloudSun(p); } }
   for (var di = 0u; di < u32(frame.dirInfo.x); di++) {
     let dl = frame.dirs[di];
     let dn = dot(N, dl.dir.xyz);
-    if (dn > 0.0 && dot(Ng, dl.dir.xyz) > 0.0 && dot(dl.color.rgb, vec3f(1.0)) > 0.0) { if (giVisible(po, dl.dir.xyz, INF)) { E += dl.color.rgb * dn; } }
+    if (dn > 0.0 && dot(Ng, dl.dir.xyz) > 0.0 && dot(dl.color.rgb, vec3f(1.0)) > 0.0) { if (giVisible(po, dl.dir.xyz, INF)) { E += dl.color.rgb * dn * cloudSunAt(p, dl.dir.xyz); } }
   }
   let nl = u32(frame.counts.x);
   if (nl == 0u) { return E; }
@@ -123,7 +123,7 @@ fn giDirect(p: vec3f, po: vec3f, N: vec3f, Ng: vec3f, seed0: u32) -> vec3f {
       var E = giDirect(p, po, N, Ng, hash(pi * 7919u + r * 104729u + u32(P.view.w) * 31337u));
       let g = giSample(p, N, -d, N, false);
       if (g.w < 1.0) {
-        var down = frame.sunColor.rgb * max(frame.sunDir.y, 0.0);
+        var down = frame.sunColor.rgb * max(frame.sunDir.y, 0.0) * cloudMean();
         for (var di = 0u; di < u32(frame.dirInfo.x); di++) { down += frame.dirs[di].color.rgb * max(frame.dirs[di].dir.y, 0.0); }
         let ground = frame.sunDir.w * (down * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) * (0.5 - 0.5 * N.y);
         E += (skyIrradiance(N) + ground) * ambientFactor(p) * (1.0 - g.w) * P.more.y;

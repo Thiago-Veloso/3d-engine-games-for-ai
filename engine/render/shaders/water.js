@@ -50,7 +50,7 @@ fn waveN(uv: vec2f) -> vec3f { let c = textureSampleBias(waveTex, wSampler, uv, 
   let alpha = clamp(1.0 - exp(-max(depth, 0.0) / clarity), 0.0, 1.0);
   let shallowMix = exp(-max(depth, 0.0) / (clarity * 2.5));
   let body = mix(W.deep.rgb, W.shallow.rgb, shallowMix);
-  let shadow = sampleShadow(in.wpos, vec3f(0.0, 1.0, 0.0));
+  let shadow = sampleShadow(in.wpos, vec3f(0.0, 1.0, 0.0)) * cloudSun(in.wpos);
   let L = frame.sunDir.xyz;
   let lit = body * (skyIrradiance(vec3f(0.0, 1.0, 0.0)) / PI + frame.sunColor.rgb * max(L.y, 0.0) * shadow / PI * 0.6);
 

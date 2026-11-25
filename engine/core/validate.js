@@ -55,7 +55,7 @@ export const ENV_SCHEMA = {
   directional: true,
   autoExposure: keys('enabled', 'min', 'max', 'key', 'compensation', 'speedUp', 'speedDown', 'metering', 'low', 'high', 'meter', 'highlights', 'highlightPercentile'),
   fog: keys('density', 'heightFalloff', 'height', 'max', 'color'),
-  cloud: keys('height', 'scale', 'opacity', 'skyLight', 'color', 'silver'),
+  cloud: keys('height', 'scale', 'opacity', 'skyLight', 'color', 'silver', 'thickness', 'pattern'),
   wind: keys('direction', 'strength', 'gust'),
   sky: keys('ambient', 'reflections', 'intensity'),
 };

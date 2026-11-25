@@ -1,4 +1,4 @@
-export const FRAME_FLOATS = 432;
+export const FRAME_FLOATS = 440;
 export const MAX_VOLUMES = 16;
 export const MAX_GI_VOLUMES = 8;
 export const GI_IRR = 8, GI_DIST = 16;
@@ -149,6 +149,8 @@ struct Frame {
   fogColor: vec4f,
   shadowSoft: vec4f,
   exposure: vec4f,
+  cloud: vec4f,
+  cloudMix: vec4f,
 };
 struct DirLight { dir: vec4f, color: vec4f, disk: vec4f, shadow: vec4f };
 struct Light { posRange: vec4f, colorInt: vec4f, dirCos: vec4f, params: vec4f };
@@ -479,7 +481,9 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
     sunShadow = sampleShadow(wpos, geoN);
     if (sunShadow > 0.5) { sunShadow *= mix(1.0, contactShadow(wpos, geoN, frame.sunDir.xyz), smoothstep(0.5, 1.0, sunShadow)); }
   }
-  let shadow = mix(sunShadow, 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow);
+  var clearSun = cloudMean();
+  if (sunShadow > 0.0 && (NoL > 0.0 || thin)) { clearSun = cloudSun(wpos); }
+  let shadow = mix(sunShadow, 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow) * clearSun;
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
   let sunSide = smoothstep(-0.2, 0.2, dot(Fv, L));
@@ -500,7 +504,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
     if (dot(dl.color.rgb, vec3f(1.0)) <= 0.0) { continue; }
     var shD = 1.0;
     if (dl.shadow.x > 0.5) { shD = mix(sampleCascades(wpos, geoN, i32(dl.shadow.x - 0.5), Ld), 1.0, s.translucency * 0.2); }
-    shD *= 1.0 - s.selfShadow;
+    shD *= (1.0 - s.selfShadow) * cloudSunAt(wpos, Ld);
     let Hd = normalize(V + Ld);
     let NoLdl = max(dot(N, Ld), 0.0);
     let Fd = F_Schlick(F0, max(dot(V, Hd), 0.0));
@@ -523,7 +527,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let ks = 1.0 - gi.w;
   col += diffuseCol * skyIrradiance(Na) / PI * skyAO * ks * select(1.0, 1.0 - s.translucency * 0.5, thin);
   if (thin) { col += tCol * skyIrradiance(-N) / PI * skyAO * 0.65 * ks; }
-  var dirDown = frame.sunColor.rgb * max(L.y, 0.0);
+  var dirDown = frame.sunColor.rgb * max(L.y, 0.0) * cloudMean();
   for (var di = 0u; di < u32(frame.dirInfo.x); di++) { dirDown += frame.dirs[di].color.rgb * max(frame.dirs[di].dir.y, 0.0); }
   let groundRad = frame.sunDir.w * (dirDown * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
   col += diffuseCol * groundRad * (0.5 - 0.5 * Na.y) * skyAO * ks;
@@ -548,7 +552,7 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let lw = max(localW, gi.w);
   let occ = mix(skyAO, localAO, lw);
   let specOcc = clamp(pow(NoV + occ, exp2(-16.0 * a - 1.0)) - 1.0 + occ, 0.0, 1.0);
-  col += env * envBRDF(F0, s.rough, NoV) * specOcc * mix(mix(0.6, 1.0, shadow), 1.0, lw);
+  col += env * envBRDF(F0, s.rough, NoV) * specOcc * mix(mix(0.6, 1.0, shadow / max(clearSun, 1e-4)), 1.0, max(lw, 1.0 - clearSun));
   let clustered = frame.features.z > 0.5;
   var lightN = min(u32(frame.counts.x), 64u);
   var cbase = 0u;
@@ -595,4 +599,19 @@ fn fbmN(p0: vec2f, oct: i32) -> f32 {
   for (var i = 0; i < oct; i++) { s += a * vnoise(p); p = p * 2.03 + vec2f(17.1, 9.2); a *= 0.5; }
   return s;
 }
+fn cloudMean() -> f32 { return select(1.0, frame.cloudMix.x, frame.cloudMix.z > 0.5); }
+fn cloudSunAt(p: vec3f, L: vec3f) -> f32 {
+  if (frame.cloudMix.z < 0.5) { return 1.0; }
+  if (frame.cloud.w <= 0.0 || L.y <= 0.0) { return frame.cloudMix.x; }
+  let w = p + frame.origin.xyz;
+  let t = (frame.cloud.x - w.y) / L.y;
+  if (t <= 0.0) { return 1.0; }
+  let drift = vec2f(frame.wind.x, frame.wind.y) * frame.camPos.w * frame.sky.y;
+  let q = (w.xz + L.xz * t + drift) * frame.cloud.y;
+  let cov = frame.sky.x;
+  let d = smoothstep(1.0 - cov - 0.05, 1.0 - cov + 0.35, fbmN(q + fbmN(q * 0.5, 2) * 0.6, 4));
+  let tr = 1.0 - frame.cloudMix.y * d * (1.0 - exp(-frame.cloud.z / max(L.y, 0.05)));
+  return mix(frame.cloudMix.x, tr, frame.cloud.w);
+}
+fn cloudSun(p: vec3f) -> f32 { return cloudSunAt(p, frame.sunDir.xyz); }
 `;

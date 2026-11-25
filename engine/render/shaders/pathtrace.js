@@ -16,7 +16,7 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn skyScaleA() -> f32 { return frame.sky.z / max(frame.exposure.z, 1e-8); }
 fn groundL() -> vec3f {
   let L = frame.sunDir.xyz;
-  return frame.sunDir.w * (frame.sunColor.rgb * max(L.y, 0.0) * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
+  return frame.sunDir.w * (frame.sunColor.rgb * max(L.y, 0.0) * cloudMean() * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
 }
 fn skyCellDir(c: u32, j: vec2f) -> vec3f {
   let y = -1.0 + 2.0 * (f32(c / SKY_X) + j.y) / f32(SKY_Y);
@@ -207,12 +207,13 @@ fn rnd(s: ptr<function, u32>) -> f32 { return rand(s); }
     let ind = b >= 1u;
     let ps = specProb(m, N, V);
     let L = frame.sunDir.xyz;
-    if (dot(Ng, L) > 0.0 && dot(frame.sunColor.rgb, vec3f(1.0)) > 0.0) {
+    let clearSun = cloudSun(p);
+    if (dot(Ng, L) > 0.0 && dot(frame.sunColor.rgb, vec3f(1.0)) > 0.0 && clearSun > 0.0) {
       let Ls = coneDir(L, P.sun.w, rnd(&seed), rnd(&seed));
       let f = brdf(m, N, V, Ls);
       if (dot(f, vec3f(1.0)) > 0.0) {
         let sh = traceScene(po, Ls, INF, true, 1u);
-        if (sh.inst == NONE) { addL(&rad, thr * f * max(dot(N, Ls), 0.0) * frame.sunColor.rgb, ind); }
+        if (sh.inst == NONE) { addL(&rad, thr * f * max(dot(N, Ls), 0.0) * frame.sunColor.rgb * clearSun, ind); }
       }
     }
     let nl = u32(frame.counts.x);

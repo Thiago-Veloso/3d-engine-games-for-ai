@@ -90,7 +90,7 @@ fn froxelHistory(wpos: vec3f) -> vec4f {
   density = max(density, 0.0);
   var L = vec3f(0.0);
   if (density > 0.0) {
-    if (V.light.y > 0.0 && dot(frame.sunColor.rgb, vec3f(1.0)) > 0.0) { L += frame.sunColor.rgb * phaseHG(dot(rd, frame.sunDir.xyz), g) * volShadow(wpos, -1, frame.sunDir.xyz) * V.light.y; }
+    if (V.light.y > 0.0 && dot(frame.sunColor.rgb, vec3f(1.0)) > 0.0) { L += frame.sunColor.rgb * phaseHG(dot(rd, frame.sunDir.xyz), g) * volShadow(wpos, -1, frame.sunDir.xyz) * cloudSun(wpos) * V.light.y; }
     for (var di = 0u; di < u32(frame.dirInfo.x); di++) {
       let dl = frame.dirs[di];
       if (dot(dl.color.rgb, vec3f(1.0)) <= 0.0) { continue; }
