@@ -43,68 +43,125 @@ Object.assign(NavMesh.prototype, {
   },
 
   findPath(start, end, opts = {}) {
-    const filter = this.filter(opts.filter), maxNodes = opts.maxNodes ?? 4096;
+    const q = this.pathSearch(start, end, opts);
+    q.step(Infinity);
+    return q.result();
+  },
+
+  pathSearch(start, end, opts = {}) {
+    const nav = this, filter = this.filter(opts.filter), maxNodes = opts.maxNodes ?? 4096;
     const a = opts.startRef ? { ref: opts.startRef, point: start } : this.nearest(start, { extents: opts.extents, filter });
     const b = opts.endRef ? { ref: opts.endRef, point: end } : this.nearest(end, { extents: opts.extents, filter });
-    if (!a) return { status: 'none', reason: 'start is not on the navmesh', points: [], refs: [], links: [], length: 0 };
+    if (!a) return { done: true, expanded: 0, step: () => true, result: () => ({ status: 'none', reason: 'start is not on the navmesh', points: [], refs: [], links: [], length: 0 }) };
     const goal = b ? b.point : end, endRef = b ? b.ref : 0;
     let minCost = Infinity; for (let i = 1; i < 64; i++) if (filter.allowed[i]) minCost = Math.min(minCost, filter.costs[i]);
     const H = Math.min(1, minCost) * 0.999;
     const nodes = new Map(), open = new Heap();
     const s = { key: a.ref, ref: a.ref, pos: a.point, g: 0, f: dist(a.point, goal) * H, parent: null, closed: false, link: null };
     nodes.set(s.key, s); open.push(s);
-    let best = s, bestH = s.f, found = null, expanded = 0;
-    while (open.size) {
-      const cur = open.pop(); cur.closed = true; expanded++;
-      if (cur.ref === endRef) { found = cur; break; }
-      let neighbors;
-      if (cur.ref < 0) {
-        const l = cur.link, exit = cur.side === 0 ? l.endRef : l.startRef, exitPos = cur.side === 0 ? l.endPoint : l.startPoint;
-        neighbors = [{ ref: exit, key: exit, pos: exitPos, cost: dist(cur.pos, exitPos) * filter.costs[l.areaId] + l.cost, link: null }];
-      } else {
-        const t = this.tileOf(cur.ref); if (!t) continue;
-        const ownCost = filter.costs[t.areas[this.polyOf(cur.ref)]];
-        neighbors = [];
-        for (const l of t.links[this.polyOf(cur.ref)]) {
-          if (l.off) {
-            const L = l.off;
-            if (!L.enabled || !L.attached || !filter.allowed[L.areaId] || (filter.links && !filter.links(L))) continue;
-            const entry = l.side === 0 ? L.startPoint : L.endPoint;
-            neighbors.push({ ref: L.ref, key: -(L.id * 2 + l.side) - 1, pos: entry, cost: dist(cur.pos, entry) * ownCost, link: L, side: l.side });
-            continue;
+    let best = s, bestH = s.f, found = null;
+    const q = {
+      done: false, expanded: 0,
+      step(budget = Infinity, deadline = Infinity) {
+        let n = 0;
+        while (!q.done && open.size) {
+          if (n >= budget || ((n & 15) === 15 && performance.now() > deadline)) return false;
+          n++;
+          const cur = open.pop(); cur.closed = true; q.expanded++;
+          if (cur.ref === endRef) { found = cur; q.done = true; break; }
+          let neighbors;
+          if (cur.ref < 0) {
+            const l = cur.link, exit = cur.side === 0 ? l.endRef : l.startRef, exitPos = cur.side === 0 ? l.endPoint : l.startPoint;
+            neighbors = [{ ref: exit, key: exit, pos: exitPos, cost: dist(cur.pos, exitPos) * filter.costs[l.areaId] + l.cost, link: null }];
+          } else {
+            const t = nav.tileOf(cur.ref); if (!t) continue;
+            const ownCost = filter.costs[t.areas[nav.polyOf(cur.ref)]];
+            neighbors = [];
+            for (const l of t.links[nav.polyOf(cur.ref)]) {
+              if (l.off) {
+                const L = l.off;
+                if (!L.enabled || !L.attached || !filter.allowed[L.areaId] || (filter.links && !filter.links(L))) continue;
+                const entry = l.side === 0 ? L.startPoint : L.endPoint;
+                neighbors.push({ ref: L.ref, key: -(L.id * 2 + l.side) - 1, pos: entry, cost: dist(cur.pos, entry) * ownCost, link: L, side: l.side });
+                continue;
+              }
+              const nt = nav.tileOf(l.ref); if (!nt) continue;
+              const area = nt.areas[nav.polyOf(l.ref)];
+              if (!filter.allowed[area]) continue;
+              const [p0, p1] = nav.portal(cur.ref, l), mid = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2];
+              neighbors.push({ ref: l.ref, key: l.ref, pos: mid, cost: dist(cur.pos, mid) * ownCost, link: null });
+            }
           }
-          const nt = this.tileOf(l.ref); if (!nt) continue;
-          const area = nt.areas[this.polyOf(l.ref)];
-          if (!filter.allowed[area]) continue;
-          const [p0, p1] = this.portal(cur.ref, l), mid = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2];
-          neighbors.push({ ref: l.ref, key: l.ref, pos: mid, cost: dist(cur.pos, mid) * ownCost, link: null });
+          for (const nb of neighbors) {
+            if (cur.parent && nb.key === cur.parent.key) continue;
+            let g = cur.g + nb.cost;
+            if (nb.ref === endRef) g += dist(nb.pos, goal) * filter.costs[nav.areaOf(endRef)];
+            let nd = nodes.get(nb.key);
+            if (nd && (nd.closed || g >= nd.g)) continue;
+            const h = dist(nb.pos, goal) * H;
+            if (!nd) {
+              if (nodes.size >= maxNodes) continue;
+              nd = { key: nb.key, ref: nb.ref, pos: nb.pos, g, f: g + h, parent: cur, closed: false, link: nb.link, side: nb.side, inOpen: true };
+              nodes.set(nd.key, nd); open.push(nd);
+            } else { nd.g = g; nd.f = g + h; nd.parent = cur; nd.pos = nb.pos; nd.link = nb.link; nd.side = nb.side; if (nd.inOpen) open.update(nd); else { nd.inOpen = true; open.push(nd); } }
+            if (h < bestH) { bestH = h; best = nd; }
+          }
         }
-      }
-      for (const nb of neighbors) {
-        if (cur.parent && nb.key === cur.parent.key) continue;
-        let g = cur.g + nb.cost;
-        if (nb.ref === endRef) g += dist(nb.pos, goal) * filter.costs[this.areaOf(endRef)];
-        let n = nodes.get(nb.key);
-        if (n && (n.closed || g >= n.g)) continue;
-        const h = dist(nb.pos, goal) * H;
-        if (!n) {
-          if (nodes.size >= maxNodes) continue;
-          n = { key: nb.key, ref: nb.ref, pos: nb.pos, g, f: g + h, parent: cur, closed: false, link: nb.link, side: nb.side, inOpen: true };
-          nodes.set(n.key, n); open.push(n);
-        } else { n.g = g; n.f = g + h; n.parent = cur; n.pos = nb.pos; n.link = nb.link; n.side = nb.side; if (n.inOpen) open.update(n); else { n.inOpen = true; open.push(n); } }
-        if (h < bestH) { bestH = h; best = n; }
+        q.done = true;
+        return true;
+      },
+      result() {
+        const last = found || best;
+        const chain = [];
+        for (let n = last; n; n = n.parent) chain.push(n);
+        chain.reverse();
+        const refs = chain.map((n) => n.ref), sides = chain.map((n) => n.side ?? 0);
+        const target = found ? goal : nav.closestOnPoly(last.ref < 0 ? (last.side === 0 ? last.link.startRef : last.link.endRef) : last.ref, goal, [0, 0, 0]);
+        const status = found ? (b && dist(b.point, end) > (opts.tolerance ?? nav.cfg.radius * 2) ? 'partial' : 'complete') : refs.length > 1 || dist(a.point, target) > 1e-3 ? 'partial' : 'none';
+        const end3 = [target[0], target[1], target[2]];
+        if (opts.points === false) return { status, points: [], links: [], refs, sides, length: 0, nodes: nodes.size, expanded: q.expanded, start: a.point, end: end3, startRef: a.ref, endRef: refs[refs.length - 1] };
+        const straight = nav.straightPath(a.point, end3, refs, sides);
+        let length = 0; for (let i = 1; i < straight.points.length; i++) length += dist(straight.points[i - 1], straight.points[i]);
+        return { status, points: straight.points, links: straight.links, refs, sides, length, nodes: nodes.size, expanded: q.expanded, start: a.point, end: end3, startRef: a.ref, endRef: refs[refs.length - 1] };
+      },
+    };
+    return q;
+  },
+
+  walls(ref, pos, range, filter, out = []) {
+    out.length = 0;
+    const r2 = range * range, seen = this._wallSeen || (this._wallSeen = new Set()), stack = this._wallStack || (this._wallStack = []);
+    seen.clear(); stack.length = 0; stack.push(ref); seen.add(ref);
+    const px = pos[0], pz = pos[2], max = 24;
+    while (stack.length) {
+      const r = stack.pop(), t = this.tileOf(r); if (!t) continue;
+      const p = this.polyOf(r), n = this.polyVerts(t, p, V);
+      let cx = 0, cz = 0; for (let i = 0; i < n; i++) { cx += V[i * 3]; cz += V[i * 3 + 2]; } cx /= n; cz /= n;
+      for (let j = 0; j < n; j++) {
+        const k = (j + 1) % n, ax = V[j * 3], az = V[j * 3 + 2], bx = V[k * 3], bz = V[k * 3 + 2], ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez;
+        if (L2 < 1e-10) continue;
+        let u = ((px - ax) * ex + (pz - az) * ez) / L2; u = u < 0 ? 0 : u > 1 ? 1 : u;
+        const qx = ax + ex * u - px, qz = az + ez * u - pz;
+        if (qx * qx + qz * qz > r2) continue;
+        let pass = null;
+        const open = [];
+        for (const l of t.links[p]) {
+          if (l.off || l.edge !== j) continue;
+          const nt = this.tileOf(l.ref); if (!nt || !filter.allowed[nt.areas[this.polyOf(l.ref)]]) continue;
+          open.push(l.tmin, l.tmax); pass = l;
+          if (!seen.has(l.ref) && seen.size < max) { seen.add(l.ref); stack.push(l.ref); }
+        }
+        let nx = -ez, nz = ex; if (nx * (cx - ax) + nz * (cz - az) < 0) { nx = -nx; nz = -nz; }
+        const il = 1 / Math.sqrt(L2); nx *= il; nz *= il;
+        if (!pass) { out.push(ax, az, bx, bz, nx, nz); continue; }
+        const iv = []; for (let i = 0; i < open.length; i += 2) iv.push([open[i], open[i + 1]]);
+        iv.sort((x, y) => x[0] - y[0]);
+        let lo = 0;
+        for (const [a0, a1] of iv) { if (a0 - lo > 0.02) out.push(ax + ex * lo, az + ez * lo, ax + ex * a0, az + ez * a0, nx, nz); lo = Math.max(lo, a1); }
+        if (1 - lo > 0.02) out.push(ax + ex * lo, az + ez * lo, bx, bz, nx, nz);
       }
     }
-    const last = found || best;
-    const chain = [];
-    for (let n = last; n; n = n.parent) chain.push(n);
-    chain.reverse();
-    const refs = chain.map((n) => n.ref), sides = chain.map((n) => n.side ?? 0);
-    const target = found ? goal : this.closestOnPoly(last.ref < 0 ? (last.side === 0 ? last.link.startRef : last.link.endRef) : last.ref, goal, [0, 0, 0]);
-    const straight = this.straightPath(a.point, [target[0], target[1], target[2]], refs, sides);
-    const status = found ? (b && dist(b.point, end) > (opts.tolerance ?? this.cfg.radius * 2) ? 'partial' : 'complete') : refs.length > 1 || dist(a.point, target) > 1e-3 ? 'partial' : 'none';
-    let length = 0; for (let i = 1; i < straight.points.length; i++) length += dist(straight.points[i - 1], straight.points[i]);
-    return { status, points: straight.points, links: straight.links, refs, sides, length, nodes: nodes.size, expanded, start: a.point, end: target, startRef: a.ref, endRef: refs[refs.length - 1] };
+    return out;
   },
 
   straightPath(start, end, refs, sides = [], maxPoints = Infinity) {

@@ -1,3 +1,4 @@
+import { expandHeights } from './gather.js';
 const DX = [-1, 0, 1, 0], DZ = [0, 1, 0, -1];
 const MAX_H = 0xffff, NONE = -1;
 const BORDER_REG = 0x8000, REG_MASK = 0xffff, AREA_BORDER = 0x20000;
@@ -711,6 +712,7 @@ export function compactOf(input, cfg) {
   const W = tileCells + border * 2;
   const bmin = [input.bmin[0] - border * cs, input.bmin[1], input.bmin[2] - border * cs];
   const hf = new Heightfield(W, W, bmin, cs, ch);
+  expandHeights(input);
   rasterize(hf, input.tris, input.areas, cfg.walkableSlope, cfg.walkableClimb, input.bmax[1]);
   filterSpans(hf, cfg.walkableHeight, cfg.walkableClimb);
   return new Compact(hf, cfg.walkableHeight, cfg.walkableClimb);

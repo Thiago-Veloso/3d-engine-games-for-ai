@@ -144,9 +144,9 @@ Physics costs nothing while there are no bodies or characters. Not yet: vehicles
 
 | Capability | What, when | Entry point | Cost (M1) | Details |
 |---|---|---|---|---|
-| Navmesh | Baked in workers from the collision world; agent sizes, areas and costs, off-mesh links, streamed `around` | `scene.navmesh` | full bake 24 ms (sandbox) | navigation.md |
-| Paths | A* with string pulling, partial paths, filters per query | `nav.findPath`, `nearest`, `raycast`, `moveAlong` | 0.1-0.5 ms across the sandbox | navigation.md, Queries |
-| Crowds | Avoidance, per-frame path budget, re-plan on rebuild | `nav.crowd` | 200 agents 0.8 ms | navigation.md, Crowds |
+| Navmesh | Baked in workers from the collision world (terrain triangulated in the worker too); agent sizes, areas and costs, off-mesh links, streamed `around` | `scene.navmesh` | full bake 24 ms (sandbox) | navigation.md |
+| Paths | A* with string pulling, partial paths, filters per query; sliced searches spread over frames; wall segments near a point | `nav.findPath`, `pathSearch`, `walls`, `nearest`, `raycast`, `moveAlong` | 0.1-0.5 ms across the sandbox | navigation.md, Queries |
+| Crowds | Avoidance of each other and of walls (agents keep a margin and steer away instead of sliding), sliced path searches within a per-frame time and node budget, cached corners, re-plan on rebuild | `nav.crowd({ walls, wallMargin, wallHorizon, budget, nodeBudget })` | 200 agents 0.8 ms (before walls and slicing; not measured again) | navigation.md, Crowds |
 | Carving and rebuilds | Moving obstacles and changed tiles rebuilt in workers | `nav.obstacle`, `rebuild` | 2.6 ms a tile in a worker | navigation.md, Rebuilding |
 
 Behaviors (patrols, enemies) are game code.

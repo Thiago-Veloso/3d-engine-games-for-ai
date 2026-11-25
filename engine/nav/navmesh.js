@@ -206,10 +206,10 @@ export class NavMesh {
     const t0 = now();
     const n = gatherTile(this.engine.physics, box, this.gatherOpts, this.sink);
     const ms = now() - t0; this.stats.gatherMs.last = ms; this.stats.gatherMs.max = Math.max(this.stats.gatherMs.max, ms);
-    if (!this.sink.n) return null;
+    if (this.sink.empty) return null;
     bmin = [bmin[0], Math.max(bmin[1], this.sink.ymin - 1), bmin[2]]; bmax = [bmax[0], Math.min(bmax[1], this.sink.ymax + c.height + 1), bmax[2]];
-    const { tris, areas } = this.sink.take();
-    return { key, tx, tz, bmin, bmax, tris, areas, ...this.shapesFor(box), colliders: n };
+    const { tris, areas, heights } = this.sink.take();
+    return { key, tx, tz, bmin, bmax, tris, areas, heights, ...this.shapesFor(box), colliders: n };
   }
   dispatch(key) {
     const geom = this.geomDirty.has(key) || !this.cached.has(key);
@@ -219,7 +219,7 @@ export class NavMesh {
     if (geom) {
       input = this.tileInput(key);
       if (!input) { this.cached.delete(key); const t = this.tiles.get(key); if (t) this.removeTile(t); return; }
-      this.stats.triangles = input.tris.length / 9;
+      this.stats.triangles = input.tris.length / 9 + this.sink.cells * 2;
       this.cached.set(key, { bmin: input.bmin, bmax: input.bmax, version });
     } else {
       const c = this.cached.get(key);
@@ -233,7 +233,7 @@ export class NavMesh {
     this.pending.set(key, job);
     const cfg = this.cfg;
     const run = this.workers.size
-      ? this.workers.run(hash(key), { op: 'bake', input, cfg }, geom ? [input.tris.buffer, input.areas.buffer] : [])
+      ? this.workers.run(hash(key), { op: 'bake', input, cfg }, geom ? [input.tris.buffer, input.areas.buffer, ...input.heights.flatMap((P) => [P.h.buffer, P.diag.buffer])] : [])
       : Promise.resolve().then(() => this.bakeHere(input, cfg));
     run.then((d) => {
       if (this.pending.get(key) !== job) return;
