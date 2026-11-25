@@ -6,15 +6,30 @@ export const visibility = {
   collectVisible(f) {
     const vis = { main: null, reflection: null, shadows: [] };
     (this.gcPending || (this.gcPending = [])).length = 0;
-    for (const job of f.shadowJobs) vis.shadows[job.layer] = this.cull({ name: 'shadow' + job.layer, pass: 'shadows', planes: frustumPlanes(job.viewProj), camPos: f.camPos, filter: castsShadow, gpuView: 1 + job.layer });
-    if (f.reflOn) vis.reflection = this.cull({ name: 'reflection', pass: 'reflection', planes: f.rPlanes, camPos: f.rPos, filter: (m) => m.spec.reflect !== false, distanceScale: 0.5 });
+    for (const job of f.shadowJobs) {
+      this.planShadowCache(job);
+      const planes = frustumPlanes(job.viewProj);
+      if (job.unchanged && !job.cached) {
+        const moving = this.cull({ name: 'moving' + job.layer, pass: 'shadows', planes, camPos: f.camPos, filter: castsShadow, movingOnly: true });
+        if (!moving.length) { job.skip = true; vis.shadows[job.layer] = moving; continue; }
+      }
+      vis.shadows[job.layer] = this.cull({ name: 'shadow' + job.layer, pass: 'shadows', planes, camPos: f.camPos, filter: job.cached ? this.castsMovingShadow || (this.castsMovingShadow = (m) => castsShadow(m) && this.movesInShadow(m)) : castsShadow, gpuView: 1 + job.layer, movingOnly: job.cached });
+    }
+    if (f.reflOn) vis.reflection = this.cull({ name: 'reflection', pass: 'reflection', planes: f.rPlanes, camPos: f.rPos, filter: (m) => m.spec.reflect !== false, distanceScale: 0.5, gpuView: 13 });
     vis.main = this.cull({ name: 'main', pass: 'main', planes: f.planes, camPos: f.camPos, gpuView: 0 });
     this.visible = vis;
     return vis;
   },
 
-  cull({ pass, planes, camPos, filter, distanceScale = 1, groups, gpuView }) {
-    const out = [];
+  cull({ name, pass, planes, camPos, filter, distanceScale = 1, groups, gpuView, movingOnly = false }) {
+    const pool = name ? ((this.cullPools || (this.cullPools = new Map())).get(name) || this.cullPools.set(name, { out: [], items: [] }).get(name)) : null;
+    const out = pool ? pool.out : [];
+    out.length = 0;
+    const put = pool ? (group, material, mesh, first, count, skin, indirect) => {
+      const it = pool.items[out.length] || (pool.items[out.length] = {});
+      it.group = group; it.material = material; it.mesh = mesh; it.first = first; it.count = count; it.skin = skin; it.indirect = indirect;
+      out.push(it);
+    } : (group, material, mesh, first, count, skin, indirect) => out.push(indirect ? { group, material, mesh, first, count, skin, indirect } : { group, material, mesh, first, count, skin });
     const lists = groups || (this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups]);
     const lodBias = pass === 'main' || pass === 'capture' ? 1 : 2, q = this.q, skip = this.skip;
     const pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2);
@@ -23,7 +38,8 @@ export const visibility = {
     const gpu = gpuView !== undefined && !groups && this.gpuCullActive() ? this.gpuBatches() : null;
     for (const groups of lists) for (const g of groups) {
       const m = g.material;
-      if (filter && !filter(m)) continue;
+      if (movingOnly) { if (!castsShadow(m) || (groups !== this.dynamicGroups && !this.movesInShadow(m))) continue; }
+      else if (filter && !filter(m)) continue;
       if (gpuCulled && g.meshlet) continue;
       if (gpu && g.gpu) continue;
       if (skip.size && (((skip.has('alphaTest') || skip.has('foliage')) && m.alpha) || ((skip.has('maxDistance') || skip.has('grass')) && m.maxDistance) || (skip.has('terrain') && m.kind === 'terrain') || (skip.has('opaque') && !m.alpha && m.kind !== 'terrain'))) continue;
@@ -46,9 +62,9 @@ export const visibility = {
         const pxPerUnit = pxPerRad * (g.scale || 1) / near, limit = lodBias / q.lodScale;
         for (const l of mesh.lods) if (l.error !== undefined ? l.error * pxPerUnit <= limit : near * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
       }
-      out.push({ group: g, material: m, mesh, first: g.first, count: g.count, skin: g.skin });
+      put(g, m, mesh, g.first, g.count, g.skin, undefined);
     }
-    if (gpu) this.gpuViewItems(gpuView, { pass, planes, camPos, filter, distanceScale, pxPerRad, lodBias }, out);
+    if (gpu) this.gpuViewItems(gpuView, { pass, planes, camPos, filter, distanceScale, pxPerRad, lodBias }, put);
     return out;
   },
 

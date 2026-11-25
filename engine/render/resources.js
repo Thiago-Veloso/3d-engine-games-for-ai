@@ -250,6 +250,7 @@ export const resources = {
     mat.base = [albedo, normal, orm];
     const im = mat.images || {};
     const maps = Array.from({ length: MATERIAL_MAPS }, (_, i) => ({ binding: 5 + i, resource: view(mat.maps?.[i] || this.defaults.map, '2d') }));
+    this.materialVersion = (this.materialVersion || 0) + 1;
     mat.bindGroup = this.device.createBindGroup({ layout: this.matLayout, entries: [
       { binding: 0, resource: { buffer: mat.buffer } }, { binding: 1, resource: view(im.albedo || albedo) }, { binding: 2, resource: view(im.normal || normal) },
       { binding: 3, resource: view(im.orm || orm) }, { binding: 4, resource: this.samplerRepeat }, ...maps,
@@ -315,7 +316,7 @@ export const resources = {
     const layers = Math.max(1, this.q.cascades) * (1 + Math.min(2, this.dirShadowWanted || 0)), ss = this.q.shadowSize;
     if (!this.shadowTex || this.shadowLayers.length !== layers || this.shadowTex.width !== ss) {
       this.shadowTex?.destroy();
-      this.shadowTex = d.createTexture({ size: [ss, ss, layers], format: DEPTH, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING, label: 'shadows' });
+      this.shadowTex = d.createTexture({ size: [ss, ss, layers], format: DEPTH, usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING | U.COPY_SRC | U.COPY_DST, label: 'shadows' });
       this.shadowLayers = Array.from({ length: layers }, (_, i) => this.shadowTex.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
       this.cascadeCache = null; this.frameBindGroups = null;
     }

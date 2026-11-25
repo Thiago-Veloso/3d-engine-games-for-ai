@@ -186,7 +186,7 @@ export const batching = {
     }
     this.staticDirty = true;
     this.staticBoundsVersion = (this.staticBoundsVersion || 0) + 1;
-    for (const m of this.prevMats?.values() || []) { m[12] -= d[0]; m[13] -= d[1]; m[14] -= d[2]; }
+    for (const r of this.dyn?.recs.values() || []) for (const m of [r.cur, r.prev]) { m[12] -= d[0]; m[13] -= d[1]; m[14] -= d[2]; }
     const s = this.screen;
     if (s?.viewProjNJ) { s.viewProjNJ = m4.mul(s.viewProjNJ, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, d[0], d[1], d[2], 1])); s.camPos = s.camPos.map((v, k) => v - d[k]); }
     this.cascadeCache = null;
@@ -219,9 +219,14 @@ export const batching = {
     return used;
   },
   uploadInstances(world) {
-    const dyn = [], skel = world.stores.get('skeleton');
-    for (const [id, t, m] of world.query('transform', 'model')) if (m.static === false && m.asset?.parts) dyn.push([t, m, skel?.get(id)]);
-    let dynCount = 0; for (const [, m] of dyn) dynCount += m.asset.parts.length;
+    const D = this.dyn || (this.dyn = { t: [], m: [], sk: [], items: [], groups: [], recs: new Map(), data: new Float32Array(16 * 64), prev: new Float32Array(16 * 64), frame: 0 });
+    const skel = world.stores.get('skeleton'), models = world.stores.get('model'), transforms = world.stores.get('transform');
+    let n = 0, dynCount = 0;
+    if (models && transforms) models.forEach((m, id) => {
+      if (m.static !== false || !m.asset?.parts) return;
+      const t = transforms.get(id); if (!t) return;
+      D.t[n] = t; D.m[n] = m; D.sk[n] = skel?.get(id); n++; dynCount += m.asset.parts.length;
+    });
     const need = this.staticCount + dynCount;
     if (!this.instanceBuffer || need > this.instanceCapacity || this.staticDirty) {
       if (need > this.instanceCapacity || !this.instanceBuffer) {
@@ -232,50 +237,87 @@ export const batching = {
         this.frameBindGroups = null;
       }
       if (this.staticCount) this.gpu.write(this.instanceBuffer, this.staticData.subarray(0, this.staticCount * 16));
-      this.staticDirty = false; this.dirtyRanges = [];
+      this.staticDirty = false; this.dirtyRanges.length = 0;
     } else if (this.dirtyRanges.length) {
-      const rs = this.dirtyRanges.sort((a, b) => a[0] - b[0]), merged = [];
-      for (const r of rs) { const l = merged[merged.length - 1]; if (l && r[0] <= l[1] + 64) l[1] = Math.max(l[1], r[1]); else merged.push([r[0], r[1]]); }
-      for (const [a, b0] of merged) { const b = Math.min(b0, this.staticCount); if (b > a) this.gpu.write(this.instanceBuffer, this.staticData.subarray(a * 16, b * 16), a * 64); }
-      this.dirtyRanges = [];
+      const rs = this.dirtyRanges.sort((x, y) => x[0] - y[0]);
+      let w = 0;
+      for (const r of rs) { const l = w ? rs[w - 1] : null; if (l && r[0] <= l[1] + 64) l[1] = Math.max(l[1], r[1]); else rs[w++] = r; }
+      for (let i = 0; i < w; i++) { const a = rs[i][0], b = Math.min(rs[i][1], this.staticCount); if (b > a) this.gpu.write(this.instanceBuffer, this.staticData.subarray(a * 16, b * 16), a * 64); }
+      this.dirtyRanges.length = 0;
     }
-    this.dynamicGroups = [];
-    if (dynCount) {
-      const data = new Float32Array(dynCount * 16), items = [], O = this.origin;
-      for (const [t, m, sk] of dyn) {
-        const mm = matrixOf(t, O), sc = maxScale(t.scale);
-        const sb = sk && sk.base >= 0 ? { center: m4.point(mm, sk.bounds.center), radius: sk.bounds.radius * sc } : null;
-        for (const part of m.asset.parts) {
-          const skin = !!(sb && part.skinned);
-          items.push({ t, mm, part, skin, scale: sc, base: skin ? sk.base : 0, center: skin ? sb.center : m4.point(mm, part.mesh.bounds.center), radius: skin ? sb.radius : part.mesh.bounds.radius * sc });
-        }
-      }
-      items.sort((a, b) => a.part.mesh.id - b.part.mesh.id || a.part.material.id - b.part.material.id);
-      const vel = this.screen?.velocity, prev = vel ? new Float32Array(dynCount * 16) : null, seen = vel ? new Map() : null;
-      items.forEach((it, i) => {
-        data.set(it.mm, i * 16);
-        if (it.skin) data[i * 16 + 3] = it.base;
-        if (vel) { const pm = this.prevMats?.get(it.t) || it.mm; prev.set(pm, i * 16); if (it.skin) prev[i * 16 + 3] = it.base; seen.set(it.t, it.mm); }
-        this.dynamicGroups.push({ mesh: it.part.mesh, material: it.part.material, first: this.staticCount + i, count: 1, center: it.center, radius: it.radius, skin: it.skin, scale: it.scale });
-      });
-      this.gpu.write(this.instanceBuffer, data, this.staticCount * 64);
-      if (vel) {
-        if (!this.prevInstanceBuffer || this.prevInstanceBuffer.size < prev.byteLength) {
-          this.prevInstanceBuffer?.destroy();
-          this.prevInstanceBuffer = this.device.createBuffer({ size: Math.max(256, Math.ceil(prev.byteLength * 1.5 / 64) * 64), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'previous instances' });
-          this.frameBindGroups = null;
-        }
-        this.gpu.write(this.prevInstanceBuffer, prev);
-        this.prevMats = seen;
+    const groups = D.groups; groups.length = 0;
+    this.dynamicGroups = groups;
+    D.frame++;
+    if (!dynCount) return;
+    if (D.data.length < dynCount * 16) { D.data = new Float32Array(Math.ceil(dynCount * 1.5) * 16); D.prev = new Float32Array(D.data.length); }
+    const O = this.origin, items = D.items, vel = this.screen?.velocity;
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+      const t = D.t[i], m = D.m[i], sk = D.sk[i];
+      let rec = D.recs.get(t);
+      if (!rec) { rec = { cur: new Float32Array(16), prev: new Float32Array(16), frame: -2, center: [0, 0, 0] }; D.recs.set(t, rec); }
+      const fresh = rec.frame !== D.frame - 1;
+      if (!fresh) rec.prev.set(rec.cur);
+      const mm = matrixOf(t, O, rec.cur);
+      if (fresh) rec.prev.set(mm);
+      rec.frame = D.frame;
+      const sc = maxScale(t.scale), skinned = !!(sk && sk.base >= 0);
+      if (skinned) pointInto(mm, sk.bounds.center, rec.center);
+      for (const part of m.asset.parts) {
+        const it = items[k] || (items[k] = { center: [0, 0, 0] });
+        const skin = skinned && !!part.skinned;
+        it.rec = rec; it.part = part; it.skin = skin; it.scale = sc; it.base = skin ? sk.base : 0;
+        if (skin) { it.center[0] = rec.center[0]; it.center[1] = rec.center[1]; it.center[2] = rec.center[2]; it.radius = sk.bounds.radius * sc; }
+        else { pointInto(mm, part.mesh.bounds.center, it.center); it.radius = part.mesh.bounds.radius * sc; }
+        k++;
       }
     }
+    if (items.length > k) items.length = k;
+    items.sort(byMeshMaterial);
+    const data = D.data, prev = D.prev;
+    for (let i = 0; i < k; i++) {
+      const it = items[i];
+      data.set(it.rec.cur, i * 16);
+      if (it.skin) data[i * 16 + 3] = it.base;
+      if (vel) { prev.set(it.rec.prev, i * 16); if (it.skin) prev[i * 16 + 3] = it.base; }
+      const g = D.groups[i] || {};
+      g.mesh = it.part.mesh; g.material = it.part.material; g.first = this.staticCount + i; g.count = 1; g.center = it.center; g.radius = it.radius; g.skin = it.skin; g.scale = it.scale;
+      groups[i] = g;
+    }
+    this.gpu.write(this.instanceBuffer, data.subarray(0, k * 16), this.staticCount * 64);
+    if (vel) {
+      if (!this.prevInstanceBuffer || this.prevInstanceBuffer.size < k * 64) {
+        this.prevInstanceBuffer?.destroy();
+        this.prevInstanceBuffer = this.device.createBuffer({ size: Math.max(256, Math.ceil(k * 1.5) * 64), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'previous instances' });
+        this.frameBindGroups = null;
+      }
+      this.gpu.write(this.prevInstanceBuffer, prev.subarray(0, k * 16));
+    }
+    if (D.recs.size > n * 2 + 64) for (const [t, r] of D.recs) if (r.frame !== D.frame) D.recs.delete(t);
   },
 };
 
+const byMeshMaterial = (a, b) => a.part.mesh.id - b.part.mesh.id || a.part.material.id - b.part.material.id;
+function pointInto(m, p, out) {
+  const w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15] || 1;
+  out[0] = (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w; out[1] = (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w; out[2] = (m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]) / w;
+  return out;
+}
+
 export function matrixOf(t, origin, out) {
-  const r = t.rotation ? (t.rotation.length === 4 ? t.rotation : quat.euler(t.rotation[0] * DEG, t.rotation[1] * DEG, t.rotation[2] * DEG)) : undefined;
+  const r = t.rotation ? (t.rotation.length === 4 ? t.rotation : eulerInto(t.rotation, out ? SQ : [0, 0, 0, 1])) : undefined;
   const p = t.position || ZERO3;
-  return m4.trs(origin && (origin[0] || origin[1] || origin[2]) ? [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]] : p, r, t.scale ?? 1, out);
+  let pos = p;
+  if (origin && (origin[0] || origin[1] || origin[2])) { pos = out ? SP : [0, 0, 0]; pos[0] = p[0] - origin[0]; pos[1] = p[1] - origin[1]; pos[2] = p[2] - origin[2]; }
+  return m4.trs(pos, r, t.scale ?? 1, out);
+}
+const SP = [0, 0, 0], SQ = [0, 0, 0, 1];
+function eulerInto(e, q) {
+  const hx = e[0] * DEG / 2, hy = e[1] * DEG / 2, hz = e[2] * DEG / 2;
+  const sx = Math.sin(hx), cx = Math.cos(hx), sy = Math.sin(hy), cy = Math.cos(hy), sz = Math.sin(hz), cz = Math.cos(hz);
+  const ax = cy * sx, ay = sy * cx, az = -sy * sx, aw = cy * cx;
+  q[0] = ax * cz + ay * sz; q[1] = ay * cz - ax * sz; q[2] = aw * sz + az * cz; q[3] = aw * cz - az * sz;
+  return q;
 }
 const ZERO3 = [0, 0, 0];
 const ZERO_MATRIX = new Float32Array(16);

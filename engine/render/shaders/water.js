@@ -20,6 +20,12 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) wpos: vec3f };
   o.wpos = wp; o.clip = frame.viewProj * vec4f(wp, 1.0);
   return o;
 }
+@vertex fn vsProxy(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) col: vec4f) -> @builtin(position) vec4f {
+  let flat = vec3f(pos.x, W.deep.w, pos.z) - frame.origin.xyz;
+  let lift = 0.25 + 0.005 * distance(flat, frame.camPos.xyz);
+  return frame.viewProj * vec4f(flat + vec3f(0.0, lift, 0.0), 1.0);
+}
+@fragment fn fsProxy() -> @location(0) vec4f { return vec4f(0.0); }
 fn waveN(uv: vec2f) -> vec3f { let c = textureSampleBias(waveTex, wSampler, uv, viewMipBias()).xyz * 2.0 - 1.0; return c; }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   let t = frame.camPos.w;

@@ -9,7 +9,7 @@ export const AA_MODES = ['msaa', 'taa', 'none'];
 export const UPSCALE_MODES = ['sharp', 'browser', 'temporal'];
 export const RESOLUTION_KEYS = ['scale', 'pixels', 'frameMs', 'min', 'max', 'upscale', 'sharpness'];
 export const FEATURE_DEFAULTS = { antialias: 'msaa', taa: { feedback: 0.9, sharpness: 0.15 }, ao: false, ssr: false, contactShadows: false, resolution: null, shadows: { softness: 0.53, minRadius: 1.5, split: 0.97 } };
-export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance'];
+export const SHADOW_KEYS = ['samples', 'blockers', 'softness', 'minRadius', 'split', 'distance', 'cache'];
 const AO_DEFAULTS = { intensity: 1, radius: 1 }, SSR_DEFAULTS = { intensity: 1, maxDistance: 40, thickness: 0.35 }, CONTACT_DEFAULTS = { length: 0.3, thickness: 0.02 };
 
 function resolutionOf(v, prev) {

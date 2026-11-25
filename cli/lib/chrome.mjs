@@ -23,7 +23,7 @@ export async function launch({ width = 1280, height = 720, dpr = 1, headless = t
     headless ? '--headless=new' : '', '--remote-debugging-port=0', `--user-data-dir=${userDir}`,
     `--window-size=${width},${height}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
     '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-background-timer-throttling',
-    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank',
+    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--enable-precise-memory-info', 'about:blank',
   ].filter(Boolean);
   const proc = spawn(findChrome(), args, { stdio: ['ignore', 'ignore', 'pipe'] });
   const wsUrl = await new Promise((resolve, reject) => {

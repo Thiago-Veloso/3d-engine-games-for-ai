@@ -92,12 +92,12 @@ export const impostors = {
     const colA = tmp(HDR, 'impostor bake albedo'), colN = tmp(HDR, 'impostor bake normal'), colD = tmp(HDR, 'impostor bake depth'), depth = tmp(DEPTH, 'impostor bake z');
     const ident = this.gpu.buffer(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), GPUBufferUsage.STORAGE, 'impostor bake instance');
     const ubuf = this.gpu.uniform(FRAME_FLOATS * 4, 'impostor bake frame');
-    const bg = this.frameBindGroup(ubuf, { probe: true }, ident);
     const env = { ...(this.lastFrame?.env || {}), wind: { strength: 0, gust: 0 } };
     await this.warm(() => {
       for (const p of parts) for (const debug of ['albedo', 'normals']) this.meshPipeline(p.material.kind, p.material.doubleSided, p.material.alpha, 1, false, p.material, p.mesh.layout, debug);
       this.impostorPipe('depth', DEPTH_WGSL, [{ format: HDR }]); this.impostorPipe('convert', CONVERT_WGSL, [{ format: 'rgba8unorm' }, { format: 'rgba8unorm' }, { format: 'rgba8unorm' }]);
     });
+    const bg = this.frameBindGroup(ubuf, { probe: true }, ident);
     const depthPipe = this.impostorPipe('depth', DEPTH_WGSL, [{ format: HDR }]);
     const depthBG = d.createBindGroup({ layout: depthPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: depth.createView() }] });
     const draw = (pass, debug) => {

@@ -24,7 +24,7 @@ export const gpuCulling = {
       const lods = b.mesh.lods || [];
       if (b.count < MIN_COPIES || lods.length + 1 > MAX_LEVELS) continue;
       b.levels = [b.mesh, ...lods.map((l) => l.mesh)];
-      b.lods = lods; b.index = list.length; b.region = region; b.argsBase = levels; b.itemBase = items;
+      b.lods = lods; b.ind = []; b.index = list.length; b.region = region; b.argsBase = levels; b.itemBase = items;
       region += b.count * b.levels.length; levels += b.levels.length; items += b.count;
       for (const g of b.groups) g.gpu = true;
       list.push(b);
@@ -117,12 +117,12 @@ export const gpuCulling = {
     return v;
   },
 
-  gpuViewItems(index, { pass, planes, camPos, filter, distanceScale = 1, pxPerRad, lodBias }, out) {
+  gpuViewItems(index, { pass, planes, camPos, filter, distanceScale = 1, pxPerRad, lodBias }, put) {
     const gc = this.gc;
     if (!gc?.list.length) return;
     this.gpuBounds(gc);
     const v = this.gpuView(index), skip = this.skip, q = this.q, R = v.ranges, shadow = pass === 'shadows';
-    const mlMain = !shadow && this.mlBatches?.length && this.meshletsActive();
+    const mlMain = pass === 'main' && this.mlBatches?.length && this.meshletsActive();
     const tiny = skip.has('tiny') ? 0 : q.tinyPx * lodBias;
     const hz = pass === 'main' && v.twoPhase ? this.hzbMode() : 0;
     v.hz = hz;
@@ -144,7 +144,12 @@ export const gpuCulling = {
         if (draw) {
           if (skip.has('lod')) { lo = 0; hi = 0; }
           else { lo = this.gpuLevel(b, near, b.scaleMax, pxPerRad, lodBias); hi = Math.max(lo, this.gpuLevel(b, far, b.scaleMin, pxPerRad, lodBias)); }
-          for (let l = lo; l <= hi; l++) out.push({ group: b, material: m, mesh: b.levels[l], first: 0, count: v.counts[b.argsBase + l], indirect: { view: v, offset: (b.region + l * b.count) * 4, args: (b.argsBase + l) * 20, ...(hz ? { offsetB: (v.regionCap + b.region + l * b.count) * 4, argsB: (v.levelCap + b.argsBase + l) * 20 } : {}) } });
+          for (let l = lo; l <= hi; l++) {
+            const ind = b.ind[index * MAX_LEVELS + l] || (b.ind[index * MAX_LEVELS + l] = {});
+            ind.view = v; ind.offset = (b.region + l * b.count) * 4; ind.args = (b.argsBase + l) * 20;
+            if (hz) { ind.offsetB = (v.regionCap + b.region + l * b.count) * 4; ind.argsB = (v.levelCap + b.argsBase + l) * 20; } else { ind.offsetB = undefined; ind.argsB = undefined; }
+            put(b, m, b.levels[l], 0, v.counts[b.argsBase + l], false, ind);
+          }
         }
       }
       R[b.index * 2] = lo; R[b.index * 2 + 1] = hi;

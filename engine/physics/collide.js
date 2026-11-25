@@ -145,14 +145,17 @@ function polyPoly(A, B, margin) {
   if (sa > margin) return [];
   const [sb, fb] = faceQuery(B, A);
   if (sb > margin) return [];
-  const eq = (B.tri && !B.tri.active) || (A.tri && !A.tri.active) ? { sep: -Infinity } : edgeQuery(A, B, margin);
+  const eq = (B.tri && !B.tri.active) || (A.tri && !A.tri.active) ? NO_EDGE : A.tri || B.tri ? edgeQuery(A, B, margin) : gaussEdges(A, B, margin);
   if (eq.sep > margin) return [];
   const faceBest = Math.max(sa, sb);
   if (eq.axis && eq.sep > faceBest + 0.005 + 0.02 * Math.abs(faceBest)) {
     const n = eq.axis;
-    let ea = null, eb = null, ma = -Infinity, mb = Infinity;
-    for (const e of A.edges) { if (Math.abs(dot(norm(sub(A.v[e.b], A.v[e.a])), eq.dA)) < 0.999) continue; const m = dot(n, A.v[e.a]) + dot(n, A.v[e.b]); if (m > ma) { ma = m; ea = e; } }
-    for (const e of B.edges) { if (Math.abs(dot(norm(sub(B.v[e.b], B.v[e.a])), eq.dB)) < 0.999) continue; const m = dot(n, B.v[e.a]) + dot(n, B.v[e.b]); if (m < mb) { mb = m; eb = e; } }
+    let ea = eq.ea, eb = eq.eb;
+    if (!ea) {
+      let ma = -Infinity, mb = Infinity;
+      for (const e of A.edges) { if (Math.abs(dot(norm(sub(A.v[e.b], A.v[e.a])), eq.dA)) < 0.999) continue; const m = dot(n, A.v[e.a]) + dot(n, A.v[e.b]); if (m > ma) { ma = m; ea = e; } }
+      for (const e of B.edges) { if (Math.abs(dot(norm(sub(B.v[e.b], B.v[e.a])), eq.dB)) < 0.999) continue; const m = dot(n, B.v[e.a]) + dot(n, B.v[e.b]); if (m < mb) { mb = m; eb = e; } }
+    }
     if (ea && eb) {
       const [c1, c2] = closestSegSeg(A.v[ea.a], A.v[ea.b], B.v[eb.a], B.v[eb.b]);
       return [{ pA: c1, pB: c2, n, sep: dot(sub(c2, c1), n) }];
@@ -189,6 +192,39 @@ function faceQuery(A, B) {
     if (sep > best) { best = sep; bi = i; }
   }
   return [best, bi];
+}
+const NO_EDGE = { sep: -Infinity, axis: null };
+let gaussBuf = new Float64Array(256 * 9);
+function gaussEdges(A, B, margin) {
+  const VA = A.v, VB = B.v, FA = A.faces, FB = B.faces, EA = A.edges, EB = B.edges, C = A.center, nb = EB.length;
+  if (gaussBuf.length < nb * 9) gaussBuf = new Float64Array(nb * 18);
+  const G = gaussBuf;
+  for (let j = 0; j < nb; j++) {
+    const e = EB[j], u = FB[e.f0].n, v = FB[e.f1].n, o = j * 9;
+    G[o] = -u[0]; G[o + 1] = -u[1]; G[o + 2] = -u[2]; G[o + 3] = -v[0]; G[o + 4] = -v[1]; G[o + 5] = -v[2];
+    G[o + 6] = v[1] * u[2] - v[2] * u[1]; G[o + 7] = v[2] * u[0] - v[0] * u[2]; G[o + 8] = v[0] * u[1] - v[1] * u[0];
+  }
+  let best = -Infinity, bi = -1, bj = -1, nx = 0, ny = 0, nz = 0;
+  for (let i = 0; i < EA.length; i++) {
+    const e = EA[i], a = FA[e.f0].n, b = FA[e.f1].n;
+    const bax = b[1] * a[2] - b[2] * a[1], bay = b[2] * a[0] - b[0] * a[2], baz = b[0] * a[1] - b[1] * a[0];
+    const P = VA[e.a], Q = VA[e.b], e1x = Q[0] - P[0], e1y = Q[1] - P[1], e1z = Q[2] - P[2], l1 = e1x * e1x + e1y * e1y + e1z * e1z;
+    for (let j = 0, o = 0; j < nb; j++, o += 9) {
+      const cba = G[o] * bax + G[o + 1] * bay + G[o + 2] * baz, dba = G[o + 3] * bax + G[o + 4] * bay + G[o + 5] * baz;
+      if (cba * dba >= 0) continue;
+      const adc = a[0] * G[o + 6] + a[1] * G[o + 7] + a[2] * G[o + 8], bdc = b[0] * G[o + 6] + b[1] * G[o + 7] + b[2] * G[o + 8];
+      if (adc * bdc >= 0 || cba * bdc <= 0) continue;
+      const f = EB[j], R = VB[f.a], S = VB[f.b], e2x = S[0] - R[0], e2y = S[1] - R[1], e2z = S[2] - R[2];
+      let x = e1y * e2z - e1z * e2y, y = e1z * e2x - e1x * e2z, z = e1x * e2y - e1y * e2x;
+      const l = Math.sqrt(x * x + y * y + z * z);
+      if (l < 0.005 * Math.sqrt(l1 * (e2x * e2x + e2y * e2y + e2z * e2z))) continue;
+      x /= l; y /= l; z /= l;
+      if (x * (P[0] - C[0]) + y * (P[1] - C[1]) + z * (P[2] - C[2]) < 0) { x = -x; y = -y; z = -z; }
+      const s = x * (R[0] - P[0]) + y * (R[1] - P[1]) + z * (R[2] - P[2]);
+      if (s > best) { best = s; bi = i; bj = j; nx = x; ny = y; nz = z; if (s > margin) return { sep: s, axis: [x, y, z], ea: e, eb: f }; }
+    }
+  }
+  return bi < 0 ? NO_EDGE : { sep: best, axis: [nx, ny, nz], ea: EA[bi], eb: EB[bj] };
 }
 function edgeQuery(A, B, margin = Infinity) {
   let best = -Infinity, axis = null, dA = null, dB = null;

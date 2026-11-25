@@ -79,7 +79,7 @@ export function installDebugApi(e) {
       const ts = []; let last = performance.now();
       await new Promise((res) => { let k = 0; const f = () => { const t = performance.now(); ts.push(t - last); last = t; if (++k < frames) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
       ts.shift(); ts.sort((a, b) => a - b);
-      return { median: +ts[ts.length >> 1].toFixed(2), p95: +ts[Math.min(ts.length - 1, Math.floor(ts.length * 0.95))].toFixed(2) };
+      return { median: +ts[ts.length >> 1].toFixed(2), p95: +ts[Math.min(ts.length - 1, Math.floor(ts.length * 0.95))].toFixed(2), p99: +ts[Math.min(ts.length - 1, Math.floor(ts.length * 0.99))].toFixed(2), max: +ts[ts.length - 1].toFixed(2) };
     },
     setEnv(partial, opts) { checkKeys(partial, ENV_SCHEMA, 'setEnv'); return applyEnv(e.env, partial, opts); },
     setQuality(name) { e.renderer.setQuality(name); return name; },

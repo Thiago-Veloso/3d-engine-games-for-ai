@@ -54,9 +54,10 @@ export const passes = {
         const every = this.q.shadowInterval?.[i] || 1, old = cache[i];
         const turned = old && old.dir[0] * dir[0] + old.dir[1] * dir[1] + old.dir[2] * dir[2] < 0.99996;
         const moved = old && (old.r !== c.r || Math.abs(old.cx - c.cx) > old.slack || Math.abs(old.cy - c.cy) > old.slack || Math.abs(old.cz - c.cz) > old.slack);
-        const due = lit && shadowOn && (!old || turned || moved || (this.frameNo + i) % every === 0);
-        if (due) { cache[i] = { ...c, dir: dir.slice() }; jobs.push({ layer: li * nC + i, cascade: i, viewProj: c.viewProj }); }
+        const fresh = !old || turned || moved, due = lit && shadowOn && (fresh || (this.frameNo + i) % every === 0);
+        if (due && fresh) cache[i] = { ...c, dir: dir.slice() };
         else if (old) cascades.list[i] = old;
+        if (due) jobs.push({ layer: li * nC + i, cascade: i, viewProj: cache[i].viewProj, fresh, entry: cache[i], sun: li === 0, every });
       });
       return cascades;
     };
@@ -77,7 +78,8 @@ export const passes = {
 
     f.waterRect = water ? this.waterRect(water, viewProj, planes, camera.position) : null;
     f.waterOn = !!f.waterRect;
-    f.reflOn = !!(f.waterOn && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection'));
+    const wr = f.waterRect, wpx = wr ? (wr[2] - wr[0]) * (wr[3] - wr[1]) * this.w * this.h / 4 : 0;
+    f.reflOn = !!(f.waterOn && this.q.reflection > 0 && this.reflDepth && !this.skip.has('reflection') && wpx >= 64 && !this.waterHidden());
     f.waterLevel = water ? water.level - this.origin[1] : 0;
     if (f.reflOn) {
       const R = m4.reflectY(f.waterLevel);
@@ -95,15 +97,58 @@ export const passes = {
   },
 
   shadowPasses(enc, f, stats) {
+    const pipe = (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout, true), ss = this.q.shadowSize;
     for (const job of f.shadowJobs) {
-      this.gpu.write(this.shadowViews[job.layer], new Float32Array([...job.viewProj, ...f.camPos, this.time, ...this.windVec(f.env), ...this.origin, 0]));
-      const pass = enc.beginRenderPass({ label: 'shadow ' + job.layer, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[job.layer], depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
-        timestampWrites: this.tsw('shadows') });
-      pass.setBindGroup(0, this.shadowBindGroups[job.layer]);
-      this.drawList(pass, this.visible.shadows[job.layer], (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout, true), stats, 'shadows');
+      const sv = this.shadowViewData || (this.shadowViewData = new Float32Array(28)), wv = this.windVec(f.env);
+      sv.set(job.viewProj, 0); sv[16] = f.camPos[0]; sv[17] = f.camPos[1]; sv[18] = f.camPos[2]; sv[19] = this.time;
+      sv[20] = wv[0]; sv[21] = wv[1]; sv[22] = wv[2]; sv[23] = wv[3]; sv[24] = this.origin[0]; sv[25] = this.origin[1]; sv[26] = this.origin[2]; sv[27] = 0;
+      this.gpu.write(this.shadowViews[job.layer], sv);
+      const begin = (load) => {
+        const pass = enc.beginRenderPass({ label: 'shadow ' + job.layer, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[job.layer], depthClearValue: 1, depthLoadOp: load ? 'load' : 'clear', depthStoreOp: 'store' },
+          timestampWrites: this.tsw('shadows') });
+        pass.setBindGroup(0, this.shadowBindGroups[job.layer]);
+        return pass;
+      };
+      const list = this.visible.shadows[job.layer], copy = (from, to) => enc.copyTextureToTexture({ texture: from, origin: [0, 0, job.layer] }, { texture: to, origin: [0, 0, job.layer] }, [ss, ss, 1]);
+      if (job.skip) continue;
+      const cache = job.cached || job.store ? this.shadowCacheTexture() : null;
+      let pass;
+      if (job.cached) { copy(cache, this.shadowTex); pass = begin(true); this.drawList(pass, list, pipe, stats, 'shadows'); }
+      else if (job.store) {
+        const still = [], moving = [];
+        for (const it of list) (this.castsMoving(it) ? moving : still).push(it);
+        pass = begin(false); this.drawList(pass, still, pipe, stats, 'shadows'); pass.end();
+        copy(this.shadowTex, cache); this.shadowCached[job.layer] = { key: this.shadowStaticKey(), entry: job.entry };
+        pass = begin(true); this.drawList(pass, moving, pipe, stats, 'shadows');
+      } else { pass = begin(false); this.drawList(pass, list, pipe, stats, 'shadows'); if (job.sun && this.shadowCached) this.shadowCached[job.layer] = null; }
       this.drawGrassShadow(pass, job.cascade);
       pass.end();
+      (this.shadowDrawn || (this.shadowDrawn = []))[job.layer] = { key: this.shadowStaticKey(), entry: job.entry, tex: this.shadowTex };
     }
+  },
+  shadowCacheOn() { return !!this.features.shadows?.cache && !this.skip.has('shadowCache'); },
+  grassShadowIn(cascade) { return !!this.grassActive?.() && (this.grassFields || []).some((f) => f.enabled && f.gpu && f.viewKey && f.opts.castShadow && cascade < f.opts.shadowCascades); },
+  shadowCacheTexture() {
+    const t = this.shadowTex;
+    if (this.shadowCacheTex?.width !== t.width || this.shadowCacheTex?.depthOrArrayLayers !== this.q.cascades || this.shadowCacheFor !== t) {
+      this.shadowCacheTex?.destroy();
+      this.shadowCacheTex = this.device.createTexture({ size: [t.width, t.height, this.q.cascades], format: t.format, usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST, label: 'static shadow cache' });
+      this.shadowCacheFor = t; this.shadowCached = [];
+    }
+    return this.shadowCacheTex;
+  },
+  shadowStaticKey() { return this.layoutVersion + '|' + (this.staticBoundsVersion || 0) + '|' + (this.materialVersion || 0) + '|' + this.origin.join() + '|' + [...this.skip].join() + '|' + this.qualityName; },
+  movesInShadow(m) { return (m.spec.wind || 0) > 0 || !!m.spec.shader?.vertex || !!m.maxDistance; },
+  castsMoving(it) { return (it.group.first !== undefined && it.group.first >= this.staticCount) || this.movesInShadow(it.material); },
+  planShadowCache(job) {
+    job.cached = job.store = job.skip = false;
+    const drawn = this.shadowDrawn?.[job.layer];
+    job.unchanged = !job.fresh && !this.skip.has('shadowCache') && !!drawn && drawn.entry === job.entry && drawn.tex === this.shadowTex && drawn.key === this.shadowStaticKey() && !this.grassShadowIn(job.cascade);
+    if (!job.sun || !this.shadowCacheOn()) return;
+    if (this.shadowCacheFor !== this.shadowTex) this.shadowCached = [];
+    const have = this.shadowCached?.[job.layer];
+    if (have && have.entry === job.entry && have.key === this.shadowStaticKey()) job.cached = true;
+    else job.store = !job.fresh || job.every > 1;
   },
 
   directionalLights(env, A) {
@@ -163,7 +208,9 @@ export const passes = {
     const refract = this.q.refractionCopies > 0 && tItems.some((t) => t.refract);
     this.transparentDrawn = tItems.length; this.refractionCopiesUsed = 0;
     this.gpu.write(this.frameMain, new Float32Array([refract ? 1 : 0]), 222 * 4);
-    const begin = (first, keep, label) => enc.beginRenderPass({ label,
+    const wq = f.waterOn && !raw && !this.skip.has('water') && this.q.reflection > 0 && !this.wqBusy;
+    if (wq && !this.wqSet) { const d = this.device; this.wqSet = d.createQuerySet({ type: 'occlusion', count: 1 }); this.wqResolve = d.createBuffer({ size: 256, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }); this.wqRead = d.createBuffer({ size: 8, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }); }
+    const begin = (first, keep, label) => enc.beginRenderPass({ label, ...(first && wq ? { occlusionQuerySet: this.wqSet } : {}),
       colorAttachments: [{ ...(S > 1 ? { view: this.colorView, resolveTarget: this.resolvedView, storeOp: keep ? 'store' : 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: first ? 'clear' : 'load', clearValue: clear }],
       depthStencilAttachment: { view: this.depthView, depthClearValue: 0, depthLoadOp: first && !sc.sharedDepth ? 'clear' : 'load', depthStoreOp: keep ? 'store' : 'discard' },
       timestampWrites: this.tsw(first ? 'main' : 'transparent') });
@@ -184,7 +231,7 @@ export const passes = {
     this.drawGrass(main, sc.sharedDepth ? 'equal' : 'main', S, stats);
     if (dbg.startsWith('wire')) this.drawWire(main, this.visible.main, S, dbg);
     if (!raw) {
-      if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats);
+      if (f.waterOn && !this.skip.has('water')) this.drawWater(main, f.water, S, f.reflOn, stats, wq);
       if (!env.background && !this.skip.has('sky')) { main.setPipeline(this.skyPipeline(S)); main.setBindGroup(0, this.frameBindGroups.main); main.setBindGroup(1, this.skyBG); main.draw(3); }
       if (tItems.length) {
         let copies = 0;
@@ -200,6 +247,13 @@ export const passes = {
       if (!this.skip.has('particles')) this.drawParticles(main, world, S, stats);
     }
     main.end();
+    if (wq) {
+      enc.resolveQuerySet(this.wqSet, 0, 1, this.wqResolve, 0); enc.copyBufferToBuffer(this.wqResolve, 0, this.wqRead, 0, 8);
+      this.wqBusy = true; const frame = this.frameNo, pos = f.camPos.slice(), fwd = f.camera.forward();
+      (this.afterSubmit || (this.afterSubmit = [])).push(() => this.wqRead.mapAsync(GPUMapMode.READ).then(() => {
+        this.waterQuery = { samples: Number(new BigUint64Array(this.wqRead.getMappedRange())[0]), frame, pos, fwd, origin: this.origin.slice() }; this.wqRead.unmap();
+      }).catch(() => {}).finally(() => { this.wqBusy = false; }));
+    }
     if (sc.ssr && !refract) this.copySceneColor(enc);
   },
 
@@ -275,21 +329,22 @@ export const passes = {
   },
 
   drawList(pass, list, pipelineFor, stats, passName, prepass = false) {
-    let lastPipe = null, lastMat = null, lastMesh = null, pend = null, slots = null;
-    const ids = this.ensureSlotBuffer(this.instanceCapacity || 64);
+    let lastPipe = null, lastMat = null, lastMesh = null, slots = null;
+    const ids = this.ensureSlotBuffer(this.instanceCapacity || 64), pend = this.pendDraw || (this.pendDraw = { on: false });
+    pend.on = false;
     const flush = () => {
-      if (!pend) return;
+      if (!pend.on) return;
       if (slots !== ids) { pass.setVertexBuffer(1, ids); slots = ids; }
       pass.drawIndexed(pend.mesh.indexCount, pend.count, 0, 0, pend.first);
       stats.draws++;
       if (!prepass) { stats.triangles += pend.mesh.triangles * pend.count; stats.instances += pend.count; }
-      pend = null;
+      pend.on = false;
     };
     for (const it of list) {
       const m = it.material, mesh = it.mesh;
       const pipe = pipelineFor(m, it.skin ? skinKey(mesh) : mesh);
       if (!pipe) continue;
-      if (pend && !it.indirect && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
+      if (pend.on && !it.indirect && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
       else {
         flush();
         if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
@@ -301,7 +356,7 @@ export const passes = {
           pass.drawIndexedIndirect(ind.view.args, ind.args);
           stats.draws++;
           if (!prepass) { stats.triangles += mesh.triangles * it.count; stats.instances += it.count; }
-        } else pend = { pipe, mat: m, mesh, first: it.first, count: it.count };
+        } else { pend.on = true; pend.pipe = pipe; pend.mat = m; pend.mesh = mesh; pend.first = it.first; pend.count = it.count; }
       }
       if (stats.byMaterial && !prepass) {
         const key = passName + ':' + (m.spec.name || 'material#' + m.id);
@@ -312,7 +367,13 @@ export const passes = {
     flush();
   },
 
-  drawWater(pass, water, samples, reflOn, stats) {
+  waterHidden() {
+    const r = this.waterQuery, c = this.lastFrame?.camera;
+    if (!r || r.samples !== 0 || r.frame < this.frameNo - 20 || this.skip.has('waterQuery') || !c || r.origin.some((v, k) => v !== this.origin[k])) return false;
+    const p = c.position, fw = c.forward();
+    return Math.hypot(p[0] - r.pos[0], p[1] - r.pos[1], p[2] - r.pos[2]) < 1 && fw[0] * r.fwd[0] + fw[1] * r.fwd[1] + fw[2] * r.fwd[2] > 0.9986;
+  },
+  drawWater(pass, water, samples, reflOn, stats, query = false) {
     if (!water.gpu) {
       const g = this.gpu;
       const size = water.size || 2000, n = 64;
@@ -342,9 +403,10 @@ export const passes = {
         { binding: 2, resource: wg.height.createView() }, { binding: 3, resource: this.reflView }, { binding: 4, resource: this.samplerRepeatClampless() }] });
       wg.bgRefl = reflKey; wg.bgSize = this.size.join();
     }
-    pass.setPipeline(this.waterPipeline(samples));
     pass.setBindGroup(1, wg.bg);
     pass.setVertexBuffer(0, wg.mesh.vb); pass.setIndexBuffer(wg.mesh.ib, 'uint32');
+    if (query) { pass.setPipeline(this.waterProxyPipeline(samples)); pass.beginOcclusionQuery(0); pass.drawIndexed(wg.mesh.indexCount); pass.endOcclusionQuery(); }
+    pass.setPipeline(this.waterPipeline(samples));
     pass.drawIndexed(wg.mesh.indexCount);
     stats.draws++; stats.triangles += wg.mesh.triangles;
   },
@@ -421,7 +483,9 @@ export const passes = {
   },
 
   frameData(env, viewProj, view, camPos, sunDir, sunCol, cascades, clip, opts = {}) {
-    const f = new Float32Array(FRAME_FLOATS);
+    const pool = this.frameDataPool || (this.frameDataPool = { i: 0, list: [] });
+    const f = pool.list[pool.i & 3] || (pool.list[pool.i & 3] = new Float32Array(FRAME_FLOATS));
+    pool.i++; f.fill(0);
     f.set(viewProj, 0); f.set(view, 16); f.set(m4.invert(viewProj), 32);
     cascades.list.forEach((c, i) => f.set(c.viewProj, 48 + i * 16));
     f.set([...camPos, this.time], 112);
