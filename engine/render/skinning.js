@@ -58,8 +58,10 @@ export const skinning = {
   uploadPalette() {
     const d = this.paletteDirty;
     if (this.screen?.velocity) this.uploadPrevPalette(d);
-    if (!d) return;
-    this.gpu.write(this.paletteBuffer, this.paletteData.subarray(d[0] * JOINT_FLOATS, d[1] * JOINT_FLOATS), d[0] * JOINT_FLOATS * 4);
-    this.paletteDirty = null;
+    if (d) {
+      this.gpu.write(this.paletteBuffer, this.paletteData.subarray(d[0] * JOINT_FLOATS, d[1] * JOINT_FLOATS), d[0] * JOINT_FLOATS * 4);
+      this.paletteDirty = null;
+    }
+    if (this.paletteWriters) for (const w of this.paletteWriters) w();
   },
 };

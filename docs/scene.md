@@ -207,6 +207,19 @@ Picking: `scene.pick.ground(clientX, clientY)` → `[x, y, z]` on the terrain, `
 
 Engine debug keys (F fly, H stats, M mute, [ ] time, 1-5 quality, V view mode, R ray tracing, C record video: tools.md, Recording motion) are for development: `scene.debugKeys(false)` turns them off, `scene.debugKeys({ view: 'KeyB' })` remaps and `scene.debugKeys({ rayTracing: null })` turns one off. A debug key never fires while a key the game binds through its input actions (gameplay.md) is the same key, in any active context; a game that listens to keys itself (`addEventListener('keydown')`) turns off or remaps the debug keys it uses. R toggles ray-traced sun shadows, AO, reflections and bounce light (rendering.md, Ray-traced sun shadows, ambient occlusion, reflections and bounce light): off, on as `?rt=1` (or with the game's own `rayTracing` settings if it had them), off again; the stats overlay shows the state. V cycles the view modes the way an editor's view-mode menu does: lit, `wire` (lit with the triangle edges tinted over it), `wirelod` (the edges tinted by level of detail), `wireframe` (edges only), and back to lit; the stats overlay (H) shows the mode, the triangles drawn and the level of detail of the largest asset in view. The asset viewer (`view.html`) takes the same key and shows the mode at the bottom left; agents get the same modes as `?debug=` values and `shot` / `view --debug` (tools.md, Debug views).
 
+### World to screen: `scene.toScreen`
+
+Where a world point or an entity falls on the screen, for the game's own DOM: name plates, health bars, damage numbers, objective markers, speech bubbles, tutorial arrows. The inverse of `scene.pick.ray`.
+
+```js
+const s = scene.toScreen(enemyId, { offset: [0, 2.1, 0] });          // an entity's position plus a world offset
+if (s.onScreen) { tag.style.transform = `translate(${s.x}px, ${s.y}px)`; tag.style.fontSize = Math.min(18, s.pixelsPerMeter * 0.25) + 'px'; }
+const m = scene.toScreen([120, 4, -30], { margin: 40 });              // an objective marker that sticks to the screen edge
+arrow.style.left = m.edge.x + 'px'; arrow.style.top = m.edge.y + 'px'; arrow.style.rotate = m.edge.angle + 'rad'; arrow.hidden = !m.edge.clamped;
+```
+
+`scene.toScreen(pointOrEntity, opts)`: opts `offset` ([x, y, z], added in world space, or in the entity's own space with `local: true`), `camera` (default the main camera; a `scene.view` camera works too), `margin` (CSS px: adds `edge`). Returns null for an entity without a transform, else `{ x, y }` (CSS px from the canvas's top-left, inside the camera's viewport), `clientX, clientY` (page coordinates for `position: fixed`), `depth` (m along the view direction), `distance` (m), `behind` (behind the camera: x and y then point toward it, far outside the screen), `onScreen`, `pixelsPerMeter` (how many CSS px one meter covers at that depth: scale labels with distance), and with `margin` `edge: { x, y, clamped, angle }` (the point pulled onto a rectangle `margin` px inside the screen when it is off screen or behind; `angle` in radians from the screen center, 0 to the right, clockwise). Call it in a system that runs after the camera moves (order above 50, or in the controller) so tags do not lag a frame behind. Hiding a tag behind walls is the game's choice: `scene.physics.raycast` from the camera to the point.
+
 ## Local lights and interiors
 
 ```js

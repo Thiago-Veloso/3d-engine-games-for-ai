@@ -267,10 +267,10 @@ export const passes = {
     this.gpu.write(this.frameMain, new Float32Array([refract ? 1 : 0]), 222 * 4);
     const wq = f.waterOn && !raw && !this.skip.has('water') && this.q.reflection > 0 && !this.wqBusy;
     if (wq && !this.wqSet) { const d = this.device; this.wqSet = d.createQuerySet({ type: 'occlusion', count: 1 }); this.wqResolve = d.createBuffer({ size: 256, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }); this.wqRead = d.createBuffer({ size: 8, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }); }
-    const tg = this.mainTargets(refract);
+    const tg = this.mainTargets(refract || this.keepDepth); this.mainDepthView = tg.depth;
     const begin = (first, keep, label) => enc.beginRenderPass({ label, ...(first && wq ? { occlusionQuerySet: this.wqSet } : {}),
       colorAttachments: [{ ...(S > 1 ? { view: tg.color, resolveTarget: this.resolvedView, storeOp: keep ? 'store' : 'discard' } : { view: this.resolvedView, storeOp: 'store' }), loadOp: first ? 'clear' : 'load', clearValue: clear }],
-      depthStencilAttachment: { view: tg.depth, depthClearValue: 0, depthLoadOp: first && !sc.sharedDepth ? 'clear' : 'load', depthStoreOp: keep ? 'store' : 'discard' },
+      depthStencilAttachment: { view: tg.depth, depthClearValue: 0, depthLoadOp: first && !sc.sharedDepth ? 'clear' : 'load', depthStoreOp: keep || this.keepDepth ? 'store' : 'discard' },
       timestampWrites: this.tsw(first ? 'main' : 'transparent') });
     let main = begin(true, refract, 'main');
     main.setBindGroup(0, this.frameBindGroups.main);

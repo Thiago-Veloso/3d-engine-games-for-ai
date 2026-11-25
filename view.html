@@ -32,14 +32,23 @@ const labelOf = (n, pr) => n.split('/').pop().replace(/\.js$/, '') + (pr && Obje
 async function lineUp(scene) {
   const list = Array.isArray(params) ? params : names.map(() => params);
   const assets = await Promise.all(names.map((n, i) => scene.asset(n, list[i] || {})));
-  const widths = assets.map((a) => a.bounds.max[0] - a.bounds.min[0]), gap = Math.max(0.25, 0.3 * Math.max(...widths));
-  let x = -(widths.reduce((s, w) => s + w, 0) + gap * (assets.length - 1)) / 2;
-  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const widths = assets.map((a) => a.bounds.max[0] - a.bounds.min[0]), depths = assets.map((a) => a.bounds.max[2] - a.bounds.min[2]), gap = Math.max(0.25, 0.3 * Math.max(...widths));
+  const rowsWanted = assets.length > 6 ? Math.ceil(Math.sqrt(assets.length / 2)) : 1, span = widths.reduce((s, w) => s + w, 0) + gap * (assets.length - 1);
+  const limit = Math.max(Math.max(...widths), span / rowsWanted), rows = [[]];
+  let used = 0;
+  assets.forEach((a, i) => { if (rows[rows.length - 1].length && used + gap + widths[i] > limit * 1.02) { rows.push([]); used = 0; } used += (rows[rows.length - 1].length ? gap : 0) + widths[i]; rows[rows.length - 1].push(i); });
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity], spots = [];
+  let z = 0;
+  for (const row of rows) {
+    const rowW = row.reduce((s, i) => s + widths[i], 0) + gap * (row.length - 1), rowD = Math.max(...row.map((i) => depths[i]));
+    let x = -rowW / 2;
+    for (const i of row) { spots[i] = [x, z - rowD / 2]; x += widths[i] + gap; }
+    z -= rowD + gap;
+  }
   placed = assets.map((a, i) => {
-    const b = a.bounds, cz = (b.min[2] + b.max[2]) / 2, at = [x - b.min[0], 0, -cz];
+    const b = a.bounds, cz = (b.min[2] + b.max[2]) / 2, at = [spots[i][0] - b.min[0], 0, spots[i][1] - cz];
     for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], b.min[k] + at[k]); max[k] = Math.max(max[k], b.max[k] + at[k]); }
-    x += widths[i] + gap;
-    return { asset: a, at, id: scene.add(a, { position: at }), label: labelOf(names[i], list[i]), top: [at[0] + (b.min[0] + b.max[0]) / 2, b.max[1] + 0.04 * Math.max(...widths), 0] };
+    return { asset: a, at, id: scene.add(a, { position: at }), label: labelOf(names[i], list[i]), top: [at[0] + (b.min[0] + b.max[0]) / 2, b.max[1] + 0.04 * Math.max(...widths), at[2] + cz] };
   });
   return { bounds: { min, max }, parts: [], triangles: assets.reduce((s, a) => s + a.triangles, 0), buildMs: Math.max(...assets.map((a) => a.buildMs)), group: true };
 }

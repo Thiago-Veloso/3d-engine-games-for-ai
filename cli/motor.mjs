@@ -11,7 +11,7 @@ import { newTask } from './lib/tasks.mjs';
 import { findSession, startSession, stopSession, serveSession, remotePage, telemetry as sessionTelemetry } from './lib/session.mjs';
 import { decodePng, encodePng, compareImages } from './lib/png.mjs';
 import { audioCommand } from './lib/audio.mjs';
-import { recordCommand, cleanRec, recRoot } from './lib/rec.mjs';
+import { recordCommand, cleanRec, recRoot, cameraPlan } from './lib/rec.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [cmd, ...rest] = process.argv.slice(2);
@@ -82,6 +82,10 @@ const HELP = `motor <command> [options]
        [--lod 2 | all] [--zoom 4]          Force a level of detail (all: each view once per level); inspection zoom that
                                            magnifies without changing the level drawn; every label names the level drawn
        <name> may also be a module path from the repository root: --asset lab/chair/chair (no --game needed)
+  view --game <g> --pieces                 Comparison sheet of the scene's pieces: every distinct asset the game placed (named
+       [--match regex] [--max 24]          assets and glTF files; inline builders are listed as left out), side by side at the
+       [--min-size 0.05]                   same scale and light, tallest first, rows when many, labeled, with a 1.8 m figure
+                                           (--figure false to drop it); every view option applies. Default out/<g>-pieces.png
   inspect --game <g> --asset <name>        Mesh report of each part, in Node (no browser, fast): triangles, bounds,
        [--params '{json}'] [--uv2]         closed or open edges, non-manifold, degenerate faces, normals, uv stretch,
        [--resolution 1024]                 overlap, charts, texel density, and a list of issues
@@ -94,6 +98,11 @@ const HELP = `motor <command> [options]
   profile --game <g> [--cam ...] [--q medium] Frame cost of each feature (shadows, reflection, water, alphaTest, maxDistance, terrain, sky, particles, bloom,
                                            and when on: taa, ao, ssr, lightShadows, transparent, probes), top materials, load time, budget check
        [--seconds 3] [--budget-gpu 12] [--out f.json]
+  profile --game <g> --path '[{t,position,yaw,pitch|target}]' | @path.json   Fly a camera path in real time (or --orbit cx,cy,cz
+       [--orbit ...] [--seconds 10]        [--radius r] [--height h] as in record) and report frame, CPU and GPU p50/p95/p99,
+       [--laps 2] [--hitch 33] [--cold]    each hitch with time, place, view and cause (pipeline compile, texture build,
+                                           streaming, static rebuild, lod or asset build, upload, GC, cpu), per path segment and
+                                           per lap. --cold: start without waiting for the scene to settle; --hitch: threshold ms
   baseline [--plan perf/baseline-plan.json] A few numbers to compare after every performance change: each scene of the plan looks one
        [--scenes a,b] [--qualities high]   way, then the other, at quality high with ray tracing off and on (1280x720, one run, a few
        [--rt off,on] [--windows 1280x720]  minutes): frame p50/p95/p99, GPU ms per pass, CPU ms per system and renderer step, draws,
@@ -119,6 +128,9 @@ const HELP = `motor <command> [options]
   session stop | status                    the URL differs or an earlier command changed its state (--fresh: a new Chrome anyway).
   session telemetry [--since 120]          Frame times and hitches with causes sent by any browser playing /?game=<g>&telemetry=1
                                            from the session's server (a person playing). Stops itself after --idle minutes unused.
+  api [<topic>[.<key>]] [--json]           Settings of an engine call with type, range, default and meaning, from the option
+                                           schemas the engine validates against (environment, rendering, material, light, add,
+                                           decal, grass, outline, gpuAnimation, toScreen...). No topic: the list. In Node, instant
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
@@ -186,6 +198,7 @@ const commands = {
     }, { mutates: !!(args.before || args.env || args.frames || args.pathtrace) });
   },
   view: async () => {
+    const pieces = args.pieces ? await scenePieces() : null;
     const assets = need('asset').split(',').map((x) => x.trim()).filter(Boolean), files = assets.map(assetFile), file = files[0], asset = assets[0];
     const game = files.every(Boolean) ? (args.game && args.game !== true ? args.game : 'sandbox') : need('game');
     const out = outPath(args.out, `${assets.map((a, i) => (files[i] ? path.basename(files[i], '.js') : a.replace(/[^\w.-]+/g, '-'))).join('+')}.png`);
@@ -204,7 +217,7 @@ const commands = {
       const r = await page.evaluate(`window.viewer.sheet(${JSON.stringify(opts)})`, { timeout: args.pathtrace ? 3600000 : 180000 });
       fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
       const { light, ...rest } = r.info;
-      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...(light ? { light: light.map((x) => `${x.view}: ${x.line}`), lightStats: writeLight(out, light) } : {}), ...rest }, null, 2));
+      console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...(light ? { light: light.map((x) => `${x.view}: ${x.line}`), lightStats: writeLight(out, light) } : {}), ...(pieces ? { pieces } : {}), ...rest }, null, 2));
     }, { mutates: true });
   },
   texture: async () => {
@@ -277,6 +290,7 @@ const commands = {
   profile: async () => {
     const game = need('game');
     const budget = { gpuMs: Number(args['budget-gpu'] || 12), cpuMs: 4, draws: 2500, triangles: 5e6 };
+    if (args.path || args.orbit) return profilePath(game, budget);
     await withPage(gameUrl(game), sizeOf(), async (page) => {
       const t0 = Date.now();
       await readyPage(page);
@@ -322,6 +336,24 @@ const commands = {
       if (args.out) fs.writeFileSync(outPath(args.out, 'profile.json'), JSON.stringify(out, null, 2));
       console.log(JSON.stringify(out, null, 2));
     }, { mutates: true });
+  },
+  api: async () => {
+    const { TOPICS, describe } = await import('../tools/api/options.js');
+    const want = args._[0];
+    if (!want) {
+      const list = Object.entries(TOPICS).map(([k, t]) => ({ topic: k, entry: t.entry, doc: t.doc }));
+      if (args.json) return console.log(JSON.stringify(list, null, 2));
+      const w = Math.max(...list.map((x) => x.topic.length));
+      return console.log(list.map((x) => `${x.topic.padEnd(w)}  ${x.entry}  (${x.doc})`).join('\n') + '\n\nmotor api <topic> for its settings, motor api <topic>.<key> for one subtree');
+    }
+    const [topic, ...rest] = String(want).split('.'), sub = rest.join('.'), d = describe(topic);
+    if (!d) throw new Error(`unknown topic "${topic}" (topics: ${Object.keys(TOPICS).join(', ')})`);
+    const rows = sub ? d.rows.filter((r) => r.key === sub || r.key.startsWith(sub + '.')) : d.rows;
+    if (!rows.length) throw new Error(`no setting "${sub}" in ${d.topic} (keys: ${d.rows.filter((r) => !r.key.includes('.')).map((r) => r.key).join(', ')})`);
+    if (args.json) return console.log(JSON.stringify({ ...d, rows }, null, 2));
+    const cols = ['key', 'type', 'range', 'default', 'what'], w = cols.map((c) => Math.min(c === 'what' ? 200 : 46, Math.max(c.length, ...rows.map((r) => String(r[c]).length))));
+    const line = (r) => cols.map((c, i) => String(r[c]).slice(0, w[i]).padEnd(w[i])).join('  ').trimEnd();
+    console.log(`${d.entry}  (docs/${d.doc})\n\n` + [line(Object.fromEntries(cols.map((c) => [c, c]))), ...rows.map(line)].join('\n'));
   },
   baseline: async () => {
     const B = await import('./lib/baseline.mjs');
@@ -441,6 +473,48 @@ const commands = {
   'context-hook': async () => contextHook(),
 };
 
+async function scenePieces() {
+  const game = need('game'), o = { match: typeof args.match === 'string' ? args.match : null, max: Number(args.max || 24), minSize: Number(args['min-size'] || 0) };
+  let r;
+  await withPage(gameUrl(game), sizeOf(), async (page) => {
+    await readyPage(page);
+    await page.evaluate('window.engine.idle(2)', { timeout: 600000 });
+    r = await page.evaluate(`window.engine.pieces(${JSON.stringify(o)})`);
+  });
+  if (!r.pieces.length) throw new Error(`no named assets placed in ${game}${o.match ? ' matching ' + o.match : ''}` + (r.inline.length ? ` (built inline, not viewable by name: ${r.inline.join(', ')})` : ''));
+  args.asset = r.pieces.map((p) => p.name).join(',');
+  args.params = JSON.stringify(r.pieces.map((p) => p.params));
+  if (args.figure === undefined) args.figure = '1.8';
+  if (!args.out) args.out = path.join(ROOT, 'out', `${game}-pieces.png`);
+  console.error(`pieces of ${game}: ${r.pieces.length}${r.more ? ` (${r.more} more: --max, --match)` : ''}${r.inline.length ? `; built inline, left out: ${r.inline.join(', ')}` : ''}`);
+  return { listed: r.pieces.map((p) => ({ asset: p.name, params: p.params, placed: p.count, size: p.size, triangles: p.triangles })), more: r.more, inline: r.inline };
+}
+async function profilePath(game, budget) {
+  const given = args.path ? jsonArg(args.path) : null, last = given ? Math.max(0, ...given.map((k) => k.t ?? 0)) : 0;
+  const seconds = Number(args.seconds) || last || 10;
+  let keys;
+  if (given) keys = given.map((k, i, all) => ({ ...k, t: k.t ?? (all.length > 1 ? (i * seconds) / (all.length - 1) : 0) }));
+  else { const plan = cameraPlan(args, seconds, jsonArg), n = Math.max(2, Math.ceil(seconds / 0.1)); keys = Array.from({ length: n + 1 }, (_, i) => ({ t: (i * seconds) / n, ...plan.at((i * seconds) / n) })); }
+  const opts = { keys, laps: Number(args.laps || 1), hitchMs: args.hitch ? Number(args.hitch) : null };
+  await withPage(gameUrl(game), sizeOf(), async (page) => {
+    const t0 = Date.now();
+    await readyPage(page);
+    if (!args.cold) await page.evaluate('window.engine.idle(4)', { timeout: 600000 });
+    const loadMs = Date.now() - t0;
+    await page.evaluate('window.engine.timing(true)');
+    const r = await page.evaluate(`window.engine.profilePath(${JSON.stringify(opts)})`, { timeout: (seconds * opts.laps + 120) * 1000 });
+    const head = await page.evaluate('(() => { const e = window.engine.engine, s = e.renderer.stats; return { game: e.gameName, quality: e.renderer.qualityName, resolution: [s.width, s.height], draws: s.draws, triangles: s.triangles }; })()');
+    const over = [];
+    if (r.gpuMs && r.gpuMs.p95 > budget.gpuMs) over.push(`GPU p95 ${r.gpuMs.p95} ms > ${budget.gpuMs}`);
+    if (r.frameMs.p99 > 1000 / 30) over.push(`frame p99 ${r.frameMs.p99} ms > 33.3`);
+    if (r.hitchCount) over.push(`${r.hitchCount} hitches over ${r.hitchMs} ms`);
+    const worst = Object.entries(r.causes).sort((a, b) => b[1].ms - a[1].ms)[0];
+    const out = { ...head, browser: browser(), loadMs, path: { keys: keys.length, seconds, laps: opts.laps, cold: !!args.cold }, ...r, budget: over.length ? { ok: false, over } : { ok: true },
+      hint: worst ? `most hitch time: ${worst[0]} (${worst[1].count} hitches, ${worst[1].ms} ms); the worst is at ${JSON.stringify(r.hitches[0].at)}, t ${r.hitches[0].t} s` : undefined };
+    if (args.out) fs.writeFileSync(outPath(args.out, 'profile-path.json'), JSON.stringify(out, null, 2));
+    console.log(JSON.stringify(out, null, 2));
+  }, { mutates: true });
+}
 async function sweepShot(game) {
   const out = outPath(args.out, `${game}-sweep.png`), list = (v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : null);
   const cams = typeof args.cams === 'string' && !args.cams.startsWith('auto') ? jsonArg(args.cams) : 'auto', count = typeof args.cams === 'string' && args.cams.startsWith('auto:') ? Number(args.cams.slice(5)) : Number(args.count || 6);

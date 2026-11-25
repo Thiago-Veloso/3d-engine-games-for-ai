@@ -169,6 +169,7 @@ export class Renderer {
     if (this.views?.length) this.renderViews(world, env, canvas, 'texture', camera);
     this.viewRect = camera.viewport || null;
     const stats = this.renderScene(world, this.renderCamera(camera), env, canvas);
+    if (this.outliner) this.outliner.draw(canvas);
     if (this.views?.length) this.renderViews(world, env, canvas, 'screen', camera);
     this.finishTimestamps();
     if (this.afterSubmit?.length) { const l = this.afterSubmit; this.afterSubmit = []; for (const fn of l) fn(); }

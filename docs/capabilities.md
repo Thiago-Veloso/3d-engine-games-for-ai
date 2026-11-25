@@ -47,6 +47,7 @@ Costs are GPU or CPU milliseconds on the low-end reference (MacBook Air M1, Chro
 | Foliage | Translucent thin sheets, wind sway by vertex alpha, alpha-tested cards | material `translucency`, `wind`, `alphaTest` | off | `profile` `alphaTest` | rendering.md, Foliage |
 | Impostors | Far static copies as baked octahedral cards, crossfaded | `scene.impostor(asset, { distance })` | off | bake at load | rendering.md, Impostors |
 | Views and render targets | Another camera into a texture (monitor, mirror, minimap) or a screen viewport (split screen) | `scene.view` | none | 640x360 low monitor 2.9 ms GPU; `every: 2` halves it | scene.md, Cameras, views; rendering.md, Views |
+| Selection outlines | Outline chosen objects (static, instanced copies, skinned, crowd members) in any color and width, optionally through walls and with a fill; exact-width antialiased edge drawn after tone mapping | `scene.outline({ color, width, hidden, fill }).add(id)` | none | one extra draw per outlined object plus two passes over its screen rectangle; Gap: not measured | rendering.md, Selection outlines |
 
 ### Ray tracing (software, WebGPU compute)
 
@@ -129,8 +130,9 @@ Heavy modeling steps run in the worker pool and are cached; no randomness, no GP
 | Pose hook | Edit joints after blending (procedural motion, physics-driven joints) | `anim.onPose` | | animation.md |
 | Skeletons from code | Joints, automatic weights, code clips | `kit.skeleton`, `kit.autoWeights` | | animation.md, Skeletons from code |
 | Animation LOD | Update rate by screen size | `engine.skeletal.rates` | automatic | animation.md, Performance |
+| GPU crowds | Hundreds or thousands of skinned members that only play clips: clips baked once, poses evaluated and cross-faded on the GPU into the joint palette, no CPU work per member; not for layers, IK, events | `scene.gpuAnimation(asset, { clips, fps })`, `add`, `play` | Gap: not measured (one compute pass, joints x members threads) | animation.md, Crowds on the GPU |
 
-Not yet: morph targets, cloth and hair, ragdolls, GPU crowds of thousands (roadmap.md).
+Not yet: morph targets, cloth and hair, ragdolls (roadmap.md).
 
 ## Physics
 
@@ -193,6 +195,7 @@ Not yet: music system (beat-synced scheduling, stems), streaming of long recordi
 | Controllers | Built-in first-person walker and fly camera, or the game's own controller object | `scene.player`, `scene.controller` | first person | scene.md, Cameras and controllers |
 | Camera | Perspective or orthographic, roll, viewport, oblique clip plane, inspection zoom | `scene.camera`, `engine.camera.zoom` | perspective | scene.md, Cameras, views and render targets |
 | Picking | Ground, collider and ray under a screen point | `scene.pick.*`, `engine.pickPixel` | | scene.md; tools.md |
+| World to screen | Where a point or an entity falls on screen, in CSS px, with depth, pixels per meter and an edge-clamped position for off-screen markers; for name plates, health bars, objective arrows | `scene.toScreen(pointOrEntity, { offset, margin })` | | scene.md, World to screen |
 | Views | See Rendering above | `scene.view` | | scene.md |
 
 ## Game structure: systems, time, state, levels
@@ -223,7 +226,7 @@ Every command is `node cli/motor.mjs <command>` and works headless (tools.md has
 | Tool | What, when | Details |
 |---|---|---|
 | `shot` | A picture of the game with performance and light numbers; `--sweep` contact sheet of cameras x hours x qualities; `--labels` names objects; `--frames` filmstrip; `--paused` deterministic; `--debug <view>`; `--pathtrace N` | tools.md |
-| `view` | Contact sheet of one asset or several side by side; named views, lens, figure for scale, lightings, `--lod all`, `--zoom`, `--inspect`, `--turntable` | tools.md |
+| `view` | Contact sheet of one asset or several side by side; `--pieces`: every piece a scene placed, side by side at the same scale and light; named views, lens, figure for scale, lightings, `--lod all`, `--zoom`, `--inspect`, `--turntable` | tools.md |
 | `record` | Video at a fixed step with a flicker map and a stability number: flicker, shimmer, popping, crawling noise one still cannot show; `--frozen` isolates renderer noise; `--analyze` a live recording | tools.md, Recording motion |
 | C key (live) | Records the canvas as the person sees it, saved by `motor serve` in `out/rec/live-*` | tools.md, Recording motion |
 | `diff` | Where two pictures differ, with numbers | tools.md |
@@ -232,9 +235,11 @@ Every command is `node cli/motor.mjs <command>` and works headless (tools.md has
 | `audit` | Floating, sunk, interpenetrating, missing colliders, wrong sizes, low headroom, implausible materials, shared materials, broken geometry | tools.md, Audit |
 | `audio` | Render a recipe or mix to WAV, sheet and numbers (LUFS, peaks, spectrum, loop seam) | tools.md, Judging sound |
 | `stats`, `profile` | fps and counts; cost of each feature, savings, top materials, budget check | tools.md |
+| `profile --path` | A camera path flown in real time: frame, CPU and GPU p50/p95/p99, every hitch with time, place and cause (pipeline compile, texture build, streaming, upload, GC, cpu), per segment and per lap | tools.md |
 | `baseline` | Fixed scenes and paths, RT off and on, compared with an older baseline | tools.md, Performance baseline |
 | `bench=1` | Benchmark any browser by URL | tools.md, Benchmark |
 | `session` | One warm Chrome kept open for fast commands; `session telemetry` from a person playing with `telemetry=1` | tools.md, Live session |
+| `api` | Settings of an engine call (environment, rendering, material, light, decal, grass, outline, gpuAnimation...) with type, range, default and meaning, from the engine's option schemas, in Node | tools.md |
 | `eval` and `window.engine` | The debug API: `info`, `rendering`, `memory`, `pickPixel`, `lightStats`, `simulate`, `physics`, `audio`, `exposure`, `rayTracing`, `pathTrace` and more | tools.md, Debug API |
 | Debug views | `?debug=` normals, uv, wire, lod, cascades, lights, ao, albedo, roughness, mip, texel, tiling, layers, sunshadow, gi, giprobes, pathtrace, rt views | tools.md, Debug views |
 | Live keys | F fly, H stats, 1-5 quality, V view modes, Z inspection zoom (viewer), R ray tracing, C record, [ ] time, M mute; games can remap or disable them | scene.md; tools.md |

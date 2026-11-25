@@ -469,6 +469,26 @@ The engine asks the device what it can do and uses it, never by vendor or model,
 - **`storeOp: 'discard'`** for attachments nobody reads after the pass: the multisampled color and depth of the main pass (only the resolved color is kept, unless a refraction copy splits the pass), the separate prepass depth unless the occlusion pyramid needs it, the reflection depth, the probe depth. On tile-based GPUs a discarded attachment never leaves the tile.
 - **Transient attachments** (`GPUTextureUsage.TRANSIENT_ATTACHMENT`, when the browser has it): with MSAA the multisampled color and depth of the main pass are created transient, so on tile-based GPUs they need no memory at all (at a 2880x1800 render, 4x MSAA, about 250 MB). A frame with a refraction copy needs the multisampled frame stored across the copy; it draws into a second, ordinary pair made the first time (`keptTargets`). Without the usage flag both are ordinary textures, as before.
 
+## Selection outlines
+
+An outline around chosen objects, in any color and width the game sets: the selected unit of a strategy game, the object under the cursor, an interactable in reach, enemies seen through walls. The engine draws only what the game asks; when and why something is outlined is the game's.
+
+```js
+const hover = scene.outline({ color: '#ffd34d', width: 2 });                     // a style: one group of objects
+const team = scene.outline({ color: '#38b6ff', width: 3, hidden: 0.4, fill: 0.12 });
+hover.set({ entities: [] });                                                        // replace the whole list
+hover.add(id); hover.remove(id); hover.clear(); hover.has(id);                      // entities: placed assets, skinned characters, gpuAnimation members
+team.add([forestId, 42]);                                                           // one copy of scene.instances (entity, copy index); the entity alone outlines every copy
+hover.set({ color: '#ff5050', width: 4 });                                          // change the style at any time
+hover.enabled = false; hover.dispose();
+```
+
+`scene.outline(opts)` returns a group: `color` (`'#rrggbb'`, `'#rrggbbaa'` or `[r, g, b, a]` in display sRGB 0..1, drawn exactly, after tone mapping, so bloom and grading never change it; default `'#ffcc33'`), `width` (CSS px, default 2; the same on every display), `hidden` (0..1: opacity of the outline where the object is behind something; default 0, only the visible silhouette; 1 shows it through walls at full strength), `fill` (0..1: a tint of the color over the object itself, default 0), `enabled`, `entities`. Groups draw in creation order, a later one over an earlier one where they meet.
+
+How it works: the outlined objects are drawn once more into a coverage mask (four groups per mask, one per channel) with the scene's own depth to tell visible from hidden parts, at the render resolution with the main pass's MSAA; an exact distance field of the mask (two separable passes, as wide as the widest outline) gives a smooth outline of exact width, whose outer edge is antialiased and whose inner edge fills the object's own antialiased border; the result is composited over the final image. The main pass keeps its depth buffer while any group exists (`renderer.keepDepth`). Alpha-tested leaves are cut like in the main pass; vertex hooks, wind and skinning move the outline with the object. Only the screen rectangle the outlined objects cover is processed.
+
+Cost: one extra draw of each outlined object (two: hidden and visible parts) and two full-resolution passes over its screen rectangle, each reading 2 x (2 x width + 1) texels a pixel. Gap: not measured. Check what drew with `scene.engine.renderer.outliner.drawn` (`{ groups, items }`). Not drawn in `scene.view` render targets, debug views or HDR output.
+
 ## Costs (Chrome, M1, 1280x720)
 
 Measured with `profile` on the sandbox gallery (`games/sandbox/render-test.js`) and the stress scene; see `ENGINE.md` section 10 for the current numbers. Rough guide: TAA about the same as MSAA or cheaper (prepass plus resolve, against 4x multisampled shading), AO about 0.5 to 1 ms at half resolution, SSR 0.3 to 1.5 ms by how much glossy surface is on screen, each glass copy one draw (plus a frame copy when it refracts over another), clustered lights cheaper than any loop beyond a handful of lights, light shadows only for the tiles drawn that frame.
