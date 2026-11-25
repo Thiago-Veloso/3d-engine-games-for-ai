@@ -10,7 +10,7 @@ export const visibility = {
       this.planShadowCache(job);
       const planes = frustumPlanes(job.viewProj);
       if (job.unchanged && !job.cached) {
-        const moving = this.cull({ pass: 'shadows', planes, camPos: f.camPos, filter: castsShadow, movingOnly: true });
+        const moving = this.cull({ name: 'moving' + job.layer, pass: 'shadows', planes, camPos: f.camPos, filter: castsShadow, movingOnly: true });
         if (!moving.length) { job.skip = true; vis.shadows[job.layer] = moving; continue; }
       }
       vis.shadows[job.layer] = this.cull({ name: 'shadow' + job.layer, pass: 'shadows', planes, camPos: f.camPos, filter: job.cached ? this.castsMovingShadow || (this.castsMovingShadow = (m) => castsShadow(m) && this.movesInShadow(m)) : castsShadow, gpuView: 1 + job.layer, movingOnly: job.cached });
@@ -21,8 +21,15 @@ export const visibility = {
     return vis;
   },
 
-  cull({ pass, planes, camPos, filter, distanceScale = 1, groups, gpuView, movingOnly = false }) {
-    const out = [];
+  cull({ name, pass, planes, camPos, filter, distanceScale = 1, groups, gpuView, movingOnly = false }) {
+    const pool = name ? ((this.cullPools || (this.cullPools = new Map())).get(name) || this.cullPools.set(name, { out: [], items: [] }).get(name)) : null;
+    const out = pool ? pool.out : [];
+    out.length = 0;
+    const put = pool ? (group, material, mesh, first, count, skin, indirect) => {
+      const it = pool.items[out.length] || (pool.items[out.length] = {});
+      it.group = group; it.material = material; it.mesh = mesh; it.first = first; it.count = count; it.skin = skin; it.indirect = indirect;
+      out.push(it);
+    } : (group, material, mesh, first, count, skin, indirect) => out.push(indirect ? { group, material, mesh, first, count, skin, indirect } : { group, material, mesh, first, count, skin });
     const lists = groups || (this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups]);
     const lodBias = pass === 'main' || pass === 'capture' ? 1 : 2, q = this.q, skip = this.skip;
     const pxPerRad = ((this.detailH || this.h) / 2) / Math.tan((this.fov || 1.1) / 2);
@@ -55,9 +62,9 @@ export const visibility = {
         const pxPerUnit = pxPerRad * (g.scale || 1) / near, limit = lodBias / q.lodScale;
         for (const l of mesh.lods) if (l.error !== undefined ? l.error * pxPerUnit <= limit : near * lodBias > l.distance * r * q.lodScale) mesh = l.mesh;
       }
-      out.push({ group: g, material: m, mesh, first: g.first, count: g.count, skin: g.skin });
+      put(g, m, mesh, g.first, g.count, g.skin, undefined);
     }
-    if (gpu) this.gpuViewItems(gpuView, { pass, planes, camPos, filter, distanceScale, pxPerRad, lodBias }, out);
+    if (gpu) this.gpuViewItems(gpuView, { pass, planes, camPos, filter, distanceScale, pxPerRad, lodBias }, put);
     return out;
   },
 

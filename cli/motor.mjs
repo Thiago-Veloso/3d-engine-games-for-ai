@@ -242,7 +242,7 @@ const commands = {
         cost[f] = Math.round(((a + c) / 2 - b) * 100) / 100;
       }
       const base = await measure(null);
-      const frame = await page.evaluate('window.engine.frameTimes(60)');
+      const frame = await page.evaluate('window.engine.frameTimes(240)');
 
       const r = await page.evaluate(`(() => {
         const e = window.engine.engine, s = e.renderer.stats, r2 = (x) => Math.round(x * 100) / 100;

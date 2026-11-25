@@ -99,7 +99,10 @@ export const passes = {
   shadowPasses(enc, f, stats) {
     const pipe = (m, mesh) => this.shadowPipeline(m.alpha, m, mesh.layout, true), ss = this.q.shadowSize;
     for (const job of f.shadowJobs) {
-      this.gpu.write(this.shadowViews[job.layer], new Float32Array([...job.viewProj, ...f.camPos, this.time, ...this.windVec(f.env), ...this.origin, 0]));
+      const sv = this.shadowViewData || (this.shadowViewData = new Float32Array(28)), wv = this.windVec(f.env);
+      sv.set(job.viewProj, 0); sv[16] = f.camPos[0]; sv[17] = f.camPos[1]; sv[18] = f.camPos[2]; sv[19] = this.time;
+      sv[20] = wv[0]; sv[21] = wv[1]; sv[22] = wv[2]; sv[23] = wv[3]; sv[24] = this.origin[0]; sv[25] = this.origin[1]; sv[26] = this.origin[2]; sv[27] = 0;
+      this.gpu.write(this.shadowViews[job.layer], sv);
       const begin = (load) => {
         const pass = enc.beginRenderPass({ label: 'shadow ' + job.layer, colorAttachments: [], depthStencilAttachment: { view: this.shadowLayers[job.layer], depthClearValue: 1, depthLoadOp: load ? 'load' : 'clear', depthStoreOp: 'store' },
           timestampWrites: this.tsw('shadows') });
@@ -326,21 +329,22 @@ export const passes = {
   },
 
   drawList(pass, list, pipelineFor, stats, passName, prepass = false) {
-    let lastPipe = null, lastMat = null, lastMesh = null, pend = null, slots = null;
-    const ids = this.ensureSlotBuffer(this.instanceCapacity || 64);
+    let lastPipe = null, lastMat = null, lastMesh = null, slots = null;
+    const ids = this.ensureSlotBuffer(this.instanceCapacity || 64), pend = this.pendDraw || (this.pendDraw = { on: false });
+    pend.on = false;
     const flush = () => {
-      if (!pend) return;
+      if (!pend.on) return;
       if (slots !== ids) { pass.setVertexBuffer(1, ids); slots = ids; }
       pass.drawIndexed(pend.mesh.indexCount, pend.count, 0, 0, pend.first);
       stats.draws++;
       if (!prepass) { stats.triangles += pend.mesh.triangles * pend.count; stats.instances += pend.count; }
-      pend = null;
+      pend.on = false;
     };
     for (const it of list) {
       const m = it.material, mesh = it.mesh;
       const pipe = pipelineFor(m, it.skin ? skinKey(mesh) : mesh);
       if (!pipe) continue;
-      if (pend && !it.indirect && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
+      if (pend.on && !it.indirect && pend.pipe === pipe && pend.mat === m && pend.mesh === mesh && pend.first + pend.count === it.first) { pend.count += it.count; }
       else {
         flush();
         if (pipe !== lastPipe) { pass.setPipeline(pipe); lastPipe = pipe; }
@@ -352,7 +356,7 @@ export const passes = {
           pass.drawIndexedIndirect(ind.view.args, ind.args);
           stats.draws++;
           if (!prepass) { stats.triangles += mesh.triangles * it.count; stats.instances += it.count; }
-        } else pend = { pipe, mat: m, mesh, first: it.first, count: it.count };
+        } else { pend.on = true; pend.pipe = pipe; pend.mat = m; pend.mesh = mesh; pend.first = it.first; pend.count = it.count; }
       }
       if (stats.byMaterial && !prepass) {
         const key = passName + ':' + (m.spec.name || 'material#' + m.id);
@@ -479,7 +483,9 @@ export const passes = {
   },
 
   frameData(env, viewProj, view, camPos, sunDir, sunCol, cascades, clip, opts = {}) {
-    const f = new Float32Array(FRAME_FLOATS);
+    const pool = this.frameDataPool || (this.frameDataPool = { i: 0, list: [] });
+    const f = pool.list[pool.i & 3] || (pool.list[pool.i & 3] = new Float32Array(FRAME_FLOATS));
+    pool.i++; f.fill(0);
     f.set(viewProj, 0); f.set(view, 16); f.set(m4.invert(viewProj), 32);
     cascades.list.forEach((c, i) => f.set(c.viewProj, 48 + i * 16));
     f.set([...camPos, this.time], 112);
