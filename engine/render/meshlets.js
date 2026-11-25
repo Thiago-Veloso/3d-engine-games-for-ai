@@ -86,6 +86,7 @@ export const meshlets = {
       p.set([1 / this.q.lodScale, skip.has('lod') ? 1 : 0, skip.has('cones') ? 1 : 0, skip.has('tiny') ? 0 : this.q.tinyPx], 28);
       u.set([b.count, b.ml.levelAt, b.ml.levels, b.recordCap], 32);
       u.set([b.indexCap, b.ml.clusterAt, 0, 0], 36);
+      p[38] = f.fogDist || 0;
       const bb = b.mesh.bounds; p.set([...bb.center, bb.radius], 40);
       this.gpu.write(b.params, p);
       this.gpu.write(b.counters, new Uint32Array(4));

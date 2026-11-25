@@ -103,6 +103,7 @@ fn hiddenByTerrain(wc: vec3f, r: f32) -> bool {
   if (!inView(wc, wr)) { return; }
   let near = max(distance(wc, V.cam.xyz) - wr, 0.0);
   if (b.extra.x > 0.0 && near > b.extra.x * V.misc.x) { return; }
+  if (V.origin.w > 0.0 && near > V.origin.w) { return; }
   let flags = b.info.y;
   if ((flags & 4u) != 0u && V.misc.y < 0.5) {
     if ((flags & 8u) != 0u) { if (near + 2.0 * wr < b.extra.y * (1.0 - b.extra.z)) { return; } }

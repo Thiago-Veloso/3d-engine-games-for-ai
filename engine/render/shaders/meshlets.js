@@ -31,6 +31,8 @@ fn inView(c: vec3f, r: f32) -> bool {
   let wc = (m * vec4f(P.bounds.xyz, 1.0)).xyz; let wr = P.bounds.w * sc;
   let near = max(distance(wc, P.cam.xyz) - wr, 0.0);
   if (sc == 0.0 || !inView(wc, wr) || (near > 0.0 && wr / near * P.cam.w < P.misc.w)) { return; }
+  let fogD = bitcast<f32>(P.more.z);
+  if (fogD > 0.0 && near > fogD) { return; }
   var level = 0u;
   if (near > 0.0 && P.misc.y < 0.5) {
     let pxPerUnit = P.cam.w * sc / near;

@@ -344,6 +344,13 @@ ${hook.code || ''}
 ${hook.after || ''}
   }
   if (dot(frame.clip.xyz, frame.clip.xyz) > 0.0 && V.y < 0.0) { col *= 0.6; }
+  if (frame.fog.w > 1.0 - 1.0 / 255.0 && frame.fog.x > 0.0) {
+    let b = max(frame.fog.y, 1e-5);
+    let tau = select(1e30, frame.fog.x * exp(-(frame.camPos.y - frame.fog.z) * b) / (b * V.y), V.y > 1e-4);
+    let mu = max(dot(V, frame.sunDir.xyz), 0.0);
+    let fogCol = mix(skyRadiance(normalize(vec3f(V.x, max(V.y, 0.02), V.z)), 4.0) + frame.sunColor.rgb * 0.04 * pow(mu, 10.0), frame.fogColor.rgb, frame.fogColor.w);
+    col = mix(col, fogCol, min(1.0 - exp(-tau), frame.fog.w));
+  }
   return vec4f(exposed(col), 1.0);
 }
 `;

@@ -1,4 +1,25 @@
-import { v3, sphereInFrustum, frustumPlanes } from '../core/math.js';
+import { v3, m4, sphereInFrustum, frustumPlanes } from '../core/math.js';
+
+const FOG_HIDE = 1 / 255;
+const spread = (x) => (Math.abs(x) > 1e-4 ? -Math.expm1(-x) / x : 1);
+
+function highestUp(dirs) {
+  let top = Math.max(...dirs.map((d) => d[1]));
+  const mid = v3.norm(dirs.reduce((a, d) => v3.add(a, d), [0, 0, 0]));
+  let inside = true;
+  for (let i = 0; i < dirs.length; i++) {
+    const a = dirs[i], b = dirs[(i + 1) % dirs.length], c = v3.cross(a, b), l = v3.len(c);
+    if (l < 1e-9) continue;
+    const n = v3.scale(c, 1 / l), side = Math.sign(v3.dot(mid, n));
+    if (Math.sign(n[1]) !== side && Math.abs(n[1]) > 1e-9) inside = false;
+    const u = [-n[1] * n[0], 1 - n[1] * n[1], -n[1] * n[2]], ul = v3.len(u);
+    if (ul < 1e-9) continue;
+    const w = v3.scale(u, 1 / ul);
+    if (v3.dot(v3.cross(a, w), n) >= 0 && v3.dot(v3.cross(w, b), n) >= 0) top = Math.max(top, w[1]);
+  }
+  return inside ? 1 : top;
+}
+
 
 export const castsShadow = (m) => (m.transparent ? m.spec.castShadow === true : m.spec.castShadow !== false);
 
@@ -18,12 +39,32 @@ export const visibility = {
       vis.shadows[job.layer] = this.cull({ name: 'shadow' + job.layer, pass: 'shadows', planes, camPos: f.camPos, filter: job.cached ? this.castsMovingShadow || (this.castsMovingShadow = (m) => castsShadow(m) && this.movesInShadow(m)) : castsShadow, gpuView: 1 + job.layer, movingOnly: job.cached });
     }
     if (f.reflOn) vis.reflection = this.cull({ name: 'reflection', pass: 'reflection', planes: f.rPlanes, camPos: f.rPos, filter: (m) => m.spec.reflect !== false, distanceScale: 0.5, gpuView: 13 });
-    vis.main = this.cull({ name: 'main', pass: 'main', planes: f.planes, camPos: f.camPos, gpuView: 0 });
+    vis.main = this.cull({ name: 'main', pass: 'main', planes: f.planes, camPos: f.camPos, gpuView: 0, fogDist: f.fogDist || 0 });
     this.visible = vis;
     return vis;
   },
 
-  cull({ name, pass, planes, camPos, filter, distanceScale = 1, groups, gpuView, movingOnly = false }) {
+  fogCullDistance(f, cullVP, far, vol) {
+    if (this.features.fogCulling === false || this.fogCullEnabled === false || this.skip.has('fogCulling') || this.debug || this.ortho) return 0;
+    const env = f.env, fog = env.fog || {}, cam = f.camPos, O = this.origin;
+    const inv = m4.invert(cullVP);
+    const dirs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => v3.norm(v3.sub(m4.point(inv, [x, y, 1]), cam)));
+    const vy = Math.min(1, highestUp(dirs) + 0.005);
+    const density = Math.max(0, fog.density ?? 0.0025), b = Math.max(fog.heightFalloff ?? 0.05, 1e-5), floor = 1 - Math.min(1, fog.max ?? 0.92);
+    const base = density * Math.exp(-(cam[1] - ((fog.height ?? 0) - O[1])) * b);
+    const heightT = (d) => (density > 0 ? Math.max(Math.exp(-base * d * spread(vy * d * b)), floor) : 1);
+    const V = vol && !this.volume?.shader ? this.volume.opts : null;
+    const vNear = V ? Math.max(0.05, V.near) : 0, vFar = V ? Math.max(vNear * 2, V.distance) : 0, vb = V ? Math.max(0, V.heightFalloff || 0) : 0;
+    const vBase = V ? Math.max(0, V.density) * Math.exp(-Math.max(cam[1] + O[1] - V.height, 0) * vb) : 0;
+    const volT = (d) => { const s = Math.max(0, Math.min(d, vFar) - vNear); return vBase > 0 && s > 0 ? Math.exp(-0.5 * vBase * s * spread(Math.max(vy, 0) * s * vb)) : 1; };
+    const T = (d) => heightT(d) * volT(d);
+    if (!(T(far) < FOG_HIDE)) return 0;
+    let lo = 0, hi = far;
+    for (let i = 0; i < 40 && hi - lo > 0.01; i++) { const m = (lo + hi) / 2; if (T(m) < FOG_HIDE) hi = m; else lo = m; }
+    return hi;
+  },
+
+  cull({ name, pass, planes, camPos, filter, distanceScale = 1, groups, gpuView, movingOnly = false, fogDist = 0 }) {
     const pool = name ? ((this.cullPools || (this.cullPools = new Map())).get(name) || this.cullPools.set(name, { out: [], items: [] }).get(name)) : null;
     const out = pool ? pool.out : [];
     out.length = 0;
@@ -48,6 +89,7 @@ export const visibility = {
       if (!sphereInFrustum(planes, g.center, g.radius)) continue;
       const near = Math.max(0, v3.dist(camPos, g.center) - g.radius), ln = O3 ? (near > 0 ? 1 : 0) : near;
       if (m.maxDistance && near > m.maxDistance * distanceScale) continue;
+      if (fogDist && near > fogDist) continue;
       if (g.imp && pass !== 'shadows' && pass !== 'capture') {
         if (g.impPart ? near + 2 * g.radius < g.imp.distance * (1 - g.imp.fade) : near > g.imp.distance) continue;
       } else if (g.impPart) continue;
@@ -66,7 +108,7 @@ export const visibility = {
       }
       put(g, m, mesh, g.first, g.count, g.skin, undefined);
     }
-    if (gpu) this.gpuViewItems(gpuView, { pass, planes, camPos, filter, distanceScale, pxPerRad, lodBias }, put);
+    if (gpu) this.gpuViewItems(gpuView, { pass, planes, camPos, filter, distanceScale, pxPerRad, lodBias, fogDist }, put);
     return out;
   },
 
