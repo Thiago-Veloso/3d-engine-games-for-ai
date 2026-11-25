@@ -75,7 +75,7 @@ fn shadeHit(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   let diffuse = m.base * (1.0 - m.metal);
   let F0 = mix(vec3f(0.04), m.base, m.metal);
   let po = hp + Ng * (2e-3 + h.t * 2e-4);
-  var col = diffuse / PI * directAt(hp, po, N, Ng) + diffuse * skyIrradiance(N) / PI * ambientFactor(hp) + m.glow;
+  var col = diffuse / PI * directAt(hp, po, N, Ng, hash(bitcast<u32>(hp.x) ^ (bitcast<u32>(hp.z) * 19349663u) ^ (u32(P.view.w) * 83492791u))) + diffuse * skyIrradiance(N) / PI * ambientFactor(hp) + m.glow;
   col += F0 * envAt(hp, reflect(d, N), max(m.rough, 0.02) * 6.0) * 0.8;
   return col;
 }
