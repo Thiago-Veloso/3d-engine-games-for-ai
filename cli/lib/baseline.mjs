@@ -302,6 +302,7 @@ export function summaryMarkdown(res) {
   L.push(`# Performance baseline ${C.date.slice(0, 10)}`, '');
   L.push(`Commit \`${C.commit?.slice(0, 10)}\`${C.dirty ? ' (working tree had engine changes)' : ''}. ${C.machine.model}, ${C.machine.cpu}, ${C.machine.memoryGB} GB, macOS ${C.machine.macos}; ${C.browser?.userAgent?.match(/(Headless)?Chrome\/[\d.]+/)?.[0] || 'Chrome'} headless, ${C.browser?.adapter?.description || C.browser?.adapter?.architecture || ''}; Node ${C.node}. Power ${C.power?.source}${C.power?.battery !== null ? ` (battery ${C.power?.battery}%)` : ''}; load average at start ${C.loadAvg.join(' / ')}${C.loadAvgEnd ? `, at the end ${C.loadAvgEnd.join(' / ')}` : ''}; ${res.summary?.totalMinutes ?? res.totalMinutes} min in all.`, '');
   L.push(`Matrix: ${res.plan.windows.map((w) => `${w.size}: ${(w.scenes || res.plan.scenes.map((s) => s.id)).length} scenes x ${(w.qualities || res.plan.qualities).join('/')} x RT ${(w.rayTracing || Object.keys(res.plan.rayTracing)).join('/')}${w.limit ? ` (${Object.entries(w.limit).map(([k, v]) => `${k} only ${[...(v.qualities || []), ...(v.rayTracing ? ['RT ' + v.rayTracing.join('/')] : [])].join('/')}`).join(', ')})` : ''}`).join('; ')}; ${res.plan.runs} runs each, median. Camera paths, scenes and conditions: \`plan\` in the JSON. Frame times are rAF intervals in headless Chrome (vsync near 16.7 ms caps them); GPU ms from timestamp queries (passes counted from the later of their own start and the end of the pass before, so they add up to the frame); CPU ms is the main thread's whole engine frame, split per system and per renderer step (mean per frame; the page's clock has 0.1 ms steps, so small CPU percentiles move in 0.1 ms steps).`, '');
+  if (C.reruns?.length) { L.push('Re-measured later (these scenes and windows replace the first measurement):'); for (const r of C.reruns) L.push(`- ${r.date.slice(0, 16).replace('T', ' ')} at \`${r.commit?.slice(0, 10)}\`: ${r.scenes.join(', ')}; load ${r.loadAvg?.join(' / ')}; other busy processes: ${r.otherProcesses?.join(', ') || 'none'}`); L.push(''); }
   if (res.notes?.length) { L.push('Notes:'); for (const n of res.notes) L.push(`- ${n}`); L.push(''); }
   const top = topCosts(res.cases);
   L.push('## The 10 most expensive passes and systems', '', '| # | Pass or system | Worst ms (mean per frame) | Where | Median ms over cases where it runs |', '|---|---|---|---|---|');
@@ -358,4 +359,21 @@ export function compareMarkdown(cmp) {
   const s = (x) => `${fmt(x.before)} → ${fmt(x.after)} (${x.pct > 0 ? '+' : ''}${x.pct}%)`;
   for (const r of cmp.rows.slice().sort((a, b) => Math.abs(b.gpuP50.delta || 0) - Math.abs(a.gpuP50.delta || 0)).slice(0, 20)) L.push(`| ${r.key} | ${s(r.gpuP50)} | ${s(r.cpuP50)} | ${s(r.frameP95)} | ${s(r.draws)} |`);
   return L.join('\n');
+}
+
+export function mergeInto(old, res) {
+  const measured = new Set(res.runs.map((r) => `${r.scene} ${r.window}`));
+  const keep = (x) => !measured.has(`${x.scene} ${x.window}`);
+  const plan = old.plan, order = (c) => [plan.windows.findIndex((w) => w.size === c.window), plan.scenes.findIndex((s) => s.id === c.scene), Object.keys(plan.rayTracing).indexOf(c.rt), plan.qualities.indexOf(c.quality)];
+  const cmp = (a, b) => { const x = order(a), y = order(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return (a.run || 0) - (b.run || 0); };
+  const dev = { ...(old.load?.dev || {}) };
+  for (const k of Object.keys(res.load.dev)) dev[k] = res.load.dev[k];
+  const reruns = [...(old.conditions.reruns || []), { date: res.conditions.date, commit: res.conditions.commit, scenes: [...measured], loadAvg: res.conditions.loadAvg, otherProcesses: res.conditions.otherProcesses, minutes: res.totalMinutes }];
+  return {
+    plan, conditions: { ...old.conditions, reruns },
+    cases: [...old.cases.filter(keep), ...res.cases].sort(cmp),
+    runs: [...old.runs.filter(keep), ...res.runs].sort(cmp),
+    load: { dev, build: Object.keys(res.load.build).length ? { ...(old.load?.build || {}), ...res.load.build } : old.load?.build || {} },
+    totalMinutes: Math.round(((old.summary?.totalMinutes || 0) + res.totalMinutes) * 10) / 10,
+  };
 }

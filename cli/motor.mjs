@@ -84,7 +84,8 @@ const HELP = `motor <command> [options]
        [--scenes a,b] [--qualities a,b]    and on, each window, several runs (median): frame p50/p95/p99, GPU ms per pass, CPU ms per
        [--rt off,on] [--windows 1280x720]  system and renderer step, draws, triangles, pixels, memory, load time (dev and build).
        [--runs 3] [--load false]           Writes perf/baseline-<date>.json and .md (--out); --compare <old.json> adds the delta
-       [--compare old.json] [--out f.json] (geometric mean and the largest changes). Hours for the whole plan: see docs/tools.md
+       [--compare old.json] [--out f.json] (geometric mean and the largest changes); --merge <baseline.json> replaces in that
+       [--merge baseline.json]             baseline only the scenes and windows measured now. Hours for the whole plan: docs/tools.md
   baseline diff <before.json> <after.json> The delta between two baselines as a Markdown table
   audio --module <file.js> [--export x]    Render a sound recipe in Node (no browser) to a WAV, a sheet (waveform and
        [--params '{json}'] [--seed 1]      spectrogram, PNG) and numbers (JSON): peak, true peak, RMS, loudness (LUFS
@@ -337,6 +338,7 @@ const commands = {
       catch (err) { res.load.build[g] = { error: String(err.message || err).slice(0, 400) }; log(`load ${g}: ${err.message}`); }
     }
     res.conditions.loadAvgEnd = os.loadavg().map((x) => +x.toFixed(2));
+    if (typeof args.merge === 'string') Object.assign(res, B.mergeInto(JSON.parse(fs.readFileSync(path.resolve(args.merge), 'utf8')), res));
     if (typeof args.compare === 'string') res.compare = B.compareRuns(JSON.parse(fs.readFileSync(path.resolve(args.compare), 'utf8')), res, path.relative(ROOT, path.resolve(args.compare)));
     const counts = {}; for (const c of res.cases) counts[c.error ? 'error' : c.bound] = (counts[c.error ? 'error' : c.bound] || 0) + 1;
     const final = { kind: res.kind, version: res.version, summary: { file: path.basename(out, '.json') + '.md', topCosts: B.topCosts(res.cases), bound: counts, totalMinutes: res.totalMinutes, cases: res.cases.length, ...(res.compare ? { compare: res.compare.geomeanPct } : {}) }, conditions: res.conditions, plan: res.plan, load: res.load, cases: res.cases, compare: res.compare,
