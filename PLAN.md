@@ -10,6 +10,8 @@ In flight when the session ended (resume these first):
 - 4.6 part 4, continuous collision: done. Part 5, volumetric fog and light as a tool: in progress.
 - Lab test 3.3, light the chair: started in worktree `.claude/worktrees/agent-aa8e3c97bf3d6a8b9` (branch with only a merge of the ray tracing work, no lab files yet). Restart it from main.
 
+Session 2 (2026-11-24 23:40): found the 4.6 part 5 agent of the previous session still writing in main (engine/render/volumetric.js, shaders/volumetric.js, renderer.js, screen.js, views.js, engine.js, games/sandbox/fog-test.js uncommitted); left it alone to commit. Restarted lab 3.3 as a lighting-artist in its own worktree (lab/chair-light only; the old worktree `agent-aa8e3c97bf3d6a8b9` holds an unfinished set.js it may reuse, then remove that worktree). Decision: this Claude Code setup has about 100k tokens of fixed overhead (many MCP tools), so the context hook reports 55-60% at the start of every session; the engine owner keeps working past 60% until the real room runs out (about 85%), keeps agent reports short, and hands off then.
+
 The person is offline and asked to carry on alone, deciding everything (engine and the final game). Next after that: remaining lab tests 3.4-3.9 (usable chair, rock/tree/ground, character, sounds, water, night), each followed by the engine parts it reveals; leftovers listed in 4.1-4.9; networking last. The person's standing rules: work in small parts with an image each, critical review always, at most two agents in parallel when the machine is light, refresh the viewer (`serve` on 8131 from a `git archive HEAD` snapshot) after each visible part.
 
 ## 1. Target and philosophy (the person's words, condensed)
