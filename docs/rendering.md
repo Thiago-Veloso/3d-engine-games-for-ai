@@ -11,7 +11,7 @@ scene.rendering({
 });
 ```
 
-Call it in `setup` (pipelines compile behind the loading screen); called while the game runs, the new choices take effect once their pipelines have compiled in the background, a fraction of a second later, with no hitch (Pipelines, below). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1`, `contact=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame), the reflection probes and the irradiance volumes (`gi`). Bounce light (diffuse global illumination) comes from irradiance volumes the game places (below).
+Call it in `setup` (pipelines compile behind the loading screen); called while the game runs, the new choices take effect once their pipelines have compiled in the background, a fraction of a second later, with no hitch (Pipelines, below). `window.engine.setRendering(opts)` does the same from tools; URL parameters `aa=msaa|taa|none`, `ao=0|1`, `ssr=0|1`, `contact=0|1` override the game's choice for A/B comparisons (`shot --query "aa=taa&ao=1&ssr=1"`). `window.engine.rendering()` (also in `info().rendering`) reports the choices, what runs this frame, the lights (count, clustered, shadowed lights, atlas tiles, tiles drawn this frame), the reflection probes and the irradiance volumes (`gi`). Bounce light (diffuse global illumination) comes from irradiance volumes: by default a few that follow the camera (camera cascades), plus any the game places (below), so a closed room gets sky and bounce light only through its openings with no setup.
 
 ## Quality levels
 
@@ -289,7 +289,29 @@ Limits: geometry the ray world does not hold casts no traced shadow: grass blade
 
 ## Irradiance volumes (dynamic diffuse global illumination)
 
-Light that bounces: the sun patch on a floor lighting the room around it, a lamp's cone warming the walls and ceiling, colored light bleeding from a red wall, an interior lit by its windows. A game places irradiance volumes (DDGI, Majercik et al. 2019) where bounce light matters; each is a grid of probes that trace rays into the ray world every frame (or once, as a bake) and store the light arriving from every direction and how far the nearest surface is. Surfaces inside a volume take their diffuse indirect light from it instead of the sky ambient; outside they keep the sky ambient (and ambient volumes) as before.
+Light that bounces: the sun patch on a floor lighting the room around it, a lamp's cone warming the walls and ceiling, colored light bleeding from a red wall, an interior lit by its windows. Irradiance volumes (DDGI, Majercik et al. 2019) are grids of probes that trace rays into the ray world every frame (or once, as a bake) and store the light arriving from every direction and how far the nearest surface is. Surfaces inside a volume take their diffuse indirect light (and rough reflections) from it instead of the sky ambient; outside every volume they keep the sky ambient (and ambient volumes). The sky ambient alone reaches every surface, through walls and roofs: only a volume knows that a room is closed.
+
+**Camera cascades (on by default).** With no setup the engine keeps one or two volumes centered on the camera, so any interior the player stands in is lit only through its openings, at any hour and with any lamp, and outdoors the probes see the open sky (about what the sky ambient gives, plus bounce and occlusion). Each cascade is a grid of `counts` probes `spacing` meters apart that scrolls with the camera in whole cells (toroidal addressing: the probes that stay keep their light; only the plane of cells that enters is reset and traced in the frame it enters; a jump of more than two cells restarts every volume, as a teleport should). The first cascade is fine (room scale); the second, coarse, covers the distance; where the fine one covers a surface fully the coarse one is not read. Volumes the game places take precedence over the cascades where they overlap. Probes of a cascade that end up inside geometry (a probe in a slab of floor or wall) are turned off instead of being pushed through it, so they never light a room from the other side of its wall.
+
+| Quality | Camera cascades (`spacing` m, `counts`) | Covers |
+|---|---|---|
+| low | 1, 12x6x12 | 12 x 6 x 12 m |
+| medium | 0.5, 16x8x16; 2, 12x6x12 | 8 x 4 x 8 m, then 24 x 12 x 24 m |
+| high | 0.5, 16x8x16; 2, 16x8x16 | 8 x 4 x 8 m, then 32 x 16 x 32 m |
+| ultra, max | 0.5, 20x10x20; 2, 16x8x16 | 10 x 5 x 10 m, then 32 x 16 x 32 m |
+
+```js
+scene.rendering({ gi: { camera: false } });                                  // no camera cascades (the game's volumes only; with none, the sky ambient everywhere)
+scene.rendering({ gi: { camera: [{ spacing: 0.25, counts: [24, 12, 24] }, { spacing: 1, counts: [16, 8, 16] }] } }); // the game's own cascades, fine to coarse
+scene.rendering({ gi: { camera: { intensity: 1, bias: 0.3, blend: 0.5 } } });  // the quality's cascades with other settings (or `cascades: [...]` inside)
+scene.rendering({ gi: false });                                               // all bounce light off: the sky ambient everywhere, through walls too
+```
+
+They share `rays` and `probes` per frame with the game's volumes, report in `engine.rendering().gi.volumes` as `camera cascade 0` and `1`, and show in the `gi` and `giprobes` debug views. Screenshots and `engine.idle()` update every probe each frame while they wait for the light to settle (up to 4096 per frame), so a paused render settles in about `settle` frames.
+
+**No visible convergence.** A restart (a new volume, a jump of the camera, lights added, removed or switched, the sun turning 8 degrees, the sky light changing) is converged at once instead of over seconds of noisy sweeps: when every active volume holds at most 8192 probes, the frame that restarts runs up to 65536 probe updates (all `settle` sweeps for the default cascades, each its own trace and blend with its own ray rotation), so the next image already has settled light; the cost is one heavy frame (about a quarter of a second on the M1 at medium) instead of a flicker. The loading screen stays up (`Lighting...`, at most 10 s) until the volumes have settled and auto exposure has metered three times, and auto exposure adapts at once until then. Each update clamps every ray to 16 times the mean of its rays (a small bright emissive, a bulb seen through a lamp shade, no longer makes a probe flash), skips rays whose light is not finite (a sky that overflowed under a fixed high exposure can no longer poison the history), and the history is dropped only for a change of more than 16x.
+
+A game places its own volumes where it wants finer or baked bounce light:
 
 ```js
 const gi = scene.irradianceVolume({
@@ -311,13 +333,14 @@ scene.rendering({ gi: { rays: 128, probes: 256, hysteresis: 0.98, distance: 40, 
 | `rays` | rays per probe per update (16 to 224), plus 32 fixed rays for relocation and classification | quality |
 | `probes` | probes updated per frame, round robin over every volume | quality |
 | `hysteresis` | how much of the last value each update keeps (0.98: an average of about 100 updates; after a restart updates average evenly until they reach it) | 0.98 |
-| `change` | a probe whose average light changes by more than this fraction in one update keeps half the history, and one whose light changes more than 4x drops it (fast reaction to a switched light) | 0.5 |
+| `change` | a probe whose average light changes by more than this fraction in one update keeps half the history, and one whose light changes more than 16x drops it (fast reaction to a switched light) | 0.5 |
 | `distance` | the longest probe ray in meters (beyond it the sky is seen) | 40 |
 | `sharpness` | exponent of the distance moments' lobe | 50 |
 | `lights` | local lights traced with shadow rays at each hit; more lights in range are sampled at random | 8 |
 | `bounce` | how much of the volumes' own light feeds the next bounce (1 physical, 0 one bounce only) | 1 |
 | `relocate`, `classify` | move probes out of walls and away from surfaces; turn off probes stuck inside geometry or enclosed (a lamp shade) | true |
 | `settle` | full sweeps after a restart: the first half replace the probes' light outright (so stale light, a day's sun at night, cannot linger in the bounces), the second half average; screenshots and `engine.idle()` wait for them | 32 |
+| `camera` | camera cascades: `true` (the quality's), `false`, an array of `{ spacing, counts, intensity, bias, blend }` fine to coarse, or `{ cascades, intensity, bias, blend }` | true |
 
 | Quality | `rays` | `probes` per frame |
 |---|---|---|

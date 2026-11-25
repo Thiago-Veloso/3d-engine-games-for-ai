@@ -5,7 +5,8 @@ import { warn } from '../core/validate.js';
 export const GI_MAX_PROBES = 32768;
 export const GI_FIXED_RAYS = 32;
 export const GI_MAX_RAYS = 256;
-export const GI_DEFAULTS = { rays: null, probes: null, hysteresis: 0.98, distance: 40, sharpness: 50, lights: 8, bounce: 1, relocate: true, classify: true, change: 0.5, settle: 32 };
+export const GI_DEFAULTS = { rays: null, probes: null, hysteresis: 0.98, distance: 40, sharpness: 50, lights: 8, bounce: 1, relocate: true, classify: true, change: 0.5, settle: 32, camera: true };
+const GI_FORCED_MAX = 4096, GI_BOOST = 4096, GI_CONVERGE = 65536;
 export const GI_KEYS = Object.keys(GI_DEFAULTS);
 export const GI_UPDATES = ['dynamic', 'once'];
 const TILE_I = GI_IRR + 2, TILE_D = GI_DIST + 2;
@@ -122,6 +123,59 @@ export const irradiance = {
 
   giActive() { return this.giSupported && this.gi.volumes.some((v) => v.enabled) && !!this.features.gi && !this.skip.has('gi'); },
 
+  giCameraSpec(S) {
+    const c = S?.camera;
+    if (!c) return [];
+    const o = typeof c === 'object' && !Array.isArray(c) ? c : {};
+    const list = Array.isArray(c) ? c : Array.isArray(o.cascades) ? o.cascades : this.q.gi?.camera || [];
+    return list.map((x) => {
+      const sp = Math.max(0.05, num(x.spacing, 1)), n = Array.isArray(x.counts) ? x.counts.slice(0, 3).map((v) => Math.max(2, Math.round(v))) : [16, 8, 16];
+      return { spacing: sp, counts: n, intensity: Math.max(0, num(x.intensity ?? o.intensity, 1)), bias: Math.max(0, num(x.bias ?? o.bias, 0.3)), blend: Math.max(0, num(x.blend ?? o.blend, sp)) };
+    });
+  },
+
+  giSyncCamera(f) {
+    const G = this.gi, S = this.features.gi && !this.skip.has('gi') ? this.giSettings() : null;
+    const spec = this.giCameraSpec(S), key = JSON.stringify(spec);
+    if (key !== G.cameraKey) {
+      G.cameraKey = key;
+      const had = G.volumes.some((v) => v.follow);
+      G.volumes = G.volumes.filter((v) => !v.follow);
+      spec.forEach((c, k) => {
+        const total = c.counts[0] * c.counts[1] * c.counts[2];
+        if (G.volumes.length >= MAX_GI_VOLUMES) { warn(`rendering.gi.camera: at most ${MAX_GI_VOLUMES} volumes in all; cascade ${k} is dropped`); return; }
+        G.volumes.push({ id: (G.nextId = (G.nextId || 0) + 1), follow: true, cascade: k, name: 'camera cascade ' + k, opts: c, enabled: true, update: 'dynamic', iterations: 1, baked: false,
+          counts: c.counts, spacing: [c.spacing, c.spacing, c.spacing], total, intensity: c.intensity, bias: c.bias, blend: c.blend, min: [0, 0, 0], max: [0, 0, 0], cell: null, scroll: 0, pending: null, scheduled: 0, sinceReset: 0 });
+      });
+      if (had || spec.length) this.giInvalidate();
+    }
+    if (!f) return;
+    const O = this.origin, p = [f.camPos[0] + O[0], f.camPos[1] + O[1], f.camPos[2] + O[2]];
+    for (const v of G.volumes) {
+      if (!v.follow) continue;
+      const s = v.spacing[0], n = v.counts, old = v.cell;
+      const cell = n.map((m, k) => {
+        const c = p[k] / s, want = Math.floor(c) - Math.floor(m / 2);
+        return old && Math.abs(c - (old[k] + m / 2)) <= 0.75 ? old[k] : want;
+      });
+      if (old && cell.every((c, k) => c === old[k])) continue;
+      v.cell = cell;
+      v.min = cell.map((c) => c * s); v.max = cell.map((c, k) => (c + n[k]) * s);
+      const mod = (a, m) => ((a % m) + m) % m, lin = (x, y, z) => x + n[0] * (y + n[1] * z);
+      v.scroll = lin(mod(cell[0], n[0]), mod(cell[1], n[1]), mod(cell[2], n[2]));
+      const fresh = [];
+      if (!old || cell.some((c, k) => Math.abs(c - old[k]) > 2)) { for (let i = 0; i < v.total; i++) fresh.push(i); G.epoch++; }
+      else {
+        for (let z = 0; z < n[2]; z++) for (let y = 0; y < n[1]; y++) for (let x = 0; x < n[0]; x++) {
+          const w = [cell[0] + x, cell[1] + y, cell[2] + z];
+          if (w.some((c, k) => c < old[k] || c >= old[k] + n[k])) fresh.push(lin(mod(w[0], n[0]), mod(w[1], n[1]), mod(w[2], n[2])));
+        }
+      }
+      v.pending = v.pending ? [...new Set([...v.pending, ...fresh])] : fresh;
+      G.headerKey = '';
+    }
+  },
+
   giLayout() {
     const G = this.gi;
     if (G.layout && G.layout.version === G.version) return G.layout;
@@ -143,7 +197,7 @@ export const irradiance = {
     this.giView = G.atlas.createView();
     G.storageView = G.atlas.createView();
     G.layout = { ...L, total: first, version: G.version, id: (G.layoutId = (G.layoutId || 0) + 1) };
-    for (const v of G.volumes) { v.scheduled = 0; v.sinceReset = 0; v.baked = false; }
+    for (const v of G.volumes) { v.scheduled = 0; v.sinceReset = 0; v.baked = false; if (v.follow) v.pending = Array.from({ length: v.total }, (_, i) => i); }
     G.cursor = 0; G.headerKey = '';
     this.frameBindGroups = null;
     return G.layout;
@@ -152,9 +206,10 @@ export const irradiance = {
   writeGIHeader() {
     const G = this.gi;
     const on = this.giActive() && !!G.layout && G.layout.version === G.version;
-    const list = on ? G.volumes.filter((v) => v.enabled) : [];
+    const list = on ? G.volumes.filter((v) => v.enabled && (!v.follow || v.cell)).sort((a, b) => (a.follow ? 1 + a.cascade : 0) - (b.follow ? 1 + b.cascade : 0)) : [];
     const L = G.layout || { W: 1, H: 1, icl: 0, dcl: 0, distY0: 0, dataY0: 0 };
-    const key = [on, G.debug, this.origin.join(), L.W, L.H, list.map((v) => v.id + ':' + v.first + ':' + (v.scheduled >= v.total ? 1 : 0) + ':' + v.intensity + ':' + v.blend).join(',')].join('|');
+    const ready = (v) => (v.scheduled >= v.total && !v.pending?.length ? 1 : 0);
+    const key = [on, G.debug, this.origin.join(), L.W, L.H, list.map((v) => v.id + ':' + v.first + ':' + ready(v) + ':' + v.intensity + ':' + v.blend + ':' + v.min.join() + ':' + (v.scroll || 0)).join(',')].join('|');
     if (key === G.headerKey) return;
     G.headerKey = key;
     const d = new Float32Array((1 + 2 * MAX_GI_VOLUMES) * 8);
@@ -162,7 +217,7 @@ export const irradiance = {
     list.forEach((v, k) => {
       const sp = v.spacing, o = this.toRender(v.min.map((x, i) => x + sp[i] / 2)), m = Math.min(...sp) * 0.75 * v.bias;
       d.set([...o, v.first, ...sp, v.intensity], 8 + k * 16);
-      d.set([...v.counts, v.blend, m * 0.2, m * 0.8, v.scheduled >= v.total ? 1 : 0, 0], 16 + k * 16);
+      d.set([...v.counts, v.blend, m * 0.2, m * 0.8, ready(v), v.follow ? -1 - v.scroll : 0], 16 + k * 16);
     });
     this.gpu.write(this.volumeBuffer, d, MAX_VOLUMES * 32);
   },
@@ -182,23 +237,35 @@ export const irradiance = {
     const G = this.gi, act = G.volumes.filter((v) => v.enabled && (v.update === 'dynamic' || !v.baked));
     const total = act.reduce((n, v) => n + v.total, 0);
     if (!total) return null;
-    const n = Math.min(P, total), out = new Uint32Array(n);
+    const forced = [];
+    for (const v of act) {
+      if (!v.pending?.length) continue;
+      const take = v.pending.splice(0, Math.max(0, GI_FORCED_MAX - forced.length));
+      for (const i of take) forced.push(v.first + i);
+      v.scheduled += take.length;
+    }
+    const seen = new Set(forced);
+    if (this.giBoost) P = Math.max(P, Math.min(total, GI_BOOST));
+    const n = Math.min(P, total), out = [];
+    for (const i of forced) out.push((i | 0x80000000) >>> 0);
     let c = G.cursor % total;
     for (let k = 0; k < n; k++) {
       let at = c, vi = 0;
       while (at >= act[vi].total) { at -= act[vi].total; vi++; }
-      const v = act[vi];
-      out[k] = v.first + at; v.scheduled++; v.sinceReset++;
+      const v = act[vi], i = v.first + at;
       c = (c + 1) % total;
+      if (seen.has(i)) continue;
+      out.push(i); v.scheduled++; v.sinceReset++;
     }
     G.cursor = c;
     for (const v of act) if (v.update === 'once' && v.sinceReset >= v.total * v.iterations) v.baked = true;
-    return out;
+    return out.length ? Uint32Array.from(out) : null;
   },
 
   giPass(enc, f) {
     const G = this.gi;
     if (this.inView) return;
+    this.giSyncCamera(f);
     if (!this.giActive()) { G.running = false; this.writeGIHeader(); return; }
     this.giLayout();
     this.rayTracer();
@@ -206,15 +273,27 @@ export const irradiance = {
     if (!this.rt || !S) { this.writeGIHeader(); return; }
     this.rt.allMaterials = true;
     this.giWatch(f);
-    if (G.epoch !== G.seenEpoch) { G.seenEpoch = G.epoch; for (const v of G.volumes) { v.sinceReset = 0; if (v.update === 'dynamic') v.baked = false; } G.settledOnce = false; }
+    if (G.epoch !== G.seenEpoch) { G.seenEpoch = G.epoch; for (const v of G.volumes) { v.sinceReset = 0; if (v.update === 'dynamic') v.baked = false; } G.settledOnce = false; G.converge = true; }
     const ready = this.rt.update(enc, f) && this.rt.warm();
     if (!ready) { G.running = false; this.writeGIHeader(); return; }
-    const sched = this.giSchedule(S.probes);
+    const scheds = G.converge ? this.giConvergeSweeps(S) : null;
+    const sched = scheds ? null : this.giSchedule(S.probes);
     this.writeGIHeader();
-    G.running = !!sched;
-    if (!sched) return;
-    this.rt.giUpdate(enc, f, { layout: G.layout, atlas: G.storageView, sched, settings: S, epoch: G.epoch, frame: this.frameNo || 0 });
+    G.running = !!(sched || scheds);
+    if (!G.running) return;
+    this.rt.giUpdate(enc, f, { layout: G.layout, atlas: G.storageView, sched, scheds, settings: S, epoch: G.epoch, frame: this.frameNo || 0 });
     if (!G.settledOnce && this.giSettled()) { G.settledOnce = true; if (this.probes?.length) this.bakeProbes(); }
+  },
+
+  giConvergeSweeps(S) {
+    const G = this.gi, act = G.volumes.filter((v) => v.enabled && (v.update === 'dynamic' || !v.baked)), total = act.reduce((n, v) => n + v.total, 0);
+    if (!total || total > 2 * GI_FORCED_MAX) { G.converge = false; return null; }
+    const left = Math.max(...act.map((v) => Math.ceil(Math.max(0, v.total * (v.update === 'once' ? v.iterations : S.settle) - v.sinceReset) / v.total)));
+    const k = Math.max(1, Math.min(left, Math.floor(GI_CONVERGE / total)));
+    if (k >= left) G.converge = false;
+    const out = [];
+    for (let i = 0; i < k; i++) { const s = this.giSchedule(total); if (s) out.push(s); }
+    return out.length ? out : null;
   },
 
   giSettled() {

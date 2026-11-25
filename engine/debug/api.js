@@ -86,7 +86,9 @@ export function installDebugApi(e) {
       if (e.renderer?.giActive?.() && e.ready && !e.failed) {
         const r = e.renderer, rt = await r.rayTracer();
         for (let i = 0; i < 8 && !rt.warm(); i++) { e.render(); await rt.idle(); }
-        for (let i = 0; i < 3000 && !r.giSettled() && performance.now() - t0 < timeoutMs; i++) { e.render(); if (i % 8 === 7) await r.device.queue.onSubmittedWorkDone(); }
+        r.giBoost = true;
+        try { for (let i = 0; i < 3000 && !r.giSettled() && performance.now() - t0 < timeoutMs; i++) { e.render(); if (i % 8 === 7) await r.device.queue.onSubmittedWorkDone(); } }
+        finally { r.giBoost = false; }
         for (let i = 0; i < (r.probes?.length || 0) + 2; i++) e.render();
       }
       if (!e.running && e.ready && !e.failed) await e.renderer.settleExposure(() => e.render());

@@ -5,6 +5,8 @@ const PARAMS = /* wgsl */`
 struct GIP { rot: mat4x4f, misc: vec4u, view: vec4f, opts: vec4f, extra: vec4f, more: vec4f };
 @group(1) @binding(0) var<uniform> P: GIP;
 @group(1) @binding(9) var<storage, read> sched: array<u32>;
+const GI_INDEX = 0x7fffffffu;
+fn giFinite(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }
 `;
 
 const RAYS = /* wgsl */`
@@ -101,10 +103,11 @@ fn giDirect(p: vec3f, po: vec3f, N: vec3f, Ng: vec3f, seed0: u32) -> vec3f {
   let r = gid.x;
   let total = P.misc.z + P.misc.w;
   if (r >= total || slot >= P.misc.y) { return; }
-  let pi = sched[slot];
+  let pi = sched[slot] & GI_INDEX;
   let k = giVolOf(pi);
   if (k == GI_NONE) { rays[slot * 256u + r] = vec4f(0.0, 0.0, 0.0, P.view.x); return; }
-  let o = giProbePos(giVol(k), pi);
+  var o = giProbePos(giVol(k), pi);
+  if (sched[slot] > GI_INDEX) { o = giProbeBase(giVol(k), pi); }
   let d = giRayDir(r);
   let h = traceScene(o, d, P.view.x, false, 2u);
   var res = vec4f(0.0, 0.0, 0.0, P.view.x);
@@ -154,6 +157,8 @@ var<workgroup> sDist: array<vec2f, ${GI_DIST * GI_DIST}>;
 var<workgroup> sProbe: vec4f;
 var<workgroup> sSum: array<vec2f, ${GI_IRR * GI_IRR}>;
 var<workgroup> sH: f32;
+var<workgroup> sCap: f32;
+const GI_FIREFLY = 16.0;
 
 fn octSrc(c: vec2i, n: i32) -> vec2i {
   var x = c.x - 1; var y = c.y - 1;
@@ -164,16 +169,35 @@ fn octSrc(c: vec2i, n: i32) -> vec2i {
   return vec2i(x, y);
 }
 
+@compute @workgroup_size(64) fn reset(@builtin(global_invocation_id) gid: vec3u) {
+  let slot = gid.x;
+  if (slot >= P.misc.y || sched[slot] <= GI_INDEX) { return; }
+  let pi = sched[slot] & GI_INDEX;
+  let h = volumes[GI_BASE]; let w = u32(h.center.z);
+  textureStore(atlas, vec2i(i32(pi & (w - 1u)), i32(h.half.w) + i32(pi >> countTrailingZeros(w))), vec4f(0.0, 0.0, 0.0, 1.0));
+}
+
 @compute @workgroup_size(64) fn blend(@builtin(local_invocation_index) li: u32, @builtin(workgroup_id) wg: vec3u) {
   let slot = wg.x;
   if (slot >= P.misc.y) { return; }
-  let pi = sched[slot];
+  let pi = sched[slot] & GI_INDEX;
+  let fresh = sched[slot] > GI_INDEX;
   let fixed = P.misc.w; let total = P.misc.z + fixed;
-  for (var k = li; k < total; k += 64u) { sRad[k] = rays[slot * 256u + k]; sDir[k] = vec4f(giRayDir(k), 0.0); }
+  var part = vec2f(0.0);
+  for (var k = li; k < total; k += 64u) {
+    let rd = rays[slot * 256u + k];
+    sRad[k] = rd; sDir[k] = vec4f(giRayDir(k), 0.0);
+    if (k >= fixed && rd.w >= 0.0 && giFinite(rd.rgb)) { part += vec2f(dot(rd.rgb, vec3f(0.2126, 0.7152, 0.0722)), 1.0); }
+  }
+  sSum[li] = part;
   workgroupBarrier();
+  if (li == 0u) { var a = vec2f(0.0); for (var t = 0u; t < 64u; t++) { a += sSum[t]; } sCap = GI_FIREFLY * a.x / max(a.y, 1.0); }
+  workgroupBarrier();
+  let cap = sCap;
   let rec = giRec[pi * 2u + 1u];
   var count = rec.x;
   if (u32(rec.y + 0.5) != u32(P.extra.x + 0.5)) { count = min(count, P.extra.y); }
+  if (fresh) { count = select(0.0, min(0.0, P.extra.y), u32(rec.y + 0.5) != u32(P.extra.x + 0.5)); }
   let hBase = select(min(P.opts.x, 1.0 - 1.0 / (count + 1.0)), 0.0, count < 0.0);
   let maxD = P.view.x;
   for (var t = li; t < NI * NI; t += 64u) {
@@ -181,11 +205,12 @@ fn octSrc(c: vec2i, n: i32) -> vec2i {
     var sum = vec3f(0.0); var ws = 0.0;
     for (var k = fixed; k < total; k++) {
       let rd = sRad[k];
-      if (rd.w < 0.0) { continue; }
+      if (rd.w < 0.0 || !giFinite(rd.rgb)) { continue; }
       let w = max(dot(dir, sDir[k].xyz), 0.0);
-      sum += rd.rgb * w; ws += w;
+      let L = dot(rd.rgb, vec3f(0.2126, 0.7152, 0.0722));
+      sum += select(rd.rgb, rd.rgb * (cap / L), L > cap) * w; ws += w;
     }
-    let old = irrHist[pi * NI * NI + t].rgb;
+    let old = select(vec3f(0.0), irrHist[pi * NI * NI + t].rgb, giFinite(irrHist[pi * NI * NI + t].rgb));
     var nw = old;
     if (ws > 1e-4) { nw = sum / ws * PI; }
     sIrr[t] = vec4f(nw, 1.0);
@@ -197,12 +222,13 @@ fn octSrc(c: vec2i, n: i32) -> vec2i {
     for (var t = 0u; t < NI * NI; t++) { a += sSum[t]; }
     let ratio = a.x / max(a.y, 1e-12);
     sH = select(hBase, hBase * 0.5, abs(a.x - a.y) > P.extra.z * max(a.y, 1e-12));
-    if (ratio > 4.0 || ratio < 0.25) { sH = 0.0; }
+    if (ratio > 16.0 || ratio < 0.0625) { sH = 0.0; }
   }
   workgroupBarrier();
   let hIrr = sH;
   for (var t = li; t < NI * NI; t += 64u) {
-    let val = mix(sIrr[t].rgb, irrHist[pi * NI * NI + t].rgb, hIrr);
+    let prev = irrHist[pi * NI * NI + t].rgb;
+    let val = select(sIrr[t].rgb, mix(sIrr[t].rgb, prev, hIrr), giFinite(prev));
     irrHist[pi * NI * NI + t] = vec4f(val, 1.0);
     sIrr[t] = vec4f(val, 1.0);
   }
@@ -224,7 +250,7 @@ fn octSrc(c: vec2i, n: i32) -> vec2i {
   }
   if (li == 0u) {
     let k = giVolOf(pi);
-    var off = giRec[pi * 2u].xyz;
+    var off = select(giRec[pi * 2u].xyz, vec3f(0.0), fresh);
     var state = 0.0;
     if (k != GI_NONE && fixed > 0u) {
       let v = giVol(k);
@@ -240,7 +266,7 @@ fn octSrc(c: vec2i, n: i32) -> vec2i {
       let enclosed = f32(near) > f32(fixed) * 0.5;
       if (P.opts.y > 0.5) {
         var full = off;
-        if (inside) { full += cbDir * (cb + minFront * 0.5); }
+        if (inside) { if (v.follow < 0.5) { full += cbDir * (cb + minFront * 0.5); } }
         else if (cf < minFront) { if (dot(cfDir, ffDir) <= 0.0) { full += ffDir * min(ff, 1.0) * 0.5; } else { full -= cfDir * (minFront - cf); } }
         full = clamp(full, -v.spacing * 0.45, v.spacing * 0.45);
         if (length(full - off) > sp * 0.1) { count = min(count, 0.0); }

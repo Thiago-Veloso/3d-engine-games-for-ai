@@ -32,7 +32,7 @@ export const NIGHT_VISION = { strength: 1, halfLuminance: 0.45, tint: [0.89, 1.0
 export const AUTO_EXPOSURE = { min: -30, max: 16, key: 1.3, compensation: [[-6, 0], [-12, -1.5], [-16, -3.5], [-20, -3], [-26, -4.5], [-32, -6]], highlights: 4, highlightPercentile: 0.999, speedUp: 3, speedDown: 1, low: 0.85, high: 0.99, metering: { center: [0.5, 0.5], radius: 0.35, weight: 0 } };
 
 function autoSettings(env) {
-  const a = env.autoExposure;
+  const a = env.autoExposure ?? (env.exposure === undefined ? true : undefined);
   if (!a || a.enabled === false) return null;
   const o = { ...AUTO_EXPOSURE, ...(a === true ? {} : a) };
   o.metering = { ...AUTO_EXPOSURE.metering, ...(a.metering || {}) };
@@ -84,14 +84,16 @@ export const exposure = {
         const ev = typeof a.meter === 'function' ? a.meter({ bins: h, minLog: MIN_LOG, maxLog: MAX_LOG, binSize: BIN, average: avg }) : avg;
         if (Number.isFinite(ev)) {
           const e = Math.min(a.max, Math.max(a.min, ev));
+          const before = st.target;
           st.ev = ev; st.target = Math.log2(a.key) - e + curve(a.compensation, e);
           const top = histogramPercentile(h, a.highlightPercentile);
           if (top !== null && Number.isFinite(a.highlights)) st.target = Math.min(st.target, a.highlights - top);
+          st.delta = before === null ? Infinity : Math.abs(st.target - before);
         }
       }
     }
     if (st.target !== null) {
-      if (!st.started || !(dt > 0)) st.log = st.target;
+      if (!st.started || !(dt > 0) || this.exposureInstant) st.log = st.target;
       else { const k = st.target < st.log ? a.speedUp : a.speedDown; st.log += (st.target - st.log) * (1 - Math.exp(-dt * Math.max(0, k))); }
       st.started = true;
     }
@@ -113,11 +115,12 @@ export const exposure = {
     pass.setPipeline(M.pipe); pass.setBindGroup(0, M.bg); pass.dispatchWorkgroups(Math.ceil(sw / 16), Math.ceil(sh / 16)); pass.end();
     enc.copyBufferToBuffer(M.hist, 0, slot.buf, 0, BINS * 4);
     slot.busy = true;
+    const gen = this.autoState?.gen || 0;
     (this.afterSubmit || (this.afterSubmit = [])).push(() => {
       M.pending = slot.buf.mapAsync(GPUMapMode.READ).then(() => {
         const bins = Array.from(new Uint32Array(slot.buf.getMappedRange().slice(0)));
         slot.buf.unmap(); slot.busy = false;
-        if (this.autoState) { this.autoState.histogram = bins; this.autoState.fresh = true; this.autoState.measures = (this.autoState.measures || 0) + 1; }
+        if (this.autoState && (this.autoState.gen || 0) === gen) { this.autoState.histogram = bins; this.autoState.fresh = true; this.autoState.measures = (this.autoState.measures || 0) + 1; }
       }, () => { slot.busy = false; });
     });
   },
@@ -159,5 +162,14 @@ export const exposure = {
     return [strength, CANDELA_PER_UNIT / (this.preExposure || 1), o.halfLuminance, 1 - Math.min(1, Math.max(0, o.purkinje)), ...tint, 0];
   },
 
-  resetExposure() { if (this.autoState) this.autoState.started = false; },
+  resetExposure() { const st = this.autoState; if (st) { st.started = false; st.fresh = false; st.measures = 0; st.gen = (st.gen || 0) + 1; } },
+
+  lightingSettling() {
+    if (this.giActive?.() && !this.giSettled()) { this.resetExposure(); this.litSince = null; return true; }
+    const st = this.autoState, a = this.autoExposure, now = performance.now();
+    this.litSince ??= now;
+    if (!a) return false;
+    if (!st || (st.measures || 0) < 3 || !(st.delta < 0.25)) return true;
+    return st.ev <= a.min && now - this.litSince < 1500;
+  },
 };
