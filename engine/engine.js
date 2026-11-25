@@ -17,10 +17,12 @@ import { Hud } from './debug/hud.js';
 import { installDebugApi } from './debug/api.js';
 import { SHIP } from './core/ship.js';
 import { Streamer } from './world/streaming.js';
+import { NavMesh } from './nav/navmesh.js';
+import { drawNavmesh } from './nav/debug-draw.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
 import { isTerrainLayers } from './render/shaders/layers.js';
-import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, warn } from './core/validate.js';
+import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, NAVMESH_SCHEMA, warn } from './core/validate.js';
 
 export const VIEW_MODES = ['', 'wire', 'wirelod', 'wireframe'];
 
@@ -70,6 +72,8 @@ export class Engine {
     this.world.addSystem((w, dt) => this.physics.update(dt), 40);
     this.streams = [];
     this.world.addSystem(() => { for (const s of this.streams) s.update(); }, -50);
+    this.navmeshes = [];
+    this.world.addSystem(() => { for (let i = 0; i < this.navmeshes.length; i++) this.navmeshes[i].update(); }, -40);
     this.world.onDestroy((id) => {
       this.colliders.removeOwner(id);
       this.physics.entityDestroyed(id);
@@ -134,6 +138,7 @@ export class Engine {
     if (p.get('debug')) this.renderer.setDebugView(p.get('debug'));
     if (p.get('fly') === '1') this.player.mode = 'fly';
     if (p.get('physics') === 'debug') this.physicsDebug.set(true);
+    if (p.get('nav') === 'debug') this.navDebug(true);
     const cam = p.get('cam');
     if (cam) {
       const v = cam.split(',').map(Number);
@@ -187,6 +192,12 @@ export class Engine {
     this.renderer.toolRender = true;
     try { this.renderer.render(this.world, this.camera, this.env, this.canvas, 0); } finally { this.renderer.toolRender = false; }
     this.physicsDebug.frame();
+  }
+
+  navDebug(on = true, opts = {}) {
+    this.navDebugOpts = opts;
+    if (!this.navDraw) this.navDraw = (g, P) => { for (const n of this.navmeshes) if (n.debug !== false) drawNavmesh(n, g, P, { ...this.navDebugOpts, ...(typeof n.debug === 'object' ? n.debug : {}) }); };
+    return this.physicsDebug.overlay(this.navDraw, !!on);
   }
 
   fail(err) {
@@ -372,6 +383,13 @@ export class SceneAPI {
   debugKeys(map) { this.engine.debugKeys = map === false ? null : { ...(this.engine.debugKeys || {}), ...map }; }
   get pick() { const e = this.engine; return { ray: (x, y) => screenRay(e, x, y), ground: (x, y) => pickGround(e, x, y), collider: (x, y) => pickCollider(e, x, y) }; }
   stream(opts) { const s = new Streamer(this.engine, opts); this.engine.streams.push(s); return s; }
+  navmesh(opts = {}) {
+    checkKeys(opts, NAVMESH_SCHEMA, 'navmesh');
+    const n = new NavMesh(this.engine, opts);
+    this.engine.navmeshes.push(n);
+    if (opts.debug) this.engine.navDebug(true);
+    return n;
+  }
   origin(opts = {}) {
     const r = this.engine.renderer;
     if (opts.auto !== undefined) r.originAuto = opts.auto ? { threshold: 1024, snap: 256, ...(typeof opts.auto === 'object' ? opts.auto : {}) } : false;

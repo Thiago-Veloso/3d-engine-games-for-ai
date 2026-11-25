@@ -1,0 +1,52 @@
+# Navigation: navmeshes, paths, crowds
+
+`scene.navmesh(opts)` bakes a navigation mesh from the collision world (everything `scene.physics` knows that does not move: placed colliders, meshes, hulls, terrain and streamed terrain tiles, the ground plane), in tiles, in workers. It is a tool: where agents go, why, and what they do when they get there is the game's code. There are no behaviors, enemies or patrols in the engine.
+
+```js
+const nav = scene.navmesh({
+  name: 'people',
+  agent: { radius: 0.35, height: 1.8, maxSlope: 40, stepHeight: 0.35 },   // meters and degrees
+  bounds: { min: [-40, -2, -40], max: [40, 12, 40] },                     // or around: { radius: 160 } for a streamed world
+  areas: { mud: { cost: 4 }, road: { cost: 0.7 }, door: {} },              // the game's own area names and costs
+});
+await nav.whenReady();
+```
+
+## Options
+
+| Option | Default | What it does |
+|---|---|---|
+| `agent.radius`, `height`, `maxSlope`, `stepHeight` | 0.4, 1.8, 45, 0.4 | The body the mesh is for: walls are kept `radius` away, ceilings lower than `height` close a passage, slopes steeper than `maxSlope` are not walkable, steps up to `stepHeight` are climbed. Several agent sizes are several navmeshes (a person, a horse, a cart), each with its own name. |
+| `bounds` | the static colliders' box | `{ min: [x, y, z], max }`: the region to bake. Needed with an infinite ground plane. |
+| `around` | none | `{ radius, hysteresis, focus }`: only tiles within `radius` of `focus()` (the camera by default) exist; tiles farther than `radius + hysteresis` are dropped. For large and streamed worlds. |
+| `cellSize`, `cellHeight` | radius / 2, min(cell / 2, step / 3) | Voxel size of the bake: smaller is more exact and slower. |
+| `tileSize` | 24 m | One tile is baked at a time in a worker; a change rebuilds only the tiles it touches. |
+| `regionSize` | 6 m | Walkable space is cut into pieces no larger than this before it becomes polygons, which keeps polygons compact (no long slivers). |
+| `maxError`, `maxEdge` | 1.3 cells, 12 m | How far simplified borders may leave the voxel outline; longest border edge. |
+| `minRegion` | 1.5 m² | Walkable islands smaller than this, not touching a tile border, are dropped (table tops, crate lids). |
+| `detailSpacing`, `detailError` | 1 m, max(1.5 cells high, 8 cm) | Polygons whose surface departs from their flat outline by more than `detailError` keep a height grid at `detailSpacing`, so heights on terrain and stairs follow the ground. |
+| `areas` | `walkable` | `{ name: { cost } }`, up to 63. Cost multiplies the length of a path through the area; queries may override costs or exclude areas. |
+| `areaOf(collider)` | by `collider.surface` | Returns an area name, `null` (walkable) or `false` (an obstacle, never walkable). By default a collider whose `surface` names an area gives that area (stairs with `surface: 'wood'` are area `wood` if it is defined). |
+| `include(collider)`, `mask` | all | Which colliders count. Triggers, characters and dynamic bodies never do; `kinematic: true` adds kinematic bodies. |
+| `workers` | 1 to 3 | Bake workers; 0 bakes on the main thread. |
+| `budget` | 2 ms | Main-thread time per frame for gathering triangles and adding finished tiles. |
+| `debug` | true | Whether this navmesh is drawn when the navigation debug view is on (an object passes draw options: `range`). |
+
+## Areas, volumes and off-mesh links
+
+- **Volumes** mark an area on whatever is walkable inside a shape: `nav.volume({ area: 'mud', points: [[x, z], ...], ymin, ymax })`, a box `{ area, position, size, yaw }` or a cylinder `{ area, position, radius, height }`. `volume.remove()`. Use it for water, mud, roads, a door's floor (exclude `door` from a query while the door is locked).
+- **Off-mesh links** connect two points the mesh does not connect (a jump down, a gap, a ladder, a teleporter, a door the agent opens): `nav.link({ start, end, bidirectional: true, radius, area, cost, kind, userData })`. Each end attaches to the nearest polygon within `radius`; the link attaches again whenever tiles are rebuilt. `link.enabled`, `link.move(start, end)`, `link.remove()`. What an agent does on a link (a jump animation, climbing) is the game's; `kind` and `userData` are free data for it.
+
+## Rebuilding
+
+Any static collider added, removed, moved or switched on or off marks the tiles it touches, which rebuild in the background within `budget`; `nav.rebuild(box?)` forces it and returns a promise. `nav.whenReady()` resolves when nothing is waiting. `nav.onChange(fn)` is called when a tile changes. `nav.close()` removes the navmesh.
+
+## Seeing it
+
+`?nav=debug`, `shot --query nav=debug` or `window.engine.navDebug(true)` draws every navmesh over the game (in screenshots and contact sheets too): polygons filled by area (walkable teal, each area its own color), borders against walls red, tile borders connected to the next tile blue (orange when nothing connects), off-mesh links as yellow arcs (grey when not attached, red when disabled), volumes dashed. `window.engine.navmesh()` gives each navmesh's tiles, polygons, bake times (`workMs`: worker compute per tile; `bakeMs`: wall time from request to result) and main-thread cost.
+
+`games/sandbox/nav-test.js` bakes the sandbox (80 m square, 16 tiles) with a mud volume and a jump link off the stairs' landing.
+
+## Cost (M1, Chrome)
+
+A 24 m tile at 0.175 m cells bakes in about 6 to 16 ms in a worker (warm); the sandbox's 16 tiles about 130 ms of worker time in all. The main thread only gathers triangles (under 5 ms for the busiest sandbox tile) and links tiles (under 0.3 ms).

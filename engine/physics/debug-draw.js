@@ -4,16 +4,29 @@ import { add, sub, scale, norm, qrot, basis } from './vec.js';
 const COLORS = { static: '#c7ccd1', terrain: '#7fbf7f', dynamic: '#ff9f1c', sleeping: '#5b8ff9', kinematic: '#2ec4b6', character: '#00e5ff', trigger: '#ffd60a' };
 
 export class PhysicsDebug {
-  constructor(engine) { this.e = engine; this.on = false; this.canvas = null; this.range = 40; }
+  constructor(engine) { this.e = engine; this.physicsOn = false; this.canvas = null; this.range = 40; this.overlays = new Set(); }
+  get on() { return this.physicsOn || this.overlays.size > 0; }
+  overlay(fn, on = true) { if (on) this.overlays.add(fn); else this.overlays.delete(fn); this.show(); return on; }
   set(on) {
-    this.on = !!on;
+    this.physicsOn = !!on;
+    this.show();
+    return this.physicsOn;
+  }
+  show() {
     if (this.on && !this.canvas && typeof document !== 'undefined') {
       const c = this.canvas = document.createElement('canvas');
       Object.assign(c.style, { position: 'fixed', pointerEvents: 'none', zIndex: 5 });
       document.body.appendChild(c);
     }
     if (this.canvas) this.canvas.style.display = this.on ? 'block' : 'none';
-    return this.on;
+  }
+  projector(x0, y0, w, h) {
+    const cam = this.e.camera, view = m4.lookAt([0, 0, 0], cam.forward()), C = cam.position;
+    const M = m4.mul(m4.perspective(cam.viewFov ? cam.viewFov() : cam.fov, w / h, cam.near, 5000), view);
+    const clip = (q) => { const p = [q[0] - C[0], q[1] - C[1], q[2] - C[2]]; return [M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12], M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13], M[3] * p[0] + M[7] * p[1] + M[11] * p[2] + M[15]]; };
+    const toScreen = (c) => [x0 + (c[0] / c[2] * 0.5 + 0.5) * w, y0 + (1 - (c[1] / c[2] * 0.5 + 0.5)) * h];
+    const point = (q) => { const c = clip(q); return c[2] < 0.05 ? null : toScreen(c); };
+    return { clip, toScreen, point, camera: C, x0, y0, w, h };
   }
   frame() {
     if (!this.on || !this.canvas) return;
@@ -22,7 +35,7 @@ export class PhysicsDebug {
     if (c.width !== src.width || c.height !== src.height) { c.width = src.width; c.height = src.height; }
     const g = c.getContext('2d');
     g.clearRect(0, 0, c.width, c.height);
-    this.draw(g, 0, 0, c.width, c.height);
+    this.drawAll(g, 0, 0, c.width, c.height);
   }
   draw(g, x0, y0, w, h) {
     const e = this.e, cam = e.camera, ph = e.physics;
@@ -84,6 +97,14 @@ export class PhysicsDebug {
     g.strokeStyle = '#ff3b30'; g.fillStyle = '#ff3b30'; g.beginPath();
     for (const ct of ph.pairs.values()) for (const p of ct.points) { if (p.sep > 0.01) continue; line(p.mid, add(p.mid, scale(p.n, -0.25))); }
     g.stroke();
+    g.restore();
+  }
+  drawAll(g, x0, y0, w, h) {
+    if (this.physicsOn) this.draw(g, x0, y0, w, h);
+    if (!this.overlays.size) return;
+    const P = this.projector(x0, y0, w, h);
+    g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip();
+    for (const f of this.overlays) { try { f(g, P); } catch (err) { console.error(err); this.overlays.delete(f); } }
     g.restore();
   }
 }

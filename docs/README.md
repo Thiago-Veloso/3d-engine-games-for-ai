@@ -13,6 +13,7 @@ Read only the page you need:
 | [rendering.md](rendering.md) | anti-aliasing (TAA or MSAA), ambient occlusion, many lights with shadows, glass and liquids, reflections (probes, SSR), normal map tangents, meshlets with GPU culling: what each costs and its quality levels |
 | [physics.md](physics.md) | make things collide, fall, roll, swing or be pushed; move characters on floors and stairs; ask the world (rays, sweeps, overlaps, triggers) |
 | [animation.md](animation.md) | move things over time: tweens and keyframes on any property (`scene.animate`); skeletal animation of characters and creatures (clips, blending, layers, root motion, IK) |
+| [navigation.md](navigation.md) | move agents through the world: navmeshes baked from the collision world (agent sizes, areas and costs, off-mesh links), path queries, crowds with avoidance, rebuilds as the world changes |
 | [streaming.md](streaming.md) | make a world bigger than memory: cells streamed around the camera with levels of detail, built in workers within a budget per frame; regions; terrain tiles; the floating origin that keeps kilometers away exact |
 | [input.md](input.md) | read the player: actions and bindings (keyboard, mouse, gamepad, touch), menus over play (contexts), rebinding with save and load, button prompts for the device in use, rumble, gestures, testing input headless |
 | [gameplay.md](gameplay.md) | write the game's own code: systems, input, UI, saving, and how to reuse code inside a game |

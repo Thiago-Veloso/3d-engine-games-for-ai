@@ -18,7 +18,7 @@ export function installDebugApi(e) {
         gpuMs: +(s.gpuMs || 0).toFixed(2), gpuTiming: !!s.gpuTiming, cpuMs: +(s.cpuMs || 0).toFixed(2), draws: s.draws, triangles: s.triangles, instances: s.instances, staticRebuilds: s.rebuilds || 0, visible: visibleCounts(e.renderer), meshlets: e.renderer?.mlBatches?.length ? { active: e.renderer.meshletsActive(), ...(e.renderer.meshletStats || {}) } : null, gpuCulling: e.renderer?.gc?.list.length ? { active: e.renderer.gpuCullActive(), occlusion: !!e.renderer.gcRes?.views[0]?.hz, ...(e.renderer.gpuCullStats || {}) } : null,
         resolution: [s.width, s.height], texturesPending: e.textures?.pending, imagesPending: e.renderer?.images?.pending || 0, camera: api.getCamera(), env: e.env, error: e.error || null,
         errors: issues.errors.slice(-20), warnings: issues.warnings.slice(-20), debugView: e.renderer?.debug || null, skeletal: e.skeletal ? { ...e.skeletal.stats, paletteEntries: e.renderer.paletteUsed } : null,
-        physics: e.physics ? physicsStats(e.physics) : null, rendering: api.rendering(), memory: api.memory(),
+        physics: e.physics ? physicsStats(e.physics) : null, navmesh: e.navmeshes?.length ? e.navmeshes.map((n) => n.summary()) : null, rendering: api.rendering(), memory: api.memory(),
         origin: e.renderer?.origin?.slice(), streaming: e.streams?.length ? e.streams.map((s) => s.summary()) : null,
       };
     },
@@ -100,7 +100,7 @@ export function installDebugApi(e) {
       for (let i = 0, n = e.renderer.settleFrames(); i < n; i++) e.render();
       if (!e.physicsDebug?.on) return e.canvas.toDataURL(type, quality);
       const c = document.createElement('canvas'); c.width = e.canvas.width; c.height = e.canvas.height;
-      const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.draw(g, 0, 0, c.width, c.height);
+      const g = c.getContext('2d'); g.drawImage(e.canvas, 0, 0); e.physicsDebug.drawAll(g, 0, 0, c.width, c.height);
       return c.toDataURL(type, quality);
     },
     async contactSheet(views, { cols = 2, width = 640, height = 400, title = '', annotate = null } = {}) {
@@ -119,7 +119,7 @@ export function installDebugApi(e) {
         for (let k = 0, n = Math.max(3, e.renderer.settleFrames()); k < n; k++) e.render();
         g.drawImage(e.canvas, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         if (annotate) { g.save(); annotate(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height); g.restore(); }
-        if (e.physicsDebug?.on) e.physicsDebug.draw(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
+        if (e.physicsDebug?.on) e.physicsDebug.drawAll(g, (i % cols) * width, pad + Math.floor(i / cols) * height, width, height);
         const label = typeof views[i].label === 'function' ? views[i].label() : views[i].label;
         if (label) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect((i % cols) * width, pad + Math.floor(i / cols) * height, Math.max(200, g.measureText(label).width + 16), 22); g.fillStyle = '#fff'; g.fillText(label, (i % cols) * width + 8, pad + Math.floor(i / cols) * height + 16); }
         if (views[i].after) await views[i].after();
@@ -175,7 +175,7 @@ export function installDebugApi(e) {
         e.render(); e.render();
         const x = (i % cols) * width, y = pad + Math.floor(i / cols) * height;
         g.drawImage(e.canvas, x, y, width, height);
-        if (e.physicsDebug?.on) e.physicsDebug.draw(g, x, y, width, height);
+        if (e.physicsDebug?.on) e.physicsDebug.drawAll(g, x, y, width, height);
         g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(x, y, 90, 22); g.fillStyle = '#fff'; g.fillText('t ' + t.toFixed(2) + ' s', x + 8, y + 16);
       }
       e.renderer.fixedSize = prevSize; e.running = wasRunning;
@@ -263,6 +263,8 @@ export function installDebugApi(e) {
     audioMeter(bus) { return e.audio.meter(bus); },
     audioMeasure(opts) { return e.audio.measure(opts); },
     physics() { return e.physics.summary(); },
+    navmesh(name) { const list = e.navmeshes.map((n) => n.summary()); return name === undefined ? list : list.find((n) => n.name === name) || null; },
+    navDebug(on = true, opts) { return e.navDebug(on, opts); },
     bodies() {
       const r = (a, n = 3) => a.map((v) => +v.toFixed(n));
       return [...e.physics.bodies].map((b, i) => ({ index: i, name: b.name ?? (b.entity != null ? e.world.get(b.entity, 'name') : undefined), entity: b.entity, type: b.type, awake: b.awake,

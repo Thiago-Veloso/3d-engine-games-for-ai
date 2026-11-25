@@ -70,7 +70,7 @@ export class PhysicsWorld {
     this.visit = (o) => { if (o !== this.qc) this.pair(this.qc, o); };
     this.layers = { default: 1, character: 2 }; this.nextBit = 4;
     this.nextId = 0; this.acc = 0; this.alpha = 0; this.time = 0; this.steps = 0;
-    this.listeners = [];
+    this.listeners = []; this.staticListeners = [];
     this.stats = { steps: 0, frameSteps: 0, frameMs: 0, dropped: 0, ms: 0, broadMs: 0, narrowMs: 0, solveMs: 0, islandsMs: 0, bodies: 0, awake: 0, contacts: 0, points: 0, pairs: 0, colliders: 0, joints: 0 };
     this.list = []; this.dyn = []; this.kin = []; this.cts = []; this.jlist = []; this.slots = [null]; this.cpts = []; this.CF = null; this.CI = null; this.BV = null; this.BP = null; this.BM = null;
     this.anchor = new Body(this, { type: 'static' }); this.anchor.awake = false;
@@ -103,28 +103,32 @@ export class PhysicsWorld {
     c.proxyId = c.tree.create(c.fat, c);
     this.fresh.add(c);
     if (c.trigger || !c.body) this.wakeIn(c.fat);
+    if (!c.body && !c.trigger) this.staticChanged(c.fat);
   }
   removeCollider(c) {
     if (!this.colliders.delete(c)) return;
     c.tree.destroy(c.proxyId); c.proxyId = -1; this.fresh.delete(c);
     this.dropAll(c);
     if (c.body) { c.body.colliders = c.body.colliders.filter((x) => x !== c); c.body.updateMass(); c.body.wake(); }
-    else this.wakeIn(c.fat);
+    else { this.wakeIn(c.fat); if (!c.trigger) this.staticChanged(c.fat); }
   }
   setEnabled(c, v) {
     if (c._enabled === v) return;
     c._enabled = v;
     if (!v) this.dropAll(c); else this.fresh.add(c);
-    if (c.body) c.body.wake(); else this.wakeIn(c.fat);
+    if (c.body) c.body.wake(); else { this.wakeIn(c.fat); if (!c.trigger) this.staticChanged(c.fat); }
   }
   refit(c) {
     if (c.proxyId < 0) return;
     this.dropAll(c);
     this.wakeIn(c.fat);
+    if (!c.body && !c.trigger) this.staticChanged(c.fat);
     const box = c.aabb();
     c.fat = box.slice(); c.tree.move(c.proxyId, c.fat); this.fresh.add(c);
     this.wakeIn(c.fat);
+    if (!c.body && !c.trigger) this.staticChanged(c.fat);
   }
+  staticChanged(box) { for (let i = 0; i < this.staticListeners.length; i++) this.staticListeners[i](box); }
   dropPair(ct) { this.endPair(ct); this.pairs.delete(ct.key); ct.a.contacts.delete(ct); ct.b.contacts.delete(ct); }
   dropAll(c) { for (const ct of [...c.contacts]) this.dropPair(ct); }
   wakeIn(box) { if (!box) return; this.dynamic.query(box, (o) => { if (o.body && o.body.dynamic) o.body.wake(); }); }
