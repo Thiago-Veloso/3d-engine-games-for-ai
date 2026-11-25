@@ -224,6 +224,15 @@ Cost (Chrome, MacBook Air M1, 1280x720, medium, scale 0.5, one shadow and one AO
 
 Limits: geometry the ray world does not hold casts no traced shadow: grass blades (they receive shadows), particles, water; wind and vertex hooks are traced at rest (a swaying crown's shadow does not sway); normal maps do not bend shadow rays. Extra directional lights and local lights keep their shadow maps.
 
+## Path-traced reference view
+
+A progressive path tracer of the same scene, for agents to compare the real-time image with ground truth and judge lighting and materials (offline, not for play): `?debug=pathtrace` (live: one sample per pixel each frame, starting over when the view, the sun, the lights or the scene change), `motor shot --pathtrace 256 [--bounces 4] [--split 0.5]` (raster on the left of the split), `motor view ... --pathtrace 256` (every picture of a sheet traced), and `await window.engine.pathTrace({ samples, bounces, split, clean })` (pauses the game, returns `{ samples, msPerSample, clean, convergence }`; also `info().pathTrace`).
+
+- **Same surfaces:** each picture first renders the raster albedo, roughness, metallic and normal views (the material shaders themselves, so layers, masks, vertex colors and normal maps are exact) and uses them where a camera ray first lands, unless the traced surface disagrees (silhouettes). Deeper bounces read each material's atlas layer (base texture, constants, vertex color; layered and terrain materials by their average color). `primary` in the result says which was used.
+- **Same light:** the sun (cone of the shadow `softness`, any-hit shadow rays), the sky texture (diffuse bounces scaled by `sky.ambient`, glossy ones by `sky.reflections`, as the raster shading does), the ground bounce below the horizon, local lights (one sampled per bounce, the raster falloff and cone, hard shadows), emissive surfaces; the height fog of the raster image on top; exposure, bloom, tone mapping and the game's effects after it as usual. Up to `bounces` (4) with Lambert and GGX lobes sampled by their weight and Russian roulette after two.
+- **Not traced:** particles, grass blades, water, transparent surfaces (glass is skipped), translucency of leaves, wind sway; where a camera ray reaches the sky the raster sky is kept.
+- **Convergence:** at 16, 32, 64... samples the average is compared with the one at half the samples (`change`, mean relative difference in %); it is `clean` below 4%. The tracer dispatches bands of rows, as many per frame as fit about 50 to 120 ms, so the GPU never stalls the machine. Sandbox start view, 1280x720, M1: 256 samples in 21.5 s (84 ms a sample), change 3.5% (clean). Stress scene, 1280x720: 490 ms a sample, 64 samples in 31 s (change 7.4%); about 512 samples (some 4 minutes) to clean. Long runs through the CLI session may need `--fresh` if a command passes 5 minutes.
+
 ## Ray tracing
 
 
@@ -250,7 +259,7 @@ WebGPU has no hardware ray tracing, so rays are traced in compute shaders over b
 
 What it costs per feature on the M1, as milliseconds per million rays (a 1280x720 frame is 0.92 M pixels, 0.23 M at half resolution; secondary rays start only from pixels with geometry): sun shadows 4.4 to 8.8 ms in the sandbox and 12 to 20 in the stress scene; AO of 1 m 5 to 8.3 and 9 to 15; mirror reflections about the primary cost (6.7 to 9.2 and 10 to 20) over the reflective pixels, glossy ones nearer the diffuse rate (11 to 18 and 59 to 83), plus hit shading; diffuse global illumination with probes at the diffuse rate, so 128 k probe rays a frame cost 1.5 to 2.5 ms in the sandbox and 8 to 10 ms in the stress scene; a path-traced reference with three bounces about 60 ms per sample in the sandbox and 250 ms in the stress scene (256 samples in 15 s to a minute: fine offline). Denoising is not measured yet (a spatiotemporal denoiser of this size usually costs 1 to 2 ms). Software ray tracing is bound by compute and memory latency, so it scales roughly with a GPU's FP32 throughput and bandwidth: an M1 Pro about 2 times, an M1 Max, M3 Max or RTX 3060 4 to 5 times, an RTX 4080 12 to 15 times (estimates from those figures, not measured). WebGPU cannot reach RT cores, so the hardware ray tracing speedup does not apply.
 
-Not done yet (PLAN 4.8): streamed cells (bottom levels of removed meshes stay in memory), a level of detail chosen for rays, hit shading through materials (WebGPU has no bindless textures, so traced hits cannot sample every material's textures yet), denoising, and Safari measurements (its automation did not start here).
+Not done yet (PLAN 4.8): streamed cells (bottom levels of removed meshes stay in memory), a level of detail chosen for rays, hit shading for reflections and global illumination (the material atlas is a start: base textures only), denoising, and Safari measurements (its automation did not start here).
 
 ## Costs (Chrome, M1, 1280x720)
 

@@ -19,7 +19,7 @@ import { gpuCulling } from './gpucull.js';
 import { warn } from '../core/validate.js';
 
 export const DEBUG_VIEWS = ['normals', 'uv', 'wire', 'wirelod', 'wireframe', 'overdraw', 'lod', 'cascades', 'lights', 'atlas', 'ao', 'velocity', 'gbuffer', 'scenecolor',
-  'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers', 'sunshadow', 'rt', 'rtdepth', 'rtheat', 'rtao', 'rtshadow'];
+  'albedo', 'roughness', 'metallic', 'occlusion', 'height', 'mip', 'texel', 'tiling', 'layers', 'sunshadow', 'pathtrace', 'rt', 'rtdepth', 'rtheat', 'rtao', 'rtshadow'];
 const RAYTRACE_MODULE = './raytrace.js';
 export { matrixOf } from './batching.js';
 
@@ -84,8 +84,10 @@ export class Renderer {
     name = name || '';
     if (name && !DEBUG_VIEWS.includes(name)) { warn(`unknown debug view "${name}" (use ${DEBUG_VIEWS.join(', ')})`); return this.debug; }
     this.rtView = name.startsWith('rt') ? name : '';
-    this.debug = this.rtView ? (name === 'rt' ? 'normals' : '') : name;
-    if (this.rtView) this.rayTracer();
+    this.ptView = name === 'pathtrace';
+    this.debug = this.rtView ? (name === 'rt' ? 'normals' : '') : this.ptView ? '' : name;
+    if (this.rtView || this.ptView) this.rayTracer();
+    if (!this.ptView && this.rt) this.rt.allMaterials = false;
     return name;
   }
 
@@ -158,6 +160,7 @@ export class Renderer {
     if (!this.frameBindGroups) this.makeFrameBindGroups();
     this.mainPass(enc, f, world, stats);
     const image = this.taaPass(enc, f);
+    if (this.ptView && this.rt) this.rt.pathTrace(enc, f, image, this.screen.taa ? [this.taaTex[0].tex.width, this.taaTex[0].tex.height] : [this.w, this.h]);
     this.postPasses(enc, env, image);
     if (this.rt && (this.rtView || this.rt.keep)) this.rt.frame(enc, f, this.rtView);
     this.submit(enc);

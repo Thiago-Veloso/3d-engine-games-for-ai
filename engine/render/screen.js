@@ -259,7 +259,7 @@ export const screen = {
     this.taaOut = dst.tex; this.taaOutView = dst.view;
     return dst.view;
   },
-  settleFrames() { const s = this.screen || {}; return s.rtShadows || s.rtAO ? Math.max(s.upscale ? 32 : 0, (s.rt?.history || 24) + 4) : (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
+  settleFrames() { const s = this.screen || {}; if (this.ptView) return 1; return s.rtShadows || s.rtAO ? Math.max(s.upscale ? 32 : 0, (s.rt?.history || 24) + 4) : (s.taa || s.ao || s.ssr) && this.debug !== 'velocity' ? (s.upscale ? 32 : 12) : 1; },
   rtLightingPass(enc, f) {
     const s = this.screen, RT = this.features.rayTracing;
     if (!RT || !this.rt) { if (this.rtLightView) { this.rtLightView = null; this.frameBindGroups = null; } return; }
