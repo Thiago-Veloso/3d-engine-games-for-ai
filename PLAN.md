@@ -263,6 +263,16 @@ Rule: every change is measured against the same baseline, in the same scenes, sa
 
 7.5 After each part: rerun the baseline scenes, commit the new JSON, report the delta.
 
+## 7b. Correct by construction (the person, 2026-11-25; engine principle, runs on the M1)
+
+The person's pain making games with AI: describing what they want and refining every detail (a rock sunk into the ground, a hand passing through a body, hair through a shoulder) costs hours and tokens. Principle: the engine makes physically wrong states impossible, so neither the AI nor the person has to check them. Parts, in order:
+1. Placing is dropping: objects placed in a world settle under gravity onto terrain and each other; in streamed worlds this runs once when a cell is built (worker) and is stored; live physics only near the player.
+2. An automatic checker: the engine reports interpenetration, floating and buried objects to agents (in `audit` and at load), so they fix it without the person looking.
+3. Ground that yields: terrain materials (soil, sand, mud, rock) with softness; heavy objects sink a little, feet leave marks.
+4. Physical characters: bodies of parts with mass; animation becomes intention driven by simulated muscles (active ragdoll / Euphoria-like), so blows meet bodies and transfer impulse; nothing passes through.
+5. Hair and cloth simulated, colliding with the body.
+1 and 2 first (small), when an agent slot frees.
+
 ## 8. Research track: unified matter (the person, 2026-11-25; thinking aloud, never interferes with the engine work)
 
 The person's question: today 3D is expensive and feels like a pile of patches (a render mesh, LODs, a collision hull, a navmesh, lights set by hand, hand-made animations kept from passing through things). Is there a different essence, closer to how reality works: matter with properties and laws, where shape, look, collision, light and motion all come from one representation and emerge instead of being configured piece by piece?
