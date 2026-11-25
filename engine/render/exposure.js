@@ -103,19 +103,16 @@ export const exposure = {
   },
 
   meterExposure(enc, input) {
-    if (!this.autoExposure) return null;
+    if (!this.autoExposure) return;
     const d = this.device, M = this.exposureMeter || (this.exposureMeter = this.makeExposureMeter());
     const slot = M.ring.find((r) => !r.busy);
-    if (!slot) return null;
+    if (!slot) return;
     if (M.input !== input) { M.input = input; M.bg = d.createBindGroup({ layout: M.pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: input }, { binding: 1, resource: { buffer: M.uniform } }, { binding: 2, resource: { buffer: M.hist } }] }); }
     const a = this.autoExposure, m = a.metering, sw = Math.min(this.w, SAMPLE_W), sh = Math.max(1, Math.round((sw * this.h) / this.w));
     this.gpu.write(M.uniform, new Float32Array([1 / this.preExposure, MIN_LOG, BINS / (MAX_LOG - MIN_LOG), 0, m.center[0], m.center[1], m.radius, m.weight, this.w, this.h, sw, sh]));
     enc.clearBuffer(M.hist);
-    const dispatch = (pass) => { pass.setPipeline(M.pipe); pass.setBindGroup(0, M.bg); pass.dispatchWorkgroups(Math.ceil(sw / 16), Math.ceil(sh / 16)); };
-    return { dispatch, finish: () => this.readExposure(enc, M, slot) };
-  },
-
-  readExposure(enc, M, slot) {
+    const pass = enc.beginComputePass({ label: 'exposure histogram', timestampWrites: this.tsw('exposure') });
+    pass.setPipeline(M.pipe); pass.setBindGroup(0, M.bg); pass.dispatchWorkgroups(Math.ceil(sw / 16), Math.ceil(sh / 16)); pass.end();
     enc.copyBufferToBuffer(M.hist, 0, slot.buf, 0, BINS * 4);
     slot.busy = true;
     const gen = this.autoState?.gen || 0;
