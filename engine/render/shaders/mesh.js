@@ -157,7 +157,7 @@ struct PreOut { @location(0) g: vec4f, @location(1) d: vec4f${o.vel ? ', @locati
   var n = normalize(in.nrm);
   ${terrain ? '' : 'if (!front && mat.extra.z <= 0.0) { n = -n; }'}
   var o: PreOut;
-  o.g = vec4f(n * 0.5 + 0.5, 1.0 - 0.5 * ${terrain ? 'clamp(mat.pbr.x, 0.0, 1.0)' : 'clamp(mat.pbr.x * textureSampleBias(ormTex, matSampler, in.uv * mat.pbr.w, 0, viewMipBias()).y, 0.0, 1.0)'});
+  o.g = vec4f(n * 0.5 + 0.5, (floor((1.0 - 0.5 * ${terrain ? 'clamp(mat.pbr.x, 0.0, 1.0)' : 'clamp(mat.pbr.x * textureSampleBias(ormTex, matSampler, in.uv * mat.pbr.w, 0, viewMipBias()).y, 0.0, 1.0)'}) * 127.0 + 0.5) * 2.0${terrain ? '' : ' + select(0.0, 1.0, mat.extra.z > 0.0)'}) / 255.0);
   o.d = vec4f(viewDepth(in.wpos), 0.0, 0.0, 0.0);${o.vel ? `
   o.vel = vec4f((in.cur.xy / in.cur.w - in.prv.xy / in.prv.w) * vec2f(0.5, -0.5), 0.0, 0.0);` : ''}
   return o;
@@ -287,7 +287,12 @@ const BLEND_WGSL = (o) => `
   var a = gl.x * (1.0 - gl.y);
   if (gl.y > 0.0) {
     let through = tint * gl.y * (1.0 - fres);
-    if (frame.misc.z > 0.5) {
+    let rg = rtSurfFx(vec2i(fragXY), 0);
+    let dcam = distance(frame.camPos.xyz, in.wpos);
+    if (rg.a > 0.0 && abs(rg.a - dcam) < 0.03 + dcam * 0.01) {
+      col += rg.rgb * gl.y * (1.0 - fres);
+      a = 1.0;
+    } else if (frame.misc.z > 0.5) {
       let Rr = refract(-Vt, s.N, 1.0 / max(gl.z, 1.0001));
       let pc = frame.viewProj * vec4f(in.wpos + Rr * gl.w, 1.0);
       let ruv = clamp(pc.xy / pc.w * vec2f(0.5, -0.5) + 0.5, vec2f(0.001), vec2f(0.999));

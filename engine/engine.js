@@ -143,7 +143,7 @@ export class Engine {
     if (p.get('aa')) fx.antialias = p.get('aa');
     for (const k of ['ao', 'ssr']) if (p.get(k)) fx[k] = p.get(k) !== '0';
     if (p.get('contact')) fx.contactShadows = p.get('contact') !== '0';
-    if (p.get('rt')) { const v = p.get('rt').split(','), on = (k) => v.includes(k) || v.includes('1'); fx.rayTracing = p.get('rt') === '0' ? false : { shadows: on('shadows'), ao: on('ao'), reflections: on('reflections'), gi: on('gi') }; }
+    if (p.get('rt')) { const v = p.get('rt').split(','), on = (k) => v.includes(k) || v.includes('1'); fx.rayTracing = p.get('rt') === '0' ? false : p.get('rt') === 'pathtrace' ? 'pathtrace' : { shadows: on('shadows'), ao: on('ao'), reflections: on('reflections'), gi: on('gi'), refraction: on('refraction'), coloredShadows: on('coloredShadows'), translucency: on('translucency') }; }
     if (p.get('ptsamples')) this.renderer.ptSamples = Number(p.get('ptsamples'));
     if (p.get('ptbounces')) this.renderer.ptBounces = Number(p.get('ptbounces'));
     const pto = {};
@@ -151,7 +151,7 @@ export class Engine {
     if (p.get('ptdenoise')) pto.denoise = p.get('ptdenoise') === '0' ? false : Number(p.get('ptdenoise')) || true;
     for (const k of ['emissive', 'sky']) if (p.get('pt' + k)) pto[k] = p.get('pt' + k) !== '0';
     if (Object.keys(pto).length) this.renderer.ptOptions = pto;
-    if (p.get('rtscale') && fx.rayTracing !== false) fx.rayTracing = { ...(fx.rayTracing || {}), scale: Number(p.get('rtscale')) };
+    if (p.get('rtscale') && fx.rayTracing !== false && fx.rayTracing !== 'pathtrace') fx.rayTracing = { ...(fx.rayTracing || {}), scale: Number(p.get('rtscale')) };
     if (p.get('gi')) fx.gi = p.get('gi') !== '0';
     if (fx.gi !== false && (p.get('girays') || p.get('giprobes'))) fx.gi = { ...(p.get('girays') ? { rays: Number(p.get('girays')) } : {}), ...(p.get('giprobes') ? { probes: Number(p.get('giprobes')) } : {}) };
     const res = p.get('res'), upscale = p.get('upscale');
@@ -187,7 +187,7 @@ export class Engine {
   toggleRayTracing() {
     const r = this.renderer, cur = (r.pendingFeatures || r.features).rayTracing;
     if (cur) this.rtLast = cur;
-    r.setFeatures({ rayTracing: cur ? false : this.rtLast || { shadows: true, ao: true, reflections: true, gi: true } }, { defer: !!this.running && !!this.ready });
+    r.setFeatures({ rayTracing: cur ? false : this.rtLast || true }, { defer: !!this.running && !!this.ready });
     return !cur;
   }
 

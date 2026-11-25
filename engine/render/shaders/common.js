@@ -1,3 +1,4 @@
+import { RT_SURF_ACCESS } from './rt-surface-access.js';
 export const FRAME_FLOATS = 448;
 export const MAX_VOLUMES = 16;
 export const MAX_GI_VOLUMES = 8;
@@ -16,6 +17,7 @@ export const GI_STUB = `fn giTexel(c: vec2i) -> vec4f { return vec4f(0.0); }
 fn giFetch(uv: vec2f) -> vec4f { return vec4f(0.0); }`;
 
 const GI_WGSL = `
+${RT_SURF_ACCESS}
 ${RT_REFL_ACCESS}
 ${RT_GI_ACCESS}
 const GI_BASE = ${MAX_VOLUMES}u;
@@ -616,19 +618,22 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   var clearSun = cloudMean();
   if (sunShadow > 0.0 && (NoL > 0.0 || thin)) { clearSun = cloudSun(wpos); }
   let shadow = mix(sunShadow, 1.0, s.translucency * 0.2) * (1.0 - s.selfShadow) * clearSun;
+  let rtSun = select(vec4f(0.0), rtSurfFx(vec2i(fragXY), 1), screenFx > 0.5);
+  let sunRGB = select(frame.sunColor.rgb, frame.sunColor.rgb * rtSun.rgb, rtSun.a > 0.5);
+  let rtBack = select(vec4f(0.0), rtSurfFx(vec2i(fragXY), 2), thin && screenFx > 0.5);
   let F = F_Schlick(F0, max(dot(V, H), 0.0));
   let spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
   let sunSide = smoothstep(-0.2, 0.2, dot(Fv, L));
   let NoLd = select(NoL, max(dot(s.N, L) * side, 0.0) * sunSide * (1.0 - s.translucency * 0.5), thin);
-  var col = (diffuseCol / PI * (1.0 - F) * NoLd + spec * NoL) * frame.sunColor.rgb * shadow;
+  var col = (diffuseCol / PI * (1.0 - F) * NoLd + spec * NoL) * sunRGB * shadow;
   let tCol = diffuseCol * s.transmit * s.translucency;
   if (thin) {
     let through = mix(max(-dot(s.N, L) * side, 0.0), max(-dot(Fv, L), 0.0), 0.7);
     let forward = pow(max(dot(-V, L), 0.0), 6.0);
-    col += tCol * through * (0.65 + 0.7 * forward) * frame.sunColor.rgb * shadow / PI;
+    col += tCol * through * (0.65 + 0.7 * forward) * sunRGB * shadow / PI;
   }
   if (s.sheen.x + s.sheen.y + s.sheen.z > 0.0) {
-    col += s.sheen * sheenLobe(max(dot(N, H), 0.0), NoL, NoV, s.sheenRough) * frame.sunColor.rgb * NoL * shadow;
+    col += s.sheen * sheenLobe(max(dot(N, H), 0.0), NoL, NoV, s.sheenRough) * sunRGB * NoL * shadow;
   }
   for (var di = 0u; di < u32(frame.dirInfo.x); di++) {
     let dl = frame.dirs[di];
@@ -662,14 +667,14 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   let kr = 1.0 - rtG.a;
   let thinF = select(1.0, 1.0 - s.translucency * 0.5, thin);
   col += diffuseCol * skyIrradiance(Na) / PI * skyAO * ks * kr * thinF;
-  if (thin) { col += tCol * skyIrradiance(-N) / PI * skyAO * 0.65 * ks; }
+  if (thin) { if (rtBack.a > 0.5) { col += tCol * rtBack.rgb / PI * s.ao * 0.65; } else { col += tCol * skyIrradiance(-N) / PI * skyAO * 0.65 * ks; } }
   var dirDown = frame.sunColor.rgb * max(L.y, 0.0) * cloudMean();
   for (var di = 0u; di < u32(frame.dirInfo.x); di++) { dirDown += frame.dirs[di].color.rgb * max(frame.dirs[di].dir.y, 0.0); }
   let groundRad = frame.sunDir.w * (dirDown * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
   col += diffuseCol * groundRad * (0.5 - 0.5 * Na.y) * skyAO * ks * kr;
   if (gi.w > 0.0) {
     col += diffuseCol * gi.e / PI * localAO * kr * thinF;
-    if (thin) { col += tCol * gi.e / PI * localAO * 0.65; }
+    if (thin && rtBack.a < 0.5) { col += tCol * gi.e / PI * localAO * 0.65; }
   }
   if (rtG.a > 0.0) { col += diffuseCol * rtG.rgb / PI * s.ao * rtG.a * thinF; }
   if (volumes[GI_BASE].center.y > 0.5 && volumes[GI_BASE].center.y < 1.5) { return mix((skyIrradiance(Na) / PI + groundRad * (0.5 - 0.5 * Na.y)) * amb * ks + gi.e / PI, rtG.rgb / PI, rtG.a); }
