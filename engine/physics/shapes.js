@@ -14,8 +14,9 @@ function hullShape(poly, s = [1, 1, 1], extra = {}) {
     const d = norm(sub(verts[e.b], verts[e.a]));
     if (!dirs.some((u) => Math.abs(dot(u, d)) > 0.9999)) dirs.push(d);
   }
-  let radius = 0; for (const v of verts) radius = Math.max(radius, len(v));
-  return { type: 'hull', poly, scale: s, verts, faces, dirs, edges: poly.edges, radius, ...extra };
+  let radius = 0; const centroid = [0, 0, 0];
+  for (const v of verts) { radius = Math.max(radius, len(v)); centroid[0] += v[0] / verts.length; centroid[1] += v[1] / verts.length; centroid[2] += v[2] / verts.length; }
+  return { type: 'hull', poly, scale: s, verts, faces, dirs, edges: poly.edges, radius, centroid, ...extra };
 }
 
 export function makeShape(spec) { const s = buildShape(spec); s.isShape = true; return s; }
@@ -62,7 +63,7 @@ export function worldProxy(shape, p, q) {
       const aabb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
       for (const x of v) for (let k = 0; k < 3; k++) { if (x[k] < aabb[k]) aabb[k] = x[k]; if (x[k] > aabb[k + 3]) aabb[k + 3] = x[k]; }
       const faces = shape.faces.map((f) => { const n = qrot(q, f.n); return { v: f.v, n, d: dot(n, v[f.v[0]]) }; });
-      return { kind: 'poly', v, r: 0, faces, dirs: shape.dirs.map((d) => qrot(q, d)), edges: shape.edges, center: p.slice(), aabb };
+      return { kind: 'poly', v, r: 0, faces, dirs: shape.dirs.map((d) => qrot(q, d)), edges: shape.edges, center: add(qrot(q, shape.centroid), p), aabb };
     }
     case 'plane': {
       const n = qrot(q, [0, 1, 0]), d = dot(n, p);
