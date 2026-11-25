@@ -15,6 +15,8 @@ const TIERS = {
   medium: { label: 'raster medium: shadow maps, no AO', quality: 'medium', rendering: { antialias: 'taa', ao: false, rayTracing: false } },
   high: { label: 'raster high: PCSS + GTAO + contact', quality: 'high', rendering: { antialias: 'taa', ao: { intensity: 1, radius: 0.8 }, rayTracing: false } },
   rt: { label: 'ray traced sun shadows + AO', quality: 'high', rendering: { antialias: 'taa', ao: { intensity: 1, radius: 0.8 }, rayTracing: { shadows: true, ao: { radius: 0.8 } } } },
+  'rt-medium': { label: 'ray traced shadows + AO + reflections, medium', quality: 'medium', rendering: { antialias: 'taa', ao: false, rayTracing: { shadows: true, ao: true, reflections: true } } },
+  'rtgi': { label: 'ray traced shadows + AO + reflections + GI, medium', quality: 'medium', rendering: { antialias: 'taa', ao: false, rayTracing: { shadows: true, ao: true, reflections: true, gi: true } } },
   'ao-high': { label: 'GTAO buffer (raster high)', quality: 'high', rendering: { antialias: 'taa', ao: { intensity: 1, radius: 0.8 }, rayTracing: false }, debug: 'ao' },
   'ao-rt': { label: 'ray-traced AO buffer', quality: 'high', rendering: { antialias: 'taa', ao: { intensity: 1, radius: 0.8 }, rayTracing: { shadows: true, ao: { radius: 0.8 } } }, debug: 'ao' },
   pt: { label: 'path traced reference', quality: 'high', rendering: { antialias: 'taa', ao: false, rayTracing: false }, pathtrace: true },

@@ -9,11 +9,15 @@ fn giFetch(uv: vec2f) -> vec4f { return textureSampleLevel(giTex, skySampler, uv
 export const RT_REFL_ACCESS = `@group(0) @binding(28) var rtReflTex: texture_2d<f32>;
 fn rtReflection(c: vec2i) -> vec4f { return textureLoad(rtReflTex, c, 0); }`;
 export const RT_REFL_STUB = `fn rtReflection(c: vec2i) -> vec4f { return vec4f(0.0); }`;
+export const RT_GI_ACCESS = `@group(0) @binding(29) var rtGITex: texture_2d<f32>;
+fn rtIrradiance(c: vec2i) -> vec4f { return textureLoad(rtGITex, c, 0); }`;
+export const RT_GI_STUB = `fn rtIrradiance(c: vec2i) -> vec4f { return vec4f(0.0); }`;
 export const GI_STUB = `fn giTexel(c: vec2i) -> vec4f { return vec4f(0.0); }
 fn giFetch(uv: vec2f) -> vec4f { return vec4f(0.0); }`;
 
 const GI_WGSL = `
 ${RT_REFL_ACCESS}
+${RT_GI_ACCESS}
 const GI_BASE = ${MAX_VOLUMES}u;
 const GI_NONE = 0xffffffffu;
 ${GI_ACCESS}
@@ -653,17 +657,22 @@ fn shade(s: Surface, wpos: vec3f, geoN: vec3f) -> vec3f {
   var gi: GISample; gi.w = 0.0;
   if (giCount() > 0u) { gi = giSample(wpos, Na, V, R, false); }
   let ks = 1.0 - gi.w;
-  col += diffuseCol * skyIrradiance(Na) / PI * skyAO * ks * select(1.0, 1.0 - s.translucency * 0.5, thin);
+  var rtG = vec4f(0.0);
+  if (frame.localSoft2.z > 0.5 && screenFx > 0.5) { rtG = rtIrradiance(vec2i(fragXY)); }
+  let kr = 1.0 - rtG.a;
+  let thinF = select(1.0, 1.0 - s.translucency * 0.5, thin);
+  col += diffuseCol * skyIrradiance(Na) / PI * skyAO * ks * kr * thinF;
   if (thin) { col += tCol * skyIrradiance(-N) / PI * skyAO * 0.65 * ks; }
   var dirDown = frame.sunColor.rgb * max(L.y, 0.0) * cloudMean();
   for (var di = 0u; di < u32(frame.dirInfo.x); di++) { dirDown += frame.dirs[di].color.rgb * max(frame.dirs[di].dir.y, 0.0); }
   let groundRad = frame.sunDir.w * (dirDown * 0.8 + skyIrradiance(vec3f(0.0, 1.0, 0.0))) / PI;
-  col += diffuseCol * groundRad * (0.5 - 0.5 * Na.y) * skyAO * ks;
+  col += diffuseCol * groundRad * (0.5 - 0.5 * Na.y) * skyAO * ks * kr;
   if (gi.w > 0.0) {
-    col += diffuseCol * gi.e / PI * localAO * select(1.0, 1.0 - s.translucency * 0.5, thin);
+    col += diffuseCol * gi.e / PI * localAO * kr * thinF;
     if (thin) { col += tCol * gi.e / PI * localAO * 0.65; }
   }
-  if (volumes[GI_BASE].center.y > 0.5 && volumes[GI_BASE].center.y < 1.5) { return (skyIrradiance(Na) / PI + groundRad * (0.5 - 0.5 * Na.y)) * amb * ks + gi.e / PI; }
+  if (rtG.a > 0.0) { col += diffuseCol * rtG.rgb / PI * s.ao * rtG.a * thinF; }
+  if (volumes[GI_BASE].center.y > 0.5 && volumes[GI_BASE].center.y < 1.5) { return mix((skyIrradiance(Na) / PI + groundRad * (0.5 - 0.5 * Na.y)) * amb * ks + gi.e / PI, rtG.rgb / PI, rtG.a); }
   let lod = s.rough * 6.0;
   var env = skyRadiance(normalize(vec3f(R.x, max(R.y, 0.0), R.z)), lod) * frame.sky.w * amb;
   env *= mix(0.35, 1.0, smoothstep(-0.3, 0.15, R.y));

@@ -58,7 +58,7 @@ WebGPU has no hardware ray tracing; rays run in compute shaders over BVHs built 
 | Sun shadows | Penumbra from the sun's size, any-hit, alpha-tested leaves cut out; local and extra directional lights keep shadow maps | `rayTracing.shadows { rays, softness, distance }` | 1 ray (2 at max) | with AO: trace 2.4 + denoise 1.6 ms, frame equal to shadow maps + GTAO (sandbox); dense forest trace 16.8 ms | same |
 | Ambient occlusion | Sees under and behind things the screen hides | `rayTracing.ao { rays, radius, intensity }` | radius 1 | shared with shadows | same |
 | Reflections | Mirror and glossy below a roughness cutoff, hits shaded from their material with sun, lights, sky | `rayTracing.reflections { roughness, intensity, distance, history }` | roughness 0.5, distance 1000 | about 2-3 ms over shadows and AO (rough) | same |
-| Bounce light (GI) | Per-pixel diffuse bounce, replaces irradiance volumes and sky diffuse | `rayTracing.gi { rays, scale, intensity, bounce, distance, history, clamp }` | rays 1, distance 200, history 64 | Gap: not documented yet | same |
+| Bounce light (GI) | Per-pixel diffuse bounce, replaces irradiance volumes and sky diffuse | `rayTracing.gi { rays, scale, intensity, bounce, lights, distance, history, clamp }` | rays 1, lights 2, distance 200, history 64; scale 0.25 low/medium, 0.35 high, 0.5 ultra and max | 5.2 ms at medium, sandbox start (M1, 1280x720) | same |
 | Ray world | Every drawn copy, moved and skinned copies, vertex-hook and wind deformation near the camera; not grass, particles, water, transparent | automatic; `castShadow`, `rt.minSize` | | about 100 MB per million triangles | rendering.md, Ray tracing |
 | Path-traced reference | Ground truth to judge light and materials (offline, never for play), denoised | `?debug=pathtrace`, `shot --pathtrace 256`, `engine.pathTrace()` | | sandbox 227 ms a sample at 1280x720 | rendering.md, Path-traced reference view |
 | Measure | Rays per second per kind on the current view | `engine.rayBench()`, `engine.rayTracing()` | | | rendering.md, Ray tracing |
@@ -238,8 +238,4 @@ Every command is `node cli/motor.mjs <command>` and works headless (tools.md has
 
 ## Gaps found while writing this page
 
-- `scene.rendering` warns `unknown key "reflections"` / `"gi"` in `rayTracing` and `"thickness"` in `ao` (the option schema in `engine/core/validate.js` lags), yet the settings work: an engine fix.
-- Not measured or not documented: cost of auto exposure, of the atmosphere and sky passes, of ray-traced GI.
-- `docs/rendering.md` (Ray tracing intro, Not done yet) still describes ray tracing as shadows and AO only; `docs/internals.md` has no entry for `render/rt-reflect.js` and `render/rt-gi.js`.
-- `docs/scene.md` says every interior needs an ambient volume; with camera cascades on by default that holds only when bounce light is off or no volume covers the room.
-- `context-hook` is still a CLI command and listed in tools.md, but the hook is no longer configured.
+- Not measured or not documented: cost of auto exposure, of the atmosphere and sky passes.

@@ -2,34 +2,7 @@ import { FRAME } from './common.js';
 import { RT_CORE_WGSL } from './raytrace.js';
 import { RT_LIGHT_PARAMS, RT_LIGHT_COMMON } from './rt-lighting.js';
 
-export const RT_REFLECT_TRACE_WGSL = /* wgsl */`
-${FRAME}
-${RT_LIGHT_PARAMS.replaceAll('@group(0)', '@group(1)')}
-${RT_CORE_WGSL.replaceAll('@group(0)', '@group(1)')}
-@group(1) @binding(9) var rzTex: texture_2d<f32>;
-@group(1) @binding(10) var rgTex: texture_2d<f32>;
-@group(1) @binding(11) var rtSurf: texture_2d_array<f32>;
-@group(1) @binding(12) var rawOut: texture_storage_2d<rgba16float, write>;
-@group(1) @binding(13) var geoOut: texture_storage_2d<rgba32float, write>;
-${RT_LIGHT_COMMON}
-
-fn sampleGGX(Ve: vec3f, a: f32, u1: f32, u2: f32) -> vec3f {
-  let Vh = normalize(vec3f(a * Ve.x, a * Ve.y, Ve.z));
-  let l2 = Vh.x * Vh.x + Vh.y * Vh.y;
-  let T1 = select(vec3f(1.0, 0.0, 0.0), vec3f(-Vh.y, Vh.x, 0.0) * inverseSqrt(max(l2, 1e-12)), l2 > 1e-12);
-  let T2 = cross(Vh, T1);
-  let r = sqrt(u1); let phi = 6.2831853 * u2;
-  let t1 = r * cos(phi); let s = 0.5 * (1.0 + Vh.z);
-  let t2 = (1.0 - s) * sqrt(max(0.0, 1.0 - t1 * t1)) + s * r * sin(phi);
-  let Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2)) * Vh;
-  return normalize(vec3f(a * Nh.x, a * Nh.y, max(Nh.z, 1e-6)));
-}
-
-fn envAt(p: vec3f, d: vec3f, lod: f32) -> vec3f {
-  var e = skyRadiance(normalize(vec3f(d.x, max(d.y, 0.0), d.z)), lod) * frame.sky.w * ambientFactor(p);
-  return e * mix(0.35, 1.0, smoothstep(-0.3, 0.15, d.y));
-}
-
+export const RT_DIRECT_WGSL = /* wgsl */`
 fn seen(o: vec3f, d: vec3f, tmax: f32) -> bool { return traceScene(o, d, tmax, true, 1u).inst == NONE; }
 
 fn directAt(p: vec3f, po: vec3f, N: vec3f, Ng: vec3f) -> vec3f {
@@ -60,7 +33,37 @@ fn directAt(p: vec3f, po: vec3f, N: vec3f, Ng: vec3f) -> vec3f {
   }
   return E;
 }
+`;
 
+export const RT_REFLECT_TRACE_WGSL = /* wgsl */`
+${FRAME}
+${RT_LIGHT_PARAMS.replaceAll('@group(0)', '@group(1)')}
+${RT_CORE_WGSL.replaceAll('@group(0)', '@group(1)')}
+@group(1) @binding(9) var rzTex: texture_2d<f32>;
+@group(1) @binding(10) var rgTex: texture_2d<f32>;
+@group(1) @binding(11) var rtSurf: texture_2d_array<f32>;
+@group(1) @binding(12) var rawOut: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(13) var geoOut: texture_storage_2d<rgba32float, write>;
+${RT_LIGHT_COMMON}
+
+fn sampleGGX(Ve: vec3f, a: f32, u1: f32, u2: f32) -> vec3f {
+  let Vh = normalize(vec3f(a * Ve.x, a * Ve.y, Ve.z));
+  let l2 = Vh.x * Vh.x + Vh.y * Vh.y;
+  let T1 = select(vec3f(1.0, 0.0, 0.0), vec3f(-Vh.y, Vh.x, 0.0) * inverseSqrt(max(l2, 1e-12)), l2 > 1e-12);
+  let T2 = cross(Vh, T1);
+  let r = sqrt(u1); let phi = 6.2831853 * u2;
+  let t1 = r * cos(phi); let s = 0.5 * (1.0 + Vh.z);
+  let t2 = (1.0 - s) * sqrt(max(0.0, 1.0 - t1 * t1)) + s * r * sin(phi);
+  let Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2)) * Vh;
+  return normalize(vec3f(a * Nh.x, a * Nh.y, max(Nh.z, 1e-6)));
+}
+
+fn envAt(p: vec3f, d: vec3f, lod: f32) -> vec3f {
+  var e = skyRadiance(normalize(vec3f(d.x, max(d.y, 0.0), d.z)), lod) * frame.sky.w * ambientFactor(p);
+  return e * mix(0.35, 1.0, smoothstep(-0.3, 0.15, d.y));
+}
+
+${RT_DIRECT_WGSL}
 fn hitColor(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   let hp = o + d * h.t;
   let g0 = geomNormal(h);
