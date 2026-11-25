@@ -60,6 +60,23 @@ export function drawNavmesh(nav, g, P, opts = {}) {
     g.fillStyle = g.strokeStyle;
     for (const p of pts) { const q = P.point([p[0], p[1] + lift * 3, p[2]]); if (q) { g.beginPath(); g.arc(q[0], q[1], 3.5, 0, Math.PI * 2); g.fill(); } }
   }
+  const STATE = { moving: 'rgba(255,255,255,0.95)', arrived: 'rgba(120,255,120,0.95)', waiting: 'rgba(120,180,255,0.95)', partial: 'rgba(255,160,40,0.95)', failed: 'rgba(255,50,50,0.95)', idle: 'rgba(200,200,200,0.8)' };
+  for (const c of nav.crowds || []) {
+    if (!c.debug) continue;
+    for (const a of c.agents) {
+      const p = a.position;
+      if (Math.hypot(p[0] - C[0], p[2] - C[2]) > range) continue;
+      g.lineWidth = 1.5; g.strokeStyle = a.link ? 'rgba(255,230,60,0.95)' : STATE[a.state] || STATE.idle;
+      ring(g, P, p, a.radius, lift * 2, 12);
+      const q0 = P.point([p[0], p[1] + lift * 2, p[2]]), q1 = P.point([p[0] + a.velocity[0] * 0.5, p[1] + lift * 2, p[2] + a.velocity[2] * 0.5]);
+      if (q0 && q1) { g.beginPath(); g.moveTo(q0[0], q0[1]); g.lineTo(q1[0], q1[1]); g.stroke(); }
+      if (opts.paths !== false && a.state === 'moving' && a.corners.length) {
+        g.beginPath(); g.moveTo(q0 ? q0[0] : 0, q0 ? q0[1] : 0); let ok = !!q0;
+        for (const k of a.corners) { const q = P.point([k[0], k[1] + lift * 2, k[2]]); if (!q) { ok = false; break; } g.lineTo(q[0], q[1]); }
+        if (ok) { g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,0.35)'; g.stroke(); }
+      }
+    }
+  }
   if (opts.extra) opts.extra(g, P);
 }
 

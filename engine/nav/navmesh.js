@@ -142,6 +142,7 @@ export class NavMesh {
 
   update() {
     const t0 = now(), st = this.stats;
+    this.lastUpdate = t0;
     if (this.around) this.updateWanted();
     while (this.done.length && (now() - t0 < this.budget || !st.applied)) { st.applied = true; this.apply(this.done.shift()); }
     st.applied = false;
@@ -168,7 +169,20 @@ export class NavMesh {
     return keys.map((k) => [d(k), k]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   }
   get ready() { return !this.dirty.size && !this.pending.size && !this.done.length && (!this.around || !!this.wanted); }
-  whenReady() { return this.ready ? Promise.resolve(this) : new Promise((r) => this.waiters.push(() => r(this))); }
+  whenReady() {
+    if (this.ready) return Promise.resolve(this);
+    return new Promise((r) => { this.waiters.push(() => r(this)); this.pump(); });
+  }
+  pump() {
+    if (this.pumping) return;
+    this.pumping = true;
+    const tick = () => {
+      if (this.closed || this.ready) { this.pumping = false; if (this.ready) this.update(); return; }
+      if (now() - (this.lastUpdate || 0) > 40) this.update();
+      setTimeout(tick, 8);
+    };
+    tick();
+  }
 
   tileInput(key) {
     const [tx, tz] = key.split(',').map(Number), c = this.cfg, s = c.tileSize, pad = (c.border + 1) * c.cs;

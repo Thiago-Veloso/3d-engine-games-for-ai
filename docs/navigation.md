@@ -54,6 +54,41 @@ Options shared by queries: `filter: { costs: { mud: 10 }, exclude: ['door'], inc
 
 Numbers (M1, Chrome): a path across the 80 m sandbox, 40 to 80 polygons visited, 0.1 to 0.5 ms; 200 paths across a 60 m test field 51 ms in all.
 
+## Crowds
+
+A crowd moves many agents on one navmesh: each follows its path, steers around the others (reciprocal velocity obstacles: every pair shares the work of avoiding, so groups pass through each other without touching), stays on the mesh (sliding along walls) and crosses off-mesh links. Which agent goes where, and when, is the game's.
+
+```js
+const crowd = nav.crowd({ budget: 1.5, onArrive: (a) => game.arrived(a), onLink: (a, link, side, state) => game.onLink(a, link, state) });
+const a = crowd.add({ position, radius: 0.32, maxSpeed: 3, maxAccel: 10, entity: id, filter: { exclude: ['door'] } });
+a.moveTo(target);                 // a path request, planned within the crowd's budget
+a.state;                          // 'idle' | 'waiting' | 'moving' | 'arrived' | 'partial' (as close as it could get) | 'failed'
+a.position; a.velocity; a.path;   // a.path: the next corners
+a.stop(); a.teleport(p); a.remove();
+```
+
+| Crowd option | Default | What it does |
+|---|---|---|
+| `budget` | 1.5 ms | Main-thread time per frame for path requests (at least one per frame); the rest wait in a queue (`waiting`). |
+| `neighborDist`, `maxNeighbors` | 4 m, 8 | Who each agent avoids. |
+| `timeHorizon` | 1.6 s | How far ahead agents avoid each other: longer is calmer and earlier, shorter is more crowded. |
+| `replan` | 2 s | An agent on a partial path asks again this often (a door may have opened). |
+| `onArrive(agent)` | none | Called when an agent reaches its target (or the end of a partial path). |
+| `onLink(agent, link, side, state)` | none | Called when an agent reaches an off-mesh link. Return `true` to move it yourself (play the jump, climb the ladder: set `agent.position` each frame, then `crowd.endLink(agent)`); otherwise it crosses at its speed on a hop (a straight line when `link.kind` is `'ladder'`). |
+
+| Agent option | Default | |
+|---|---|---|
+| `radius`, `height` | the navmesh agent's | Keep `radius` at most the navmesh's: the mesh is eroded for it. |
+| `maxSpeed`, `maxAccel` | 3.5 m/s, 10 m/s² | |
+| `arrive`, `slowDown` | radius / 2, from speed and acceleration | Arrival distance; distance over which it slows before the target. |
+| `filter` | none | Area costs and exclusions for this agent's paths (`moveTo(p, { filter })` changes it). |
+| `avoidance` | true | false: it does not steer around others (others still avoid it). |
+| `entity`, `face` | none, true | Its transform follows the agent (position, and yaw toward where it walks). |
+
+Agents re-snap and replan by themselves when tiles under them are rebuilt. `window.engine.crowds()` gives each crowd's agents by state and its cost (`ms` split into paths, corners, avoidance and movement; `timing`: median, p95, p99 and max over the last 300 frames). The navigation debug view draws agents as circles (white moving, blue waiting, green arrived, orange partial, red failed, yellow on a link) with their velocity and next corners.
+
+Numbers (M1, Chrome, sandbox `?agents=200`: 200 agents walking to random goals, each new goal on arrival): crowd step 0.8 ms median, 1.0 ms p99; the frame holds 60 fps (p99 18.4 ms). 60 agents in two lines crossing head-on: 0.2 ms median, closest approach 9 mm of overlap over 840 steps.
+
 ## Rebuilding
 
 Any static collider added, removed, moved or switched on or off marks the tiles it touches, which rebuild in the background within `budget`; `nav.rebuild(box?)` forces it and returns a promise. `nav.whenReady()` resolves when nothing is waiting. `nav.onChange(fn)` is called when a tile changes. `nav.close()` removes the navmesh.
@@ -62,7 +97,7 @@ Any static collider added, removed, moved or switched on or off marks the tiles 
 
 `?nav=debug`, `shot --query nav=debug` or `window.engine.navDebug(true)` draws every navmesh over the game (in screenshots and contact sheets too): polygons filled by area (walkable teal, each area its own color), borders against walls red, tile borders connected to the next tile blue (orange when nothing connects), off-mesh links as yellow arcs (grey when not attached, red when disabled), volumes dashed. `window.engine.navPath(start, end, opts)` finds a path on the first navmesh (or `opts.navmesh` by name) and draws it (white; orange when partial; `keep: true` adds to the ones drawn). `window.engine.navmesh()` gives each navmesh's tiles, polygons, bake times (`workMs`: worker compute per tile; `bakeMs`: wall time from request to result) and main-thread cost.
 
-`games/sandbox/nav-test.js` bakes the sandbox (80 m square, 16 tiles) with a mud volume and a jump link off the stairs' landing.
+`games/sandbox/nav-test.js` bakes the sandbox (80 m square, 16 tiles) with a mud volume and a jump link off the stairs' landing; `?agents=200` adds a crowd walking to random goals (`agentSeed` changes them).
 
 ## Cost (M1, Chrome)
 

@@ -276,6 +276,7 @@ export function installDebugApi(e) {
     physics() { return e.physics.summary(); },
     navmesh(name) { const list = e.navmeshes.map((n) => n.summary()); return name === undefined ? list : list.find((n) => n.name === name) || null; },
     navDebug(on = true, opts) { return e.navDebug(on, opts); },
+    crowds() { return e.crowds.map((c) => ({ navmesh: c.nav.name, ...c.summary() })); },
     navPath(start, end, opts = {}) {
       const n = opts.navmesh ? e.navmeshes.find((x) => x.name === opts.navmesh) : e.navmeshes[0];
       if (!n) return null;

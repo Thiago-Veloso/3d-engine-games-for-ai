@@ -20,6 +20,7 @@ import { Streamer } from './world/streaming.js';
 import { NavMesh } from './nav/navmesh.js';
 import { drawNavmesh } from './nav/debug-draw.js';
 import './nav/query.js';
+import './nav/crowd.js';
 import { DEG, m4 } from './core/math.js';
 import { matrixOf } from './render/renderer.js';
 import { isTerrainLayers } from './render/shaders/layers.js';
@@ -75,6 +76,8 @@ export class Engine {
     this.world.addSystem(() => { for (const s of this.streams) s.update(); }, -50);
     this.navmeshes = [];
     this.world.addSystem(() => { for (let i = 0; i < this.navmeshes.length; i++) this.navmeshes[i].update(); }, -40);
+    this.crowds = [];
+    this.world.addSystem((w, dt) => { for (let i = 0; i < this.crowds.length; i++) this.crowds[i].update(dt); }, 10);
     this.world.onDestroy((id) => {
       this.colliders.removeOwner(id);
       this.physics.entityDestroyed(id);

@@ -65,7 +65,7 @@ export async function setup(scene, kit) {
   addInputTest(scene);
   await addVegetationTest(scene, kit, tex);
   addModelingTest(scene);
-  addNavTest(scene);
+  await addNavTest(scene, kit);
 
   scene.player({ position: [0, 6], yaw: 0 });
 }
