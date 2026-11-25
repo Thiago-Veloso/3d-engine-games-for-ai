@@ -38,6 +38,7 @@ Options are checked: an unknown key in `environment`, `transition`, `envKeyframe
 | `view(opts)` | Another camera that renders the scene into a texture (monitors, mirrors, portraits, minimaps) or into part of the screen (split screen, a minimap overlay), each with its own quality. See Cameras, views and render targets. |
 | `system(fn, order, { group \| fixed })` | Per-frame logic `fn(world, dt, time)` with the `dt` of its time group, or a fixed tick `fn(world, h, tick)`. Returns a function that removes it. See gameplay.md. |
 | `time` | The clock: `scale`, `paused`, `group(name, scale)`, `hitstop`, `slow`, `fixed(rate)`, `step`, `now`, `tick`. See gameplay.md, Time and state. |
+| `load(src, opts)`, `level(src, opts)`, `switchLevel(from, to)`, `unload(level)`, `levels`, `persist(id)`, `store` | Levels: modules loaded in the background with progress, unloaded with everything they made. See gameplay.md, Levels. |
 | `snapshot(opts)`, `restore(snap)`, `state` | Save and bring back the world, physics, animation, clock and the game's registered state; `state.serialize` / `deserialize` for save files. See gameplay.md, Time and state. |
 | `animate(entity, props, opts)` | Tweens and keyframes on any component property. See animation.md. |
 | `controller(name \| object)` | Who drives the camera: `'first-person'`, `'fly'`, `'none'` or the game's own object. See Cameras below. |

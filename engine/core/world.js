@@ -22,6 +22,7 @@ export class World {
   create(components = {}) {
     const id = this.nextId++;
     this.alive.add(id);
+    if (this.owner) this.owner.add(id);
     if (components.region !== undefined) this.add(id, 'region', components.region);
     for (const [name, data] of Object.entries(components)) if (name !== 'region') this.add(id, name, data);
     this._version++;

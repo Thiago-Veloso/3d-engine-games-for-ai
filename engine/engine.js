@@ -24,6 +24,7 @@ import './nav/crowd.js';
 import { DEG, m4 } from './core/math.js';
 import { Clock } from './core/time.js';
 import { StateStore } from './core/state.js';
+import { Levels } from './scene/levels.js';
 import { matrixOf } from './render/renderer.js';
 import { isTerrainLayers } from './render/shaders/layers.js';
 import { checkKeys, ENV_SCHEMA, ADD_SCHEMA, INSTANCES_SCHEMA, COPY_SCHEMA, LIGHT_SCHEMA, RENDER_SCHEMA, PROBE_SCHEMA, GRASS_SCHEMA, GRASS_KIND_SCHEMA, DECAL_SCHEMA, IMPOSTOR_SCHEMA, NAVMESH_SCHEMA, warn } from './core/validate.js';
@@ -420,6 +421,14 @@ export class SceneAPI {
   }
   get time() { return this.engine.clock; }
   get state() { return this.engine.state; }
+  get levels() { return this.levelManager().levels; }
+  get store() { return this.levelManager().store; }
+  levelManager() { return this.engine.levels || (this.engine.levels = new Levels(this.engine, this)); }
+  level(src, opts) { return this.levelManager().load(src, opts); }
+  load(src, opts = {}) { const L = this.levelManager().load(src, opts); return (L.active || L.ready).then(() => L); }
+  unload(level) { return level.unload(); }
+  switchLevel(from, to, opts) { return this.levelManager().switch(from, to, opts); }
+  persist(id) { return this.levelManager().persist(id); }
   snapshot(opts) { return this.engine.state.snapshot(opts); }
   restore(snap) { return this.engine.state.restore(snap); }
   get world() { return this.engine.world; }

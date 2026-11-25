@@ -24,6 +24,7 @@ export function installDebugApi(e) {
     },
     views() { return e.renderer?.viewsInfo?.() || []; },
     time() { return e.clock?.info() || null; },
+    levels() { return e.levels ? { levels: e.levels.info(), counts: e.levels.counts() } : null; },
     async replayCheck({ ticks = 300, rate = 60 } = {}) {
       const C = e.clock, wasRate = C.rate, wasRunning = e.running;
       e.running = false;

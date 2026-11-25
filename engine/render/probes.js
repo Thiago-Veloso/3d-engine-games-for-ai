@@ -68,7 +68,16 @@ export const probes = {
     const p = { position: o.position.slice(), min, max, blend: o.blend ?? 0.5, intensity: o.intensity ?? 1, layer: this.probes.length, baked: false };
     this.probes.push(p);
     p.bake = () => { p.baked = false; };
+    p.remove = () => this.removeProbe(p);
     return p;
+  },
+  removeProbe(p) {
+    const i = this.probes.indexOf(p);
+    if (i < 0) return;
+    this.probes.splice(i, 1);
+    this.probes.forEach((q, k) => { q.layer = k; q.baked = false; });
+    this.probeCount = 0;
+    if (this.probeBuffer) this.writeProbes();
   },
   bakeProbes() { for (const p of this.probes) p.baked = false; },
   probeStats() { return { count: this.probes.length, baked: this.probes.filter((p) => p.baked).length, size: this.probeSize || 0 }; },

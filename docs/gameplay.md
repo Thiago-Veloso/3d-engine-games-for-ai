@@ -66,6 +66,22 @@ scene.restore(scene.state.deserialize(localStorage.getItem('save1')));          
 
 A rewind is a ring of snapshots taken every few ticks and restored backwards; a replay is a snapshot plus the inputs of each tick; rollback netcode restores the last confirmed snapshot and calls `T.step` with the corrected inputs. Measured on the sandbox (Chrome, M1): 320 entities and 45 bodies snapshot in 0.6 to 1.3 ms, restore in 1.6 to 2.4 ms, 190 to 205 KB of JSON; with 345 bodies in an active pile 1.6 ms and 3.4 ms, 580 KB; replaying 600 to 1200 ticks from a snapshot, from memory or from its JSON, gives identical physics every tick (`engine.replayCheck({ ticks })`), balls spawned and destroyed on the way included. Serialized snapshots leave out tweens and skeletal states (functions and clips: start them again after loading) and what is not plain data (listed in `skipped`). What snapshots do not hold: streamed cells (they follow the camera), instance edits (`updateInstance`), static colliders of re-created entities, audio voices, GPU particles' history (they are a function of time, which is restored). `games/sandbox/time-test.js` (`?timetest=1`): balls dropped on a fixed tick; T slow motion, Y hitstop, P pause, hold R to rewind five seconds.
 
+## Levels: loading, unloading, switching
+
+A level is a module in the game (`games/<g>/levels/<name>.js`) with `preload(scene, kit, params)` (build its assets: runs while the current level keeps playing, places nothing), `setup(scene, kit, params, preloaded)` (place, fast) and an optional `teardown(scene, params, preloaded)`. Everything a level makes through the `scene` it is given belongs to it: entities (with their colliders, bodies, lights, skeletons), `instances`, systems and fixed-tick systems, sounds, views, grass, decals, probes, navmeshes and their crowds, streams, a terrain, colliders and bodies made with `scene.physics`, state providers, and the assets it loaded. Unloading frees all of it: entities destroyed, handles removed, and every asset no other level holds and nothing still places released (meshes, materials, textures and custom shader pipelines, once no frame draws them).
+
+```js
+const forest = await scene.load('levels/forest', { params: { seed: 2 } });      // preload, setup, active
+const town = scene.level('levels/town', { activate: false, onProgress: (p) => bar.style.width = p * 100 + '%' });  // loads in the background
+await town.ready;                                     // assets built, textures made, pipelines compiled: activation will not hitch
+await scene.switchLevel(forest, town);                // unload one, set up the other, in one step (or forest.unload(); town.activate())
+scene.persist(playerId);                              // an entity a level made that must outlive it
+scene.store.inventory = items;                        // plain data kept across levels (anything outside levels is kept anyway)
+scene.levels;                                         // the live levels: state, progress, entities, assets
+```
+
+`level.progress` (0..1) counts the level's loading jobs (its module, `asset`/`build`/`data`, preload, the textures of its materials, their pipelines); `onProgress(p, level)` hears every change. What the game's `game.js` makes outside any level (the player, the HUD, global systems) is never unloaded; a level's `scene.environment` changes stay until the next level sets its own (`scene.environment(env, { replace: true })`). Measured on the sandbox (Chrome, M1): two small levels (3 assets, 3 textured materials, 10 to 17 entities, 6 to 8 bodies each) preload in 70 to 160 ms, set up in under 1 ms, unload in under 0.5 ms; after six load-unload cycles meshes, materials, texture memory, bodies, colliders and systems are back to the exact baseline. `games/sandbox/level-test.js` (`?levels=1`, L switches with a progress bar), `games/sandbox/levels/`; `engine.levels()` in the debug API.
+
 ## Reuse inside a game
 
 Build each game so later work gets simpler: reuse code and rules, never the look.
