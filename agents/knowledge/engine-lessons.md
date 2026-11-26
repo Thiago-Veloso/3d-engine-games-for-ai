@@ -22,3 +22,4 @@ Things learned while making games with this engine that help any game. Newest fi
 - Headless GPU timing is unreliable when another page (the person's browser, another agent) uses the GPU; compare with care, one GPU job at a time.
 - A broken particle shader blacks out the whole frame (WGSL error); validate custom particle code.
 - Skipping sun cascade updates (`shadowInterval`) makes moving shadows flicker; changing `shadowSize` at runtime without reallocation misaligns shadows.
+- A skinned character followed by a high camera sits in a far sun cascade (15 m away is cascade 2 at high), which `shadowInterval` redrew only every 2nd or 3rd frame: its shadow and self-shadowing stepped and flickered at medium and above. Cascades whose depth slice holds a skinned character now redraw every frame (`passes.js` plan). Also keep auto LOD off on a hero character (`lod: false` on its material): the coarser levels drop small face parts like eyes, which pops.

@@ -90,11 +90,14 @@ export const passes = {
     if (!this.cascadeCache || this.cascadeCache.key !== cacheKey) this.cascadeCache = { key: cacheKey, lights: [] };
     const jobs = [];
     const rc = this.shadowReceivers(water);
+    const skinDepths = [];
+    for (const g of this.dynamicGroups || []) if (g.skin) skinDepths.push([(g.center[0] - camera.position[0]) * fwd[0] + (g.center[1] - camera.position[1]) * fwd[1] + (g.center[2] - camera.position[2]) * fwd[2], g.radius]);
+    const holdsSkin = (lo, hi) => skinDepths.some(([d, r]) => d + r > lo && d - r < hi);
     const plan = (li, dir, lit) => {
       const cascades = this.computeCascades(camera, fwd, this.fov, aspect, near, dir, rc);
       const cache = this.cascadeCache.lights[li] || (this.cascadeCache.lights[li] = []);
       cascades.list.forEach((c, i) => {
-        const every = this.q.shadowInterval?.[i] || 1, old = cache[i];
+        const lo = i ? cascades.list[i - 1].split * 0.85 : 0, every = skinDepths.length && holdsSkin(lo, c.split) ? 1 : this.q.shadowInterval?.[i] || 1, old = cache[i];
         const turned = old && old.dir[0] * dir[0] + old.dir[1] * dir[1] + old.dir[2] * dir[2] < 0.99996;
         const moved = old && (old.r !== c.r || Math.abs(old.cx - c.cx) > old.slack || Math.abs(old.cy - c.cy) > old.slack || Math.abs(old.cz - c.cz) > old.slack || !receiversInside(old, c));
         const fresh = !old || turned || moved, due = lit && shadowOn && (fresh || (this.frameNo + i) % every === 0);

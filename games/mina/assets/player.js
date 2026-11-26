@@ -182,7 +182,7 @@ export async function build({ seed = 3, helmet = 0, look = 'color', facets = tru
   const body = kit.Mesh.merge(main, belt, satchel);
   if (look === 'grey') body.paintFaces(() => '#b8b4ac');
   else if (jitter) body.jitterColors({ amount: jitter, hue: 0.004, saturation: 0.02, seed });
-  const parts = [{ name: 'body', mesh: body, material: { name: 'player', color: '#ffffff', roughness: 0.85 } }];
+  const parts = [{ name: 'body', mesh: body, material: { name: 'player', color: '#ffffff', roughness: 0.85, lod: false } }];
   if (helmet) for (const p of await helmetParts(kit, sdf, C, helmet, facets)) { p.mesh.deform(headPoint).deform(fitPoint); parts.push(p); }
   if (pose === 'sheet') {
     const names = Object.keys(PLAYER_POSES), sheet = [];
