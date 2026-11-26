@@ -57,7 +57,18 @@ export const PLAYER_PALETTE = {
   lamp: '#fff1c4',
 };
 
-export const PLAYER_JOINTS = [
+export const BODY_FIT = { legs: 0.9, waist: 0.7, torso: 0.94, neck: 1.16 };
+
+function fitY(y) {
+  const F = BODY_FIT;
+  if (y <= F.waist) return y * F.legs;
+  if (y <= F.neck) return F.waist * F.legs + (y - F.waist) * F.torso;
+  return F.waist * F.legs + (F.neck - F.waist) * F.torso + (y - F.neck);
+}
+
+export const fitPoint = ([x, y, z]) => [x, fitY(y), z];
+
+const RAW_JOINTS = [
   { name: 'root', at: [0, 0, 0] },
   { name: 'hips', parent: 'root', at: [0, 0.66, 0] },
   { name: 'spine', parent: 'hips', at: [0, 0.8, 0] },
@@ -72,6 +83,8 @@ export const PLAYER_JOINTS = [
   { name: 'tool.R', parent: 'hand.R', at: [-0.322, 0.632, 0.045] },
   { name: 'hold.L', parent: 'hand.L', at: [0.322, 0.632, 0.045] },
 ];
+
+export const PLAYER_JOINTS = RAW_JOINTS.map((j) => ({ ...j, at: fitPoint(j.at), ...(j.tail ? { tail: fitPoint(j.tail) } : {}) }));
 
 function side(s, k) {
   const S = PLAYER_SIZE, x = (v) => [v[0] * k, v[1], v[2]];
@@ -99,7 +112,7 @@ export const PLAYER_POSES = {
 
 const FACETS = {
   head: 76, hair: 50, brows: 14, eyes: 18, shirt: 16, jacket: 36, scarf: 26, sash: 8,
-  trousers: 34, boots: 40, cuffs: 12, arms: 16, fists: 52, satchel: 8,
+  trousers: 34, boots: 40, cuffs: 12, arms: 16, fists: 70, satchel: 8,
 };
 
 function snapColors(m, palette) {
@@ -147,7 +160,7 @@ export async function build({ seed = 3, helmet = 0, look = 'color', facets = tru
     ['brows', forms.brows, FACETS.brows, true],
     ['shirt', forms.shirt, FACETS.shirt, true],
     ['jacket', forms.jacket, FACETS.jacket, true],
-    ['scarf', forms.scarf, FACETS.scarf, true],
+    ['scarf', forms.scarf, FACETS.scarf, false],
     ['sash', forms.sash, FACETS.sash, true],
     ['trousers', forms.trousers, FACETS.trousers, true],
     ['boots', forms.boots, FACETS.boots, true],
@@ -159,17 +172,18 @@ export async function build({ seed = 3, helmet = 0, look = 'color', facets = tru
   const meshes = await Promise.all(list.map(([n, s, f, m]) => cut(n, s, f, m)));
   meshes.splice(3, 0, features(kit, C, forms.face));
   for (const m of meshes.slice(0, 4)) m.deform(headPoint);
+  for (const m of meshes) m.deform(fitPoint);
   const skeleton = kit.skeleton(PLAYER_JOINTS);
   const satchel = kit.bindJoint(meshes.pop(), skeleton, 'hips');
   const [main, belt] = await Promise.all([
     kit.skinWeights(kit.Mesh.merge(...meshes), skeleton, { voxel: 0.007, exclude: ATTACH }),
-    kit.skinWeights(strap(kit, C).named('strap'), skeleton, { voxel: 0.007, only: ['hips', 'spine', 'chest'] }),
+    kit.skinWeights(strap(kit, C).named('strap').deform(fitPoint), skeleton, { voxel: 0.007, only: ['hips', 'spine', 'chest'] }),
   ]);
   const body = kit.Mesh.merge(main, belt, satchel);
   if (look === 'grey') body.paintFaces(() => '#b8b4ac');
   else if (jitter) body.jitterColors({ amount: jitter, hue: 0.004, saturation: 0.02, seed });
   const parts = [{ name: 'body', mesh: body, material: { name: 'player', color: '#ffffff', roughness: 0.85 } }];
-  if (helmet) for (const p of await helmetParts(kit, sdf, C, helmet, facets)) { p.mesh.deform(headPoint); parts.push(p); }
+  if (helmet) for (const p of await helmetParts(kit, sdf, C, helmet, facets)) { p.mesh.deform(headPoint).deform(fitPoint); parts.push(p); }
   if (pose === 'sheet') {
     const names = Object.keys(PLAYER_POSES), sheet = [];
     names.forEach((n, i) => { for (const p of parts) { const q = { ...p, mesh: p.mesh.clone() }; delete q.joint; posePart({ ...q, joint: p.joint }, skeleton, PLAYER_POSES[n]); q.mesh.translate((i - (names.length - 1) / 2) * 1.0, 0, 0); sheet.push(q); } });
@@ -196,7 +210,7 @@ function shapes(sdf, C, helmet) {
   const zone = sdf.plane([-k / kn, 1 / kn, 0], 1.362 / kn).union(sdf.plane([k / kn, 1 / kn, 0], 1.362 / kn), sideburn)
     .intersect(sdf.plane([0, -0.5 / 1.118, -1 / 1.118], -0.645 / 1.118), sdf.plane([0, -1, 0], -1.18))
     .subtract(sdf.ellipsoid(0.045, 0.065, 0.05).move(0.18, S.ears, -0.01).mirror('x'));
-  const mouth = sdf.ellipsoid(0.034, 0.0115, 0.05).move(0, 1.341, 0.15);
+  const mouth = sdf.ellipsoid(0.024, 0.009, 0.05).move(0, 1.341, 0.15);
   const head = face.subtract(zone).color(C.skin).union(face.intersect(zone).subtract(mouth).color(C.beard), face.intersect(zone).intersect(mouth).color(C.lip));
   const surface = sdf.compile(face).dist, onFace = (x, y) => { let z = 0.3; for (let i = 0; i < 80; i++) { const d = surface(x, y, z); if (Math.abs(d) < 1e-4) break; z -= d; } return z; };
   const eyeZ = onFace(0.074, S.eyes), eyeTilt = Math.atan2(onFace(0.064, S.eyes) - onFace(0.084, S.eyes), 0.02) * 180 / Math.PI;
@@ -204,22 +218,19 @@ function shapes(sdf, C, helmet) {
   const brow = sdf.box(0.09, 0.035, 0.03, { radius: 0.011 }).rotate(0, -14, -11).move(0.076, S.brows, 0.142).color(C.brow);
   const face_ = { eyeZ, eyeTilt, lipZ: onFace(0, 1.341) };
 
-  const cap = sdf.ellipsoid(0.186, 0.172, 0.186).move(0, 1.535, -0.022).union(sdf.ellipsoid(0.168, 0.14, 0.15).move(0, 1.44, -0.05), 0.06);
+  const cap = sdf.ellipsoid(0.185, 0.17, 0.184).move(0, 1.528, -0.022).union(sdf.ellipsoid(0.168, 0.14, 0.15).move(0, 1.44, -0.05), 0.06);
   const front = sdf.box(0.6, 0.3, 0.3).rotate(0, 0, -9).move(0, S.hairline - 0.15, 0.17);
   const temples = sdf.box(0.6, 0.3, 0.4).move(0, 1.32, 0.115);
   const nape = sdf.plane([0, -1, 0], -1.29);
   const lock = (a, b, r1, r2) => sdf.roundCone(a, b, r1, r2);
   const locks = [
-    lock([-0.14, 1.62, 0.08], [0.05, 1.7, 0.07], 0.06, 0.022),
-    lock([-0.13, 1.65, -0.02], [0.1, 1.705, -0.02], 0.062, 0.022),
-    lock([-0.09, 1.64, -0.12], [0.12, 1.69, -0.1], 0.056, 0.022),
-    lock([-0.07, 1.645, 0.12], [0.06, 1.565, 0.172], 0.042, 0.014),
-    lock([0.0, 1.665, 0.1], [0.17, 1.655, 0.11], 0.046, 0.014),
-    lock([0.1, 1.6, 0.02], [0.218, 1.515, 0.045], 0.046, 0.014),
-    lock([-0.12, 1.6, 0.02], [-0.218, 1.525, 0.055], 0.046, 0.014),
-    lock([0.1, 1.58, -0.14], [0.185, 1.49, -0.12], 0.046, 0.014),
-    lock([-0.1, 1.58, -0.14], [-0.185, 1.5, -0.11], 0.046, 0.014),
-    lock([0.0, 1.52, -0.17], [0.02, 1.33, -0.16], 0.055, 0.03),
+    lock([-0.16, 1.61, 0.07], [0.1, 1.685, 0.11], 0.066, 0.02),
+    lock([-0.15, 1.64, -0.03], [0.17, 1.69, 0.01], 0.066, 0.02),
+    lock([-0.11, 1.62, -0.13], [0.18, 1.655, -0.09], 0.06, 0.02),
+    lock([-0.06, 1.62, 0.12], [0.075, 1.56, 0.168], 0.044, 0.015),
+    lock([0.08, 1.6, 0.02], [0.225, 1.52, 0.055], 0.05, 0.014),
+    lock([-0.11, 1.6, 0.02], [-0.222, 1.535, 0.06], 0.05, 0.014),
+    lock([0.0, 1.5, -0.17], [0.02, 1.33, -0.16], 0.058, 0.03),
   ];
   let hair = cap.subtract(front).subtract(temples).intersect(nape).union(...locks, 0.008).color(C.hair);
   if (helmet) hair = hair.intersect(sdf.plane([0, 1, 0], 1.6));
@@ -235,13 +246,15 @@ function shapes(sdf, C, helmet) {
   const shell = torso.round(0.02).union(sleeve, 0.03);
   const b = 0.16, a = 0.045, n = Math.hypot(1, b);
   const opening = sdf.plane([1 / n, b / n, 0], (a + 1.12 * b) / n).intersect(sdf.plane([-1 / n, b / n, 0], (a + 1.12 * b) / n)).intersect(sdf.plane([0, 0, -1], -0.03));
-  const jacket = shell.subtract(opening).intersect(sdf.plane([0, -1, 0], -(S.hem - 0.005))).intersect(sdf.plane([0, 1, 0], 1.16)).color(C.jacket);
+  const lapel = sdf.roundCone([0.05, 1.11, 0.112], [0.088, 0.9, 0.158], 0.018, 0.012).mirror('x');
+  const hemBand = sdf.ellipsoid(0.212, 0.06, 0.148).move(0, 0.735, 0.006).intersect(sdf.plane([0, -1, 0], -(S.hem - 0.02)), sdf.plane([0, 1, 0], S.hem + 0.03));
+  const jacket = shell.union(hemBand, 0.02).subtract(opening).union(lapel, 0.01).intersect(sdf.plane([0, -1, 0], -(S.hem - 0.02))).intersect(sdf.plane([0, 1, 0], 1.16)).color(C.jacket);
 
-  const ring = sdf.cone(0.175, 0.118, 0.18, { radius: 0.04 }).move(0, 1.205, -0.01);
-  const drape = sdf.extrude([[0, 0.02], [0.2, 0.0], [0, -0.2]], 0.026, { radius: 0.008 }).rotate(0, 24, 0).rotate(-15, 0, 0).move(0, 1.215, 0.1);
-  const flap = sdf.extrude([[0, 0], [0.12, 0.005], [0.01, -0.12]], 0.02, { radius: 0.006 }).rotate(0, 16, 0).rotate(-14, 0, 0).move(0.0, 1.2, 0.125);
-  const knot = sdf.ellipsoid(0.05, 0.035, 0.03).move(0, 1.215, 0.13);
-  const scarf = ring.union(drape.mirror('x'), 0.02).union(flap, 0.006).union(knot, 0.015).color(C.scarf);
+  const roll = sdf.torus(0.128, 0.05).rotate(-14, 0, 0).move(0, 1.2, 0.0);
+  const collar = sdf.cone(0.14, 0.11, 0.13, { radius: 0.03 }).move(0, 1.225, -0.015);
+  const point = sdf.extrude([[-0.14, 0.01], [0.07, 0.01], [-0.055, -0.16]], 0.024, { radius: 0.008 }).rotate(0, -10, 0).rotate(-16, 0, 0).move(0, 1.19, 0.105);
+  const knot = sdf.ellipsoid(0.045, 0.034, 0.03).move(-0.03, 1.19, 0.13);
+  const scarf = roll.union(collar, 0.03).union(point, 0.015).union(knot, 0.012).color(C.scarf);
 
   const pelvis = sdf.ellipsoid(0.19, 0.13, 0.13).move(0, 0.66, 0);
   const thigh = sdf.roundCone([S.hip[0], 0.62, 0], [0.126, S.knee + 0.03, 0.0], 0.1, 0.07);
@@ -268,11 +281,11 @@ function shapes(sdf, C, helmet) {
     .union(sdf.ellipsoid(0.05, 0.05, 0.048).move(0.292, 0.835, 0.006), 0.03).mirror('x').color(C.skin);
   const [fx, fy, fz] = S.fist;
   const core = sdf.box(0.1, 0.12, 0.11, { radius: 0.046 }).rotate(0, 0, -5).move(fx + 0.006, fy + 0.008, fz - 0.004);
-  const fingers = [0, 1, 2].map((i) => sdf.capsule([fx - 0.03, fy + 0.04 - i * 0.037, fz + 0.042 - i * 0.004], [fx + 0.036, fy + 0.038 - i * 0.037, fz + 0.038 - i * 0.004], 0.022 - i * 0.0015));
-  const knuckles = sdf.capsule([fx - 0.025, fy + 0.055, fz + 0.025], [fx + 0.035, fy + 0.052, fz + 0.018], 0.026);
-  const thumb = sdf.roundCone([fx - 0.054, fy + 0.03, fz + 0.02], [fx + 0.006, fy + 0.012, fz + 0.075], 0.024, 0.017);
+  const fingers = [0, 1, 2, 3].map((i) => { const x = fx - 0.036 + i * 0.025; return sdf.capsule([x, fy + 0.04, fz + 0.04], [x, fy - 0.03, fz + 0.046 - i * 0.002], 0.0135); });
+  const knuckles = sdf.capsule([fx - 0.036, fy + 0.05, fz + 0.03], [fx + 0.04, fy + 0.048, fz + 0.026], 0.016);
+  const thumb = sdf.roundCone([fx - 0.056, fy + 0.012, fz + 0.03], [fx + 0.004, fy - 0.006, fz + 0.066], 0.022, 0.016);
   const palmHeel = sdf.roundCone([wx, wy + 0.01, wz], [fx + 0.004, fy + 0.05, fz - 0.01], 0.036, 0.048);
-  const fists = core.union(...fingers, 0.012).union(knuckles, 0.015).union(thumb, 0.006).union(palmHeel, 0.025).mirror('x').color(C.skin);
+  const fists = core.union(...fingers, 0.004).union(knuckles, 0.008).union(thumb, 0.004).union(palmHeel, 0.025).mirror('x').color(C.skin);
 
   const satchel = sdf.box(0.075, 0.11, 0.125, { radius: 0.015 }).rotate(0, 0, 6).move(0.245, 0.665, 0.035).color(C.satchel)
     .union(sdf.box(0.08, 0.05, 0.13, { radius: 0.01 }).rotate(0, 0, 6).move(0.25, 0.7, 0.035).color('#6e432e'), 0.002);
@@ -294,13 +307,13 @@ function features(kit, C, { eyeZ, eyeTilt, lipZ }) {
     const off = (dx, dz) => [ex + dx * Math.cos(t * Math.PI / 180) + dz * Math.sin(t * Math.PI / 180), z - dx * Math.sin(t * Math.PI / 180) + dz * Math.cos(t * Math.PI / 180)];
     const [ix, iz] = off(-0.002 * k, 0.0016), [gx, gz] = off(0.009 * k, 0.0065), [lx, lz] = off(0, 0.001);
     return [
-      oval(0.037, 0.045, 0.006, 12, C.sclera, [ex, S.eyes, z], t),
+      oval(0.0335, 0.0435, 0.006, 12, C.sclera, [ex, S.eyes, z], t),
       oval(0.03, 0.04, 0.0062, 12, C.iris, [ix, S.eyes - 0.002, iz], t),
-      oval(0.009, 0.009, 0.003, 6, C.glint, [gx, S.eyes + 0.016, gz], t),
+      oval(0.0068, 0.0068, 0.003, 6, C.glint, [gx, S.eyes + 0.016, gz], t),
       oval(0.038, 0.005, 0.005, 6, C.brow, [lx, S.eyes + 0.046, lz], t, -6 * k),
     ];
   };
-  return kit.Mesh.merge(...side(1), ...side(-1), oval(0.03, 0.0095, 0.007, 10, C.lip, [0, 1.341, lipZ + 0.004])).named('face features');
+  return kit.Mesh.merge(...side(1), ...side(-1), oval(0.021, 0.0075, 0.007, 8, C.lip, [0, 1.341, lipZ + 0.004])).named('face features');
 }
 
 function strap(kit, C) {
