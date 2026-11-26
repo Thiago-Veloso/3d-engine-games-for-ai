@@ -43,14 +43,18 @@ export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } =
   const tiersShape = Array.from({ length: count }, (_, i) => {
     const u = i / (count - 1);
     const R = (base * Math.pow(1 - u, 1.05) + 0.24 + 0.1 * (1 - u)) * (1 + r.range(-0.07, 0.07) * jitter);
-    const droop = (50 + u * 20 + r.range(-3, 3) * jitter) * Math.PI / 180;
+    const droop = (50 + u * 12 + r.range(-3, 3) * jitter) * Math.PI / 180;
     return { u, R, droop };
   });
   const firstY = skirt + tiersShape[0].R * Math.tan(tiersShape[0].droop);
   const lastY = H;
+  const drops = tiersShape.map((t) => t.R * Math.tan(t.droop));
+  const weightSum = drops.slice(1).reduce((x, y) => x + y, 0);
+  const attachAt = [firstY];
+  for (let i = 1; i < count; i++) attachAt.push(attachAt[i - 1] + (lastY - firstY) * drops[i] / weightSum);
   for (let i = 0; i < count; i++) {
     const { u, R, droop } = tiersShape[i];
-    const attachY = firstY + (lastY - firstY) * Math.pow(u, 0.95) + (i > 0 && i < count - 1 ? r.range(-0.06, 0.06) * jitter : 0);
+    const attachY = attachAt[i] + (i > 0 && i < count - 1 ? r.range(-0.05, 0.05) * jitter : 0);
     const k = attachY / H;
     const off = [lean[0] * k * k, lean[1] * k * k];
     const len0 = R / Math.sin(Math.PI / 2 - droop);
@@ -81,9 +85,7 @@ export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } =
 
   const tipOff = [lean[0], lean[1]];
   const cluster = [
-    { n: 8, len: 0.5, pitch: 54, y: H - 0.14, w: 0.24 },
-    { n: 6, len: 0.3, pitch: 42, y: H + 0.0, w: 0.2 },
-    { n: 4, len: 0.16, pitch: 24, y: H + 0.07, w: 0.16 },
+    { n: 5, len: 0.45, pitch: 68, y: H + 0.24, w: 0.14 },
   ];
   for (const ring of cluster) {
     const turn = r.range(0, 360);
