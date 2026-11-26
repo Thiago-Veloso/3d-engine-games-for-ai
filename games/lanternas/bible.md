@@ -45,6 +45,14 @@ Not in this first task. Later: surf, wind, a lantern whoosh, shadow whispers, th
 Placeholder for builders to refine: one small island, roughly 120 to 160 m across. Start on a beach with the wreck. One readable route climbing to the lighthouse on the highest point, with the five lanterns spread so each next one is visible or hinted from the last. Rocks, a few trees and props shape the path and make dark pockets where shadows emerge.
 
 ## Building blocks (every author appends its own)
+- `world/route.js` (gameplay): plain data every system reads positions from: `start { position, yaw }` (yaw is the camera yaw in degrees, 0 looks toward -Z), `wreck`, `lanterns` (five `{ position, yaw }` in route order, position is the post base), `lighthouse { position, door, top }` (tower base center, the point in front of the door, the gallery floor where the player lands), `ship { position, yaw }`.
+- `play/run.js` (gameplay): `startRun(scene, kit, { models })` builds the whole loop (clock, lanterns, shadows, hits, collapse and respawn, lighthouse finale, win and lose, retry) and returns the run state, also at `scene.store.lanternas` (`hour`, `progress`, `darkness`, `phase`, `onHorn` hook for the ship's horn). `models` replaces any placeholder by key: `hero`, `lanternUnlit`, `lanternLit`, `lighthouse`, `door` (hinge at its local x = 0, 1.2 m wide), `shadow`, `ship`, `beam` (points along +Z from the lamp).
+- `play/tuning.js` (gameplay): every tuning value: clock (17:00 to 19:00 over 240 s), hero speeds and hits, camera, hand lantern, lantern light and safe radius, shadow spawn and speed curves, lighthouse beam, interface text.
+- `play/controls.js` (gameplay): actions `move`, `look`, `lookPad`, `run`, `interact`, and the `end` context with `retry`.
+- `play/hero.js` (gameplay): third-person figure on a capsule character controller with its orbit camera (pulled in front of walls by a sphere cast) and hand lantern light.
+- `play/lanterns.js`, `play/shadows.js`, `play/lighthouse.js` (gameplay): the lantern posts (light, sparks, safe pools), the shadow pool (spawn away from light, chase, dissolve, hit), the tower with door, beam and ship.
+- `play/placeholders.js` (gameplay): simple stand-in models for every `models` key, built only when the game passes none.
+- `ui/hud.js` (gameplay): plain DOM HUD: lantern count, hand lantern pips, sun arc, opening line, interact prompt over the target, hit vignette, fade, end screens.
 
 ## Budget (owner: Director)
 60 fps on an M1 with engine defaults (agents/knowledge/performance.md). Use the engine's auto settings (`scene.performance`) if trivial.
