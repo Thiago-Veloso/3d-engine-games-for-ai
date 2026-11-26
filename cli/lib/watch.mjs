@@ -9,7 +9,7 @@ export function createWatch(url) {
   const watchClients = new Set(), sessions = new Map();
   const sse = (res) => { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write('retry: 1000\n\n'); };
   const emit = (set, ev, data) => { const msg = `event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`; for (const r of set) r.write(msg); };
-  const list = () => [...sessions.entries()].sort((a, b) => b[1].started - a[1].started).map(([id, s]) => ({ id, label: s.label, size: s.size, ts: s.ts, frame: !!s.frame, started: s.started, ended: s.ended || null }));
+  const list = () => [...sessions.entries()].sort((a, b) => b[1].started - a[1].started).map(([id, s]) => ({ id, label: s.label, size: s.size, ts: s.ts, frame: !!s.frame, link: s.link || null, started: s.started, ended: s.ended || null }));
   const prune = () => {
     const ended = [...sessions.entries()].filter(([, s]) => s.ended).sort((a, b) => b[1].started - a[1].started);
     const room = Math.max(0, 4 - (sessions.size - ended.length));
@@ -46,8 +46,8 @@ export function createWatch(url) {
           const j = JSON.parse(b.toString() || '{}'), s = sessions.get(j.id);
           if (j.bye) end(j.id);
           else if (!s?.ended) {
-            const isNew = !s || s.label !== j.label;
-            sessions.set(j.id, { ...(s || { started: Date.now() }), label: String(j.label || ''), size: j.size, seen: Date.now() });
+            const isNew = !s || s.label !== j.label || s.link !== j.link;
+            sessions.set(j.id, { ...(s || { started: Date.now() }), label: String(j.label || ''), size: j.size, link: typeof j.link === 'string' && j.link.startsWith('/') ? j.link : null, seen: Date.now() });
             if (!s) prune();
             if (isNew) emit(watchClients, 'sessions', list());
           }
@@ -95,6 +95,19 @@ export function publishWatch(page, label) {
     streaming = on;
     try { await page.send(on ? 'Page.startScreencast' : 'Page.stopScreencast', on ? { format: 'jpeg', quality: 55, maxWidth: 640, maxHeight: 400, everyNthFrame: 2 } : {}); } catch { streaming = false; }
   };
+  let pageUrl = null;
+  page.onEvent('Page.frameNavigated', (f) => { if (!f.frame.parentId) pageUrl = f.frame.url; });
+  const link = async () => {
+    let u;
+    try { u = new URL(pageUrl); } catch { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    try {
+      const v = await Promise.race([page.evaluate('(() => { const E = window.engine; const c = E?.getCamera?.(); return c ? { c, t: E.engine?.env?.time } : null; })()'), new Promise((r) => setTimeout(r, 500, null))]);
+      if (v?.c) { u.searchParams.set('cam', [...v.c.position, v.c.yaw, v.c.pitch].join(',')); u.searchParams.delete('look'); }
+      if (typeof v?.t === 'number') u.searchParams.set('time', +v.t.toFixed(2));
+    } catch {}
+    return u.pathname + u.search;
+  };
   page.onEvent('Page.screencastFrame', (f) => {
     page.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
     const now = Date.now();
@@ -107,7 +120,7 @@ export function publishWatch(page, label) {
     base = target();
     if (!base) return setStreaming(false);
     try {
-      const r = await fetch(base + '/__watch/hello', { method: 'POST', body: JSON.stringify({ id, label: api.label, size }), signal: AbortSignal.timeout(1000) });
+      const r = await fetch(base + '/__watch/hello', { method: 'POST', body: JSON.stringify({ id, label: api.label, size, link: streaming ? await link() : null }), signal: AbortSignal.timeout(1000) });
       await setStreaming((await r.json()).viewers > 0);
     } catch { await setStreaming(false); }
   };
@@ -133,6 +146,7 @@ header{padding:10px 16px;color:#7f8c95}
 .card img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000}
 .cap{padding:6px 10px;font-family:ui-monospace,monospace;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .age{float:right;color:#6b7780;margin-left:8px}
+.open{float:right;margin-left:10px;color:#7fc4e8;text-decoration:none}.open:hover{text-decoration:underline}
 .ended img{filter:saturate(.5) brightness(.8)}.ended .cap{color:#8a959d}
 #empty{padding:40px 16px;color:#6b7780}
 </style></head><body><header>Motor 3D: headless pages the CLI drives, live and read-only</header>
@@ -145,8 +159,8 @@ es.addEventListener('sessions', (e) => {
   for (const [id, c] of cards) if (!ids.has(id)) { c.el.remove(); cards.delete(id); }
   for (const s of list) {
     let c = cards.get(s.id);
-    if (!c) { const el = document.createElement('div'); el.className = 'card'; el.innerHTML = '<img alt=""><div class="cap"><span class="age"></span><span class="label"></span></div>'; grid.appendChild(el); c = { el, img: el.querySelector('img'), label: el.querySelector('.label'), age: el.querySelector('.age'), ts: 0 }; cards.set(s.id, c); }
-    c.label.textContent = s.label; c.label.title = s.label; c.ended = s.ended; c.el.classList.toggle('ended', !!s.ended);
+    if (!c) { const el = document.createElement('div'); el.className = 'card'; el.innerHTML = '<img alt=""><div class="cap"><span class="age"></span><a class="open" target="_blank" rel="noopener">abrir</a><span class="label"></span></div>'; grid.appendChild(el); c = { el, img: el.querySelector('img'), label: el.querySelector('.label'), age: el.querySelector('.age'), open: el.querySelector('.open'), ts: 0 }; cards.set(s.id, c); }
+    c.label.textContent = s.label; c.label.title = s.label; c.ended = s.ended; c.open.style.display = s.link ? '' : 'none'; if (s.link) c.open.href = s.link; c.el.classList.toggle('ended', !!s.ended);
     if (s.frame && !c.ts) { c.ts = s.ts; c.img.src = '/__watch/frame/' + s.id + '?t=' + s.ts; }
     grid.appendChild(c.el);
   }
