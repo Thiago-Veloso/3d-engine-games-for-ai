@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './lib/server.mjs';
+import { watchViewers } from './lib/watch.mjs';
 import { launch } from './lib/chrome.mjs';
 import { launchSafari } from './lib/safari.mjs';
 import { contextHook } from './lib/context-hook.mjs';
@@ -603,7 +604,12 @@ async function readyPage(page) {
   throw new Error('page never became ready\n' + page.logs.slice(-15).join('\n'));
 }
 async function withPage(url, size, fn, { mutates = false, session = true } = {}) {
-  const live = session && browser() === 'chrome' && !args.fresh ? await findSession(ROOT) : null;
+  const canSession = session && browser() === 'chrome' && !args.fresh;
+  let live = canSession ? await findSession(ROOT) : null;
+  if (!live && canSession && url && (await watchViewers()) > 0) {
+    console.error('/watch is open: starting a persistent session (closes after 10 min without commands)');
+    live = await startSession(ROOT, { idle: 10 }).catch(() => null);
+  }
   if (live) {
     const page = remotePage(live, size);
     page.mutates = mutates;

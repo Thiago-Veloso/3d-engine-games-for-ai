@@ -60,7 +60,7 @@ export async function launch({ width = 1280, height = 720, dpr = 1, headless = t
     await withTimeout(loaded, 60000, 'page load timed out');
   }
   async function close() {
-    watch?.stop();
+    await watch?.stop();
     try { await withTimeout(browser.send('Browser.close'), 1500, 'close'); } catch {}
     browser.close();
     try { proc.kill('SIGKILL'); } catch {}
