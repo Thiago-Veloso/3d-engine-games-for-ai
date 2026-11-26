@@ -156,26 +156,53 @@ async function dressPatch(scene, kit, placed, g) {
     const m = kit.noise.noise3(x * 0.6, 7, z * 0.6) * 0.5 + 0.5;
     return n * 0.75 + m * 0.25;
   };
-  const onPath = (x, z) => pathDistance(x, z) < 1.4 && z > -8.4 && z < 6.8;
-  for (let i = 0; i < 4000; i++) {
+  const onPath = (x, z) => g.lane(x, z) > 0.05;
+  const pines = placed.filter((p) => p.asset === 'pine').map((p) => p.at);
+  const dense = (x, z) => {
+    const pd = pathDistance(x, z);
+    if (pd > 1.7 && pd < 2.9 && z < 12 && z > -8.6) return true;
+    if (near(x, z) < 1.1) return true;
+    if (pines.some((p) => Math.hypot(p[0] - x, p[1] - z) < 2.4)) return true;
+    return g.height(x, z) > 0.55;
+  };
+  for (let i = 0; i < 5000; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
     if (!free(x, z, 0.05) || onPath(x, z)) continue;
-    const edge = near(x, z);
-    const slope = 1 - g.normal(x, z)[1];
-    const tall = band(x, z) > 0.6 || (edge < 0.9 && band(x, z) > 0.4) || (slope > 0.12 && slope < 0.55 && band(x, z) > 0.3);
-    if (tall && r.range(0, 1) < 0.75) put(grass[i % grass.length], x, z, r.range(0.9, 1.3));
+    const b = band(x, z);
+    if (dense(x, z) ? b > 0.4 && r.range(0, 1) < 0.55 : b > 0.7 && r.range(0, 1) < 0.2) put(grass[i % grass.length], x, z, r.range(0.9, 1.3));
   }
-  for (let i = 0; i < 700; i++) {
+  for (let i = 0; i < 900; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
-    if (free(x, z, -0.6) && g.dirt(x, z) < 0.05 && pathDistance(x, z) > 1.5) put(cover[i % cover.length], x, z, r.range(0.8, 1.4));
+    if (!free(x, z, -0.6) || onPath(x, z) || pathDistance(x, z) < 2.0) continue;
+    if (dense(x, z) ? r.range(0, 1) < 0.7 : r.range(0, 1) < 0.22) put(cover[i % cover.length], x, z, r.range(0.8, 1.3));
+  }
+  for (let i = 0; i < 3000; i++) {
+    const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
+    const slope = 1 - g.normal(x, z)[1], h = g.height(x, z);
+    if (slope > 0.18 && slope < 0.5 && h > 0.45 && free(x, z, -0.3) && r.range(0, 1) < 0.35) put(cover[i % cover.length], x, z, r.range(0.5, 0.8));
   }
   for (const b of blockers) {
     const ring = b.radius > 0.6 ? 6 : b.radius > 0.4 ? 3 : 0;
-    for (let k = 0; k < ring; k++) { const a = (k / ring) * Math.PI * 2 + r.range(-0.4, 0.4), d = b.radius * r.range(0.75, 1.0); put(cover[k % cover.length], b.at[0] + Math.cos(a) * d, b.at[1] + Math.sin(a) * d, r.range(0.6, 0.95)); }
-    if (b.radius > 0.6 && r.range(0, 1) < 0.5) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.25; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z)) put(r.range(0, 1) < 0.5 ? ferns[0] : twigs[0], x, z); }
+    for (let k = 0; k < ring; k++) { const a = (k / ring) * Math.PI * 2 + r.range(-0.4, 0.4), d = b.radius * r.range(0.75, 1.0); const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; put(cover[k % cover.length], x, z, onPath(x, z) ? r.range(0.3, 0.45) : r.range(0.6, 0.95)); }
+    if (b.radius > 0.6 && r.range(0, 1) < 0.5) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.25; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z) && !onPath(x, z)) put(r.range(0, 1) < 0.5 ? ferns[0] : twigs[0], x, z); }
   }
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 40; i++) {
+    const z = r.range(-8, 11), x = pathX(z) + r.range(-1.4, 1.4);
+    if (free(x, z, 0) && g.dirt(x, z) < 0.6) put(cover[i % cover.length], x, z, r.range(0.25, 0.42));
+  }
+  for (let i = 0; i < 120; i++) {
+    const z = r.range(-8, 11), side = r.range(0, 1) < 0.5 ? -1 : 1;
+    const x = pathX(z) + side * r.range(1.55, 2.0);
+    if (free(x, z, 0)) put(cover[i % cover.length], x, z, r.range(0.5, 0.8));
+  }
+  const pebbles = await Promise.all([5, 6, 7].map((seed) => scene.asset('pebbles', { seed, count: 4, spread: 0.3, size: 0.1 })));
+  for (let i = 0; i < 14; i++) {
+    const z = r.range(-8, 11), x = pathX(z) + r.range(-1.3, 1.3);
+    if (free(x, z, 0.1)) put(pebbles[i % pebbles.length], x, z);
+  }
+  for (let i = 0; i < 34; i++) {
     const cx = r.range(area[0], area[2]), cz = r.range(area[1], area[3]);
+    if (!dense(cx, cz) || onPath(cx, cz)) continue;
     const kind = flowers[i % flowers.length];
     const n = Math.round(r.range(2, 4.4));
     for (let k = 0; k < n * 2; k++) {
@@ -185,12 +212,7 @@ async function dressPatch(scene, kit, placed, g) {
   }
   for (let i = 0; i < 8; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
-    if (free(x, z, 0.2)) put(ferns[i % 2], x, z);
-  }
-  for (let i = 0; i < 90; i++) {
-    const z = r.range(-8, 6.5), side = r.range(0, 1) < 0.5 ? -1 : 1;
-    const x = pathX(z) + side * r.range(0.9, 1.3);
-    if (free(x, z, 0)) put(cover[i % cover.length], x, z, r.range(0.35, 0.6));
+    if (free(x, z, 0.2) && !onPath(x, z)) put(ferns[i % 2], x, z);
   }
   for (const [asset, list] of lists) scene.instances(asset, list, { collider: false });
   foliageBend(scene, [...grass, ...flowers, ...cover, ...ferns], []);
@@ -234,6 +256,14 @@ async function clearing(scene, kit) {
     const r = (PLACE_RADIUS[asset] ?? 0.3) * (asset === 'boulder' ? (params.size ?? 2.4) / 2.4 : 1);
     const y = asset === 'stepping-stone' ? g.height(at[0], at[1]) : g.lowest(at[0], at[1], r) - (asset === 'pine' ? 0.05 : 0.08);
     scene.add(await scene.asset(asset, params), { position: [at[0], y, at[1]], rotation: [0, yaw, 0] });
+  }
+  const rr = kit.noise.rng(77);
+  for (let i = 0; i < 70; i++) {
+    const ang = rr.range(0, Math.PI * 2), d = rr.range(13.5, 21.5);
+    const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+    if (z > 5 && Math.abs(x) < 13) continue;
+    const params = { seed: 30 + i, height: rr.range(6, 9.5), width: rr.range(0.9, 1.1) };
+    scene.add(await scene.asset('pine', params), { position: [x, g.lowest(x, z, 0.3) - 0.05, z], rotation: [0, rr.range(0, 360), 0] });
   }
   return dressPatch(scene, kit, ROCK_COMPOSITION, g);
 }

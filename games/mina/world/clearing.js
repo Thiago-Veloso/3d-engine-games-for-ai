@@ -3,13 +3,13 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 export const CLEARING = {
   size: 56,
   quad: 0.28,
-  pathWidth: 1.05,
+  pathWidth: 0.75,
   mounds: [
-    { at: [-6.4, -2.2], r: 3.8, h: 1.5 },
-    { at: [-7.6, 3.2], r: 3.0, h: 1.1 },
-    { at: [-3.6, -6.0], r: 2.8, h: 1.3 },
-    { at: [5.8, -1.8], r: 3.3, h: 1.3 },
-    { at: [7.0, 3.8], r: 2.8, h: 0.95 },
+    { at: [-6.4, -2.2], r: 3.8, h: 1.4 },
+    { at: [-7.6, 3.2], r: 3.0, h: 1.15 },
+    { at: [-3.9, -6.2], r: 2.6, h: 1.2 },
+    { at: [5.8, -1.8], r: 3.3, h: 1.35 },
+    { at: [7.0, 3.8], r: 2.8, h: 1.05 },
     { at: [1.0, -11.0], r: 6.5, h: 2.2 },
     { at: [-10.5, -8], r: 5, h: 2.0 },
     { at: [10.5, -7.5], r: 5, h: 1.9 },
@@ -40,10 +40,10 @@ export function makeClearing(noise) {
       h = Math.max(h, m.h * (0.8 * body + 0.2 * crown) * (1 + 0.1 * n2(x, z, 0.9, 7)));
     }
     const dp = pathDistance(x, z);
-    const open = smooth(CLEARING.pathWidth + 0.4, CLEARING.pathWidth + 1.6, dp);
-    const inField = z < 6.5 && z > -8 ? open : 1;
+    const open = smooth(1.7, 2.6, dp);
+    const inField = z < 12 && z > -8 ? open : 1;
     const rim = smooth(23, 27.5, Math.hypot(x, z));
-    return (h * inField - 0.04 * (1 - smooth(0, CLEARING.pathWidth, dp)) * (z < 6.5 && z > -8 ? 1 : 0)) * (1 - rim) - 0.6 * rim;
+    return (h * inField - 0.04 * (1 - smooth(0, CLEARING.pathWidth, dp)) * (z < 12 && z > -8 ? 1 : 0)) * (1 - rim) - 0.6 * rim;
   };
   const normal = (x, z) => {
     const e = 0.1, hx = height(x + e, z) - height(x - e, z), hz = height(x, z + e) - height(x, z - e);
@@ -51,7 +51,7 @@ export function makeClearing(noise) {
     return n.map((v) => v / l);
   };
   const dirt = (x, z) => {
-    if (z > 6.8 || z < -8.4) return 0;
+    if (z > 12 || z < -8.4) return 0;
     const dp = pathDistance(x, z) * (1 + 0.35 * n2(x, z, 1.4, 11));
     return 1 - smooth(CLEARING.pathWidth * 0.6, CLEARING.pathWidth * 1.25, dp);
   };
@@ -60,5 +60,6 @@ export function makeClearing(noise) {
     for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; m = Math.min(m, height(x + Math.cos(a) * r, z + Math.sin(a) * r)); }
     return m;
   };
-  return { height, normal, dirt, lowest, n2 };
+  const lane = (x, z) => (z > 12 || z < -8.6 ? 0 : 1 - smooth(1.3, 1.75, pathDistance(x, z)));
+  return { height, normal, dirt, lane, lowest, n2 };
 }
