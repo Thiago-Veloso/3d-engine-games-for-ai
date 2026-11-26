@@ -14,7 +14,7 @@ Design: `design/mina/GDD.md` (source of truth) and refs in `design/mina/refs/` (
 ## In flight at handoff
 - Gameplay agent: slower walk (~2.7 m/s), lazier camera, climbing low rises, exit story lines ("Ainda não. Preciso entender o que meu pai procurava.").
 - Map agent: stepping-stone trail fades out toward the exit; remove exit blocking rock (invisible limit instead).
-- Character artist (new role `agents/roles/character-artist.md`): main character from scratch in `games/mina/assets/player.js` with the new engine tools (reference overlay, loft, mirror, facet, skinWeights). Old attempts `hero.js`/`miner.js` failed and should be deleted once player.js is approved.
+- Character APPROVED (2026-11-26): `games/mina/assets/player.js` (~2.1k tris). Old `hero.js`/`miner.js` can be deleted. Animator now doing idle + walk and swapping the placeholder.
 
 ## Next, in order
 1. Character approved, then animations one by one (idle, walk, chop, mine, carry, hammer...).
