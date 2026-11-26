@@ -44,7 +44,7 @@ export function makeClearing(noise, layout = CLEARING) {
       const d = Math.hypot(x - m.at[0], z - m.at[1]);
       const edge = m.r * (1 + 0.16 * n2(x, z, 0.5, m.at[0]));
       const t = Math.min(1, d / edge);
-      const dome = Math.pow(Math.max(0, 1 - t * t), 0.75);
+      const dome = 1 - smooth(0.25, 1, t);
       const top = 1 - smooth(0, edge * 0.35, d);
       h = Math.max(h, m.h * (0.85 * dome + 0.15 * top) * (1 + 0.1 * n2(x, z, 0.9, 7)));
     }

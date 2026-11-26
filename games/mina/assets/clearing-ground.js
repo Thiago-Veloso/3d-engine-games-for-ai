@@ -34,19 +34,18 @@ export function build({ shade = [], layout = 'clearing' } = {}, kit) {
   };
   const colorAt = (x, z, slope, y) => {
     const slow = g.n2(x, z, 0.12, 5) * 0.5 + 0.5, mid = g.n2(x, z, 0.35, 9) * 0.5 + 0.5;
-    const sq = g.n2(x * 5.1, z * 5.1, 1, 13) * 0.5 + 0.5;
+    const sq = g.n2(x * 5.1, z * 5.1, 1, 13) * 0.5 + 0.5, organic = g.n2(x, z, 0.22, 17) * 0.5 + 0.5;
     let grass = mix(mix(GRASS_DARK, GRASS, slow), GRASS_LIGHT, Math.max(0, mid - 0.4) * 1.3);
     for (const s of shade) { const d = Math.hypot(x - s[0], z - s[1]); grass = mix(grass, GRASS_DARK, 0.6 * (1 - Math.min(1, d / s[2]))); }
     let earth = mix(mix(EARTH_DARK, EARTH, slow * 0.6 + sq * 0.4), EARTH_LIGHT, Math.max(0, mid - 0.5) * 1.2);
-    const hill = smooth(0.15, 0.6, y - (L.tilt[0] * x + L.tilt[1] * z));
-    const toEarth = smooth(0.012, 0.06, slope + (mid - 0.5) * 0.02) * hill;
-    let c = mix(grass, mix(OLIVE, earth, smooth(0.025, 0.08, slope)), toEarth);
-    c = mix(c, toEarth > 0.5 ? EARTH_LIGHT : GRASS_LIGHT, (sq - 0.5) * 0.35);
+    const toEarth = smooth(0.05, 0.13, slope + (organic - 0.5) * 0.03);
+    let c = mix(grass, mix(OLIVE, earth, smooth(0.07, 0.15, slope)), toEarth);
+    c = mix(c, toEarth > 0.5 ? EARTH_LIGHT : GRASS_LIGHT, (organic - 0.5) * 0.25 + (sq - 0.5) * 0.06);
     const lane = g.lane(x, z);
     if (lane > 0) c = mix(c, mix(LANE, GRASS_LIGHT, sq * 0.4), Math.min(1, lane * 1.2) * 0.85);
     const d = g.dirt(x, z);
     if (d > 0.3) c = mix(c, mix(DIRT, DIRT_DARK, sq * 0.6), smooth(0.3, 0.7, d));
-    const k = 0.92 + sq * 0.16;
+    const k = 0.96 + sq * 0.08;
     return [c[0] * k, c[1] * k, c[2] * k, 0];
   };
   for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) {
