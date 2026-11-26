@@ -428,7 +428,7 @@ function coatWeights(sdf, sleeves, torso) {
   };
 }
 
-export async function build({ seed = 1, bake = true } = {}, kit) {
+export async function body({ seed = 1, bake = true } = {}, kit) {
   const { sdf } = kit;
   const skel = kit.skeleton(joints);
   const tex = (name, params = {}) => kit.tex(name, params, { module: TEX, seed });
@@ -504,31 +504,37 @@ export async function build({ seed = 1, bake = true } = {}, kit) {
 
   const baked = (b, extra = {}) => (b ? { bake: { ...b, uv: 'uv2' }, ...extra } : extra);
   const oil = tex('oilskin', { color: '#a9781f', fold: '#7a5416', worn: '#c9a457', crinkle: 0.6 });
+  const parts = [
+    { name: 'coat', mesh: coatU, material: { name: 'castaway oilskin coat', texture: oil, scale: 0.32, ...baked(coatB), layers: [
+      { color: '#8a7656', roughness: 1.2, blend: 'multiply', amount: 0.7, mask: { altitude: [0.68, 0.54], noise: { scale: 0.12, range: [0.3, 0.75] }, space: 'object' } },
+    ] } },
+    { name: 'belt', mesh: beltU, material: { name: 'castaway belt', texture: tex('bootLeather', { color: '#3e2819', scuff: '#7a5a40' }), scale: 0.2 } },
+    { name: 'hat', mesh: hatU, material: { name: 'castaway sou\'wester', texture: tex('oilskin', { color: '#9e7120', fold: '#704c14', crinkle: 0.8, grime: 0.5 }), scale: 0.25, ...baked(hatB), doubleSided: false } },
+    { name: 'scarf', mesh: scarfU, material: { name: 'castaway knit scarf', texture: tex('knit'), scale: 0.12, sheen: 0.6, sheenColor: '#d08a70', sheenRoughness: 0.6, ...baked(scarfB) } },
+    { name: 'trousers', mesh: trousersU, material: { name: 'castaway trousers', texture: tex('twill', { color: '#434c55', dark: '#2a3037', fade: '#69717a' }), scale: 0.3, ...baked(trousersB), layers: [
+      { color: '#7a6a58', roughness: 1.1, blend: 'multiply', mask: { altitude: [0.4, 0.3], noise: { scale: 0.06, range: [0.3, 0.6] }, space: 'object' } },
+    ] } },
+    { name: 'boots', mesh: bootU, material: { name: 'castaway boot leather', texture: tex('bootLeather'), scale: 0.18, ...baked(bootB), layers: [
+      { color: '#cfc6b4', roughness: 1.3, blend: 'screen', amount: 0.3, mask: { altitude: [0.05, 0.02], noise: { scale: 0.03, range: [0.45, 0.7] }, space: 'object' } },
+    ] } },
+    { name: 'soles', mesh: soleM, material: { name: 'castaway soles', texture: tex('bootLeather', { color: '#2a1d15', dark: '#160f0b', scuff: '#5a4a3c', oil: 0 }), scale: 0.15 } },
+    { name: 'skin', mesh: skinU, material: { name: 'castaway skin', texture: tex('skin'), scale: 0.12, specular: 0.4, sheen: 0.15, sheenColor: '#ffd8c4', ...baked(skinB) } },
+    { name: 'eyes', mesh: eyesM, material: { name: 'castaway eyes', color: '#ffffff', roughness: 0.12, specular: 0.6 } },
+    { name: 'beard', mesh: beardU, material: { name: 'castaway beard', texture: tex('hair', { color: '#5e412b', dark: '#33231a' }), scale: 0.06, sheen: 0.4, sheenColor: '#a07a5a', ...baked(beardB) } },
+    { name: 'hair', mesh: hairU, material: { name: 'castaway hair', texture: tex('hair', { color: '#5e412b', dark: '#33231a', greyAmount: 0.1 }), scale: 0.06, sheen: 0.4, sheenColor: '#a07a5a', ...baked(hairB) } },
+    { name: 'hand lantern', mesh: lanternMeshes.default, material: { name: 'hand lantern iron', texture: island('ironwork', { rustAmount: 0.4 }), scale: 0.15 } },
+    { name: 'belt buckle', mesh: buckleU, material: { name: 'hand lantern iron', texture: island('ironwork', { rustAmount: 0.4 }), scale: 0.15 } },
+    { name: 'hand lantern glass', mesh: lanternMeshes.glass, material: { name: 'hand lantern glass', texture: island('glass', { sootAmount: 0.35 }), scale: 0.15, emissive: '#ff9a40', emissiveStrength: 0.0025, opacity: 0.55, roughness: 0.15, castShadow: false } },
+    { name: 'hand lantern flame', mesh: lanternMeshes.flame, material: { name: 'hand lantern flame', color: '#ffd9a0', emissive: '#ffb050', emissiveStrength: 0.008, castShadow: false } },
+  ];
   return {
-    skeleton: skel,
-    parts: [
-      { name: 'coat', mesh: coatU, material: { name: 'castaway oilskin coat', texture: oil, scale: 0.32, ...baked(coatB), layers: [
-        { color: '#8a7656', roughness: 1.2, blend: 'multiply', amount: 0.7, mask: { altitude: [0.68, 0.54], noise: { scale: 0.12, range: [0.3, 0.75] }, space: 'object' } },
-      ] } },
-      { name: 'belt', mesh: beltU, material: { name: 'castaway belt', texture: tex('bootLeather', { color: '#3e2819', scuff: '#7a5a40' }), scale: 0.2 } },
-      { name: 'hat', mesh: hatU, material: { name: 'castaway sou\'wester', texture: tex('oilskin', { color: '#9e7120', fold: '#704c14', crinkle: 0.8, grime: 0.5 }), scale: 0.25, ...baked(hatB), doubleSided: false } },
-      { name: 'scarf', mesh: scarfU, material: { name: 'castaway knit scarf', texture: tex('knit'), scale: 0.12, sheen: 0.6, sheenColor: '#d08a70', sheenRoughness: 0.6, ...baked(scarfB) } },
-      { name: 'trousers', mesh: trousersU, material: { name: 'castaway trousers', texture: tex('twill', { color: '#434c55', dark: '#2a3037', fade: '#69717a' }), scale: 0.3, ...baked(trousersB), layers: [
-        { color: '#7a6a58', roughness: 1.1, blend: 'multiply', mask: { altitude: [0.4, 0.3], noise: { scale: 0.06, range: [0.3, 0.6] }, space: 'object' } },
-      ] } },
-      { name: 'boots', mesh: bootU, material: { name: 'castaway boot leather', texture: tex('bootLeather'), scale: 0.18, ...baked(bootB), layers: [
-        { color: '#cfc6b4', roughness: 1.3, blend: 'screen', amount: 0.3, mask: { altitude: [0.05, 0.02], noise: { scale: 0.03, range: [0.45, 0.7] }, space: 'object' } },
-      ] } },
-      { name: 'soles', mesh: soleM, material: { name: 'castaway soles', texture: tex('bootLeather', { color: '#2a1d15', dark: '#160f0b', scuff: '#5a4a3c', oil: 0 }), scale: 0.15 } },
-      { name: 'skin', mesh: skinU, material: { name: 'castaway skin', texture: tex('skin'), scale: 0.12, specular: 0.4, sheen: 0.15, sheenColor: '#ffd8c4', ...baked(skinB) } },
-      { name: 'eyes', mesh: eyesM, material: { name: 'castaway eyes', color: '#ffffff', roughness: 0.12, specular: 0.6 } },
-      { name: 'beard', mesh: beardU, material: { name: 'castaway beard', texture: tex('hair', { color: '#5e412b', dark: '#33231a' }), scale: 0.06, sheen: 0.4, sheenColor: '#a07a5a', ...baked(beardB) } },
-      { name: 'hair', mesh: hairU, material: { name: 'castaway hair', texture: tex('hair', { color: '#5e412b', dark: '#33231a', greyAmount: 0.1 }), scale: 0.06, sheen: 0.4, sheenColor: '#a07a5a', ...baked(hairB) } },
-      { name: 'hand lantern', mesh: lanternMeshes.default, material: { name: 'hand lantern iron', texture: island('ironwork', { rustAmount: 0.4 }), scale: 0.15 } },
-      { name: 'belt buckle', mesh: buckleU, material: { name: 'hand lantern iron', texture: island('ironwork', { rustAmount: 0.4 }), scale: 0.15 } },
-      { name: 'hand lantern glass', mesh: lanternMeshes.glass, material: { name: 'hand lantern glass', texture: island('glass', { sootAmount: 0.35 }), scale: 0.15, emissive: '#ff9a40', emissiveStrength: 0.0025, opacity: 0.55, roughness: 0.15, castShadow: false } },
-      { name: 'hand lantern flame', mesh: lanternMeshes.flame, material: { name: 'hand lantern flame', color: '#ffd9a0', emissive: '#ffb050', emissiveStrength: 0.008, castShadow: false } },
-    ],
+    parts: parts.map((p) => ({ name: p.name, data: p.mesh.toData(), material: p.material })),
     collider: { type: 'cylinder', radius: 0.3, height: 1.7, walkable: false, name: 'castaway' },
   };
+}
+
+export const rig = (data, kit) => ({ ...data, skeleton: kit.skeleton(joints) });
+
+export async function build(params = {}, kit) {
+  return rig(await body(params, kit), kit);
 }

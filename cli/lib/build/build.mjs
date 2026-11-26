@@ -69,7 +69,9 @@ export function decide(all, { bandwidth = 10 } = {}) {
     runtime.push({ kind: 'runtime', key: (it.kind === 'data' ? 'data:' : it.kind === 'asset' ? '' : it.kind + ':') + it.key, phase: it.phase, meta: {},
       value: { name: it.meta?.name || it.key.split('|')[0], ms: Math.round(ms), reason: `cheaper to compute (${Math.round(ms)} ms) than to download (${Math.round(it.bytes / 1024)} KB, ${Math.round(download)} ms at ${bandwidth} Mbit/s)` } });
   }
-  const assetText = kept.filter((x) => x.kind === 'asset').map((x) => JSON.stringify(x.value.parts.map((p) => p.material))).join('\n');
+  const noArrays = (k, v) => (ArrayBuffer.isView(v) ? 0 : v);
+  const assetText = kept.filter((x) => x.kind === 'asset' || x.kind === 'data')
+    .map((x) => JSON.stringify(x.kind === 'asset' ? x.value.parts.map((p) => p.material) : x.value, noArrays)).join('\n');
   return [...kept.filter((x) => x.kind !== 'px' || assetText.includes(JSON.stringify(x.key))), ...runtime];
 }
 
@@ -171,7 +173,8 @@ export async function buildGame(root, game, opts = {}) {
   const lazyIds = b.graph([...lazyGame, ...lazyEngine]).filter((id) => !mainIds.includes(id));
   const allIds = [...mainIds, ...lazyIds], numbering = new Map(allIds.map((id, i) => [id, i]));
   const urlFor = (target) => workerNames[b.alias[target] || target] || null;
-  b.shake(b.graph([...mainEntries, ...lazyIds]), [...mainEntries, ...lazyIds]);
+  const loadedStatic = seenJs.filter((f) => staticGame.has(f));
+  b.shake(b.graph([...mainEntries, ...lazyIds]), [...mainEntries, ...lazyIds, ...loadedStatic]);
   let lazyFile = null;
   if (lazyIds.length) {
     const per = {}, code = lazyIds.map((id) => { const c = b.emit([id], { ids: numbering, urlFor }); per[id] = c.length; return c; }).join('\n');

@@ -48,7 +48,7 @@ export const handLantern = {
   color: '#ffa04a',
   intensity: 0.0005,
   range: 3.6,
-  offset: [0.32, 0.7, 0.18],
+  offset: [0.316, 0.743, 0.201],
   levels: [1, 0.55, 0.25],
   refillRate: 0.8,
   flameGlow: 0.003,

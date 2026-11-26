@@ -1,6 +1,7 @@
 import * as route from './route.js';
 import { makeShape, sampler, coast, island } from './shape.js';
 import { variants as lanternVariants } from '../assets/lantern.js';
+import { body as castawayBody, rig as castawayRig } from '../assets/castaway.js';
 
 const TEX = '/games/lanternas/textures/island.js';
 const GEAR = '/games/lanternas/textures/gear.js';
@@ -122,7 +123,7 @@ export async function buildIsland(scene, kit) {
   for (const [name, params, x, z, yaw] of props) scene.add(await scene.asset(name, params), { position: on(x, z), rotation: [0, yaw, 0], name });
 
   const [lighthouse, door, hero, ship, ...lamps] = await Promise.all([
-    scene.asset('lighthouse', {}), scene.asset('lighthouse-door', {}), scene.asset('castaway', {}), scene.asset('ship', {}),
+    scene.asset('lighthouse', {}), scene.asset('lighthouse-door', {}), scene.data(castawayBody, {}).then((d) => scene.build((p, kit) => castawayRig(d, kit), {})), scene.asset('ship', {}),
     ...lanternVariants.flatMap((v) => [scene.asset('lantern', { ...v, lit: false }), scene.asset('lantern', { ...v, lit: true })]),
   ]);
   const lanterns = lanternVariants.map((v, i) => ({ unlit: lamps[i * 2], lit: lamps[i * 2 + 1] }));
