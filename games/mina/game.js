@@ -1,7 +1,9 @@
 import { setupStage } from './stage.js';
 
 export async function setup(scene, kit) {
-  const hero = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('hero') : null;
-  if (hero) return (await import('./stages/character.js')).characterStage(scene, kit, hero);
+  const query = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+  const hero = query?.get('hero'), miner = query?.get('miner');
+  if (hero) return (await import('./stages/hero.js')).heroStage(scene, kit, hero);
+  if (miner) return (await import('./stages/character.js')).characterStage(scene, kit, miner);
   await setupStage(scene, kit);
 }
