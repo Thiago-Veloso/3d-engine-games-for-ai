@@ -29,7 +29,7 @@ Shape and scale of the world, main paths, landmarks, the player's start, rhythm 
 ## Building blocks (every author appends its own)
 One line per reusable module: path, what it does, its params. Later work reuses the code while keeping the look varied.
 
-- `assets/pine.js`: low poly pine of overlapping tiers of thin bent plates, vertex colored (deep teal roots to lighter tips), dark trunk barely showing, trunk-and-inner-skirt cylinder collider. Params: `seed`, `height` (m, default 6.5), `width` (crown width multiplier, 1), `jitter` (0 calm to 1 ragged), `tiers` (default from height).
+- `assets/pine.js`: low poly pine of overlapping tiers of thin bent plates, vertex colored (deep teal roots to lighter tips), dark trunk barely showing, cylinder collider at 70% of the bottom tier radius. Params: `seed`, `height` (m, default 6.5), `width` (crown width multiplier, 1), `jitter` (0 calm to 1 ragged), `tiers` (default from height).
 - `stage.js`: temporary viewing stage (grass-green plane, warm 16h sun, soft shadows, AO, TAA, fixed high three-quarter camera) and `PINE_GROUP`, seven seeded pine variants. `setupStage(scene, kit, { pines })`. Lighting is a placeholder until the lighting step.
 
 ## Budget (owner: Director)

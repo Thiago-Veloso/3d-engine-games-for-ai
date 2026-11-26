@@ -90,6 +90,6 @@ export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } =
       { name: 'crown core', mesh: inner.named('crown core'), material: { name: 'pine core', color: '#ffffff', roughness: 0.95 } },
       { name: 'trunk', mesh: trunk.named('trunk'), material: { name: 'pine bark', color: '#ffffff', roughness: 0.95 } },
     ],
-    collider: { type: 'cylinder', radius: 0.25 + base * 0.5, height: H * 0.8 },
+    collider: { type: 'cylinder', radius: tiersShape[0].R * 0.7, height: H * 0.8 },
   };
 }
