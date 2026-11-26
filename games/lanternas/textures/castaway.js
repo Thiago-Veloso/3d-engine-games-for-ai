@@ -80,20 +80,24 @@ export const bootLeather = {
 
 export const skin = {
   params: { color: '#b57a56', flush: '#a85a46', pale: '#c99a78', spots: '#8a5a3e' },
-  normalStrength: 0.35, ao: 0.3,
+  normalStrength: 0.7, ao: 0.15,
   wgsl: `
-    let m = fbm(uv, vec2f(5.0), 4, 0.5, 11) * 0.5 + 0.5;
-    let fine = fbm(uv, vec2f(40.0), 3, 0.5, 12) * 0.5 + 0.5;
-    let pores = worley(uv, vec2f(160.0), 13, 1.0);
-    let pore = sstep(0.18, 0.0, pores.x);
-    let sp = worley(uv, vec2f(18.0), 14, 0.9);
-    let spot = sstep(0.12, 0.04, sp.x) * step(0.7, fract(sp.z * 13.7));
-    var col = mix(p.color, p.flush, sstep(0.55, 0.85, m) * 0.35);
-    col = mix(col, p.pale, sstep(0.4, 0.15, m) * 0.3);
-    col = mix(col, p.spots, spot * 0.35);
-    out.color = col * (0.96 + fine * 0.06 - pore * 0.04);
-    out.height = 0.6 + fine * 0.25 - pore * 0.35;
-    out.rough = 0.5 + fine * 0.1 + pore * 0.08;`,
+    let m = fbm(uv, vec2f(4.0), 4, 0.5, 11) * 0.5 + 0.5;
+    let mid = fbm(uv, vec2f(14.0), 3, 0.5, 15) * 0.5 + 0.5;
+    let fine = fbm(uv, vec2f(48.0), 3, 0.5, 12) * 0.5 + 0.5;
+    let cells = worley(warp(uv, vec2f(9.0), 0.01, 16), vec2f(110.0), 13, 1.0);
+    let crease = sstep(0.09, 0.0, cells.y - cells.x);
+    let pores = worley(uv, vec2f(190.0), 17, 0.9);
+    let pore = sstep(0.17, 0.0, pores.x) * step(0.25, fract(pores.z * 7.3));
+    let sp = worley(uv, vec2f(22.0), 14, 0.9);
+    let spot = sstep(0.1, 0.03, sp.x) * step(0.72, fract(sp.z * 13.7));
+    let cap = sstep(0.62, 0.86, noise(uv, vec2f(30.0), 18) * 0.5 + 0.5);
+    var col = mix(p.color, p.flush, sstep(0.45, 0.8, m) * 0.2 + cap * 0.12);
+    col = mix(col, p.pale, sstep(0.45, 0.2, m) * 0.12);
+    col = mix(col, p.spots, spot * 0.28);
+    out.color = col * (0.95 + mid * 0.05 + fine * 0.04 - pore * 0.06 - crease * 0.03);
+    out.height = 0.6 + fine * 0.1 - pore * 0.45 - crease * 0.22;
+    out.rough = 0.4 + (mid - 0.5) * 0.18 + fine * 0.07 + pore * 0.14 + crease * 0.08;`,
 };
 
 export const hair = {
