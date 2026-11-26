@@ -114,5 +114,5 @@ const placeholders = {
 export async function resolveModels(scene, given = {}) {
   const keys = Object.keys(placeholders);
   const built = await Promise.all(keys.map((k) => given[k] || scene.build(...placeholders[k])));
-  return Object.fromEntries(keys.map((k, i) => [k, built[i]]));
+  return { ...given, ...Object.fromEntries(keys.map((k, i) => [k, built[i]])) };
 }

@@ -57,11 +57,12 @@ export const beamModel = (scene) => scene.build(beamShaft, { ...LH.shaft });
 export function lightRun(scene, run) {
   const world = scene.world, P = LT.pool, renderer = scene.engine.renderer;
   const glowOf = (model, base) => ({ base, mats: (model?.parts || []).map((p) => p.material).filter((m) => m?.spec?.emissiveStrength) });
-  const glows = [glowOf(run.models.lanternLit, LT.glassGlow), glowOf(run.models.hero, HL.flameGlow), glowOf(run.models.shadow, ST.eyeGlow)];
+  const litLanterns = run.models.lanterns ? run.models.lanterns.map((v) => v.lit) : [run.models.lanternLit];
+  const glows = [...litLanterns.map((m) => glowOf(m, LT.glassGlow)), glowOf(run.models.hero, HL.flameGlow), glowOf(run.models.shadow, ST.eyeGlow)];
   let glowBoost = -1;
   const pools = run.lanterns.list.map((l, i) => {
     const id = scene.light({ type: 'spot', position: [l.lamp[0], l.lamp[1] - P.drop, l.lamp[2]], direction: [0, -1, 0], angle: P.angle, softness: P.softness, color: P.color, intensity: P.intensity, range: P.range, name: 'lantern pool ' + (i + 1) });
-    world.get(id, 'light').enabled = false;
+    Object.assign(world.get(id, 'light'), { intensity: 0, range: LT.offRange });
     return id;
   });
   const { fog, aim } = beamMist(scene, mist);
@@ -71,9 +72,10 @@ export function lightRun(scene, run) {
     const boost = lerpCurve(LT.duskBoost, run.hour);
     run.lanterns.list.forEach((l, i) => {
       const glow = world.get(l.light, 'light'), pool = world.get(pools[i], 'light');
-      glow.intensity = LT.intensity * boost;
-      pool.enabled = l.lit;
-      pool.intensity = P.intensity * boost;
+      glow.intensity = l.lit ? LT.intensity * boost : 0;
+      glow.range = l.lit ? LT.range : LT.offRange;
+      pool.intensity = l.lit ? P.intensity * boost : 0;
+      pool.range = l.lit ? P.range : LT.offRange;
     });
     LT.sparks.emissive = LT.sparkGlow * boost;
     if (Math.abs(boost - glowBoost) > glowBoost * 0.01) {

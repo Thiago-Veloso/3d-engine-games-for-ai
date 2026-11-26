@@ -8,9 +8,10 @@ export function createLighthouse(scene, { place, shipPlace, models }) {
   const lamp = [place.position[0], place.top[1] + 1.4, place.position[2]];
   const beamId = scene.add(models.beam, { position: lamp.slice(), scale: 0.001, static: false, collider: false, name: 'lighthouse beam' });
   const spot = scene.light({ type: 'spot', position: lamp.slice(), direction: [0, 0, 1], angle: T.beamAngle, softness: 0.4, intensity: T.beamIntensity, range: T.beamRange, color: T.beamColor, name: 'lighthouse beam light' });
-  world.get(spot, 'light').enabled = false;
+  const dark = (id) => Object.assign(world.get(id, 'light'), { intensity: 0, range: T.offRange });
+  dark(spot);
   const lampLight = scene.light({ position: lamp.slice(), color: T.beamColor, intensity: T.lampIntensity, range: T.lampRange, name: 'lighthouse lamp' });
-  world.get(lampLight, 'light').enabled = false;
+  dark(lampLight);
   const shipId = scene.add(models.ship, { position: shipPlace.position.slice(), rotation: [0, shipPlace.yaw, 0], static: false, collider: false, name: 'ship' });
   const toIsland = Math.atan2(place.position[0] - shipPlace.position[0], place.position[2] - shipPlace.position[2]) * 180 / Math.PI;
 
@@ -26,8 +27,8 @@ export function createLighthouse(scene, { place, shipPlace, models }) {
     lightBeam() {
       if (house.lit) return;
       house.lit = true;
-      world.get(spot, 'light').enabled = true;
-      world.get(lampLight, 'light').enabled = true;
+      Object.assign(world.get(spot, 'light'), { intensity: T.beamIntensity, range: T.beamRange });
+      Object.assign(world.get(lampLight, 'light'), { intensity: T.lampIntensity, range: T.lampRange });
       scene.animate(beamId, { 'transform.scale': 1 }, { duration: 0.8, ease: 'out' });
       scene.animate(shipId, { 'transform.rotation': [0, toIsland, 0] }, { duration: T.shipTurnTime, ease: 'inOut' });
     },
@@ -44,8 +45,8 @@ export function createLighthouse(scene, { place, shipPlace, models }) {
       house.open = false; house.lit = false; house.angle = 0;
       for (const c of scene.colliders(doorId)) c.enabled = true;
       world.get(doorId, 'transform').rotation = [0, 0, 0];
-      world.get(spot, 'light').enabled = false;
-      world.get(lampLight, 'light').enabled = false;
+      dark(spot);
+      dark(lampLight);
       world.get(beamId, 'transform').scale = 0.001;
       world.get(shipId, 'transform').rotation = [0, shipPlace.yaw, 0];
     },

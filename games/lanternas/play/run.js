@@ -3,7 +3,9 @@ import { clock as K, hero as H, handLantern as HL, lighthouse as LT, shadows as 
 import { defineControls } from './controls.js';
 import { resolveModels } from './placeholders.js';
 import { createHero } from './hero.js';
+import { animateHero } from './hero-motion.js';
 import { createLanterns } from './lanterns.js';
+import { markSafeZones } from './safe-marks.js';
 import { createShadows } from './shadows.js';
 import { createLighthouse } from './lighthouse.js';
 import { createHud } from '../ui/hud.js';
@@ -18,7 +20,8 @@ export async function startRun(scene, kit, { models: given } = {}) {
   const models = await resolveModels(scene, given);
   const groundY = (x, z) => (scene.engine.heightAt ? scene.engine.heightAt(x, z) : 0);
   const hero = createHero(scene, { model: models.hero, start: route.start });
-  const lanterns = createLanterns(scene, { points: route.lanterns, unlit: models.lanternUnlit, lit: models.lanternLit });
+  animateHero(scene, hero);
+  const lanterns = createLanterns(scene, { points: route.lanterns, variants: models.lanterns || [{ unlit: models.lanternUnlit, lit: models.lanternLit }] });
   const house = createLighthouse(scene, { place: route.lighthouse, shipPlace: route.ship, models });
   const shadows = createShadows(scene, { model: models.shadow, kit, lanterns, hero, groundY });
   const hud = createHud();
@@ -32,6 +35,7 @@ export async function startRun(scene, kit, { models: given } = {}) {
     onHorn: null,
   };
   scene.store.lanternas = run;
+  run.safeMarks = markSafeZones(scene, kit, run);
 
   const fadeThrough = (dur, mid, done) => { run.seq = { t: 0, dur, mid, done, flipped: false }; };
   const stepSeq = (dt) => {
