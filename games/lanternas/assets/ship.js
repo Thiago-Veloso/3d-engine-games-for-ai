@@ -118,6 +118,6 @@ export function build({ seed = 1 } = {}, kit) {
       { name: 'spars and rigging', mesh: iron, material: { name: 'ship spars', texture: tex('ironwork', { color: '#3a2c22', rustAmount: 0.15 }), scale: 1 } },
       { name: 'sails', mesh: sails, material: { name: 'ship sails', texture: gear('sailcloth'), scale: 3, doubleSided: true, translucency: 0.35, translucencyColor: '#ffe6b8' } },
       { name: 'lit windows', mesh: lights, material: { name: 'ship lights', texture: kit.tex('glass', { sootAmount: 0.1 }, { module: ISLAND, seed }), emissive: '#ffc070', emissiveStrength: 6, castShadow: false } },
-    ],
+    ].map((p) => ({ ...p, material: { ...p.material, textureSize: 256 } })),
   };
 }

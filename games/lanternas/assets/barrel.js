@@ -21,5 +21,6 @@ export function build({ seed = 1, tipped = false } = {}, kit) {
       { name: 'hoops', mesh: place(hoops), material: { name: 'barrel hoops', texture: tex('ironwork', { rustAmount: 0.55 }), scale: 0.5 } },
     ],
     collider: tipped ? { type: 'capsule', a: [0, rm, -0.3], b: [0, rm, 0.3], radius: rm } : { type: 'cylinder', radius: rm, height: h },
+    compress: true,
   };
 }

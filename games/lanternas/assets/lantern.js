@@ -127,8 +127,8 @@ export function build({ seed = 11, lit = false, variant = 0 } = {}, kit) {
   const wear = { rust: r.range(0.15, 0.55), soot: r.range(0.2, 0.7), weather: r.range(0.3, 0.75) };
   const woodTone = ['#7a5a3e', '#6a5644', '#6b4c35', '#7d6248', '#5f4836'][variant % 5];
   const glassMat = lit
-    ? { name: 'lantern glass lit', texture: tex('glass', { sootAmount: wear.soot * 0.5 }), emissive: '#ffb35c', emissiveStrength: 5, castShadow: false }
-    : { name: 'lantern glass', texture: tex('glass', { color: '#6f6a5e', sootAmount: wear.soot }), castShadow: false };
+    ? { name: 'lantern glass lit', texture: tex('glass', { sootAmount: wear.soot * 0.5 }), emissive: '#ffb35c', emissiveStrength: 5, castShadow: false, textureSize: 512, compress: false }
+    : { name: 'lantern glass', texture: tex('glass', { color: '#6f6a5e', sootAmount: wear.soot }), castShadow: false, textureSize: 512, compress: false };
   const foot = s.post === 'cairn' ? cairn(kit, r) : stones(kit, r, 3 + r.int(0, 3), [0.22, 0.3]);
   const parts = [
     { name: 'post', mesh: tilt(p.wood), material: { name: 'lantern post', texture: tex('boards', { color: woodTone, vertical: 1, count: 1, gap: 0, weather: wear.weather }), scale: 0.6 } },
@@ -140,5 +140,6 @@ export function build({ seed = 11, lit = false, variant = 0 } = {}, kit) {
   return {
     parts,
     collider: { type: 'cylinder', radius: 0.22, height: 2.7, walkable: false, name: 'lantern post' },
+    compress: true,
   };
 }

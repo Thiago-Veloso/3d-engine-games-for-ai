@@ -30,7 +30,7 @@ export async function startRun(scene, kit, { models: given } = {}) {
   const run = {
     phase: 'play', t: 0, progress: 0, hour: K.startHour, darkness: 0,
     hits: 0, refill: 0, invuln: 0, checkpoint: null, onTop: false,
-    seq: null, tilt: 0, endT: 0, endShown: false, fade: 0, finishTime: 0,
+    seq: null, tilt: 0, endT: 0, endAt: 0, endShown: false, fade: 0, finishTime: 0,
     hero, lanterns, house, shadows, hud, models,
     onHorn: null,
   };
@@ -75,11 +75,11 @@ export async function startRun(scene, kit, { models: given } = {}) {
   const win = () => {
     house.lightBeam();
     shadows.dissolveAll();
-    run.phase = 'won'; run.endT = 0; hero.locked = true; run.finishTime = run.t;
+    run.phase = 'won'; run.endT = 0; run.endAt = performance.now(); hero.locked = true; run.finishTime = run.t;
     run.onHorn?.();
   };
 
-  const lose = () => { run.phase = 'lost'; run.endT = 0; run.seq = null; };
+  const lose = () => { run.phase = 'lost'; run.endT = 0; run.endAt = performance.now(); run.seq = null; };
 
   const showEnd = () => {
     run.endShown = true;
@@ -125,7 +125,8 @@ export async function startRun(scene, kit, { models: given } = {}) {
     if (run.phase === 'won' || run.phase === 'lost') {
       run.endT += dt;
       if (run.phase === 'lost') run.fade = clamp01(run.endT / 4) * 0.82;
-      if (!run.endShown && run.endT >= (run.phase === 'won' ? LT.endDelay : 4)) showEnd();
+      const waited = Math.max(run.endT, (performance.now() - run.endAt) / 1000);
+      if (!run.endShown && waited >= (run.phase === 'won' ? LT.endDelay : 4)) showEnd();
       if (run.endShown && input.pressed('retry')) reset();
     } else {
       run.t += dt;

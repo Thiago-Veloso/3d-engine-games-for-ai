@@ -21,5 +21,6 @@ export function build({ seed = 1, size = 0.7, broken = false } = {}, kit) {
       { name: 'frame', mesh: frame.rotate(...tilt).translate(0, -lift, 0), material: { name: 'crate frame', texture: tex('boards', { color: '#7e5e3e', weather: 0.5, count: 1, gap: 0 }), scale: 0.5 } },
     ],
     collider: { type: 'box', size: [s, h, s], yaw: tilt[1] },
+    compress: true,
   };
 }

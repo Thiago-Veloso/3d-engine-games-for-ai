@@ -15,5 +15,6 @@ export function build({ seed = 1, size = 1.5, flat = 0.7, stretch = 1.3, detail 
     parts: [{ name: 'rock', mesh, material: { name: 'rock ' + tone, texture: tex('cliff', { color: tone }), triplanar: true, scale: Math.max(1.5, size * 0.9),
       layers: [{ color: '#6f7a3a', roughness: 1, mask: { facing: [0.55, 0.85], noise: { scale: 2, range: [0.45, 0.7] } } }] } }],
     collider: { type: 'hull', mesh },
+    compress: true,
   };
 }

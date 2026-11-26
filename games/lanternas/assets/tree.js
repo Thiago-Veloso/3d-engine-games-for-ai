@@ -41,5 +41,6 @@ export function build({ seed = 1, kind = 'pine', height = 6 } = {}, kit) {
       { name: 'crown', mesh: crown, material: leaves },
     ],
     collider: { type: 'cylinder', radius: kind === 'pine' ? height * 0.12 : 0.28, height: height * 0.5 },
+    compress: true,
   };
 }

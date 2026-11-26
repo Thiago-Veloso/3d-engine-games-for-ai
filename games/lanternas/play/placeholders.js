@@ -1,4 +1,4 @@
-const mat = (kit, name, color, extra = {}) => ({ name, texture: kit.tex('solid', { color, noise: 0.05 }), roughness: 0.85, ...extra });
+const mat = (kit, name, color, extra = {}) => ({ name, texture: kit.tex('solid', { color, noise: 0.05 }), textureSize: 64, roughness: 0.85, ...extra });
 
 function heroFigure(p, kit) {
   const body = kit.lathe([[0, 0.05], [0.2, 0.08], [0.25, 0.4], [0.26, 0.8], [0.22, 1.15], [0.12, 1.3], [0, 1.32]], { segments: 16 });
@@ -12,7 +12,7 @@ function heroFigure(p, kit) {
       { name: 'body', mesh: body.merge(arm), material: mat(kit, 'hero cloth', '#3d5a74') },
       { name: 'head', mesh: head, material: mat(kit, 'hero skin', '#d8a07a', { roughness: 0.7 }) },
       { name: 'hand lantern', mesh: frame.merge(handle), material: mat(kit, 'hand lantern iron', '#2a2420', { roughness: 0.5, metallic: 0.6 }) },
-      { name: 'hand lantern glass', mesh: glass, material: { name: 'hand lantern flame', texture: kit.tex('solid', { color: '#ffcf80' }), emissive: '#ffb35c', emissiveStrength: 3, castShadow: false } },
+      { name: 'hand lantern glass', mesh: glass, material: { name: 'hand lantern flame', texture: kit.tex('solid', { color: '#ffcf80' }), textureSize: 64, emissive: '#ffb35c', emissiveStrength: 3, castShadow: false } },
     ],
   };
 }
@@ -28,8 +28,8 @@ function lanternPost({ lit = false }, kit) {
       { name: 'post', mesh: post.merge(foot), material: mat(kit, 'lantern post wood', '#5a4330') },
       { name: 'lamp iron', mesh: cap.merge(cage), material: mat(kit, 'lantern iron', '#2b2622', { roughness: 0.5, metallic: 0.6 }) },
       { name: 'lamp glass', mesh: glass, material: lit
-        ? { name: 'lantern flame lit', texture: kit.tex('solid', { color: '#ffd28a' }), emissive: '#ffad52', emissiveStrength: 6, castShadow: false }
-        : { name: 'lantern glass dark', texture: kit.tex('solid', { color: '#3a3a40' }), roughness: 0.2, castShadow: false } },
+        ? { name: 'lantern flame lit', texture: kit.tex('solid', { color: '#ffd28a' }), textureSize: 64, emissive: '#ffad52', emissiveStrength: 6, castShadow: false }
+        : { name: 'lantern glass dark', texture: kit.tex('solid', { color: '#3a3a40' }), textureSize: 64, roughness: 0.2, castShadow: false } },
     ],
     collider: { type: 'cylinder', radius: 0.15, height: 2.3, walkable: false, name: 'lantern post' },
   };
@@ -52,7 +52,7 @@ function lighthouseTower(p, kit) {
     parts: [
       { name: 'tower', mesh: tower, material: mat(kit, 'lighthouse plaster', '#d8d0c2') },
       { name: 'gallery', mesh: gallery.merge(roof), material: mat(kit, 'lighthouse iron', '#3a3330', { roughness: 0.6, metallic: 0.4 }) },
-      { name: 'lamp room', mesh: room, material: { name: 'lamp room glass', texture: kit.tex('solid', { color: '#2c3238' }), roughness: 0.15 } },
+      { name: 'lamp room', mesh: room, material: { name: 'lamp room glass', texture: kit.tex('solid', { color: '#2c3238' }), textureSize: 64, roughness: 0.15 } },
       { name: 'rail', mesh: rails.reduce((m, r) => m.merge(r)).merge(ring), material: mat(kit, 'rail iron', '#2b2622', { metallic: 0.6, roughness: 0.5 }) },
     ],
     collider: [
@@ -77,8 +77,8 @@ function shadowBlob(p, kit) {
   const eyeR = kit.sphere(0.07, { widthSegments: 8, heightSegments: 6 }).scale(1, 0.7, 0.6).translate(0.15, 1.05, 0.43);
   return {
     parts: [
-      { name: 'shadow body', mesh: blob, material: { name: 'shadow body', texture: kit.tex('solid', { color: '#07060b' }), roughness: 1 } },
-      { name: 'shadow eyes', mesh: eyeL.merge(eyeR), material: { name: 'shadow eyes', texture: kit.tex('solid', { color: '#d8f0ff' }), emissive: '#bfe6ff', emissiveStrength: 8, castShadow: false } },
+      { name: 'shadow body', mesh: blob, material: { name: 'shadow body', texture: kit.tex('solid', { color: '#07060b' }), textureSize: 64, roughness: 1 } },
+      { name: 'shadow eyes', mesh: eyeL.merge(eyeR), material: { name: 'shadow eyes', texture: kit.tex('solid', { color: '#d8f0ff' }), textureSize: 64, emissive: '#bfe6ff', emissiveStrength: 8, castShadow: false } },
     ],
   };
 }
@@ -97,7 +97,7 @@ function shipHull(p, kit) {
 
 function beamCone(p, kit) {
   const cone = kit.cylinder(0.4, 60, { radiusTop: 4.5, segments: 20, caps: false }).rotate(90, 0, 0);
-  return { parts: [{ name: 'beam', mesh: cone, material: { name: 'beam shaft', texture: kit.tex('solid', { color: '#ffe2a8' }), emissive: '#ffd590', emissiveStrength: 0.5, opacity: 0.08, doubleSided: true, castShadow: false, reflect: false } }] };
+  return { parts: [{ name: 'beam', mesh: cone, material: { name: 'beam shaft', texture: kit.tex('solid', { color: '#ffe2a8' }), textureSize: 64, emissive: '#ffd590', emissiveStrength: 0.5, opacity: 0.08, doubleSided: true, castShadow: false, reflect: false } }] };
 }
 
 const placeholders = {

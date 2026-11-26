@@ -12,7 +12,7 @@ export function beamShaft(p, kit) {
   const { length = 90, base = 0.35, end = 8, color = '#ffd28a', strength = 1, opacity = 0.05, edge = 1.5, falloff = 2.5 } = p;
   const cone = kit.cylinder(base, length, { radiusTop: end, segments: 28, heightSegments: 6, caps: false }).rotate(90, 0, 0);
   return { parts: [{ name: 'beam shaft', mesh: cone, material: {
-    name: 'beam shaft', texture: kit.tex('solid', { color: '#000000' }), emissive: color, emissiveStrength: strength, opacity,
+    name: 'beam shaft', texture: kit.tex('solid', { color: '#000000' }), textureSize: 64, emissive: color, emissiveStrength: strength, opacity,
     doubleSided: true, castShadow: false, reflect: false, params: [length, edge, falloff, 0], shader: { surface },
   } }] };
 }
