@@ -70,30 +70,78 @@ export function makeClearing(noise, layout = CLEARING) {
   };
   const { size, quad } = layout;
   const seg = Math.round(size / quad), half = size / 2;
-  const grid = new Float32Array((seg + 1) * (seg + 1));
-  for (let j = 0; j <= seg; j++) for (let i = 0; i <= seg; i++) grid[j * (seg + 1) + i] = height(-half + i * quad, -half + j * quad);
-  const at = (i, j) => grid[Math.min(seg, Math.max(0, j)) * (seg + 1) + Math.min(seg, Math.max(0, i))];
+  const hash = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+  const px = new Float32Array((seg + 1) * (seg + 1) * 3);
+  const vi = (i, j) => (j * (seg + 1) + i) * 3;
+  for (let j = 0; j <= seg; j++) for (let i = 0; i <= seg; i++) {
+    const edge = i === 0 || j === 0 || i === seg || j === seg;
+    const x = -half + i * quad + (edge ? 0 : (hash(i, j, 1) - 0.5) * quad * 0.62);
+    const z = -half + j * quad + (edge ? 0 : (hash(i, j, 2) - 0.5) * quad * 0.62);
+    const k = vi(i, j); px[k] = x; px[k + 1] = height(x, z); px[k + 2] = z;
+  }
+  const V = (i, j) => { const k = vi(i, j); return [px[k], px[k + 1], px[k + 2]]; };
+  const fine = (x, z) => {
+    if (pathDistance(x, z) < 2.2 && z > laneMin - 1 && z < laneMax + 1) return true;
+    for (const y of layout.yards || []) if (Math.hypot(x - y.at[0], z - y.at[1]) < y.r + 1.6) return true;
+    return false;
+  };
+  const cells = new Array(seg * seg);
+  const tris = [];
+  for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) {
+    const a = V(i, j), b = V(i + 1, j), c = V(i, j + 1), d = V(i + 1, j + 1);
+    const list = [];
+    const cx = (a[0] + b[0] + c[0] + d[0]) / 4, cz = (a[2] + b[2] + c[2] + d[2]) / 4;
+    if (fine(cx, cz)) {
+      const mx = cx + (hash(i, j, 3) - 0.5) * quad * 0.2, mz = cz + (hash(i, j, 4) - 0.5) * quad * 0.2;
+      const m = [mx, height(mx, mz), mz];
+      list.push([a, b, m], [b, d, m], [d, c, m], [c, a, m]);
+    } else {
+      const ad = Math.hypot(a[0] - d[0], a[2] - d[2]), bc = Math.hypot(b[0] - c[0], b[2] - c[2]);
+      if (ad < bc) list.push([a, b, d], [a, d, c]); else list.push([a, b, c], [b, d, c]);
+    }
+    cells[j * seg + i] = list;
+    tris.push(...list);
+  }
+  const inTri = (t, x, z) => {
+    const [a, b, c] = t;
+    const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+    const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+    const w = 1 - u - v;
+    return u >= -1e-6 && v >= -1e-6 && w >= -1e-6 ? [u, v, w] : null;
+  };
+  const triNormal = ([a, b, c]) => {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const l = Math.hypot(...n); n = n.map((q) => q / l);
+    return n[1] < 0 ? n.map((q) => -q) : n;
+  };
   const facet = (x, z) => {
-    const fx = (x + half) / quad, fz = (z + half) / quad;
-    const i = Math.min(seg - 1, Math.max(0, Math.floor(fx))), j = Math.min(seg - 1, Math.max(0, Math.floor(fz)));
-    const u = fx - i, v = fz - j;
-    const h00 = at(i, j), h10 = at(i + 1, j), h01 = at(i, j + 1), h11 = at(i + 1, j + 1);
-    let y, dx, dz;
-    if ((i + j) % 2 === 0) {
-      if (u >= v) { y = h00 + (h10 - h00) * u + (h11 - h10) * v; dx = h10 - h00; dz = h11 - h10; }
-      else { y = h00 + (h01 - h00) * v + (h11 - h01) * u; dx = h11 - h01; dz = h01 - h00; }
-    } else if (u + v <= 1) { y = h00 + (h10 - h00) * u + (h01 - h00) * v; dx = h10 - h00; dz = h01 - h00; }
-    else { y = h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v); dx = h11 - h01; dz = h11 - h10; }
-    const n = [-dx / quad, 1, -dz / quad], l = Math.hypot(...n);
-    return { y, n: n.map((c) => c / l) };
+    const i = Math.floor((x + half) / quad), j = Math.floor((z + half) / quad);
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ci = i + di, cj = j + dj;
+      if (ci < 0 || cj < 0 || ci >= seg || cj >= seg) continue;
+      for (const t of cells[cj * seg + ci]) {
+        const w = inTri(t, x, z);
+        if (w) return { y: t[0][1] * w[0] + t[1][1] * w[1] + t[2][1] * w[2], n: triNormal(t) };
+      }
+    }
+    return { y: height(x, z), n: normal(x, z) };
   };
   const lowest = (x, z, r) => {
     let m = facet(x, z).y;
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; m = Math.min(m, facet(x + Math.cos(a) * r, z + Math.sin(a) * r).y); }
+    for (let k = 0; k < 2; k++) for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + k * 0.4, rr = r * (k ? 1 : 0.55); m = Math.min(m, facet(x + Math.cos(a) * rr, z + Math.sin(a) * rr).y); }
     return m;
   };
+  const along = (x, z, yaw, length) => {
+    const a = (yaw * Math.PI) / 180, dx = Math.cos(a) * length / 2, dz = -Math.sin(a) * length / 2;
+    const h1 = facet(x + dx, z + dz).y, h0 = facet(x - dx, z - dz).y;
+    let mid = Infinity;
+    for (let t = -0.5; t <= 0.5; t += 0.125) mid = Math.min(mid, facet(x + dx * 2 * t, z + dz * 2 * t).y - ((h0 + h1) / 2 + (h1 - h0) * t));
+    return { y: (h0 + h1) / 2 + Math.min(0, mid), tilt: (Math.atan2(h1 - h0, length) * 180) / Math.PI };
+  };
   const lane = (x, z) => (z > laneMax || z < laneMin - 0.2 ? 0 : 1 - smooth(1.6, 2.6, pathDistance(x, z)));
-  return { laneRange: layout.lane, pathDistance, path: layout.path, height: (x, z) => facet(x, z).y, smoothHeight: height, normal: (x, z) => facet(x, z).n, facet, grid, seg, half, dirt, lane, lowest, n2 };
+  return { laneRange: layout.lane, pathDistance, path: layout.path, height: (x, z) => facet(x, z).y, smoothHeight: height, normal: (x, z) => facet(x, z).n, facet, tris, along, seg, half, dirt, lane, lowest, n2 };
 }
 
 export const REPLICA = {
@@ -118,12 +166,13 @@ export const REPLICA = {
 };
 
 export const MAP = {
-  size: 64,
-  quad: 0.5,
+  size: 76,
+  quad: 0.6,
   pathWidth: 0.7,
-  lane: [-8.2, 6],
+  lane: [-8.2, 32],
+  ring: { at: [0.5, -1.5], r: [14.5, 15], power: 3 },
   tilt: [0, 0],
-  rim: [27, 31],
+  rim: [33, 37],
   path: (z) => 0.4 + 1.3 * Math.sin(z * 0.2 + 0.5) + 0.35 * Math.sin(z * 0.55),
   mine: { at: [0.6, -17.2], face: -14.6 },
   yard: { at: [0.6, -10.6], r: 4.6 },

@@ -12,13 +12,13 @@ export const LOG_CHOP = {
 
 const rotY = (v, yaw) => { const a = (yaw * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a); return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]; };
 
-export async function placeFallenLog(scene, kit, { position, yaw = 0, params = {} }) {
+export async function placeFallenLog(scene, kit, { position, yaw = 0, tilt = 0, params = {} }) {
   const p = { seed: 1, length: 4, radius: 0.34, ...params };
   const asset = await scene.asset('fallen-log', p);
   const pieces = fallenLogPieces(p, kit.noise.rng);
   const pieceAssets = await Promise.all(pieces.map((q, i) => scene.asset('log', { seed: p.seed * 7 + i, radius: q.radius * 0.95, length: q.length * 0.97, warm: true })));
-  const id = scene.add(asset, { position, rotation: [0, yaw, 0], static: false });
-  return { id, position, yaw, params: p, pieces, pieceAssets, hits: 0, hitAt: -1, broken: false, rnd: kit.noise.rng(p.seed * 53 + 1) };
+  const id = scene.add(asset, { position, rotation: [0, yaw, tilt], static: false });
+  return { id, position, yaw, tilt, params: p, pieces, pieceAssets, hits: 0, hitAt: -1, broken: false, rnd: kit.noise.rng(p.seed * 53 + 1) };
 }
 
 export function hitFallenLog(scene, log, time, from = [0, 0, 1]) {
@@ -59,7 +59,7 @@ export function updateFallenLog(scene, log, time) {
   const w = LOG_CHOP.wobble, env = Math.exp(-t * w.decay), s = Math.sin(t * w.freq) * env;
   const tr = scene.world.get(log.id, 'transform');
   tr.position = [log.position[0], log.position[1] + Math.max(0, s) * w.hop, log.position[2]];
-  tr.rotation = [s * w.roll * 57.3, log.yaw, 0];
+  tr.rotation = [s * w.roll * 57.3, log.yaw, log.tilt];
 }
 
 export function fallenLogSystem(scene, logs) {

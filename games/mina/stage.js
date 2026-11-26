@@ -27,6 +27,7 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   const show = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stage') : null;
   if (!show && pines) return map(scene, kit);
   if (show === 'composition') return clearing(scene, kit);
+  if (show === 'map') return map(scene, kit);
   if (show === 'replica') return replica(scene, kit);
   const ground = await scene.build((p, k) => ({ mesh: k.plane(120, 120, { segX: 4, segZ: 4 }), material: { name: 'stage grass', color: GRASS, roughness: 0.95, specular: 0.3 } }));
   scene.add(ground, { collider: false });

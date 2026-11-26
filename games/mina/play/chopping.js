@@ -8,7 +8,7 @@ export const CHOP = {
   stump: 0.36,
   fall: { start: 0.06, gravityScale: 1.35, rest: 82, bounce: 0.28, minBounce: 0.25 },
   dust: { count: 18, size: 0.3, life: 1.3, speed: 1.2, growth: 2.4, opacity: 0.3, color: '#c2bdac' },
-  logs: [3, 4],
+  logs: [8, 10],
   linger: 1.5,
   sink: 2.4,
 };
@@ -80,8 +80,8 @@ function land(scene, tree, time) {
   const side = [-d[1], d[0]];
   tree.logs = [];
   for (let i = 0; i < count; i++) {
-    const t = 0.12 + (i / count) * 0.45;
-    const off = r.range(-0.5, 0.5);
+    const t = 0.1 + (i / count) * 0.62;
+    const off = (i % 2 ? 1 : -1) * r.range(0.25, 0.7);
     const at = along(t);
     const yawDeg = (Math.atan2(d[0], d[1]) * 180) / Math.PI + 90 + r.range(-20, 20);
     const id = scene.add(tree.logAssets[i % tree.logAssets.length], { position: [at[0] + side[0] * off, 0.5, at[2] + side[1] * off], rotation: qMul(yawQ(yawDeg), [0, 0, 0, 1]), static: false });
