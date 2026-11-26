@@ -40,7 +40,7 @@ export function makeClearing(noise) {
       h = Math.max(h, m.h * (0.8 * body + 0.2 * crown) * (1 + 0.1 * n2(x, z, 0.9, 7)));
     }
     const dp = pathDistance(x, z);
-    const open = smooth(1.7, 2.6, dp);
+    const open = smooth(2.6, 3.6, dp);
     const inField = z < 12 && z > -8 ? open : 1;
     const rim = smooth(23, 27.5, Math.hypot(x, z));
     return (h * inField - 0.04 * (1 - smooth(0, CLEARING.pathWidth, dp)) * (z < 12 && z > -8 ? 1 : 0)) * (1 - rim) - 0.6 * rim;
@@ -60,6 +60,6 @@ export function makeClearing(noise) {
     for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; m = Math.min(m, height(x + Math.cos(a) * r, z + Math.sin(a) * r)); }
     return m;
   };
-  const lane = (x, z) => (z > 12 || z < -8.6 ? 0 : 1 - smooth(1.3, 1.75, pathDistance(x, z)));
+  const lane = (x, z) => (z > 12 || z < -8.6 ? 0 : 1 - smooth(1.6, 2.6, pathDistance(x, z)));
   return { height, normal, dirt, lane, lowest, n2 };
 }
