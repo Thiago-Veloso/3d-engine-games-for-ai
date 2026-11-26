@@ -35,7 +35,7 @@ export const rtLighting = {
   lightTargets(W, H, tw, th) {
     const L = this.light, key = W + 'x' + H + '/' + tw + 'x' + th;
     if (L.key === key) return L;
-    for (const t of L.textures || []) t.destroy();
+    if (L.textures) { const old = L.textures; (this.r.afterSubmit || (this.r.afterSubmit = [])).push(() => old.forEach((t) => t.destroy())); }
     const d = this.device, S = U().STORAGE_BINDING | U().TEXTURE_BINDING;
     const mk = (w, h, format, label) => d.createTexture({ size: [w, h], format, usage: S, label });
     L.raw = mk(tw, th, 'rgba16float', 'rt light raw');

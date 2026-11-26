@@ -17,7 +17,7 @@ export const giGather = {
   giGatherTargets(w, h) {
     const G = this.gg || (this.gg = {}), key = w + 'x' + h;
     if (G.key === key) return G;
-    for (const t of G.textures || []) t.destroy();
+    if (G.textures) { const old = G.textures; (this.afterSubmit || (this.afterSubmit = [])).push(() => old.forEach((t) => t.destroy())); }
     const d = this.device, U = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING, hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
     const mk = (W, H, label) => d.createTexture({ size: [W, H], format: 'rgba16float', usage: U, label });
     G.halfE = mk(hw, hh, 'gi gather irradiance'); G.halfR = mk(hw, hh, 'gi gather reflection');

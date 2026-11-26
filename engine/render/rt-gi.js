@@ -32,7 +32,7 @@ export const rtGI = {
   rgiTargets(W, H, tw, th) {
     const G = this.rgi, key = W + 'x' + H + '/' + tw + 'x' + th;
     if (G.key === key) return G;
-    for (const t of G.textures || []) t.destroy();
+    if (G.textures) { const old = G.textures; (this.r.afterSubmit || (this.r.afterSubmit = [])).push(() => old.forEach((t) => t.destroy())); }
     const d = this.device, S = U().STORAGE_BINDING | U().TEXTURE_BINDING;
     const mk = (w, h, format, label) => d.createTexture({ size: [w, h], format, usage: S, label });
     G.raw = mk(tw, th, 'rgba16float', 'rt gi raw');

@@ -31,7 +31,7 @@ export const rtReflect = {
   reflTargets(W, H) {
     const R = this.refl, key = W + 'x' + H;
     if (R.key === key) return R;
-    for (const t of R.textures || []) t.destroy();
+    if (R.textures) { const old = R.textures; (this.r.afterSubmit || (this.r.afterSubmit = [])).push(() => old.forEach((t) => t.destroy())); }
     const d = this.device, S = U().STORAGE_BINDING | U().TEXTURE_BINDING;
     const mk = (format, label) => d.createTexture({ size: [W, H], format, usage: S, label });
     R.raw = mk('rgba16float', 'rt reflection raw');

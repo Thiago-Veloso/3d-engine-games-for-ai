@@ -49,7 +49,7 @@ export const rtSurface = {
   surfTargets(W, H) {
     const S0 = this.surf, key = W + 'x' + H;
     if (S0.key === key) return S0;
-    for (const t of S0.textures || []) t.destroy();
+    if (S0.textures) { const old = S0.textures; (this.r.afterSubmit || (this.r.afterSubmit = [])).push(() => old.forEach((t) => t.destroy())); }
     const d = this.device, S = U().STORAGE_BINDING | U().TEXTURE_BINDING;
     const mk = (format, label) => d.createTexture({ size: [W, H, LAYERS], format, usage: S, label });
     S0.raw = mk('rgba16float', 'rt surface raw');
