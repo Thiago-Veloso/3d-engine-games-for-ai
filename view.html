@@ -129,6 +129,7 @@ function orbitControls(e) {
     e.camera.position = [t[0] + o.dist * Math.sin(o.yaw) * cp, t[1] + o.dist * Math.sin(o.pitch), t[2] + o.dist * Math.cos(o.yaw) * cp];
     e.camera.near = Math.max(0.002, Math.min(0.1, o.dist * 0.01));
     e.camera.lookAt(t); o.last = e.camera.position.slice();
+    requestRender();
   };
   const pan = (dx, dy) => {
     const c = e.camera, k = 2 * o.dist * Math.tan(c.viewFov() / 2) / cv.clientHeight, f = c.forward();
@@ -155,7 +156,8 @@ function orbitControls(e) {
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', (ev) => { ev.preventDefault(); sync(); zoom(Math.exp((ev.deltaMode ? ev.deltaY * 33 : ev.deltaY) * 0.0015)); apply(); }, { passive: false });
   return {
-    frame() {
+    frame(reset) {
+      if (reset) o.last = null;
       sync();
       const c = e.camera, half = Math.min(c.fov, 2 * Math.atan(cv.clientWidth / Math.max(1, cv.clientHeight) * Math.tan(c.fov / 2))) / 2;
       if (!o.last) { o.yaw = Math.atan2(0.62, 0.66); o.pitch = 0.42; }
@@ -172,8 +174,60 @@ function orbitControls(e) {
   };
 }
 
+const lite = p.get('lite') === '1';
+const LITE_SKIP = ['shadows', 'shadowCache', 'contactShadows', 'localContact', 'lightShadows', 'ao', 'ssr', 'gi', 'giGather', 'probes', 'reflection', 'volumetric', 'rayTracing', 'bloom', 'taa', 'sky', 'grass', 'water', 'particles'];
+const demand = { busy: false, until: 0, hard: 0 };
+function requestRender(ms = 120) {
+  if (!lite || e.running) return;
+  const now = performance.now();
+  demand.until = Math.max(demand.until, now + ms); demand.hard = now + ms + 8000;
+  if (demand.busy) return;
+  demand.busy = true;
+  const step = () => {
+    e.render();
+    const t = performance.now(), pending = (e.textures?.pending || 0) + (e.renderer.images?.pending || 0) + (e.assets.loading || 0);
+    if (t < demand.until || (pending && t < demand.hard)) requestAnimationFrame(step); else demand.busy = false;
+  };
+  requestAnimationFrame(step);
+}
+async function settled(min = 3) {
+  for (let i = 0; i < 400; i++) {
+    e.render();
+    await new Promise((res) => requestAnimationFrame(res));
+    if (i >= min && !((e.textures?.pending || 0) + (e.renderer.images?.pending || 0) + (e.assets.loading || 0))) break;
+  }
+  e.render();
+}
+const discFor = (scene, r) => scene.build((pp, k) => ({ mesh: k.cylinder(r, 0.01, { segments: 72 }), material: { name: 'studio-disc', color: '#4a4f55', roughness: 1, metalness: 0, castShadow: false } }), { disc: +r.toFixed(3) });
+function liteStage(scene) {
+  for (const k of LITE_SKIP) scene.engine.renderer.skip.add(k);
+  scene.environment({ sun: { elevation: 52, azimuth: 140 }, sunDisk: false, background: '#3a3f45', clouds: 0, fog: { density: 0 }, bloom: 0, exposure: 1.1, autoExposure: false, vignette: 0, sky: { ambient: 1.3, reflections: 0.6 } }, { replace: true });
+  addEventListener('resize', () => requestRender());
+  addEventListener('keydown', () => requestRender(300));
+}
+async function thumbStudio(scene) {
+  window.viewer.orbit = orbitControls(scene.engine);
+  e.running = false;
+  window.viewer.thumb = async (n, exp) => {
+    const path = n.startsWith('/') ? (n.endsWith('.js') ? n : n + '.js') : `/games/${game}/assets/${n}.js`;
+    const src = exp && exp !== 'build' && exp !== 'default' ? (await import(path))[exp] : n;
+    if (!src) throw new Error(`asset ${n} has no ${exp}() export`);
+    const a = await scene.asset(src, {}), b = a.bounds, size = [0, 1, 2].map((k) => b.max[k] - b.min[k]);
+    center = [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2); fit = Math.max(0.05, Math.hypot(...size) / 2);
+    const disc = await discFor(scene, Math.max(fit * 1.3, Math.hypot(size[0], size[2]) * 0.7));
+    const ids = [scene.add(a), scene.add(disc, { position: [center[0], b.min[1] - 0.011, center[2]] })];
+    window.viewer.orbit.frame(true);
+    await settled();
+    const url = window.engine.screenshot({ type: 'image/png' });
+    for (const id of ids) e.world.destroy(id);
+    return url;
+  };
+}
+
 const studio = async (scene, kit) => {
-  scene.environment({ time: p.get('time') ? Number(p.get('time')) : 14, clouds: 0.25, fog: { density: 0.0005 } });
+  if (lite) liteStage(scene);
+  else scene.environment({ time: p.get('time') ? Number(p.get('time')) : 14, clouds: 0.25, fog: { density: 0.0005 } });
+  if (lite && !names.length && p.get('thumbs') === '1') return thumbStudio(scene);
   if (texture) return textureStudio(scene, kit);
   scene.engine.canvas.style.visibility = 'hidden';
   scene.player({ mode: 'fly' });
@@ -186,8 +240,8 @@ const studio = async (scene, kit) => {
   const [min, max] = [asset.bounds.min, asset.bounds.max];
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
   const r = Math.max(0.5, Math.hypot(...size) / 2);
-  const ground = await scene.build((pp, k) => ({ mesh: k.plane(r * 30, r * 30), material: { name: 'studio-floor', texture: k.tex('solid', { color: '#7f8a86', noise: 0.08 }), roughness: 0.9, scale: r } }));
-  scene.add(ground, { position: [0, min[1] - 0.001, 0] });
+  if (lite) scene.add(await discFor(scene, Math.max(r * 1.3, Math.hypot(size[0], size[2]) * 0.7)), { position: [(min[0] + max[0]) / 2, min[1] - 0.011, (min[2] + max[2]) / 2] });
+  else scene.add(await scene.build((pp, k) => ({ mesh: k.plane(r * 30, r * 30), material: { name: 'studio-floor', texture: k.tex('solid', { color: '#7f8a86', noise: 0.08 }), roughness: 0.9, scale: r } })), { position: [0, min[1] - 0.001, 0] });
   assetRef = asset; assetId = asset.group ? null : scene.add(asset);
   const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   center = c; radius = r; fit = Math.max(0.05, Math.hypot(...size) / 2);
@@ -208,6 +262,7 @@ const studio = async (scene, kit) => {
   while (R.lightingSettling() && performance.now() - t0 < 10000) await new Promise((res) => requestAnimationFrame(res));
   R.exposureInstant = false; cv.style.visibility = '';
   hud.status = '';
+  if (lite) { e.running = false; requestRender(300); }
 };
 
 function liveLighting(file) {
@@ -477,8 +532,9 @@ e.camera.fov = (Number(p.get('fov')) || VIEW_FOV) * DEG;
 e.assets.game = game;
 e.assets.keepData = p.get('inspect') === '1' || p.get('keepData') === '1';
 if (p.get('compress')) e.renderer.setFeatures({ textures: { compress: p.get('compress') === '1' } });
-if (p.get('contact') !== '0') e.renderer.setFeatures({ contactShadows: true });
+if (p.get('contact') !== '0' && !lite) e.renderer.setFeatures({ contactShadows: true });
 if (p.get('hud') !== '0') liveHud(e);
+window.viewer.requestRender = requestRender;
 window.viewer.loaded = studio(e.scene, (await import('./engine/assets/library.js')).kit).then(() => { if (placed.length && p.get('labels') !== '0') liveLabels(e); }).catch((err) => { window.viewerError = String(err.stack || err); e.fail(err); });
 </script>
 </body>

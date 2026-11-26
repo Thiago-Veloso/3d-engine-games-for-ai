@@ -87,7 +87,10 @@ function gameThumb(root, game) {
   const imgs = walk(path.join(g, 'tasks'), (f) => IMG.test(f) && f.includes(`${path.sep}deliverables${path.sep}`));
   let best = null, t = 0;
   for (const f of imgs) { const m = mtime(f); if (m > t) { t = m; best = f; } }
-  return best ? '/' + rel(root, best) : null;
+  if (best) return '/' + rel(root, best);
+  let own = [];
+  try { own = fs.readdirSync(path.join(g, 'reviews', 'thumbs')).filter((f) => f.endsWith('.png')).sort(); } catch {}
+  return own.length ? '/' + rel(root, path.join(g, 'reviews', 'thumbs', own[0])) : null;
 }
 
 function lightingModules(root, game) {
@@ -99,7 +102,7 @@ function lightingModules(root, game) {
 
 const reviewDir = (root, game) => path.join(root, 'games', game, 'reviews');
 const reviewFile = (root, game, asset) => path.join(reviewDir(root, game), `${asset}.json`);
-const thumbFile = (root, game, asset) => path.join(root, 'out', 'studio', 'thumbs', game, `${asset}.jpg`);
+const thumbFile = (root, game, asset) => path.join(reviewDir(root, game), 'thumbs', `${asset}.png`);
 
 function readReview(root, game, asset) {
   try { return JSON.parse(fs.readFileSync(reviewFile(root, game, asset), 'utf8')); } catch { return null; }
@@ -214,7 +217,7 @@ export function createStudio(root) {
         if (p === '/__studio/thumb' && req.method === 'POST') {
           body(req, 4e6).then((b) => {
             const img = dataUrlPng(b.trim());
-            if (!img) throw new Error('expected an image data url');
+            if (!img || img.ext !== 'png') throw new Error('expected a PNG data url');
             const f = thumbFile(root, game, asset);
             fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, img.buf);
             json(res, 200, { thumb: `/${rel(root, f)}?v=${Date.now()}` });

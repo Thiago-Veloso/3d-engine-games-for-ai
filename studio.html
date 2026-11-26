@@ -184,15 +184,57 @@ async function gamePage(game) {
   const list = data.assets.filter((a) => match(a, filter));
   if (!data.assets.length) grid.replaceWith(h('div', { class: 'empty' }, `Nenhum asset em games/${game}/assets/.`));
   else if (!list.length) grid.replaceWith(h('div', { class: 'empty' }, 'Nenhum asset neste filtro.'));
+  const imgs = new Map();
   for (const a of list) {
+    const img = h('div', { class: 'img', style: a.thumb ? `background-image:url("${a.thumb}")` : '' }, a.thumb ? '' : 'gerando miniatura…');
+    imgs.set(a.id, img);
     grid.append(h('a', { class: 'card', href: `#/g/${encodeURIComponent(game)}/a/${encodeURIComponent(a.id)}` },
-      h('div', { class: 'img', style: a.thumb ? `background-image:url("${a.thumb}")` : '' }, a.thumb ? '' : 'abra para gerar a miniatura'),
+      img,
       h('div', { class: 'body' }, h('div', { class: 'name', title: a.file }, a.id),
         h('div', { class: 'meta' }, badge(a.review.status),
           a.review.open ? h('span', { class: 'badge open' }, `${a.review.open} aberto${a.review.open > 1 ? 's' : ''}`) : null,
           a.review.replies ? h('span', { class: 'badge' }, `${a.review.replies} resposta${a.review.replies > 1 ? 's' : ''}`) : null,
           a.variants ? h('span', { class: 'badge' }, 'variantes') : null))));
   }
+  const stale = data.assets.filter((a) => a.thumbStale);
+  if (stale.length) thumbnailer(game, stale, imgs);
+}
+
+function thumbnailer(game, list, imgs) {
+  let alive = true;
+  const frame = h('iframe', { src: `/view.html?${new URLSearchParams({ game, lite: '1', thumbs: '1', hud: '0', q: 'low' })}`, title: 'miniaturas', 'aria-hidden': 'true', tabindex: '-1',
+    style: 'position:fixed;right:0;bottom:0;width:256px;height:256px;border:0;opacity:0;pointer-events:none;z-index:-1' });
+  document.body.append(frame);
+  const stop = () => { alive = false; frame.src = 'about:blank'; frame.remove(); };
+  teardown = stop;
+  (async () => {
+    const t0 = performance.now();
+    let cw;
+    while (alive && !(cw = frame.contentWindow)?.viewer?.thumb) {
+      if (cw?.viewerError || performance.now() - t0 > 60000) { for (const a of list) { const el = imgs.get(a.id); if (el && !a.thumb) el.textContent = 'sem miniatura'; } return stop(); }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    for (const a of list) {
+      if (!alive) return;
+      const el = imgs.get(a.id);
+      try {
+        const url = await cw.viewer.thumb(a.file.startsWith('games/' + game + '/assets/') ? a.file.split('/').pop().replace(/\.js$/, '') : '/' + a.file, a.export);
+        if (!alive) return;
+        const j = await api(`/__studio/thumb?game=${encodeURIComponent(game)}&asset=${encodeURIComponent(a.id)}`, url);
+        if (el) { el.textContent = ''; el.style.backgroundImage = `url("${j.thumb}")`; }
+      } catch (e) { console.warn('thumb', a.id, e); if (el && !a.thumb) el.textContent = 'sem miniatura'; }
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    stop();
+  })();
+}
+
+async function squareThumb(src, size = 256) {
+  const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  const s = Math.min(im.width, im.height), cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  cv.getContext('2d').drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, size, size);
+  return cv.toDataURL('image/png');
 }
 
 const parseVal = (s) => { const t = s.trim(); if (t === 'true' || t === 'false') return t === 'true'; if (t !== '' && !isNaN(Number(t))) return Number(t); return t; };
@@ -214,7 +256,6 @@ async function reviewPage(game, assetId) {
   let meta, review, alive = true;
   try { ({ asset: meta, review } = await api(`/__studio/review?game=${encodeURIComponent(game)}&asset=${encodeURIComponent(assetId)}`)); } catch (e) { app.append(h('main', {}, h('div', { class: 'empty' }, 'Erro: ' + e.message))); return; }
   const listInfo = (await api(`/__studio/assets?game=${encodeURIComponent(game)}`).catch(() => ({ assets: [], lighting: [] })));
-  const entry = listInfo.assets.find((a) => a.id === assetId) || meta;
   const stem = meta.file.split('/').pop().replace(/\.js$/, '');
   const state = { params: {}, lighting: null, camera: null, pending: null, loadedOnce: false };
   let variants = null;
@@ -347,7 +388,7 @@ async function reviewPage(game, assetId) {
   const viewer = () => { try { return frame?.contentWindow?.viewer || null; } catch { return null; } };
   const currentCamera = () => { try { return viewer()?.orbit?.get() || null; } catch { return null; } };
   function viewUrl() {
-    const q = new URLSearchParams({ game, asset: stem, hud: '0', orbit: '1', q: 'high' });
+    const q = new URLSearchParams({ game, asset: stem, hud: '0', orbit: '1', lite: '1', q: 'low' });
     if (meta.export !== 'build' && meta.export !== 'default') q.set('export', meta.export);
     if (Object.keys(state.params).length) q.set('params', JSON.stringify(state.params));
     if (state.lighting) { q.set('lighting', state.lighting.module); q.set('lit', state.lighting.name); }
@@ -372,17 +413,9 @@ async function reviewPage(game, assetId) {
       if (cw.viewerError) { veil.className = 'veil err'; veil.textContent = String(cw.viewerError).slice(0, 1500); return; }
       veil.textContent = '';
       if (keep && cw.viewer.orbit) cw.viewer.orbit.set(keep);
-      if (!state.loadedOnce) { state.loadedOnce = true; if (entry.thumbStale !== false && !Object.keys(state.params).length && !state.lighting) saveThumb(cw).catch(() => {}); }
+      state.loadedOnce = true;
     };
     wait();
-  }
-  async function saveThumb(cw) {
-    await new Promise((r) => setTimeout(r, 400));
-    const src = cw.engine.screenshot({ type: 'image/jpeg', quality: 0.9 });
-    const img = await loadImg(src), w = 480, hgt = Math.round(w * img.height / img.width), cv = document.createElement('canvas');
-    cv.width = w; cv.height = hgt; cv.getContext('2d').drawImage(img, 0, 0, w, hgt);
-    await api(`/__studio/thumb?game=${encodeURIComponent(game)}&asset=${encodeURIComponent(assetId)}`, cv.toDataURL('image/jpeg', 0.82));
-    entry.thumbStale = false;
   }
   const loadImg = (src) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
 
@@ -435,7 +468,13 @@ async function reviewPage(game, assetId) {
       if (sig !== lastSig) { lastSig = sig; review = j.review; renderStatus(); renderThread(false); }
     } catch {}
   }, 5000);
-  teardown = () => { alive = false; clearInterval(poll); if (frame) { frame.src = 'about:blank'; frame.remove(); } frame = null; };
+  teardown = () => {
+    alive = false; clearInterval(poll);
+    let shot = null;
+    try { if (state.loadedOnce && !Object.keys(state.params).length && !state.lighting && !frame.contentWindow.viewerError) shot = frame.contentWindow.engine.screenshot({ type: 'image/png' }); } catch {}
+    if (frame) { frame.src = 'about:blank'; frame.remove(); } frame = null;
+    if (shot) squareThumb(shot).then((u) => api(`/__studio/thumb?game=${encodeURIComponent(game)}&asset=${encodeURIComponent(assetId)}`, u)).catch(() => {});
+  };
 }
 
 route();
