@@ -33,7 +33,7 @@ export async function map(scene, kit) {
     if (Math.abs(dt) < 0.12) continue;
     if (Math.abs(x - mine.at[0]) < 5.2 && z < -12) continue;
     const yaw = (Math.atan2(R.at[0] - x, R.at[1] - z) * 180) / Math.PI;
-    walls.push({ asset: 'cliff', params: { seed: 20 + (k % 5), width: 6.2, height: rr.range(2.8, 4.2), depth: 3.2, opening: false }, at: [x, z], yaw });
+    walls.push({ asset: 'cliff', params: { seed: 20 + (k % 5), width: 6.2, height: [3.0, 3.6, 4.1, 3.3, 3.9][k % 5], depth: 3.2, opening: false }, at: [x, z], yaw });
   }
   const exitAt = ringPoint(exitT);
   for (let i = 0; i < 1400 && placed.filter((p) => p.asset === 'pine').length < 150; i++) {
@@ -46,13 +46,14 @@ export async function map(scene, kit) {
     placed.push({ asset: 'pine', params: { seed: 200 + i, height: rr.range(5.5, 9), width: rr.range(0.9, 1.1) }, at: [x, z], yaw: rr.range(0, 360) });
   }
   placed.push(...walls);
-  const ex = MAP.path(exitAt[1] + 0.6);
-  placed.push(
-    { asset: 'boulder', params: { seed: 61, size: 2.4, chunks: 2 }, at: [ex + 0.2, exitAt[1] + 0.9], yaw: 30 },
-    { asset: 'boulder', params: { seed: 62, size: 1.5, chunks: 1 }, at: [ex - 1.6, exitAt[1] + 0.2], yaw: 70 },
-    { asset: 'slab', params: { seed: 63, standing: true, length: 1.7 }, at: [ex + 2.0, exitAt[1] - 0.2], yaw: 10 },
-    ...[16.5, 18.5, 20.6, 22.8].map((z, i) => ({ asset: 'stepping-stone', params: { seed: 340 + i, size: 0.5 }, at: [MAP.path(z) + (i % 2 ? 0.2 : -0.15), z] })),
-  );
+  const trail = [];
+  for (let z = 6.9, gap = 1.25, size = 0.48, i = 0; z < 26; i++) {
+    const fade = Math.min(1, Math.max(0, (z - 8) / 16));
+    if (!(fade > 0.55 && i % 3 === 1)) trail.push({ asset: 'stepping-stone', params: { seed: 340 + i, size }, at: [MAP.path(z) + (i % 2 ? 0.2 : -0.16) * (1 - fade * 0.5), z] });
+    z += gap; gap *= 1.09; size = Math.max(0.24, size * 0.93);
+  }
+  placed.push(...trail);
+
   placed.push(...STEPS.map((z, i) => ({ asset: 'stepping-stone', params: { seed: 300 + i, size: i % 3 === 0 ? 0.6 : 0.5 }, at: [MAP.path(z) + (i % 2 ? 0.2 : -0.18), z] })));
   const rimRocks = [
     ['boulder', { seed: 41, size: 3.2 }, [-6.2, -16.2], 20], ['boulder', { seed: 43, size: 2.4 }, [6.4, -14.8], 80],
@@ -80,6 +81,8 @@ export async function map(scene, kit) {
   for (const [x, z, yaw, kind] of Y.seats) scene.add(await scene.asset(kind === 'log' ? 'log' : 'stump', kind === 'log' ? { seed: 77, radius: 0.18, length: 1.3, warm: true } : { seed: Math.round(x * 13), radius: 0.24, height: 0.42 }), { position: [x, g.lowest(x, z, 0.3) - 0.03, z], rotation: [0, yaw, 0] });
   scene.add(await scene.asset('woodstore', { stored: 14 }), { position: [Y.woodstore[0], g.lowest(Y.woodstore[0], Y.woodstore[1], 0.9) - 0.03, Y.woodstore[1]], rotation: [0, Y.woodstore[2], 0] });
   for (const [x, z, yaw] of MAP_PIECES.posts) scene.add(await scene.asset('lantern-post', { seed: Math.round(x * 10) }), { position: [x, g.lowest(x, z, 0.1) - 0.02, z], rotation: [0, yaw, 0] });
+  const exitAtW = exitAt;
+  scene.addCollider({ type: 'box', size: [7, 3, 0.6], name: 'exit limit' }, { position: [MAP.path(exitAtW[1] + 2.2), g.height(MAP.path(exitAtW[1] + 2.2), exitAtW[1] + 2.2) - 0.5, exitAtW[1] + 2.2] });
   const rocks = [];
   for (const [at, ore, seed] of MAP_PIECES.mineable) rocks.push(await placeMineable(scene, kit, { position: [at[0], g.lowest(at[0], at[1], 0.5) - 0.05, at[1]], yaw: seed * 70, params: { seed, ore } }));
   miningSystem(scene, rocks);
