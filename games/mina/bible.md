@@ -30,7 +30,13 @@ Shape and scale of the world, main paths, landmarks, the player's start, rhythm 
 One line per reusable module: path, what it does, its params. Later work reuses the code while keeping the look varied.
 
 - `assets/pine.js`: low poly pine of overlapping tiers of thin bent plates, vertex colored (deep teal roots to lighter tips), dark trunk barely showing, cylinder collider at 70% of the bottom tier radius. Params: `seed`, `height` (m, default 6.5), `width` (crown width multiplier, 1), `jitter` (0 calm to 1 ragged), `tiers` (default from height).
-- `stage.js`: temporary viewing stage (grass-green plane, warm 16h sun, soft shadows, AO, TAA, fixed high three-quarter camera) and `PINE_GROUP`, seven seeded pine variants. `setupStage(scene, kit, { pines })`. Lighting is a placeholder until the lighting step.
+- `shapes/stone.js`: shared stone toolkit: `cutBlock` (box cut by random planes with soft blends), `paintStone` (gray-green vertex color with gentle noise and darker base), `mossCover` (spaced square leaf cards in patches on top faces, spilling over edges), `scatterOnSurface`, stone and leaf materials.
+- `assets/boulder.js`: angular boulder with moss. Params: `seed`, `size` (m, 2.4), `moss` (0 to 1). Hull collider.
+- `assets/slab.js`: tilted slab half sunk, or standing stone. Params: `seed`, `length` (2.2), `standing`, `moss`. Hull collider.
+- `assets/stepping-stone.js`: flat irregular 5 or 6 sided slab in the ground. Params: `seed`, `size` (0.55), `sides`. No collider.
+- `assets/pebbles.js`: small faceted rubble cluster. Params: `seed`, `count`, `spread`, `size`. No collider.
+- `assets/ore-rock.js`: mineable rounded chunky lump. Params: `seed`, `size` (1.0, about 0.9 m high), `ore` ('none' or 'copper': orange metallic flecks). Cylinder collider.
+- `stage.js`: temporary viewing stage (grass-green plane, warm 16h sun, soft shadows, AO, TAA, fixed high three-quarter camera) with `?stage=pines` (seven pine variants), `?stage=lineup` (every rock type in a row) and by default `ROCK_COMPOSITION` (rocks, path and pines). `setupStage(scene, kit, { pines })`. Lighting is a placeholder until the lighting step.
 
 ## Budget (owner: Director)
 The defaults in agents/knowledge/performance.md, in every target browser. Tighter limits here only if this game needs them.

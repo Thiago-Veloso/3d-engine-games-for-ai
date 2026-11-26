@@ -1,5 +1,6 @@
 const GRASS = '#62952f';
 
+
 export const PINE_GROUP = [
   { seed: 11, height: 7.2, at: [-3.2, -2.5] },
   { seed: 12, height: 5.6, width: 0.95, at: [-0.4, -4.2] },
@@ -21,9 +22,52 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   scene.camera({ position: [0, 15, 13.5], target: [0, 2, -1], fov: 40 });
   const ground = await scene.build((p, k) => ({ mesh: k.plane(120, 120, { segX: 4, segZ: 4 }), material: { name: 'stage grass', color: GRASS, roughness: 0.95, specular: 0.3 } }));
   scene.add(ground, { collider: false });
-  if (!pines) return;
-  for (const { at, ...params } of PINE_GROUP) {
-    const pine = await scene.asset('pine', params);
-    scene.add(pine, { position: [at[0], 0, at[1]], rotation: [0, params.seed * 47, 0] });
+  const show = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stage') : null;
+  if (show === 'pines') return placeAll(scene, PINE_GROUP.map(({ at, ...params }) => ({ asset: 'pine', params, at, yaw: params.seed * 47 })));
+  if (show === 'lineup') return placeAll(scene, ROCK_LINEUP);
+  if (pines) return placeAll(scene, ROCK_COMPOSITION);
+}
+
+async function placeAll(scene, list) {
+  for (const { asset, params = {}, at, yaw = 0 } of list) {
+    scene.add(await scene.asset(asset, params), { position: [at[0], 0, at[1]], rotation: [0, yaw, 0] });
   }
 }
+
+export const ROCK_LINEUP = [
+  { asset: 'boulder', params: { seed: 3 }, at: [-10, 0] },
+  { asset: 'boulder', params: { seed: 5, size: 1.2 }, at: [-6, 0] },
+  { asset: 'slab', params: { seed: 2 }, at: [-3, 0] },
+  { asset: 'slab', params: { seed: 4, standing: true }, at: [-0.5, 0] },
+  { asset: 'stepping-stone', params: { seed: 1 }, at: [1.6, 0.6] },
+  { asset: 'stepping-stone', params: { seed: 2, size: 0.42 }, at: [1.8, -0.6] },
+  { asset: 'pebbles', params: { seed: 1 }, at: [3.4, 0] },
+  { asset: 'ore-rock', params: { seed: 1 }, at: [5.2, 0] },
+  { asset: 'ore-rock', params: { seed: 2, ore: 'copper' }, at: [7.4, 0] },
+];
+
+export const ROCK_COMPOSITION = [
+  { asset: 'pine', params: { seed: 11, height: 7.2 }, at: [-4.2, -6.2], yaw: 20 },
+  { asset: 'pine', params: { seed: 13, height: 8.4, width: 1.05 }, at: [-0.6, -7.8], yaw: 80 },
+  { asset: 'pine', params: { seed: 15, height: 6.4, width: 0.9 }, at: [3.2, -6.6], yaw: 140 },
+  { asset: 'pine', params: { seed: 17, height: 5.4 }, at: [6.4, -4.6], yaw: 200 },
+  { asset: 'boulder', params: { seed: 3, size: 3.0 }, at: [-6.0, -2.6], yaw: 10 },
+  { asset: 'boulder', params: { seed: 5, size: 2.2 }, at: [-3.2, -4.4], yaw: 70 },
+  { asset: 'boulder', params: { seed: 8, size: 1.6, moss: 0.6 }, at: [-6.6, 1.2], yaw: 130 },
+  { asset: 'slab', params: { seed: 2 }, at: [-3.4, 1.6], yaw: 30 },
+  { asset: 'slab', params: { seed: 4, standing: true, length: 2.3 }, at: [-1.7, -2.6], yaw: 0 },
+  { asset: 'slab', params: { seed: 6, standing: true, length: 1.9 }, at: [1.9, -3.4], yaw: 50 },
+  { asset: 'slab', params: { seed: 9, moss: 0.3 }, at: [4.4, -1.8], yaw: 110 },
+  { asset: 'stepping-stone', params: { seed: 1 }, at: [0.1, 4.4] },
+  { asset: 'stepping-stone', params: { seed: 2, size: 0.45 }, at: [0.5, 3.2] },
+  { asset: 'stepping-stone', params: { seed: 3 }, at: [-0.1, 2.0] },
+  { asset: 'stepping-stone', params: { seed: 4, size: 0.44 }, at: [0.4, 0.8] },
+  { asset: 'stepping-stone', params: { seed: 5 }, at: [0.0, -0.4] },
+  { asset: 'stepping-stone', params: { seed: 6, size: 0.42 }, at: [0.3, -1.6] },
+  { asset: 'pebbles', params: { seed: 1 }, at: [-1.5, 0.9] },
+  { asset: 'pebbles', params: { seed: 2, count: 5 }, at: [1.6, 2.6] },
+  { asset: 'pebbles', params: { seed: 3, count: 6 }, at: [-4.3, -0.6] },
+  { asset: 'pebbles', params: { seed: 4, count: 4 }, at: [3.2, 0.2] },
+  { asset: 'ore-rock', params: { seed: 1 }, at: [3.0, 1.9], yaw: 40 },
+  { asset: 'ore-rock', params: { seed: 2, ore: 'copper' }, at: [4.8, 0.6], yaw: 200 },
+];
