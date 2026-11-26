@@ -77,7 +77,7 @@ export const visibility = {
     const lists = groups || (this.dynamicGroups.length ? [this.staticGroups, this.dynamicGroups] : [this.staticGroups]);
     const lodBias = pass === 'main' || pass === 'capture' ? 1 : 2, q = this.q, skip = this.skip;
     const pxPerRad = this.pxPerRad(), O3 = !!this.ortho;
-    const occlusion = pass === 'main' && this.occluder && !skip.has('occlusion') && !O3 ? new Map() : null;
+    const occlusion = pass === 'main' && this.occluder && !skip.has('occlusion') && !O3;
     const gpuCulled = pass === 'main' && this.mlBatches?.length && this.meshletsActive();
     const gpu = gpuView !== undefined && !groups && this.gpuCullActive() ? this.gpuBatches() : null;
     for (const groups of lists) for (const g of groups) {
@@ -96,11 +96,7 @@ export const visibility = {
       } else if (g.impPart) continue;
       const r = g.mesh.bounds.radius;
       if (!skip.has('tiny') && ln > 0 && (r / ln) * pxPerRad < q.tinyPx * lodBias) continue;
-      if (occlusion && g.cell && near > 30) {
-        let hidden = occlusion.get(g.cell);
-        if (hidden === undefined) { hidden = this.hiddenByTerrain(camPos, g.min, g.max); occlusion.set(g.cell, hidden); }
-        if (hidden) continue;
-      }
+      if (occlusion && g.cell && near > 30 && this.hiddenByTerrain(camPos, g.min, g.max)) continue;
       let mesh = g.mesh;
       if (mesh.lods && this.lodForce != null) { const k = Math.min(this.lodForce, mesh.lods.length); if (k > 0) mesh = mesh.lods[k - 1].mesh; }
       else if (mesh.lods && !skip.has('lod') && ln > 0) {
@@ -115,7 +111,7 @@ export const visibility = {
 
   hiddenByTerrain(cam, min, max) {
     const top = max[1] + 0.5;
-    const pts = [[min[0], min[2]], [max[0], min[2]], [min[0], max[2]], [max[0], max[2]], [(min[0] + max[0]) / 2, (min[2] + max[2]) / 2]];
+    const pts = [[(min[0] + max[0]) / 2, (min[2] + max[2]) / 2], [min[0], min[2]], [max[0], min[2]], [min[0], max[2]], [max[0], max[2]]];
     for (const [px, pz] of pts) if (!this.terrainBlocks(cam, px, top, pz)) return false;
     return true;
   },
