@@ -15,5 +15,5 @@ export function build({ seed = 1, count = 7, spread = 0.5, size = 0.13 } = {}, k
       .computeNormals({ flat: true })
       .colorize(() => [c[0], c[1], c[2], 0]));
   }
-  return { parts: [{ name: 'pebbles', mesh: kit.Mesh.merge(...stones).named('pebbles'), material: STONE_MATERIAL }] };
+  return { parts: [{ name: 'pebbles', mesh: kit.Mesh.merge(...stones).named('pebbles'), material: { ...STONE_MATERIAL, name: 'pebbles', castShadow: false } }] };
 }

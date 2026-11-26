@@ -102,7 +102,7 @@ export function mossCover(kit, mesh, seed, { patches = 3, radius = 0.5, leaf = 0
     spots.push(s.p);
     const size = leaf * r.range(0.8, 1.2);
     const col = tone < 0.33 ? mix(LEAF_DARK, LEAF_MID, r.range(0, 0.4)) : tone < 0.7 ? mix(LEAF_MID, LEAF_DARK, r.range(0, 0.3)) : mix(LEAF_LIGHT, LEAF_MID, r.range(0, 0.35));
-    const lift = 0.004;
+    const lift = 0.008;
     leaves.push(kit.plane(size, size)
       .rotate(0, r.range(0, 90), 0)
       .transform({ rotation: quatTo(s.n) })
@@ -147,7 +147,7 @@ export function mossCover(kit, mesh, seed, { patches = 3, radius = 0.5, leaf = 0
 }
 
 export const STONE_MATERIAL = { name: 'stone', color: '#ffffff', roughness: 0.88, specular: 0.4 };
-export const LEAF_MATERIAL = { name: 'moss leaves', color: '#ffffff', roughness: 0.75, specular: 0.35, doubleSided: true };
+export const LEAF_MATERIAL = { name: 'moss leaves', color: '#ffffff', roughness: 0.75, specular: 0.35, doubleSided: true, castShadow: false };
 
 export function scatterOnSurface(kit, mesh, seed, count, accept) {
   const r = kit.noise.rng(seed);

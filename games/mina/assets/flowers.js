@@ -61,8 +61,8 @@ export function build({ seed = 1, kind = 'lavender', spread = 0.2 } = {}, kit) {
   const top = k.height[1] + 0.05;
   return {
     parts: [
-      { name: 'stems', mesh: windWeights(kit.Mesh.merge(...stems), top).named('stems'), material: plantMaterial('flower stems', { translucency: 0.4 }) },
-      { name: 'petals', mesh: windWeights(kit.Mesh.merge(...heads), top).named('petals'), material: plantMaterial('flower petals ' + kind, { doubleSided: true, translucency: 0.5, roughness: 0.6 }) },
+      { name: 'stems', mesh: windWeights(kit.Mesh.merge(...stems), top).named('stems'), material: plantMaterial('flower stems', { translucency: 0.4, castShadow: false }) },
+      { name: 'petals', mesh: windWeights(kit.Mesh.merge(...heads), top).named('petals'), material: plantMaterial('flower petals ' + kind, { doubleSided: true, translucency: 0.5, roughness: 0.6, castShadow: false }) },
     ],
   };
 }

@@ -58,12 +58,12 @@ export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } =
     const k = attachY / H;
     const off = [lean[0] * k * k, lean[1] * k * k];
     const len0 = R / Math.sin(Math.PI / 2 - droop);
-    const plateW = u > 0.8 ? 0.2 + R * 0.12 : Math.min(0.85, 0.26 + R * 0.26);
-    const n = Math.max(6, Math.round((2 * Math.PI * R) / (plateW * 0.72)));
+    const plateW = u > 0.8 ? 0.3 + R * 0.2 : Math.min(1.15, 0.36 + R * 0.34);
+    const n = Math.max(6, Math.round((2 * Math.PI * R) / (plateW * 0.8)));
     const turn = r.range(0, 360);
     const tierTip = mix(NEEDLE_TIP, crownTint, 0.2 + 0.3 * (1 - u));
     const droopDeg = droop * 180 / Math.PI;
-    for (let layer = 0; layer < 2; layer++) {
+    for (let layer = 0; layer < 1; layer++) {
       const nl = layer === 0 ? n : Math.max(4, Math.round(n * 0.75));
       for (let j = 0; j < nl; j++) {
         const yaw = turn + ((j + (layer ? 0.5 : 0) + r.range(-0.2, 0.2) * jitter) / nl) * 360;

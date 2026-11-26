@@ -12,7 +12,7 @@ export async function build({ seed = 1, length = 2.2, standing = false, moss = 0
   const cut = shape.intersect(kit.sdf.plane([0, -1, 0], 0.3));
   const mesh = paintStone(kit, await meshStone(kit, cut, Math.min(t, L) / 20), seed, { tint: r.range(0, 0.6) });
   const size = Math.max(L, w);
-  const leaves = moss > 0 ? mossCover(kit, mesh, seed + 11, { patches: Math.round(1 + moss * r.range(0.5, 2.5)), radius: size * 0.26, leaf: 0.075, density: moss, strandLength: standing ? L * 0.55 : t * 1.4 }) : null;
+  const leaves = moss > 0 ? mossCover(kit, mesh, seed + 11, { patches: Math.round(1 + moss * r.range(0.5, 2.5)), radius: size * 0.26, leaf: 0.22, density: moss, strandLength: standing ? L * 0.55 : t * 1.4 }) : null;
   const parts = [{ name: 'stone', mesh: mesh.named('stone'), material: STONE_MATERIAL }];
   if (leaves) parts.push({ name: 'moss', mesh: leaves.named('moss'), material: LEAF_MATERIAL });
   return { parts, collider: { type: 'hull', mesh } };
