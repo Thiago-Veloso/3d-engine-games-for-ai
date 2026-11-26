@@ -9,7 +9,7 @@ import { encodePack, decodePack } from '../../../engine/assets/pack.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hash = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 10);
-const STRIP = ['/engine/debug/record.js', '/engine/debug/telemetry.js', '/engine/debug/bench.js'];
+const STRIP = ['/engine/debug/record.js', '/engine/debug/telemetry.js', '/engine/debug/bench.js', '/engine/debug/freefly.js'];
 const ALIAS = { '/engine/debug/hud.js': '/engine/ship/hud.js', '/engine/debug/api.js': '/engine/ship/api.js', '/engine/core/ship.js': '/engine/ship/flag.js' };
 const SKIP_DIRS = new Set(['tasks', 'memory', 'roles']);
 const TEXT = new Set(['.js', '.html', '.json', '.css', '.svg', '.wgsl', '.gltf']);

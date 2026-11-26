@@ -164,7 +164,7 @@ export class Engine {
     if (p.get('shadows')) { const [samples, blockers, softness] = p.get('shadows').split(',').map(Number); fx.shadows = { samples, ...(blockers >= 0 ? { blockers } : {}), ...(softness >= 0 ? { softness } : {}) }; }
     if (Object.keys(fx).length) this.renderer.setFeatures(fx);
     if (p.get('debug')) this.renderer.setDebugView(p.get('debug'));
-    if (p.get('fly') === '1') this.player.mode = 'fly';
+    if (p.get('fly') === '1' && !SHIP) import('./debug/freefly.js').then((m) => { this.freeFly = new m.FreeFly(this); });
     if (p.get('physics') === 'debug') this.physicsDebug.set(true);
     if (p.get('nav') === 'debug') this.navDebug(true);
     const autotune = Number(p.get('autotune')), cap = Number(p.get('cap')), perf = {};
@@ -228,7 +228,8 @@ export class Engine {
     const C = this.clock;
     C.advance(dt);
     this.world.update(dt, this.renderer.time, C);
-    if (this.controller) {
+    if (this.freeFly) this.freeFly.update(dt);
+    else if (this.controller) {
       if (this.player.ctrl) this.player.ctrl.enabled = false;
       if (this.player.enabled) this.controller.update(C.dtFor('controller', dt), this.input, this);
     } else this.player.update(this.player.mode === 'fly' ? dt : C.dtFor('controller', dt), this.input);
