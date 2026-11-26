@@ -23,6 +23,9 @@ Design: `design/mina/GDD.md` (source of truth) and refs in `design/mina/refs/` (
 4. Cabin (damaged -> repaired stages) as a real wooden model; stations; woodstore storing.
 5. Mine, story, cutscenes (photo-memory style), combat with attack/defend/skills buttons.
 
+## Queued (after current animation work)
+- Scale pass (person, 2026-11-26): trees and rocks are right for the character's size, but lantern posts, the cabin placeholder (and yard props like the fire pit, seats, woodstore) are too small next to him. Rescale them to the character (1.68 m): door ~2 m, posts ~2.4-2.6 m, seats at knee height, etc.
+
 ## Known issues
 - Performance (2026-11-26 late): 88.5 ms GPU at 2560x1600 (main 45 ms, AO 20 ms, ~497k tris: pine needles, ground, stone). First load of the map exceeds 120 s without a session. Top priority before more content: optimizer pass (pine LOD/impostors outside the ring, ground triangle budget, AO cost) plus the engine main-pass work in PLAN.md 0a.
 - Replica of the reference composition (`?stage=replica`) never matched; parked.
