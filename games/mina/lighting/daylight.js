@@ -3,9 +3,9 @@ export const AFTERNOON = {
   sunDisk: { size: 1.6 },
   haze: 1.6, clouds: 0.1,
   sky: { ambient: 0.72, reflections: 0.5 }, groundAlbedo: 0.18,
-  fog: { density: 0.012, heightFalloff: 0.06, height: 0, max: 0.6, color: '#5f8a86' },
-  sunIntensity: 1.6, exposure: 0.8,
-  saturation: 1.04, contrast: 1.4, warmth: 0.24, toe: 0.4, vignette: 0.22,
+  fog: { density: 0.007, heightFalloff: 0.06, height: 0, max: 0.6, color: '#5f8a86' },
+  sunIntensity: 1.85, exposure: 0.8,
+  saturation: 0.96, contrast: 1.5, warmth: 0.24, toe: 0.4, vignette: 0.22,
   bloom: 0.09, bloomThreshold: 0.9, bloomRadius: 0.7,
 };
 
@@ -14,9 +14,13 @@ export const AIR = {
   anisotropy: 0.35, albedo: '#d4e8e0',
   ambient: 0.04, sun: 1.9, lights: 1,
   distance: 40, near: 2, temporal: 0.9,
+  params: [1, 0, 0, 0],
+  shader: { density: 'density *= mix(V.user[0].x, 1.0, smoothstep(11.0, 22.0, length(p.xz)));' },
 };
 
-export const GRADE = [0.7, 0.96, 1.14, 1.6, 1.07, 1.04, 0.86, 0.0, 0.22, 0.5, 2.4, 0.5, 0, 0, 0, 0];
+export const AIR_FROM_ABOVE = { low: 4, high: 10, clearing: 0.45 };
+
+export const GRADE = [0.6, 0.9, 1.12, 1.8, 1.14, 1.1, 0.82, 0.0, 0.3, 0.55, 1.8, 0.5, 0, 0, 0, 0];
 
 const LOOK = `
 let px = vec2f(1.0 / P.t.y, 1.0 / P.t.z);
@@ -49,6 +53,12 @@ export function lightClearing(scene) {
     shadows: { softness: 2.2 },
   });
   const air = scene.volumetric(AIR);
+  const { low, high, clearing } = AIR_FROM_ABOVE;
+  scene.system(() => {
+    const y = scene.engine.camera.position[1];
+    const k = Math.min(1, Math.max(0, (y - low) / (high - low)));
+    air.params[0] = 1 + (clearing - 1) * k * k * (3 - 2 * k);
+  });
   const [look] = scene.engine.renderer.setEffects([{ name: 'mina look', code: LOOK, params: GRADE.slice() }]);
   return { air, look };
 }
