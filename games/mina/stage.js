@@ -3,6 +3,7 @@ import { foliageBend } from './play/foliage.js';
 import { placeChoppable, chopTree, choppingSystem, fallBenders } from './play/chopping.js';
 import { makeClearing, pathX, pathDistance } from './world/clearing.js';
 import { quatTo } from './shapes/plants.js';
+import { lightClearing } from './lighting/daylight.js';
 const GRASS = '#62952f';
 
 
@@ -17,12 +18,7 @@ export const PINE_GROUP = [
 ];
 
 export async function setupStage(scene, kit, { pines = true } = {}) {
-  scene.environment({
-    time: 16.2, north: 25, haze: 1.3, clouds: 0.15,
-    sky: { ambient: 1.1, reflections: 0.6 }, groundAlbedo: 0.25,
-    sunIntensity: 1.1, warmth: 0.25, saturation: 1.1, exposure: 0.85,
-  });
-  scene.rendering({ antialias: 'taa', ao: { intensity: 1.4, radius: 1.2, thickness: 0.2 }, shadows: { softness: 1.6 } });
+  lightClearing(scene);
   scene.controller('none');
   scene.camera({ position: [0, 15, 13.5], target: [0, 2, -1], fov: 40 });
   const show = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stage') : null;
