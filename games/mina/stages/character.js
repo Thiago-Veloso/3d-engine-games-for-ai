@@ -6,7 +6,7 @@ export const CHARACTER_SPOT = { z: 1.2, yaw: 25 };
 export const GAME_CAMERA = { position: [0, 11, 13.1], target: [0, 0.9, 1.4], fov: 40 };
 
 export async function characterStage(scene, kit, mode) {
-  if (mode === 'clearing' || mode === 'compare') return onClearing(scene, kit, mode === 'compare');
+  if (mode === 'clearing') return onClearing(scene, kit);
   scene.controller('none');
   lightClearing(scene);
   const ground = await scene.build((p, k) => ({ mesh: k.plane(60, 60, { segX: 4, segZ: 4 }), material: { name: 'character stage grass', color: '#62952f', roughness: 0.95, specular: 0.3 } }));
@@ -20,20 +20,12 @@ export async function characterStage(scene, kit, mode) {
   return ids;
 }
 
-export const COMPARE_OFFSET = 1.4;
-
-async function onClearing(scene, kit, compare) {
+async function onClearing(scene, kit) {
   await setupStage(scene, kit);
   const g = makeClearing(kit.noise);
   const { z, yaw } = CHARACTER_SPOT, x = pathX(z);
   scene.camera(GAME_CAMERA);
-  const styles = compare ? ['chunky', 'chibi'] : ['chunky'];
-  const ids = [];
-  for (const [i, style] of styles.entries()) {
-    const px = x + (compare ? (i - 0.5) * COMPARE_OFFSET : 0);
-    ids.push(scene.add(await scene.asset('miner', { style }), { position: [px, g.height(px, z), z], rotation: [0, yaw, 0] }));
-  }
-  return ids;
+  return scene.add(await scene.asset('miner', {}), { position: [x, g.height(x, z), z], rotation: [0, yaw, 0] });
 }
 
 const quat = (axis, deg) => { const a = deg * Math.PI / 360, s = Math.sin(a); return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(a)]; };
