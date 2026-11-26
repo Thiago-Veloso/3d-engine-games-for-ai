@@ -1,3 +1,4 @@
+import { placeMineable, hitRock, miningSystem } from './play/mining.js';
 const GRASS = '#62952f';
 
 
@@ -25,6 +26,7 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   const show = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stage') : null;
   if (show === 'pines') return placeAll(scene, PINE_GROUP.map(({ at, ...params }) => ({ asset: 'pine', params, at, yaw: params.seed * 47 })));
   if (show === 'lineup') return placeAll(scene, ROCK_LINEUP);
+  if (show === 'mine') return mineTest(scene, kit);
   if (pines) return placeAll(scene, ROCK_COMPOSITION);
 }
 
@@ -71,3 +73,20 @@ export const ROCK_COMPOSITION = [
   { asset: 'ore-rock', params: { seed: 1 }, at: [3.0, 1.9], yaw: 40 },
   { asset: 'ore-rock', params: { seed: 2, ore: 'copper' }, at: [4.8, 0.6], yaw: 200 },
 ];
+
+async function mineTest(scene, kit) {
+  scene.camera({ position: [0, 4.2, 5.6], target: [0, 0.5, 0], fov: 40 });
+  await placeAll(scene, [{ asset: 'pine', params: { seed: 13, height: 7.5 }, at: [-1.5, -5], yaw: 30 }, { asset: 'pebbles', params: { seed: 2 }, at: [0.2, 1.2] }]);
+  const rocks = [
+    await placeMineable(scene, kit, { position: [-1.3, 0, 0], yaw: 20, params: { seed: 1 } }),
+    await placeMineable(scene, kit, { position: [1.3, 0, 0], yaw: 200, params: { seed: 2, ore: 'copper' } }),
+  ];
+  miningSystem(scene, rocks);
+  const every = 0.4, start = 0.5;
+  let next = start;
+  scene.system((world, dt, time) => {
+    if (time < next) return;
+    next += every;
+    for (const rock of rocks) hitRock(scene, rock, time, [-rock.position[0] * 0.3, 0, 1]);
+  });
+}
