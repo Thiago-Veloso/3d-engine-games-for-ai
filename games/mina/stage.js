@@ -38,6 +38,7 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   if (show === 'grass') return grassTest(scene, kit);
   if (show === 'chop') return chopTest(scene, kit);
   if (show === 'log') return logTest(scene, kit);
+  if (show === 'cabins') return (await import('./stages/cabins.js')).cabins(scene, kit);
 }
 
 async function placeAll(scene, list) {

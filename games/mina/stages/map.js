@@ -3,6 +3,7 @@ import { dressPatch } from '../stage.js';
 import { placeFallenLog, fallenLogSystem } from '../play/fallen-logs.js';
 import { placeMineable, miningSystem } from '../play/mining.js';
 import { placeChoppable, choppingSystem } from '../play/chopping.js';
+import { placeCabin } from '../world/cabin-site.js';
 
 const STEPS = [5.6, 4.4, 3.2, 2.0, 0.8, -0.4, -1.6, -2.8, -4.0, -5.2];
 
@@ -11,7 +12,9 @@ export const MAP_PIECES = {
   logs: [[[4.6, 4.2], 25, 3, 3.6], [[-6.4, 0.2], 75, 5, 4.0], [[6.4, -7.2], 140, 7, 3.4]],
   choppable: [[-5.6, 7.0, 6.5], [6.0, 8.0, 7], [-6.0, -6.0, 6], [8.2, -11.2, 7.5], [-10.4, -6.0, 6.8], [-9.8, 4.0, 6.2], [-4.2, 9.8, 6.6], [10.0, 1.0, 7]],
   posts: [[-1.2, 5.2, 0], [MAP.path(-6.4) + 1.4, -6.4, 200], [3.6, -8.0, 160], [-2.0, -8.0, 20]],
-  yard: { fire: [0.9, -10.0], seats: [[-0.6, -9.0, 30, 'log'], [2.5, -9.4, 110, 'stump'], [0.4, -11.7, 80, 'stump']], woodstore: [4.2, -13.7, 0] },
+  yard: { fire: [0.9, -10.0], seats: [[-0.8, -8.8, 30, 'log'], [2.7, -9.3, 110, 'stump'], [0.3, -11.9, 80, 'stump']], woodstore: [4.3, -13.6, 0] },
+  cabinStage: 0,
+  mouthRocks: [[-2.2, -14.2, 1.3, 61], [2.5, -14.0, 1.1, 62]],
 };
 
 export async function map(scene, kit) {
@@ -74,11 +77,14 @@ export async function map(scene, kit) {
     const y = asset === 'stepping-stone' ? g.lowest(at[0], at[1], 0.3) + 0.02 : g.lowest(at[0], at[1], (radius[asset] ?? 0.3) * ((params.size ?? 2.4) / 2.4)) - 0.06;
     scene.add(await scene.asset(asset, params), { position: [at[0], y, at[1]], rotation: [0, yaw, 0] });
   }
-  scene.add(await scene.asset('cliff', { seed: 3 }), { position: [mine.at[0], g.lowest(mine.at[0], mine.face, 1) - 0.1, mine.face - 1.6] });
-  scene.add(await scene.asset('cabin-footprint'), { position: [cabin.at[0], g.lowest(cabin.at[0], cabin.at[1], 2) - 0.05, cabin.at[1]] });
+  const mouthY = g.height(mine.at[0], mine.face + 0.6) - 0.04;
+  scene.add(await scene.asset('cliff', { seed: 3, depth: 7.5, width: 9.5, height: 4.6 }), { position: [mine.at[0], mouthY, mine.face + 0.3] });
+  scene.ambientVolume({ center: [mine.at[0], mouthY + 1.4, mine.face - 3.4], size: [2.6, 3, 6], ambient: 0.05 });
+  for (const [x, z, size, seed] of MAP_PIECES.mouthRocks) scene.add(await scene.asset('boulder', { seed, size, moss: 0.8 }), { position: [x, g.lowest(x, z, 0.5) - 0.08, z], rotation: [0, seed * 33, 0] });
+  await placeCabin(scene, { position: [cabin.at[0], g.lowest(cabin.at[0], cabin.at[1], 2) - 0.02, cabin.at[1]], stage: MAP_PIECES.cabinStage, groundAt: (x, z) => g.height(x, z) });
   const Y = MAP_PIECES.yard;
-  scene.add(await scene.asset('fire-pit', { seed: 2 }), { position: [Y.fire[0], g.height(Y.fire[0], Y.fire[1]) - 0.02, Y.fire[1]] });
-  for (const [x, z, yaw, kind] of Y.seats) scene.add(await scene.asset(kind === 'log' ? 'log' : 'stump', kind === 'log' ? { seed: 77, radius: 0.18, length: 1.3, warm: true } : { seed: Math.round(x * 13), radius: 0.24, height: 0.42 }), { position: [x, g.lowest(x, z, 0.3) - 0.03, z], rotation: [0, yaw, 0] });
+  scene.add(await scene.asset('fire-pit', { seed: 2, radius: 0.5 }), { position: [Y.fire[0], g.height(Y.fire[0], Y.fire[1]) - 0.02, Y.fire[1]] });
+  for (const [x, z, yaw, kind] of Y.seats) scene.add(await scene.asset(kind === 'log' ? 'log' : 'stump', kind === 'log' ? { seed: 77, radius: 0.24, length: 1.6, warm: true } : { seed: Math.round(x * 13), radius: 0.28, height: 0.48 }), { position: [x, g.lowest(x, z, 0.3) - 0.03, z], rotation: [0, yaw, 0] });
   scene.add(await scene.asset('woodstore', { stored: 14 }), { position: [Y.woodstore[0], g.lowest(Y.woodstore[0], Y.woodstore[1], 0.9) - 0.03, Y.woodstore[1]], rotation: [0, Y.woodstore[2], 0] });
   for (const [x, z, yaw] of MAP_PIECES.posts) scene.add(await scene.asset('lantern-post', { seed: Math.round(x * 10) }), { position: [x, g.lowest(x, z, 0.1) - 0.02, z], rotation: [0, yaw, 0] });
   const exitAtW = exitAt;
@@ -92,9 +98,11 @@ export async function map(scene, kit) {
   const trees = [];
   for (const [x, z, height] of MAP_PIECES.choppable) trees.push(await placeChoppable(scene, kit, { position: [x, g.lowest(x, z, 0.3) - 0.05, z], yaw: x * 40, params: { seed: Math.round(400 + x * 7), height } }));
   choppingSystem(scene, trees);
+  MAP_PIECES.live = { rocks, logs, trees };
   const all = [
     ...placed.map((p) => (p.asset === 'cliff' ? { asset: 'boulder', params: { size: 7 }, at: p.at } : p)),
     { asset: 'boulder', params: { size: 4 }, at: [mine.at[0], mine.face - 1] },
+    { asset: 'boulder', params: { size: 4 }, at: [mine.at[0], mine.face - 4] },
     ...MAP_PIECES.posts.map(([x, z]) => ({ asset: 'pebbles', at: [x, z] })),
     ...MAP_PIECES.mineable.map(([at]) => ({ asset: 'ore-rock', at })),
     ...MAP_PIECES.logs.map(([at]) => ({ asset: 'fallen-log', at })),
