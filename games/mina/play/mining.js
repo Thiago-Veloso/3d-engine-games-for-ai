@@ -8,13 +8,15 @@ export const MINING = {
   fly: { count: [2, 3], speed: [1.2, 1.8], up: [2.0, 2.8], spin: 6 },
   dust: { count: 26, size: 0.2, life: 1.1, speed: 1.4, growth: 2.2, opacity: 0.28, color: '#c2bdac' },
   linger: 1.5,
-  vanish: 0.55,
+  sinkTime: 0.9,
+  sinkStagger: 0.18,
+  smallLinger: 1.0,
   drops: { copper: { copper: [2, 4], stone: [1, 2] }, none: { stone: [2, 3] } },
 };
 
 const STONE_CHIP = '#8f978a';
 const COPPER_CHIP = '#e08a3c';
-const SHARD = {
+export const SHARD = {
   color: 'let q0 = uv - vec2f(0.5); let ang = rnd.x * 6.2831; let q = vec2f(q0.x * cos(ang) - q0.y * sin(ang), q0.x * sin(ang) + q0.y * cos(ang)); if (abs(q.x) * (1.4 + rnd.y) + abs(q.y) > 0.42 || q.y < -0.3 + rnd.z * 0.2) { a = 0.0; } col *= 0.8 + 0.4 * rnd.y;',
 };
 
@@ -71,7 +73,8 @@ function breakRock(scene, rock, time) {
   scene.world.destroy(rock.id);
   const near = rock.sites.map((p, i) => Math.min(...rock.sites.filter((_, j) => j !== i).map((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]))) - p[1] * 0.2);
   const order = rock.sites.map((s, i) => i).sort((a, b) => near[a] - near[b]);
-  const fliers = new Set(order.slice(0, Math.round(r.range(MINING.fly.count[0], MINING.fly.count[1] + 0.49))));
+  rock.near = near;
+  const fliers = rock.fliers = new Set(order.slice(0, Math.round(r.range(MINING.fly.count[0], MINING.fly.count[1] + 0.49))));
   rock.chunks = rock.sites.map((site, i) => {
     const at = rotY(site, rock.yaw);
     const id = scene.add(rock.chunkAssets[i], { position: [rock.position[0] + at[0], rock.position[1] + at[1], rock.position[2] + at[2]], rotation: [0, rock.yaw, 0], static: false });
@@ -103,24 +106,26 @@ export function updateRock(scene, rock, time) {
   if (t < 0) return;
   if (!rock.fading) {
     rock.fading = true;
+    const big = rock.chunks.map(({ id }, i) => i).sort((a, b) => rock.near[b] - rock.near[a]);
     rock.fadeFrom = rock.chunks.map(({ id, body }) => {
       body.remove();
       const tr = scene.world.get(id, 'transform');
       return { position: [...tr.position], scale: Array.isArray(tr.scale) ? [...tr.scale] : [tr.scale, tr.scale, tr.scale] };
     });
+    big.forEach((i, order) => { rock.fadeFrom[i].start = order * MINING.sinkStagger + (rock.fliers.has(i) ? MINING.smallLinger : 0); });
   }
-  const k = Math.min(1, t / MINING.vanish);
-  const e = k * k * (3 - 2 * k);
+  let done = true;
   rock.chunks.forEach(({ id }, i) => {
-    const tr = scene.world.get(id, 'transform');
     const f = rock.fadeFrom[i];
-    tr.scale = f.scale.map((s) => Math.max(0.001, s * (1 - e)));
-    tr.position = [f.position[0], f.position[1] - e * 0.2, f.position[2]];
+    if (f.done) return;
+    const k = Math.min(1, Math.max(0, (t - f.start) / MINING.sinkTime));
+    const e = k * k * (3 - 2 * k);
+    const tr = scene.world.get(id, 'transform');
+    tr.scale = f.scale.map((s) => s * (1 - e * 0.35));
+    tr.position = [f.position[0], f.position[1] - e * rock.params.size * 0.45, f.position[2]];
+    if (k >= 1) { scene.world.destroy(id); f.done = true; } else done = false;
   });
-  if (k >= 1) {
-    rock.chunks.forEach(({ id }) => scene.world.destroy(id));
-    rock.gone = true;
-  }
+  if (done) rock.gone = true;
 }
 
 export function miningSystem(scene, rocks) {

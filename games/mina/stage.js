@@ -1,5 +1,6 @@
 import { placeMineable, hitRock, miningSystem } from './play/mining.js';
 import { foliageBend } from './play/foliage.js';
+import { placeChoppable, chopTree, choppingSystem, fallBenders } from './play/chopping.js';
 const GRASS = '#62952f';
 
 
@@ -30,6 +31,7 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   if (show === 'mine') return mineTest(scene, kit);
   if (show === 'plants') return placeAll(scene, PLANT_LINEUP);
   if (show === 'grass') return grassTest(scene, kit);
+  if (show === 'chop') return chopTest(scene, kit);
   if (pines) { await placeAll(scene, ROCK_COMPOSITION); return dressPatch(scene, kit, ROCK_COMPOSITION); }
 }
 
@@ -177,4 +179,28 @@ async function dressPatch(scene, kit, placed) {
   }
   for (const [asset, list] of lists) scene.instances(asset, list, { collider: false });
   foliageBend(scene, [...grass, ...flowers, ...cover, ...ferns], []);
+}
+
+async function chopTest(scene, kit) {
+  scene.camera({ position: [3.2, 6.2, 10.5], target: [3.0, 1.0, -0.5], fov: 42 });
+  const r = kit.noise.rng(9);
+  const grass = await Promise.all([1, 2, 3].map((seed) => scene.asset('grass-clump', { seed, height: 0.6 + seed * 0.08 })));
+  const cover = await scene.asset('ground-cover', { seed: 2, radius: 1 });
+  const groups = grass.map(() => []);
+  for (let i = 0; i < 160; i++) {
+    const x = r.range(-3, 8), z = r.range(-3, 2.5);
+    if (Math.hypot(x, z) < 1.4 || (x > 0 && Math.abs(z + x * 0.15) < 1.2 && r.range(0, 1) < 0.7)) continue;
+    groups[i % groups.length].push({ position: [x, 0, z], rotation: [0, r.range(0, 360), 0], scale: r.range(0.9, 1.2) });
+  }
+  groups.forEach((list, i) => scene.instances(grass[i], list, { collider: false }));
+  scene.instances(cover, Array.from({ length: 30 }, () => ({ position: [r.range(-3, 8), 0, r.range(-3, 2.5)], rotation: [0, r.range(0, 360), 0] })), { collider: false });
+  const shake = { until: 0, strength: 0 };
+  const tree = await placeChoppable(scene, kit, { position: [0, 0, 0], yaw: 30, params: { seed: 13, height: 6.8 }, onLand: (e) => { shake.at = scene.time.now ?? 0; shake.strength = e.strength; } });
+  choppingSystem(scene, [tree]);
+  foliageBend(scene, grass, [fallBenders(tree)]);
+  const every = 0.55, start = 0.4;
+  let next = start;
+  scene.system((world, dt, time) => {
+    if (time >= next && tree.state === 'standing') { next += every; chopTree(scene, tree, time, [-1, 0, 0.15]); }
+  });
 }

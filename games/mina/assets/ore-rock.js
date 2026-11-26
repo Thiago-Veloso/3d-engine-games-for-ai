@@ -4,7 +4,7 @@ const COPPER = lin('#e08a3c');
 const COPPER_DARK = lin('#9a4c20');
 
 const FRESH = lin('#b8b4a8');
-const CRACK_TONE = '#3f463e';
+const CRACK_TONE = '#2e342d';
 
 export function oreChunks({ seed = 1, size = 1.15 } = {}, kit) {
   const inside = kit.sdf.compile(rockShape(kit, kit.noise.rng(seed), size)).dist;
@@ -36,7 +36,7 @@ function crackCutters(kit, seed, size, stage) {
     const nn = n.map((x) => x / l);
     const o = nn[0] * center[0] + nn[1] * center[1] + nn[2] * center[2];
     if (stage < from) return;
-    const w = size * (0.02 + 0.011 * (stage - from));
+    const w = size * (0.025 + 0.013 * (stage - from));
     const slab = kit.sdf.intersect(kit.sdf.plane(nn, o + w / 2), kit.sdf.plane(nn.map((x) => -x), -(o - w / 2)));
     out.push(slab.intersect(kit.sdf.sphere(size * r.range(0.28, 0.4)).move(...center)).color(CRACK_TONE));
   });
