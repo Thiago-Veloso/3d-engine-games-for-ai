@@ -24,5 +24,5 @@ Design: `design/mina/GDD.md` (source of truth) and refs in `design/mina/refs/` (
 5. Mine, story, cutscenes (photo-memory style), combat with attack/defend/skills buttons.
 
 ## Known issues
-- Performance: ~50 ms GPU at 2560x1600 (main pass per-pixel cost); not re-measured after the new ground/map. Engine requests filed.
+- Performance (2026-11-26 late): 88.5 ms GPU at 2560x1600 (main 45 ms, AO 20 ms, ~497k tris: pine needles, ground, stone). First load of the map exceeds 120 s without a session. Top priority before more content: optimizer pass (pine LOD/impostors outside the ring, ground triangle budget, AO cost) plus the engine main-pass work in PLAN.md 0a.
 - Replica of the reference composition (`?stage=replica`) never matched; parked.
