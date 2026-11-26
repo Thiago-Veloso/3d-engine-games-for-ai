@@ -140,28 +140,35 @@ async function dressPatch(scene, kit, placed) {
   const lists = new Map();
   const put = (asset, x, z, scale = 1) => { if (!lists.has(asset)) lists.set(asset, []); lists.get(asset).push({ position: [x, 0, z], rotation: [0, r.range(0, 360), 0], scale }); };
   const area = [-9, -9, 9, 6];
-  for (let i = 0; i < 900; i++) {
+  const band = (x, z) => {
+    const n = kit.noise.noise3(x * 0.22 + 3, 0, z * 0.5) * 0.5 + 0.5;
+    const m = kit.noise.noise3(x * 0.6, 7, z * 0.6) * 0.5 + 0.5;
+    return n * 0.75 + m * 0.25;
+  };
+  const onPath = (x, z) => Math.abs(x - 0.2) < 0.9 && z > -2.2 && z < 5;
+  for (let i = 0; i < 1600; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
-    if (!free(x, z, 0.1) || Math.abs(x - 0.2) < 0.9 && z > -2.2 && z < 5) continue;
+    if (!free(x, z, 0.05) || onPath(x, z)) continue;
     const edge = near(x, z);
-    const clumpy = kit.noise.noise3(x * 0.35, 0, z * 0.35) * 0.5 + 0.5;
-    if (r.range(0, 1) < (edge < 1.2 ? 0.8 : 0.08 + Math.pow(clumpy, 2) * 0.7)) put(grass[i % grass.length], x, z, r.range(0.8, 1.25));
+    const tall = band(x, z) > 0.58 || (edge < 0.9 && band(x, z) > 0.4);
+    if (tall && r.range(0, 1) < 0.75) put(grass[i % grass.length], x, z, r.range(0.9, 1.3));
   }
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 260; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
-    if (free(x, z, -0.4)) put(cover[i % cover.length], x, z, r.range(0.8, 1.3));
+    if (free(x, z, -0.6) && !(Math.abs(x - 0.2) < 0.25 && z > -2.2 && z < 5)) put(cover[i % cover.length], x, z, r.range(0.8, 1.4));
   }
-  for (const b of blockers.filter((q) => q.radius > 0.6)) {
-    for (let k = 0; k < 3; k++) { const a = r.range(0, Math.PI * 2), d = b.radius + r.range(0, 0.4); put(cover[k % cover.length], b.at[0] + Math.cos(a) * d, b.at[1] + Math.sin(a) * d, r.range(0.7, 1)); }
-    if (r.range(0, 1) < 0.7) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.3; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z)) put(flowers[Math.floor(r.range(0, flowers.length))], x, z, r.range(1.4, 1.8)); }
-    if (r.range(0, 1) < 0.5) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.25; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z)) put(r.range(0, 1) < 0.5 ? ferns[0] : twigs[0], x, z); }
+  for (const b of blockers) {
+    const ring = b.radius > 0.6 ? 6 : b.radius > 0.4 ? 3 : 0;
+    for (let k = 0; k < ring; k++) { const a = (k / ring) * Math.PI * 2 + r.range(-0.4, 0.4), d = b.radius * r.range(0.75, 1.0); put(cover[k % cover.length], b.at[0] + Math.cos(a) * d, b.at[1] + Math.sin(a) * d, r.range(0.6, 0.95)); }
+    if (b.radius > 0.6 && r.range(0, 1) < 0.5) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.25; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z)) put(r.range(0, 1) < 0.5 ? ferns[0] : twigs[0], x, z); }
   }
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 16; i++) {
     const cx = r.range(area[0], area[2]), cz = r.range(area[1], area[3]);
     const kind = flowers[i % flowers.length];
-    for (let k = 0; k < 3; k++) {
-      const x = cx + r.range(-0.4, 0.4), z = cz + r.range(-0.4, 0.4);
-      if (free(x, z, 0.15)) put(kind, x, z, r.range(1.4, 1.8));
+    const n = Math.round(r.range(2, 4.4));
+    for (let k = 0; k < n * 2; k++) {
+      const x = cx + r.range(-0.6, 0.6), z = cz + r.range(-0.45, 0.45);
+      if (free(x, z, 0.15) && !onPath(x, z)) put(k % 3 === 2 ? flowers[(i + 1) % flowers.length] : kind, x, z, r.range(1.8, 2.3));
     }
   }
   for (let i = 0; i < 8; i++) {

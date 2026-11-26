@@ -29,7 +29,7 @@ export function blade(kit, { width, height, thick = 0.01, taper = 0.7, color0, c
   const m = kit.box(width, height, thick).translate(0, height / 2, 0);
   m.deform(([x, y, z]) => [x * (1 - (1 - taper) * (y / height)), y, z]);
   return m
-    .colorize((p) => { const t = Math.min(1, Math.max(0, p[1] / height)); const c = mix(color0, color1, Math.pow(t, 0.8)); return [c[0], c[1], c[2], 0]; })
+    .colorize((p) => { const t = Math.min(1, Math.max(0, p[1] / height)); const c = mix(color0, color1, Math.min(1, t * 2.2)); return [c[0], c[1], c[2], 0]; })
     .rotate(0, twist, 0)
     .rotate(tilt[0], 0, tilt[1])
     .rotate(0, yaw, 0)
