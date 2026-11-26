@@ -184,8 +184,9 @@ const PATH_OFF = [0, 3, 7], PATH_SIZE = [3, 4, 3];
 const S4 = new Float32Array(16);
 
 export class Clip {
-  constructor({ name = 'clip', duration, loop = true, tracks = [], events = [], relative = false }) {
+  constructor({ name = 'clip', duration, loop = true, tracks = [], events = [], relative = false, contacts = null }) {
     this.name = name; this.loop = loop; this.relative = relative;
+    this.contacts = contacts ? Object.fromEntries(Object.entries(contacts).map(([j, list]) => [j, (typeof list[0] === 'number' ? [list] : list).map((r) => [r[0], r[1]])])) : null;
     this.tracks = tracks.map((t) => ({ ...t, p: PATH[t.path] ?? 1 }));
     this.duration = duration ?? Math.max(0, ...this.tracks.map((t) => t.times[t.times.length - 1] || 0));
     this.events = events.map((e) => (Array.isArray(e) ? { time: e[0], name: e[1], data: e[2] } : e)).sort((a, b) => a.time - b.time);
@@ -216,6 +217,14 @@ export class Clip {
       } else for (let c = 0; c < PATH_SIZE[p]; c++) pose[o + c] = S4[c];
     }
     return pose;
+  }
+  contactAt(joint, t) {
+    const list = this.contacts?.[joint];
+    if (!list) return -1;
+    const d = this.duration;
+    if (this.loop && d > 0) { t %= d; if (t < 0) t += d; }
+    for (const [a, b] of list) if (a <= b ? t >= a && t <= b : t >= a || t <= b) return 1;
+    return 0;
   }
   translationTrack(skel, joint) {
     const b = this.bind(skel);
@@ -252,7 +261,7 @@ export class Clip {
         tracks.push({ joint, path: path === 'position' ? 'translation' : path, times, values, interpolation: interp, eases });
       }
     }
-    return new Clip({ name: spec.name, duration: spec.duration, loop: spec.loop !== false, tracks, events: spec.events || [], relative: !!spec.relative });
+    return new Clip({ name: spec.name, duration: spec.duration, loop: spec.loop !== false, tracks, events: spec.events || [], relative: !!spec.relative, contacts: spec.contacts || null });
   }
 }
 

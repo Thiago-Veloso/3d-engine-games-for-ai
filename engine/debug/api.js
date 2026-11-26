@@ -283,6 +283,7 @@ export function installDebugApi(e) {
       return { pieces: list.slice(0, max), more: Math.max(0, list.length - max), inline: skipped };
     },
     joint(id, name) { return e.scene.skeleton(id).jointPosition(name).map((v) => +v.toFixed(4)); },
+    async animReview(opts = {}) { const { animReview } = await import('./anim.js'); return animReview(e, api, opts); },
     async filmstrip({ frames = 6, step = 0.2, cols = 3, width = 480, height = 300, title = '' } = {}) {
       const rows = Math.ceil(frames / cols), pad = 28, wasRunning = e.running;
       e.running = false;

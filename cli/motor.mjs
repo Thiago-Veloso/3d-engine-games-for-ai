@@ -143,6 +143,10 @@ const HELP = `motor <command> [options]
                                            schemas the engine validates against (environment, rendering, material, light, add,
                                            decal, grass, outline, gpuAnimation, toScreen...). No topic: the list. In Node, instant
   eval --game <g> "<js>"                   Evaluate JS in the running page (window.engine is the debug API)
+  anim [--game <g>] [--entity id|name]     Animation review sheet of a character: side, front and top orthographic views (and
+       [--clip c] [--seconds s] [--frames 8] --cam/--look) as frame sheets with onion skin, joint arcs (head, hands, feet),
+       [--views side,front,top] [--joints ..] foot contacts on a timeline with slide in cm, joint speed spikes (pops) and a 30
+       [--feet ..] [--ground-speed v]        vs 144 fps consistency check; writes <out>.png and <out>.json (docs/animation.md)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
 
@@ -511,6 +515,28 @@ const commands = {
     if (args._[0] !== 'new') throw new Error('usage: motor task new --game <g> "<title>"');
     const dir = newTask(ROOT, need('game'), args._.slice(1).join(' ') || args.title || 'untitled');
     console.log(JSON.stringify({ task: path.relative(process.cwd(), dir) }, null, 2));
+  },
+  anim: async () => {
+    const game = args.game && args.game !== true ? args.game : 'sandbox';
+    const out = outPath(args.out, `${game}-anim.png`);
+    const list = (v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : undefined);
+    const xyz = (v) => (typeof v === 'string' ? v.split(',').map(Number) : undefined);
+    const opts = { entity: typeof args.entity === 'string' ? args.entity : undefined, clip: typeof args.clip === 'string' ? args.clip : undefined, seconds: num(args.seconds) || undefined,
+      frames: Number(args.frames || 8), fps: Number(args.fps || 60), onion: Number(args.onion ?? 2), views: list(args.views), joints: list(args.joints), feet: list(args.feet),
+      cam: xyz(args.cam), look: xyz(args.look), groundSpeed: Number(args['ground-speed'] || 0), contactHeight: Number(args['contact-height'] || 0.03), check: args.check !== 'false',
+      rootMotion: args['root-motion'] === undefined ? undefined : args['root-motion'] !== 'false', cell: typeof args.cell === 'string' ? args.cell.split('x').map(Number) : undefined };
+    if (opts.cam && !opts.views) opts.views = ['side', 'front', 'top', 'camera'];
+    const q = new URLSearchParams({ game, q: args.q || 'medium', hud: '0', timing: '1' });
+    if (typeof args.query === 'string') for (const [k, v] of new URLSearchParams(args.query)) q.set(k, v);
+    await withPage('/?' + q, { width: 1280, height: 720 }, async (page) => {
+      await readyPage(page);
+      if (args.before) await page.evaluate(`(async () => { const engine = window.engine.engine, scene = engine.scene; ${args.before} })()`);
+      await page.evaluate('window.engine.idle(4)');
+      const r = await page.evaluate(`window.engine.animReview(${JSON.stringify(opts)})`, { timeout: 900000 });
+      fs.writeFileSync(out, Buffer.from(r.image.split(',')[1], 'base64'));
+      fs.writeFileSync(out.replace(/\.png$/i, '') + '.json', JSON.stringify(r.report, null, 1));
+      console.log(pretty({ image: path.relative(process.cwd(), out), ...r.report, feet: Object.fromEntries(Object.entries(r.report.feet).map(([k, v]) => [k, { source: v.source, contacts: v.contacts, slideMaxCm: v.slideMaxCm, slideMeanCm: v.slideMeanCm }])), pops: r.report.pops.slice(0, 8) }));
+    }, { mutates: true });
   },
   audio: async () => audioCommand(ROOT, args),
   record: async () => recordCommand(ROOT, args, { withPage, readyPage, need, jsonArg, rawPage }),

@@ -5,6 +5,8 @@ import * as math from '../core/math.js';
 import { buildLods } from '../../tools/mesh/lod.js';
 import { loadGltf, sampleChannel, withJoint } from './gltf.js';
 import { Skeleton, Clip } from '../animation/skeleton.js';
+import { PoseLibrary, mirrorPose, mirrorClip, mirrorName, clipFromPoses } from '../animation/poses.js';
+import { detectContacts } from '../animation/contacts.js';
 import { checkKeys } from '../core/validate.js';
 import { isTerrainLayers } from '../render/shaders/layers.js';
 import * as sdfShapes from '../../tools/mesh/sdf.js';
@@ -53,6 +55,10 @@ export const kit = {
   sampleChannel,
   skeleton: (list, opts) => Skeleton.from(list, opts),
   clip: (spec) => Clip.from(spec),
+  poses: (skel, specs, opts) => new PoseLibrary(skel, specs, opts),
+  mirrorPose, mirrorClip, mirrorName,
+  clipFromPoses: (skel, name, keys, opts) => clipFromPoses(skel, name, keys, opts),
+  contacts: (clip, skel, feet, opts) => detectContacts(clip, skel, feet, opts),
   sdf: {
     ...sdfShapes,
     mesh: async (shape, opts = {}) => {

@@ -2,6 +2,11 @@ import { m4, v3, sphereInFrustum } from '../core/math.js';
 import { PS, Clip, blendPose, addPose, modelSpace, skinRows, qmul, qrot, sampleTrack } from './skeleton.js';
 import { twoBone, lookAt, ground, toModel, toWorld } from './ik.js';
 import { matrixOf } from '../render/batching.js';
+import { blendWeights, StateMachine } from './blendspace.js';
+import { Inertializer } from './inertial.js';
+import { footLockGoal } from './contacts.js';
+import { springGoal } from './spring.js';
+import { gaitGoal } from './gait.js';
 
 const T3 = new Float32Array(4), T4 = new Float32Array(4), T5 = new Float32Array(4);
 
@@ -17,6 +22,7 @@ export class SkeletonAnimator {
     this.params = {};
     this.goals = {};
     this.speed = 1; this.paused = false;
+    this.machines = []; this.inertial = null;
     this.rootMotion = false;
     this.rootRotation = false; this.rootJoint = null; this.rootDelta = [0, 0, 0]; this.onRootMotion = null;
     this.onPose = null;
@@ -66,12 +72,22 @@ export class SkeletonAnimator {
     if (opts.value !== undefined) this.params[st.param] = opts.value;
     return this.enter(L, st, opts);
   }
+  blend2d(points, opts = {}) {
+    const L = this.layer(opts.layer || 'base');
+    const pts = points.map(([c, x, y]) => ({ clip: this.clip(c), at: [x, y] }));
+    const st = this.newState({ blend: pts, param: opts.params || ['x', 'y'], loop: true, speed: opts.speed ?? 1, phase: 0 });
+    if (opts.value) { this.params[st.param[0]] = opts.value[0]; this.params[st.param[1]] = opts.value[1]; }
+    return this.enter(L, st, opts);
+  }
+  machine(opts) { const m = new StateMachine(this, opts); this.machines.push(m); this.pending = true; return m; }
   newState(s) {
     let resolve; const p = new Promise((r) => (resolve = r));
     return Object.assign({ time: 0, phase: 0, weight: 0, target: 1, rate: 0, done: false, resolve, then: p.then.bind(p) }, s);
   }
   enter(L, st, opts) {
-    const fade = opts.fade ?? (L.states.some((s) => s.weight > 0) ? 0.25 : 0);
+    const inert = opts.inertialize > 0 && L.states.some((s) => s.weight > 0);
+    if (inert) (this.inertial || (this.inertial = new Inertializer(this))).request(opts.inertialize);
+    const fade = inert ? 0 : opts.fade ?? (L.states.some((s) => s.weight > 0) ? 0.25 : 0);
     st.target = opts.weight ?? 1;
     for (const s of L.states) { s.target = 0; s.rate = fade > 0 ? Math.max(s.weight, 1e-3) / fade : Infinity; }
     st.rate = fade > 0 ? st.target / fade : Infinity;
@@ -86,6 +102,22 @@ export class SkeletonAnimator {
     this.pending = true;
   }
   phase(s) { if (s.blend) return s.phase; const d = s.clip.duration || 1; return s.time / d; }
+  contact(joint) {
+    const name = typeof joint === 'number' ? this.skeleton.names[joint] : joint;
+    let sum = 0, total = 0;
+    for (const L of this.order) {
+      if (L.additive || L.weight <= 0) continue;
+      for (const st of L.states) {
+        if (st.weight <= 0) continue;
+        const w = st.weight * L.weight;
+        if (st.blend) { const f = st.phase % 1; for (const p of blendWeights(this, st)) { const c = p.clip.contactAt(name, f * p.clip.duration); if (c >= 0) { sum += c * w * p.w; total += w * p.w; } } }
+        else { const c = st.clip.contactAt(name, st.time); if (c >= 0) { sum += c * w; total += w; } }
+      }
+    }
+    if (total > 0) return sum / total;
+    for (const k in this.goals) { const c = this.goals[k].contactOf?.(name); if (c != null) return c; }
+    return null;
+  }
   playing() {
     const o = {};
     for (const L of this.order) o[L.name] = { weight: L.weight, additive: L.additive, states: L.states.map((s) => ({ clip: s.blend ? 'blend(' + s.blend.map((b) => b.clip.name).join(',') + ')' : s.clip.name, time: +(s.blend ? s.phase : s.time).toFixed(3), weight: +s.weight.toFixed(3) })) };
@@ -111,6 +143,9 @@ export class SkeletonAnimator {
     return g;
   }
   removeGoal(name) { delete this.goals[name]; this.pending = true; }
+  footLock(name, g) { return this.goal(name, footLockGoal(this, g)); }
+  spring(name, g) { return this.goal(name, springGoal(this, g)); }
+  gait(name, g) { return this.goal(name, gaitGoal(this, g)); }
   attach(entity, joint, offset = {}) {
     const w = this.engine.world, m = w.get(entity, 'model');
     if (m && m.static !== false) { m.static = false; w.touchRender(entity); }
@@ -134,6 +169,7 @@ export class SkeletonAnimator {
     this.rootDelta[0] = this.rootDelta[1] = this.rootDelta[2] = 0;
     let yaw = 0;
     const rj = this.rootMotion ? this.rootJointIndex() : -1;
+    if (dt > 0) for (const m of this.machines) m.update(dt);
     for (const L of this.order) {
       for (const st of L.states) {
         if (st.rate === Infinity) st.weight = st.target;
@@ -178,6 +214,7 @@ export class SkeletonAnimator {
       if (this.rootRotation) { pose[o + 3] = s.rest[o + 3]; pose[o + 4] = s.rest[o + 4]; pose[o + 5] = s.rest[o + 5]; pose[o + 6] = s.rest[o + 6]; }
       this.applyRootMotion(t, rj, yaw);
     }
+    if (this.inertial) this.inertial.apply(pose, dt);
     this.onPose?.(pose, this, dt);
     modelSpace(s, pose, this.model);
     const em = matrixOf(t);
@@ -188,6 +225,7 @@ export class SkeletonAnimator {
       if (g.type === 'twoBone' && g.target) twoBone(this, { root: g.root, mid: g.mid, end: g.end, target: g.target, pole: g.pole, weight: g.weight, keepEnd: g.keepEnd !== false });
       else if (g.type === 'lookAt' && g.target) lookAt(this, { joints: g.ids, target: g.target, axis: g.axis, limit: g.limit, weight: g.weight, shares: g.shares });
       else if (g.type === 'ground') ground(this, { ...g, legs: g.legsResolved, pelvis: g.pelvisId, state: g.state || (g.state = { offset: 0 }) }, dt);
+      else if (g.solve) g.solve(this, g, dt);
     }
     const r = this.engine.renderer;
     skinRows(s, this.model, r.paletteData, this.base);
@@ -203,32 +241,27 @@ export class SkeletonAnimator {
     this.pending = false; this.updates++;
   }
   advanceBlend(st, dt) {
-    const pts = st.blend, x = this.params[st.param] ?? 0;
-    let i = 0; while (i < pts.length - 2 && x > pts[i + 1].at) i++;
-    const a = pts[i], b = pts[Math.min(i + 1, pts.length - 1)], u = b === a ? 0 : Math.max(0, Math.min(1, (x - a.at) / (b.at - a.at)));
-    st.cur = { a, b, u };
-    const dur = (a.clip.duration || 1) * (1 - u) + (b.clip.duration || 1) * u;
-    const p0 = st.phase; st.phase += (dt * st.speed) / dur;
+    const parts = blendWeights(this, st);
+    let dur = 0, top = parts[0];
+    for (const p of parts) { dur += (p.clip.duration || 1) * p.w; if (p.w > top.w) top = p; }
+    const p0 = st.phase; st.phase += (dt * st.speed) / (dur || 1);
     const loops = Math.floor(st.phase) - Math.floor(p0);
     const rj = this.rootMotion ? this.rootJointIndex() : -1;
     if (rj >= 0 && this.order[0].states.includes(st)) {
-      for (const [k, wgt] of [[a, 1 - u], [b, u]]) if (wgt > 0) {
-        const d = k.clip.duration || 1;
-        this.rootMotionOf(k.clip, rj, (p0 % 1) * d, (st.phase % 1) * d, loops, st.weight * wgt);
-      }
+      for (const p of parts) { const d = p.clip.duration || 1; this.rootMotionOf(p.clip, rj, (p0 % 1) * d, (st.phase % 1) * d, loops, st.weight * p.w); }
     }
-    for (const [k, wgt] of [[a, 1 - u], [b, u]]) if (wgt >= 0.5 && k.clip.events.length) { const d = k.clip.duration || 1; this.fireEvents(st, (p0 % 1) * d, (st.phase % 1) * d, loops, d, k.clip); }
+    if (top.clip.events.length) { const d = top.clip.duration || 1; this.fireEvents(st, (p0 % 1) * d, (st.phase % 1) * d, loops, d, top.clip); }
   }
   sampleState(st, out) {
     out.set(this.skeleton.rest);
     if (!st.blend) return st.clip.sample(this.skeleton, st.time, out);
-    this.advanceBlend(st, 0);
-    const { a, b, u } = st.cur, f = st.phase % 1;
-    a.clip.sample(this.skeleton, f * a.clip.duration, out);
-    if (u > 0 && b !== a) {
-      const tmp = this.scratch; tmp.set(this.skeleton.rest);
-      b.clip.sample(this.skeleton, f * b.clip.duration, tmp);
-      blendPose(out, tmp, u, null, this.skeleton.count);
+    const parts = blendWeights(this, st), f = st.phase % 1;
+    parts[0].clip.sample(this.skeleton, f * parts[0].clip.duration, out);
+    let acc = parts[0].w;
+    for (let i = 1; i < parts.length; i++) {
+      const p = parts[i], tmp = this.scratch; tmp.set(this.skeleton.rest);
+      p.clip.sample(this.skeleton, f * p.clip.duration, tmp);
+      acc += p.w; blendPose(out, tmp, p.w / acc, null, this.skeleton.count);
     }
     return out;
   }
@@ -299,7 +332,7 @@ export class SkeletonAnimator {
     this.bounds.radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + s.pad * rs;
   }
   still() {
-    if (this.onPose || this.attachments.length) return false;
+    if (this.onPose || this.attachments.length || this.machines.length) return false;
     for (const k in this.goals) if (this.goals[k].weight > 0) return false;
     for (const L of this.order) if (L.weight > 0 && L.states.length) return false;
     return true;
@@ -325,7 +358,7 @@ export class SkeletalSystem {
   remove(id) { const a = this.list.get(id); if (!a) return; a.dispose(); this.list.delete(id); }
   saveState() {
     const out = [];
-    for (const a of this.list.values()) out.push({ a, speed: a.speed, paused: a.paused, acc: a.acc, params: { ...a.params }, pose: a.pose.slice(), model: a.model.slice(), rootDelta: a.rootDelta.slice(),
+    for (const a of this.list.values()) out.push({ a, speed: a.speed, paused: a.paused, acc: a.acc, params: { ...a.params }, pose: a.pose.slice(), model: a.model.slice(), rootDelta: a.rootDelta.slice(), goals: Object.entries(a.goals).filter(([, g]) => g.save).map(([k, g]) => [k, g, g.save()]), inertial: a.inertial ? a.inertial.save() : null, machines: a.machines.map((m) => [m, m.state, m.time, m.playing]),
       layers: a.order.map((L) => ({ L, weight: L.weight, states: L.states.map((st) => ({ st, time: st.time, phase: st.phase, weight: st.weight, target: st.target, rate: st.rate, done: st.done, speed: st.speed, loop: st.loop })) })) });
     return out;
   }
@@ -334,6 +367,9 @@ export class SkeletalSystem {
       const a = r.a;
       if (this.list.get(a.entity) !== a) continue;
       a.speed = r.speed; a.paused = r.paused; a.acc = r.acc; a.params = { ...r.params }; a.pose.set(r.pose); a.model.set(r.model); a.rootDelta = r.rootDelta.slice();
+      for (const [k, g, d] of r.goals || []) if (a.goals[k] === g) g.load(d);
+      if (a.inertial) a.inertial.load(r.inertial);
+      for (const [m, state, time, playing] of r.machines || []) Object.assign(m, { state, time, playing });
       const seen = new Set(r.layers.map((x) => x.L));
       for (const x of r.layers) { x.L.weight = x.weight; x.L.states = x.states.map((y) => Object.assign(y.st, { time: y.time, phase: y.phase, weight: y.weight, target: y.target, rate: y.rate, done: y.done, speed: y.speed, loop: y.loop })); }
       for (const L of a.order) if (!seen.has(L)) L.states = [];

@@ -56,7 +56,8 @@ anim.on('step', (name, info) => scene.audio.play('step'));       // clip events
 
 | Call | Does |
 |---|---|
-| `play(clip, opts)` | Plays a clip (name of one of the asset's clips, a `Clip`, or a code spec) on a layer, cross-fading from what plays there. opts: `layer` ('base'), `fade` (s; default 0.25 when something already plays there, else 0), `loop` (default: the clip's), `speed`, `time` (start), `sync` (start at the current clip's normalized time), `weight` (target, default 1), `restart` (replay a clip that already plays), `onEnd(state)`. Returns the state `{ clip, time, speed, weight, done }`; it is then-able when a clip that does not loop ends. Playing the clip that already plays only updates speed, loop and weight. |
+| `play(clip, opts)` | Plays a clip (name of one of the asset's clips, a `Clip`, or a code spec) on a layer, cross-fading from what plays there. opts: `layer` ('base'), `fade` (s; default 0.25 when something already plays there, else 0), `inertialize` (s: an inertialized transition instead of the fade, below), `loop` (default: the clip's), `speed`, `time` (start), `sync` (start at the current clip's normalized time), `weight` (target, default 1), `restart` (replay a clip that already plays), `onEnd(state)`. Returns the state `{ clip, time, speed, weight, done }`; it is then-able when a clip that does not loop ends. Playing the clip that already plays only updates speed, loop and weight. |
+| `blend2d(points, opts)`, `machine(opts)` | 2D blend space and state machine (below). |
 | `blend(points, opts)` | A 1D blend state: `[[clip, value], ...]` mixed by `params[opts.param]` (default `'speed'`; `opts.value` sets it), the two neighbouring clips with their cycles in phase (durations blended, so feet stay in step). opts as `play` (layer, fade, speed). |
 | `stop(layer, fade)` | Fades a layer's clips out. |
 | `layer(name, opts)` | Gets or creates a layer (applied in creation order after 'base'). `weight` (0..1), `mask` (joint name or names: their subtrees; `{ joints, exclude, falloff: { joint: weight } }`; or a Float32Array per joint), `additive` (adds each clip's difference from its first frame on top of the layers below: breathing, recoil, leaning). |
@@ -108,6 +109,96 @@ export function build(p, k) {
 - `kit.clip({ name, duration, loop, relative, interpolation, tracks, events })`: `tracks: { joint: { rotation | position | scale: [[time, value, ease?], ...] } }`; `relative: true` applies keys on top of the rest pose (rotation rest * key, position rest + key, scale rest * key), handy for imported rigs; `interpolation` `'smooth'` (default: a spline through the keys, looping clips wrap), `'linear'`, `'step'`; per-key eases as in `scene.animate`. Clips bind to any skeleton by joint name, so one clip can drive many characters, and a code clip can play on an imported rig.
 - `animator.play({ name, tracks, ... })` also accepts a spec directly.
 
+### Foot contacts and foot-lock
+
+A clip can say when each foot is planted: `contacts: { 'foot.L': [[start, end], ...] }` in seconds (an interval whose start is after its end wraps around a looping clip's end), in `kit.clip` or set on a `Clip` afterwards. `kit.contacts(clip, skeleton, feet, { height: 0.03, fps: 60, minTime: 0.06 })` finds them from the clip itself: the frames where a foot is within `height` of its lowest point; mirrored clips (`kit.mirrorClip`) carry them to the other foot. `anim.contact(joint)` is the planted weight 0..1 of what plays now (weighted by the states and layers that play it, blend spaces included), or of a `gait` goal, or `null` when nothing says.
+
+```js
+walk.contacts = kit.contacts(walk, skeleton, ['foot.L', 'foot.R']);
+anim.footLock('feet', { legs: [['thigh.L', 'shin.L', 'foot.L'], ['thigh.R', 'shin.R', 'foot.R']] });
+```
+
+`footLock(name, g)` is an IK goal that pins each planted foot where it touched down, in world space, and lets go at lift-off: while the contact holds, a two-bone solve keeps the foot on its lock point (and its world rotation, `rotation: true`) whatever the body does (a game moving the character faster or slower than the clip's stride, turning on the spot, the pelvis bob); at lift-off the foot blends from the lock back to the animation over `blendOut` (0.2 s; `blendIn` 0: the lock takes the foot where it touches down, so it starts without a jump). Fields: `legs` (chains or `{ chain, pole, contact }`, `contact` the joint whose contact counts, default the chain's end), `release` (0.3 m: a lock this far from the animated foot, or out of the leg's reach, lets go and waits for the next contact), `detect` (true: when no clip says, a foot within `height`, 0.04 m, of the ground under it and moving up or down under 0.5 m/s counts as planted), `heightAt`, `weight`. Add it after a `ground` goal so the lock point is already on the ground. Each leg's state is on the goal (`goals.feet.legs[i]`: `locked`, `w`, `lock`).
+
+### Spring bones
+
+`spring(name, g)` gives joints secondary motion that follows the animated pose: hair, beards, scarves, ears, tails, bags, straps, held tools, antennae. Each joint aims its bone at a point that a spring pulls toward where the animation puts the bone's tip; the joint turns to it, within `limit` degrees of the animated direction.
+
+```js
+anim.spring('hair', { joints: ['hair1', 'hair2', 'hair3'], frequency: 2.2, damping: 0.55, gravity: 3, limit: 55,
+  colliders: [{ joint: 'head', radius: 0.13, offset: [0, 0.12, 0] }] });
+anim.spring('ears', { chains: [['ear.L'], ['ear.R']], frequency: 4, damping: 0.35, limit: 35 });
+```
+
+Fields: `joints` (one chain, root first) or `chains`, `frequency` (Hz, 3: how fast it catches up), `damping` (ratio, 1: critically damped, no overshoot; under 1 swings, over 1 drags), `gravity` (m/s² of sag, 0), `force` (world acceleration `[x, y, z]` or `(time, anim) => [x, y, z]`: wind, a vehicle's push), `limit` (60 degrees), `colliders` (`{ joint, radius, offset }` spheres the tips stay out of: the head under a ponytail, the thigh under a satchel), `radius` (0.01 m of the tip), `reset` (1 m: a target that jumps farther, a teleport, snaps instead of whipping), `weight`. The tip of the last joint is its `tail`, or a point past it along its parent. Integration is the exact solution of the damped spring for a target moving in a straight line over the step, so the motion is the same at 30, 60 or 144 fps and through the animation level of detail's skipped frames (in the sandbox lab the spring joints of a jogging figure differ by under 4 cm between 30 and 144 fps, the same as the body they hang from). Springs are saved and restored with snapshots. `springCoefficients(omega, zeta, dt)` (`engine/animation/spring.js`) gives the same integrator to a game's own springs.
+
+### Pose library, mirroring and clips from a timing chart
+
+Poses are data: joint rotations (degrees, Y then X then Z, or quaternions), positions and scales on top of the rest pose, like a `relative` clip key. A library turns them into clips by timing alone, the way an animator works from keys and breakdowns.
+
+```js
+const lib = kit.poses(skeleton, {
+  contact: { hips: { position: [0, -0.01, 0] }, 'thigh.L': { rotation: [-24, 0, 0] }, 'thigh.R': { rotation: [18, 0, 0] } },
+  passing: { 'thigh.R': { rotation: [-16, 0, 0] }, 'shin.R': { rotation: [58, 0, 0] } },
+});
+lib.mirror('contact', 'contact.m');                            // the same pose on the other side
+const walk = lib.clip({ name: 'walk', duration: 1, timing: [[0, 'contact'], [0.25, 'passing', 'inOut'], [0.5, 'contact.m'], [0.75, 'passing.m']] });
+const blocking = lib.clip({ ..., interpolation: 'step' });     // stepped, for blocking
+const strafeR = kit.mirrorClip(strafeL, skeleton, { name: 'strafe.R' });
+```
+
+- `kit.poses(skeleton, specs, { axis, pairs })`: `add(name, spec)` (a spec, `{ from: 'other', ...joints }`, or a pose array), `get(name)` (the local pose, 10 floats per joint), `mirror(name, as)`, `mix(a, b, u, as)`, `data(name)` (the pose back as data, to save), `names()`, `clip({ name, timing: [[time, pose, ease?], ...], duration, loop, interpolation: 'smooth' | 'linear' | 'step', events, contacts, joints })`. A looping clip whose last key is before `duration` returns to its first pose. Tracks are made for every joint any of its poses moves (or `joints`).
+- Mirroring works in model space with each joint's rest frame, so it is exact for any symmetric rig, code skeletons and imported ones alike: left and right are found by name (`.L`/`.R`, `_L`/`_R`, `.l`/`.r`, `Left`/`Right`, `left`/`right`, prefixes too; `kit.mirrorName(name, skeleton)`); the plane is the character's left-right one (`axis` 'x' by default, from the skeleton's root matrix for imported rigs). `kit.mirrorPose(skeleton, pose)` and `kit.mirrorClip(clip, skeleton)` (keys sampled at the clip's key times; events and contacts carried over, contacts to the other foot). Checked: the sandbox walk mirrored equals itself half a cycle later within 0.04 degrees.
+- `kit.clipFromPoses(skeleton, name, [[time, poseArray, ease?], ...], opts)` builds a clip from any pose arrays (sampled, generated or edited).
+
+### 2D blend spaces and state machines
+
+`blend2d(points, opts)` mixes clips placed on a plane by two parameters, for example sideways and forward speed: `[[clip, x, y], ...]` with `opts.params` (default `['x', 'y']`, read from `anim.params`; `opts.value` sets them). Weights are gradient-band interpolation (each clip's influence falls off toward each other clip), so any layout works (idle at the center, walk and run ahead, back behind, strafes to the sides, diagonals or not); every clip plays at one shared normalized phase with the durations blended, so feet stay in step. Root motion, events (of the heaviest clip) and contacts follow the weights. Other options as `play` (layer, fade, speed, inertialize).
+
+```js
+anim.blend2d([['idle', 0, 0], ['walk', 0, 1.3], ['jog', 0, 2.4], ['back', 0, -0.9], ['strafe.L', 0.8, 0], ['strafe.R', -0.8, 0]], { params: ['vx', 'vz'] });
+const m = anim.machine({ layer: 'base', initial: 'idle', states: {
+  idle: { clip: 'idle' },
+  move: { blend2d: [...], params: ['vx', 'vz'] },
+  jump: { clip: 'jump', loop: false },
+}, transitions: [
+  { from: 'idle', to: 'move', when: (p) => Math.hypot(p.vx, p.vz) > 0.08, inertialize: 0.25 },
+  { from: 'move', to: 'idle', when: (p) => Math.hypot(p.vx, p.vz) < 0.04, fade: 0.3 },
+  { from: '*', to: 'jump', when: (p) => p.jump },
+  { from: 'jump', to: 'idle', exitTime: 'end' },
+] });
+anim.layer('carry', { mask: { joints: ['chest'], exclude: ['neck'] } });
+anim.machine({ layer: 'carry', states: { free: { stop: true }, carry: { clip: 'carry' } }, transitions: [{ from: 'free', to: 'carry', when: (p) => p.carry }, { from: 'carry', to: 'free', when: (p) => !p.carry }] });
+```
+
+`anim.machine(opts)` is a small helper over the layers: one machine drives one layer, so a loaded walk, an aim or a carry is a second machine on a masked (or additive) layer above the locomotion one. A state is `{ clip, loop, speed }`, `{ blend, param }`, `{ blend2d, params }` or `{ stop: true }` (fade the layer out), with `fade`, `inertialize`, `sync`, `onEnter(anim, machine)`, `onExit`. Transitions are checked in order each animator update; the first that matches wins: `from` (a state, a list or `'*'`), `to`, `when(params, anim, machine)`, `exitTime` (normalized phase of the current state to wait for, or `'end'` for a clip that does not loop), `fade`, `inertialize`, `sync`. The machine: `state`, `time` (in the state), `go(name, opts)` to force a state, `on((state, from, machine) => {})`, `phase()`. Machines are saved with snapshots. Ease parameters the game sets (velocity especially) with a short damp rather than jumping them: a blend space follows its parameters at once, and a parameter that jumps makes the pose jump (`motor anim` reports it as a pop).
+
+### Inertialization
+
+An option on every transition instead of a cross-fade: `play(clip, { inertialize: 0.3 })`, the same on `blend`, `blend2d` and machine states and transitions. The new animation takes over at once (no blend of two poses, no time where neither is fully playing), and the difference from the old pose, with its velocity, decays to zero over the given seconds on a quintic curve that starts with the old motion's velocity and ends with zero velocity and acceleration (Bollo, GDC 2018). It costs one evaluation of the new animation per frame instead of two, keeps the target's contacts and timing exact, and avoids the floaty mush of long cross-fades between different motions; a cross-fade is still right between cycles in phase (walk to jog with `sync`). The offsets apply to the whole pose after the layers and before `onPose` and IK; a new inertialized transition during one starts from the current output. Snapshots save it.
+
+### Gait generator
+
+`gait(name, g)` walks legs procedurally, for any number of legs: creatures, insects, robots, mechs, or a biped's legs under an animated upper body. Each leg plants its foot in world space during its stance, lifts it and swings it along an arc to a landing point ahead (where the hip will be at mid-stance, from the body's velocity), and the pelvis bobs and rolls with the stance. Speed comes from the entity's motion (or `velocity`), so the cycle follows the game's movement; when the body stops, the legs finish their steps and settle under it.
+
+```js
+bug.gait('legs', { legs: [{ chain: ['hip.L1', 'knee.L1', 'foot.L1'], phase: 0 }, { chain: ['hip.R1', 'knee.R1', 'foot.R1'], phase: 0.5 }, ...],
+  pelvis: 'body', stride: 0.42, duty: 0.55, stepHeight: 0.07, bob: 0.015, roll: 4 });
+```
+
+Fields: `legs` (chains or `{ chain, phase, pole }`; `phase` 0..1 in the cycle: biped 0 and 0.5, quadruped walk 0, 0.5, 0.25, 0.75, trot diagonal pairs, tripod for six legs), `stride` (m per cycle; the cycle is `stride / speed` within `minCycle` 0.4 s and `maxCycle` 1.4 s), `duty` (0.6: share of the cycle a foot is planted; under 0.5 a run with flight), `stepHeight` (0.08 m), `bob` (0.025 m pelvis drop at touch-down), `roll` (3 degrees toward the stance side), `pelvis`, `settle` (0.5 s cycle while settling), `threshold` (0.06 m a resting foot may be off before it steps), `speedSmooth` (0.15 s), `velocity` (world `[x, y, z]` or `(anim) => [x, y, z]`), `heightAt` (ground under the feet), `weight`. The rest or animated pose underneath gives each foot's home and the knee's bend; the goal's legs expose `stance`, `plant` and `target`, and `anim.contact(foot)` reads its stance, so `motor anim` and other goals see its contacts.
+
+### Reviewing motion: `motor anim`
+
+```
+node cli/motor.mjs anim --game <g> [--entity id|name] [--clip walk] [--seconds 2] [--frames 8] [--views side,front,top] [--cam x,y,z --look x,y,z]
+     [--joints head,hand.L] [--feet foot.L,foot.R] [--ground-speed 1.3] [--fps 60] [--cell 300x340] [--onion 2] [--before '<js>'] [--query k=v] [--out f.png]
+```
+
+One sheet that shows what a viewer of motion feels before they can name it. The character (default the first one) plays its clip from the start (`--clip`, on the base layer) or lives as the game drives it, simulated at a fixed step (`--fps`, without rendering) for `--seconds` (default one cycle of what plays). Each view is a row: side, front and top are orthographic, framed on the whole motion, with anything in front of the character clipped away; when the character travels or turns (more than its height, or 35 degrees) the cameras follow its body, so arcs read relative to it (`follow` in the report). `--cam/--look` adds a perspective view from the game's camera. The first cell overlays every frame as onion skin with the joint arcs (head, hands and feet by name, or `--joints`), the foot contacts (green under 2 cm of slide, red over) and rings on pops; the next cells are the frames, each with the `--onion` frames before (orange) and after (blue) as ghosts. Ghosts are cut out by comparing an unlit render with one without the character, so shadows and the rest of the scene stay out. Below, a timeline: each foot's contacts with their slide in cm, and every tracked joint's speed with pops marked.
+
+Measured and written to `<out>.json`: per foot, the contacts (from the clips' contact markers or a `gait`, else detected: within `--contact-height` 0.03 m of the foot's lowest height) with the slide in cm (the farthest the foot travels on the ground during the contact, in world space); pops (a frame whose joint speed is over 2.5 times both neighbours' and 0.4 m/s above them); and the 30 vs 144 fps check: the same seconds replayed from a snapshot at both rates, every tracked joint compared at the shared instants (every 1/6 s), max and mean difference in cm and per joint. An in-place clip played with no travel shows its whole stride as slide: give `--ground-speed` (the speed it was made for, moved along the character's facing) or review it in the game. The check replays from `scene.snapshot`, so state the game keeps outside it (closures not registered with `scene.state.register`) is not rewound and shows as a difference. In the sandbox lab (`?game=sandbox&animlab=1`) a sheet of three views and eight frames takes 20 to 40 s.
+
 ### Performance and level of detail
 
 - GPU: linear blend skinning in the vertex shader (4 joints per vertex), one storage buffer of joint matrices (3 rows of 4 floats per joint) for every character; each entity's range start rides in its instance matrix, so copies of one character in view draw in one call. Only the joint ranges that changed are uploaded. Automatic mesh LOD works on skinned meshes.
@@ -115,7 +206,7 @@ export function build(p, k) {
 - Measured (sandbox, 200 walkers of 6.9 k triangles in view, medium, Chrome, M1): 151 draws for 1,248 instances, +2.65 ms GPU against the same view without them, skeletal update 1.1 to 1.3 ms CPU per frame with LOD (2.0 ms without).
 - Check with `window.engine.skeletons()` (per character: joints, palette range, update rate, what plays, goals, bounds), `window.engine.joint(id, name)`, `info().skeletal` (characters, updated this frame, ms, palette entries) and `motor shot --frames 8 --step 0.125` (a filmstrip over game time).
 
-Not yet: dual-quaternion skinning (linear blending can pinch strongly twisted joints), morph targets (blend shapes, facial), 2D blend spaces and state machines (games write them on top of `blend`, layers and `params`), cloth and hair physics, ragdolls (step D, physics).
+Not yet: dual-quaternion skinning (linear blending can pinch strongly twisted joints), morph targets (blend shapes, facial), cloth simulation (spring bones cover chains, not sheets), ragdolls (step D, physics), motion matching.
 
 ### Crowds on the GPU: `scene.gpuAnimation`
 

@@ -22,11 +22,13 @@ import { addTimeTest } from './time-test.js';
 import { addLevelTest } from './level-test.js';
 import { addCcdTest } from './ccd-test.js';
 import { addFogTest } from './fog-test.js';
+import { addAnimLab } from './anim-lab.js';
 
 export async function setup(scene, kit) {
   if (new URLSearchParams(location.search).get('compress') === '1') scene.rendering({ textures: { compress: true } });
   scene.environment({ time: 16.5, clouds: 0.4, fog: { density: 0.004, heightFalloff: 0.08 }, warmth: 0.3, vignette: 0.25, saturation: 1.05, contrast: 1.04 });
   const tex = (name, params) => kit.tex(name, params, { module: '/games/sandbox/textures/surfaces.js' });
+  if (new URLSearchParams(location.search).get('animlab') === '1') return addAnimLab(scene, kit);
 
   const ground = await scene.build((p, k) => ({
     mesh: k.plane(80, 80, { segX: 8, segZ: 8 }),

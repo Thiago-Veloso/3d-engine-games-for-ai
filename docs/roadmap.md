@@ -31,6 +31,7 @@ The engine grows when a game needs something. This page shows what each kind of 
 | Characters | Characters and creatures from code: skeleton, automatic weights, code clips (the look is each game's) | ✅ (animation.md) | any game with people or animals |
 | Animation | Any property: tweens, keyframes, easing, loops, events (`scene.animate`) | ✅ (animation.md) | all |
 | Animation | Skeletal animation (GPU skinning, clips, cross-fades, blends, layers, root motion, IK, animation LOD) | ✅ (animation.md; morph targets, cloth, ragdolls ⬜) | characters |
+| Animation | Animation craft tools: `motor anim` review sheets (onion skin, arcs, contacts, slide, pops, frame-rate check), foot-lock, spring bones, pose library and mirroring, 2D blend spaces and state machines, inertialization, gait generator for N legs | ✅ (animation.md; motion matching, full-body IK ⬜) | characters, creatures |
 | Physics | Collision world, queries (ray, shape cast, overlap), layers, triggers, rigid bodies, joints, character controller | ✅ (physics.md; continuous collision ✅; ragdolls ⬜) | action, puzzle, platformer, any game with things that fall or are pushed |
 | Physics | Vehicles | ⬜ | racing |
 | AI | Navigation: navmeshes baked from the collision world in workers (agent sizes, areas and costs, off-mesh links), paths, crowds with avoidance, streaming and carving (navigation.md); NPC behaviors are game code | ✅ navigation | RPG, action, strategy |
