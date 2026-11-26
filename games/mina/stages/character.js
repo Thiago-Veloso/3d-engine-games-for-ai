@@ -3,27 +3,37 @@ import { setupStage } from '../stage.js';
 import { makeClearing, pathX } from '../world/clearing.js';
 
 export const CHARACTER_SPOT = { z: 1.2, yaw: 25 };
+export const GAME_CAMERA = { position: [0, 11, 13.1], target: [0, 0.9, 1.4], fov: 40 };
 
 export async function characterStage(scene, kit, mode) {
-  if (mode === 'clearing') return onClearing(scene, kit);
+  if (mode === 'clearing' || mode === 'compare') return onClearing(scene, kit, mode === 'compare');
   scene.controller('none');
   lightClearing(scene);
   const ground = await scene.build((p, k) => ({ mesh: k.plane(60, 60, { segX: 4, segZ: 4 }), material: { name: 'character stage grass', color: '#62952f', roughness: 0.95, specular: 0.3 } }));
   scene.add(ground, { collider: false });
   const miner = await scene.asset('miner', {});
-  const yaws = mode === 'pose' ? [0, 35, 0, 35] : [0, 45, 90, 180];
-  const ids = yaws.map((yaw, i) => scene.add(miner, { position: [(i - 1.5) * 1.3, 0, 0], rotation: [0, yaw, 0] }));
+  const helmeted = await scene.asset('miner', { helmet: 1 });
+  const yaws = mode === 'pose' ? [0, 35, 0, 35] : [0, 45, 90, 180, 0, 45];
+  const ids = yaws.map((yaw, i) => scene.add(i >= 4 ? helmeted : miner, { position: [(i - (yaws.length - 1) / 2) * 1.3, 0, 0], rotation: [0, yaw, 0] }));
   if (mode === 'pose') POSES.forEach((pose, i) => holdPose(scene, ids[i], pose));
   scene.camera({ position: [0, 1.6, 6.2], target: [0, 0.85, 0], fov: 32 });
   return ids;
 }
 
-async function onClearing(scene, kit) {
+export const COMPARE_OFFSET = 1.4;
+
+async function onClearing(scene, kit, compare) {
   await setupStage(scene, kit);
   const g = makeClearing(kit.noise);
   const { z, yaw } = CHARACTER_SPOT, x = pathX(z);
-  const miner = await scene.asset('miner', {});
-  return scene.add(miner, { position: [x, g.height(x, z), z], rotation: [0, yaw, 0] });
+  scene.camera(GAME_CAMERA);
+  const styles = compare ? ['chunky', 'chibi'] : ['chunky'];
+  const ids = [];
+  for (const [i, style] of styles.entries()) {
+    const px = x + (compare ? (i - 0.5) * COMPARE_OFFSET : 0);
+    ids.push(scene.add(await scene.asset('miner', { style }), { position: [px, g.height(px, z), z], rotation: [0, yaw, 0] }));
+  }
+  return ids;
 }
 
 const quat = (axis, deg) => { const a = deg * Math.PI / 360, s = Math.sin(a); return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(a)]; };
