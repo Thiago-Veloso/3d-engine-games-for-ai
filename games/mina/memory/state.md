@@ -1,9 +1,28 @@
-# State
+# Mina: state (2026-11-26)
 
-Where the game is, what is in flight, next steps. Rewritten at every checkpoint.
+Design: `design/mina/GDD.md` (source of truth) and refs in `design/mina/refs/` (`00-main-forest.jpg` art target, `character-main.png` character target, `camera-target.webp` approved camera framing). Workflow: one piece at a time, Director reviews images critically, then shows the person; the person no longer approves each step but sees images.
 
-## Now
+## Done (approved)
+- Pine (rough faceted tiers, natural cone top), chop sway + fall + stump, fallen mossy logs (2 hits = a tree's wood), pines drop 8-10 logs.
+- Rocks: angular boulders/slabs with moss, stepping stones, pebbles, mineable rock (plain/copper) with crack stages and physics break.
+- Grass clumps, ivy (big leaves, sparse, ~5% dry leaves), flowers, ferns, twigs; bend when walked through + wind.
+- Ground: irregular low-poly triangulation with smooth per-triangle colors (squares rejected), brown only on slopes.
+- Lighting: warm afternoon sun, teal shadows, AO, light shafts, haze, subtle tilt-shift, GI off (invisible from high camera).
+- Map: playable clearing ringed by mossy rock walls, miners' yard at the mine mouth (fire pit, seats, lantern posts, woodstore rack that fills log by log), cabin placeholder beside the mine (door faces the mine), 8 choppable pines inside, decorative forest outside.
+- Controls decision: point-and-click (navmesh walk, bubble lines when unreachable), locked 2.5D camera as `camera-target.webp`.
 
-## In flight
+## In flight at handoff
+- Gameplay agent: slower walk (~2.7 m/s), lazier camera, climbing low rises, exit story lines ("Ainda não. Preciso entender o que meu pai procurava.").
+- Map agent: stepping-stone trail fades out toward the exit; remove exit blocking rock (invisible limit instead).
+- Character artist (new role `agents/roles/character-artist.md`): main character from scratch in `games/mina/assets/player.js` with the new engine tools (reference overlay, loft, mirror, facet, skinWeights). Old attempts `hero.js`/`miner.js` failed and should be deleted once player.js is approved.
 
-## Next
+## Next, in order
+1. Character approved, then animations one by one (idle, walk, chop, mine, carry, hammer...).
+2. Build of the game served on 8140 so the person sees the final version (not the dev page).
+3. Chopping/mining by click with tree growth cycle (stump disappears after minutes when away, sapling grows; bigger tree = more hits and wood).
+4. Cabin (damaged -> repaired stages) as a real wooden model; stations; woodstore storing.
+5. Mine, story, cutscenes (photo-memory style), combat with attack/defend/skills buttons.
+
+## Known issues
+- Performance: ~50 ms GPU at 2560x1600 (main pass per-pixel cost); not re-measured after the new ground/map. Engine requests filed.
+- Replica of the reference composition (`?stage=replica`) never matched; parked.

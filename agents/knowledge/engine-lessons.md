@@ -13,3 +13,12 @@ Things learned while making games with this engine that help any game. Newest fi
 - Grass: clumps of about 22 thin blades (width 0.018), spacing 0.6 m, `maxDistance` 45, no shadow casting: about 25 k clumps stays under 12 ms GPU at medium on an M1.
 - Sun versus sky balance: sun illuminance about 4 to 6 times the sky irradiance looks natural; exposure about 1.2 by default.
 - Water looks best with a terrain heightmap: depth-based transparency shows the bed near the shore.
+
+## From the Mina restart (2026-11-26)
+- Stylized characters: never decimate SDF sculpts with QEM (random triangles). Measure the reference (`motor measure`), trace it (`motor view --reference --silhouette`, ortho), build with `kit.loft` + `mesh.mirror`, then `kit.facet` (planar facets) and `paintFaces`/`jitterColors`; skin with `kit.skinWeights`. Never stack fixes on a broken base: rebuild.
+- Low-poly ground: per-square color mosaics read as checkerboards and stair steps; an irregular triangulation with colors sampled from smooth fields reads right.
+- From a high fixed camera, GI volumes above the ground light nothing: turn GI off there (8 ms saved), keep it for interiors and low cameras.
+- Small ground cover must not cast sun shadows; many tiny leaves cost more than fewer big ones (and look better).
+- Headless GPU timing is unreliable when another page (the person's browser, another agent) uses the GPU; compare with care, one GPU job at a time.
+- A broken particle shader blacks out the whole frame (WGSL error); validate custom particle code.
+- Skipping sun cascade updates (`shadowInterval`) makes moving shadows flicker; changing `shadowSize` at runtime without reallocation misaligns shadows.
