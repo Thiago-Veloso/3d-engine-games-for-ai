@@ -1,0 +1,95 @@
+const lin = (hex) => {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255].map((c) => { const s = c / 255; return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); });
+};
+const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+
+const NEEDLE_DEEP = lin('#1d4434');
+const NEEDLE_MID = lin('#346c4c');
+const NEEDLE_TEAL = lin('#285c50');
+const NEEDLE_TIP = lin('#78a666');
+const INNER = lin('#12291f');
+const BARK = lin('#3b2a1f');
+
+function plate(kit, { width, length, thick, pitch, yaw, roll, at, root, tip, rootShade, flick = 0, split = 0.62 }) {
+  const tint = (t) => {
+    const c = mix(root, tip, Math.pow(Math.min(1, Math.max(0, t)), 1.5));
+    const s = rootShade + (1 - rootShade) * Math.min(1, t * 2.2);
+    return [c[0] * s, c[1] * s, c[2] * s, 0];
+  };
+  const l1 = length * split, l2 = length - l1 + thick;
+  const upper = kit.box(width, thick, l1).translate(0, 0, l1 / 2).colorize((p) => tint((p[2] / l1) * split));
+  const lower = kit.box(width * 0.97, thick, l2).translate(0, 0, l2 / 2).colorize((p) => tint(split + (p[2] / l2) * (1 - split)))
+    .rotate(-flick, 0, 0).translate(0, 0, l1 - thick);
+  return upper.merge(lower).rotate(0, 0, roll).rotate(pitch, 0, 0).rotate(0, yaw, 0).translate(at[0], at[1], at[2]);
+}
+
+export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } = {}, kit) {
+  const r = kit.noise.rng(seed);
+  const H = height;
+  const base = H * 0.21 * width;
+  const skirt = 0.4 + r.range(0, 0.2);
+  const count = tiers ?? Math.max(5, Math.round(H * 1.15 + r.range(-0.5, 0.5)));
+  const lean = [r.range(-1, 1) * 0.025 * jitter * H, r.range(-1, 1) * 0.025 * jitter * H];
+  const crownTint = mix(NEEDLE_MID, NEEDLE_TEAL, r.range(0, 1));
+
+  const needles = [];
+  const fill = [];
+  const tiersShape = Array.from({ length: count }, (_, i) => {
+    const u = i / (count - 1);
+    const R = (base * Math.pow(1 - u, 1.05) + 0.24 + 0.1 * (1 - u)) * (1 + r.range(-0.07, 0.07) * jitter);
+    const droop = (50 + u * 20 + r.range(-3, 3) * jitter) * Math.PI / 180;
+    return { u, R, droop };
+  });
+  const firstY = skirt + tiersShape[0].R * Math.tan(tiersShape[0].droop);
+  const lastY = H;
+  for (let i = 0; i < count; i++) {
+    const { u, R, droop } = tiersShape[i];
+    const attachY = firstY + (lastY - firstY) * Math.pow(u, 0.95) + (i > 0 && i < count - 1 ? r.range(-0.06, 0.06) * jitter : 0);
+    const k = attachY / H;
+    const off = [lean[0] * k * k, lean[1] * k * k];
+    const len0 = R / Math.sin(Math.PI / 2 - droop);
+    const plateW = u > 0.8 ? 0.2 + R * 0.12 : Math.min(0.85, 0.26 + R * 0.26);
+    const n = Math.max(6, Math.round((2 * Math.PI * R) / (plateW * 0.72)));
+    const turn = r.range(0, 360);
+    const tierTip = mix(NEEDLE_TIP, crownTint, 0.2 + 0.3 * (1 - u));
+    const droopDeg = droop * 180 / Math.PI;
+    for (let layer = 0; layer < 2; layer++) {
+      const nl = layer === 0 ? n : Math.max(4, Math.round(n * 0.75));
+      for (let j = 0; j < nl; j++) {
+        const yaw = turn + ((j + (layer ? 0.5 : 0) + r.range(-0.2, 0.2) * jitter) / nl) * 360;
+        const ragged = r.range(0, 1) < 0.3 ? r.range(-0.3, -0.12) : r.range(-0.1, 0.1);
+        const len = len0 * (layer ? 0.86 : 1) * (1 + ragged * jitter);
+        const pitch = droopDeg + (layer ? 5 : 0) + r.range(-1.5, 1.5) * jitter;
+        const root = mix(NEEDLE_DEEP, crownTint, r.range(0.25, 0.9));
+        const tip = mix(root, tierTip, layer ? 0.3 : r.range(0.5, 0.9));
+        needles.push(plate(kit, {
+          width: plateW * r.range(0.85, 1.12), length: len, thick: 0.03, pitch, yaw, roll: r.range(-5, 5) * jitter,
+          at: [off[0], attachY + r.range(-0.05, 0.03) - (layer ? 0.05 : 0), off[1]],
+          root, tip, rootShade: i === count - 1 ? 0.9 : 0.5, flick: u > 0.7 ? 0 : (layer ? 6 : r.range(11, 16)) * (1 - u * 0.4), split: r.range(0.55, 0.7),
+        }));
+      }
+    }
+    const drop = R * Math.tan(droop);
+    if (i < count - 1) fill.push(kit.cylinder(R * 0.72, drop * 0.85, { radiusTop: 0.04, segments: 9 }).translate(off[0], attachY - drop * 0.85, off[1]));
+  }
+
+  const top = tiersShape[count - 1];
+  const tipOff = [lean[0], lean[1]];
+  needles.push(kit.cylinder(0.17, 1.3, { radiusTop: 0.01, segments: 5 }).translate(tipOff[0], H - 0.95, tipOff[1])
+    .colorize((p) => { const t = Math.min(1, Math.max(0, (p[1] - (H - 0.95)) / 1.3)); const c = mix(crownTint, NEEDLE_TIP, t * 0.6); return [c[0], c[1], c[2], 0]; }));
+  const crown = kit.Mesh.merge(...needles);
+  const inner = kit.Mesh.merge(...fill).colorize(() => [...INNER, 0]);
+  const trunk = kit.cylinder(0.11 + H * 0.012, H * 0.8, { radiusTop: 0.05, segments: 7 })
+    .merge(kit.cylinder(0.24 + H * 0.012, 0.32, { radiusTop: 0.1 + H * 0.012, segments: 7 }).translate(0, -0.06, 0))
+    .colorize((p) => { const s = 0.75 + 0.25 * Math.min(1, p[1] / 0.6); return [BARK[0] * s, BARK[1] * s, BARK[2] * s, 0]; });
+
+  return {
+    parts: [
+      { name: 'needles', mesh: crown.named('needles'), material: { name: 'pine needles', color: '#ffffff', roughness: 0.85, specular: 0.35 } },
+      { name: 'crown core', mesh: inner.named('crown core'), material: { name: 'pine core', color: '#ffffff', roughness: 0.95 } },
+      { name: 'trunk', mesh: trunk.named('trunk'), material: { name: 'pine bark', color: '#ffffff', roughness: 0.95 } },
+    ],
+    collider: { type: 'cylinder', radius: 0.25 + base * 0.5, height: H * 0.8 },
+  };
+}
