@@ -6,7 +6,7 @@ export const MINER_PALETTE = {
   shirt: '#ead6a8', shirtLight: '#dcc493',
   vest: '#c8442e', vestDark: '#a5372a',
   scarf: '#e8711f', scarfDark: '#c95c17',
-  trousers: '#67854c', belt: '#4a3020', buckle: '#d6aa50',
+  trousers: '#6d7c4b', belt: '#4a3020', buckle: '#d6aa50',
   boot: '#94603a', bootCuff: '#ad774b', sole: '#3a2a20',
   strap: '#7d5236', satchel: '#966339', satchelFlap: '#7d4f2d', holster: '#563520', holsterRim: '#a8743f',
   helmet: '#e2a83a', helmetDark: '#c08a2c', lamp: '#3a3632', bezel: '#b08840',
@@ -18,6 +18,7 @@ const ARM_ANGLE = 10;
 const UPPER = 0.25;
 const FORE = 0.22;
 const HIP_X = 0.11;
+const ARM_STRETCH = 1.08;
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -84,9 +85,9 @@ function project(mesh, from, toward) {
     const e1 = sub(b, a), e2 = sub(c, a), pv = cross(dir, e2), det = dot(e1, pv);
     if (Math.abs(det) < 1e-12) continue;
     const tv = sub(from, a), u = dot(tv, pv) / det;
-    if (u < 0 || u > 1) continue;
+    if (u < -1e-4 || u > 1 + 1e-4) continue;
     const qv = cross(tv, e1), v = dot(dir, qv) / det;
-    if (v < 0 || u + v > 1) continue;
+    if (v < -1e-4 || u + v > 1 + 1e-4) continue;
     const t = dot(e2, qv) / det;
     if (t > 0 && (!best || t > best.t)) best = { t, n: unit(cross(e1, e2)) };
   }
@@ -108,7 +109,8 @@ function paint(mesh, hex, seed, vary = 0.07) {
 
 function armPoint(s, [x, y, z]) {
   const a = s * ARM_ANGLE * Math.PI / 180, c = Math.cos(a), n = Math.sin(a);
-  return [x * c - y * n + s * SHOULDER[0], x * n + y * c + SHOULDER[1], z + SHOULDER[2]];
+  const l = y * ARM_STRETCH;
+  return [x * c - l * n + s * SHOULDER[0], x * n + l * c + SHOULDER[1], z + SHOULDER[2]];
 }
 
 function halfSpace(sdf, n, point) {
@@ -160,12 +162,12 @@ async function torso(kit, P) {
   const { sdf } = kit;
   const base = torsoShape(sdf);
   const shirtShape = base.intersect(halfSpace(sdf, [0, -1, 0], [0, 0.79, 0]));
-  const b = 0.24, a = 0.045;
+  const b = 0.3, a = 0.075;
   const vOpen = sdf.plane(unit([1, b, 0]), (a + 1.19 * b) / Math.hypot(1, b)).intersect(sdf.plane(unit([-1, b, 0]), (a + 1.19 * b) / Math.hypot(1, b)), halfSpace(sdf, [0, 0, -1], [0, 0, 0.04]));
   const vestShape = base.round(0.016).intersect(halfSpace(sdf, [0, -1, 0.25], [0, 0.85, 0.15]), halfSpace(sdf, [0, 1, 0], [0, 1.16, 0])).subtract(vOpen, { blend: 0.01, chamfer: true });
   const lapel = (s) => sdf.extrude([[0, 0], [0.055, -0.02], [0.012, -0.2]], 0.014).move(0, 0, -0.007).rotate(-8, s * 22, 0).move(s * 0.07, 1.16, 0.15);
   const shirt = await form(kit, shirtShape, 260, 0.014);
-  const vest = await form(kit, vestShape, 420, 0.014);
+  const vest = await form(kit, vestShape, 360, 0.015);
   const lapels = await Promise.all([1, -1].map((s) => form(kit, lapel(s), 30, 0.006)));
   const belt = await form(kit, base.round(0.012).intersect(halfSpace(sdf, [0, -1, 0], [0, 0.8, 0]), halfSpace(sdf, [0, 1, 0], [0, 0.855, 0])), 120, 0.01);
   return { shirt, parts: [[shirt.clone(), P.shirt], [vest, P.vest], [lapels[0], P.vestDark], [lapels[1], P.vestDark]], belt };
@@ -214,7 +216,7 @@ async function scarf(kit, P) {
   const drape = tri([[-0.19, 0], [0.19, 0], [0.12, -0.1], [0.03, -0.25]], 0.055, -8, 4, [0, 1.175, 0.19])
     .union(tri([[-0.12, 0], [0.1, 0], [-0.04, -0.17]], 0.045, -8, -10, [-0.03, 1.175, 0.22]), 0.015);
   const shape = wrap.union(drape, 0.035).displace({ amount: 0.006, frequency: 8, octaves: 2, seed: 4 });
-  return [[await form(kit, shape, 380, 0.017), P.scarf]];
+  return [[await form(kit, shape, 300, 0.032), P.scarf]];
 }
 
 async function legs(kit, P) {
@@ -222,12 +224,12 @@ async function legs(kit, P) {
   const leg = (s) => { const x = s * HIP_X; return sdf.roundCone([x, 0.77, 0], [x, 0.42, 0.015], 0.105, 0.078).union(sdf.roundCone([x, 0.42, 0.015], [x, 0.27, 0.005], 0.078, 0.07), 0.03); };
   const pelvis = sdf.ellipsoid(0.19, 0.12, 0.135).move(0, 0.8, 0);
   const trousers = pelvis.union(leg(1), leg(-1), 0.05).intersect(halfSpace(sdf, [0, -1, 0], [0, 0.26, 0]), halfSpace(sdf, [0, 1, 0], [0, 0.86, 0]));
-  const out = [[await form(kit, trousers, 460, 0.016), P.trousers, ['hips', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R']]];
+  const out = [[await form(kit, trousers, 380, 0.018), P.trousers, ['hips', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R']]];
   for (const s of [1, -1]) {
     const x = s * HIP_X, side = s > 0 ? 'L' : 'R';
     const boot = sdf.roundCone([x, 0.06, -0.01], [x, 0.31, 0], 0.08, 0.074).union(sdf.roundCone([x, 0.065, -0.035], [x, 0.058, 0.13], 0.074, 0.06), 0.045);
     const ground = halfSpace(sdf, [0, -1, 0], [0, 0.0, 0]);
-    out.push([await form(kit, boot.intersect(halfSpace(sdf, [0, -1, 0], [0, 0.03, 0])), 240, 0.011), P.boot, [`shin.${side}`, `foot.${side}`, `toe.${side}`]]);
+    out.push([await form(kit, boot.intersect(halfSpace(sdf, [0, -1, 0], [0, 0.03, 0])), 180, 0.013), P.boot, [`shin.${side}`, `foot.${side}`, `toe.${side}`]]);
     out.push([await form(kit, boot.round(0.007).intersect(ground, halfSpace(sdf, [0, 1, 0], [0, 0.036, 0])), 80, 0.008), P.sole, [`foot.${side}`, `toe.${side}`]]);
     out.push([await form(kit, sdf.roundCone([x, 0.28, 0.003], [x, 0.37, 0.007], 0.087, 0.1).intersect(halfSpace(sdf, [0, 1, 0], [0, 0.37, 0])), 90, 0.01), P.bootCuff, [`shin.${side}`]]);
   }
@@ -237,12 +239,12 @@ async function legs(kit, P) {
 async function arm(kit, P, s) {
   const { sdf } = kit, side = s > 0 ? 'L' : 'R', lx = (v) => s * v;
   const parts = [
-    [await form(kit, sdf.roundCone([0, -0.01, 0], [0, -0.2, 0.005], 0.07, 0.062), 110), P.shirt, [`shoulder.${side}`, `upperarm.${side}`, `forearm.${side}`]],
-    [await form(kit, sdf.roundCone([0, 0.0, 0], [0, -0.075, 0.002], 0.075, 0.074).intersect(halfSpace(sdf, [0, -1, 0], [0, -0.1, 0])), 90), P.vest, [`shoulder.${side}`, `upperarm.${side}`]],
-    [await form(kit, sdf.roundCone([0, -0.175, 0.005], [0, -0.235, 0.008], 0.074, 0.071).displace({ amount: 0.006, frequency: 14, octaves: 1, seed: 2 + s }), 90), P.shirtLight, [`upperarm.${side}`, `forearm.${side}`]],
-    [await form(kit, sdf.roundCone([0, -0.21, 0.008], [0, -0.45, 0.02], 0.052, 0.043).union(sdf.ellipsoid(0.062, 0.085, 0.064).move(0, -0.29, 0.012), 0.04), 120), P.skin, [`upperarm.${side}`, `forearm.${side}`, `hand.${side}`]],
-    [await form(kit, sdf.box(0.098, 0.08, 0.118, { radius: 0.028 }).move(0, -0.495, 0.026), 90, 0.009), P.skin, `hand.${side}`],
-    [await form(kit, sdf.box(0.098, 0.07, 0.116, { radius: 0.03 }).rotate(8, 0, 0).move(0, -0.555, 0.032), 90, 0.009), P.skin, `fingers.${side}`],
+    [await form(kit, sdf.roundCone([0, -0.065, 0], [0, -0.19, 0.005], 0.068, 0.065), 110), P.shirt, [`shoulder.${side}`, `upperarm.${side}`, `forearm.${side}`]],
+    [await form(kit, sdf.roundCone([0, -0.025, 0], [0, -0.07, 0.002], 0.074, 0.073).intersect(halfSpace(sdf, [0, -1, 0], [0, -0.1, 0])), 90), P.vest, [`shoulder.${side}`, `upperarm.${side}`]],
+    [await form(kit, sdf.roundCone([0, -0.17, 0.005], [0, -0.215, 0.008], 0.076, 0.073).displace({ amount: 0.006, frequency: 14, octaves: 1, seed: 2 + s }), 90), P.shirtLight, [`upperarm.${side}`, `forearm.${side}`]],
+    [await form(kit, sdf.roundCone([0, -0.2, 0.008], [0, -0.45, 0.02], 0.057, 0.047).union(sdf.ellipsoid(0.067, 0.09, 0.069).move(0, -0.28, 0.012), 0.04), 100), P.skin, [`upperarm.${side}`, `forearm.${side}`, `hand.${side}`]],
+    [await form(kit, sdf.box(0.088, 0.075, 0.105, { radius: 0.026 }).move(0, -0.49, 0.026), 70, 0.009), P.skin, `hand.${side}`],
+    [await form(kit, sdf.box(0.088, 0.064, 0.104, { radius: 0.027 }).rotate(8, 0, 0).move(0, -0.545, 0.032), 70, 0.009), P.skin, `fingers.${side}`],
     [await form(kit, sdf.roundCone([lx(-0.035), -0.48, 0.07], [lx(-0.038), -0.535, 0.088], 0.024, 0.02), 50, 0.008), P.skin, `thumb.${side}`],
   ];
   for (const [m] of parts) m.deform((q) => armPoint(s, q));
@@ -263,30 +265,33 @@ async function head(kit, P, { capped, seed }) {
     sdf.roundCone([0, 1.415, 0.15], [0, 1.37, 0.178], 0.022, 0.033),
     sdf.ellipsoid(0.028, 0.05, 0.04).move(0.163, 1.4, -0.005), sdf.ellipsoid(0.028, 0.05, 0.04).move(-0.163, 1.4, -0.005),
     0.018);
-  const skin = await form(kit, face, 480, 0.011);
+  const skin = await form(kit, face, 400, 0.012);
   const parts = [[skin.clone(), P.skin]];
-  const beardShape = skull.round(0.017).intersect(halfSpace(sdf, [0, 1, 0.5], [0, 1.43, 0]), halfSpace(sdf, [0, 0, -1], [0, 0, -0.06]));
-  parts.push([await form(kit, beardShape, 240, 0.009), P.beard]);
-  const hairline = halfSpace(sdf, [0, -1, 0.9], [0, 1.355, 0]);
-  let hair = skull.round(capped ? 0.012 : 0.024).intersect(hairline);
+  const beardShape = skull.round(0.014).intersect(halfSpace(sdf, [0, 1, 0.3], [0, 1.37, 0]), halfSpace(sdf, [0, 0, -1], [0, 0, -0.04])).union(
+    sdf.roundCone([0.055, 1.335, 0.152], [0, 1.352, 0.174], 0.016, 0.018), sdf.roundCone([-0.055, 1.335, 0.152], [0, 1.352, 0.174], 0.016, 0.018),
+    sdf.roundCone([0.157, 1.44, 0.035], [0.15, 1.35, 0.06], 0.016, 0.02), sdf.roundCone([-0.157, 1.44, 0.035], [-0.15, 1.35, 0.06], 0.016, 0.02), 0.012);
+  parts.push([await form(kit, beardShape, 200, 0.016), P.beard]);
+  const crown = skull.round(capped ? 0.012 : 0.024);
+  let hair = crown.intersect(halfSpace(sdf, [0, -1, 0.55], [0, 1.455, 0])).union(crown.intersect(halfSpace(sdf, [0, 0, 1], [0, 0, -0.07]), halfSpace(sdf, [0, -1, 0], [0, 1.29, 0])), 0.02);
   if (!capped) {
     const r = kit.noise.rng(seed * 13 + 5), locks = [];
-    const tips = [[-0.1, 1.57, 0.15], [-0.02, 1.6, 0.16], [0.07, 1.58, 0.15], [0.13, 1.55, 0.1], [-0.15, 1.53, 0.06], [0.16, 1.5, -0.02], [-0.16, 1.49, -0.05], [0.02, 1.63, 0.02], [-0.08, 1.6, -0.1], [0.09, 1.59, -0.1], [0.0, 1.54, -0.17]];
+    locks.push(sdf.ellipsoid(0.165, 0.075, 0.165).rotate(0, 0, -8).move(0.02, 1.575, -0.01));
+    const tips = [[0.16, 1.6, 0.13], [0.11, 1.63, 0.16], [0.03, 1.63, 0.17], [0.19, 1.55, 0.06], [-0.13, 1.6, 0.12], [-0.17, 1.56, 0.04], [0.18, 1.52, -0.06], [-0.17, 1.5, -0.08], [0.07, 1.64, -0.08], [-0.06, 1.62, -0.12], [0.0, 1.55, -0.19]];
     for (const [x, y, z] of tips) {
-      const from = [x * 0.4 + r.range(-0.02, 0.02), 1.6, z * 0.3 - 0.03];
+      const from = [-0.06 + r.range(-0.02, 0.02), 1.61, z * 0.3 - 0.02];
       locks.push(sdf.roundCone(from, [x + r.range(-0.015, 0.015), y + r.range(-0.01, 0.02), z + 0.02], 0.05, r.range(0.016, 0.024)));
     }
-    locks.push(sdf.roundCone([-0.05, 1.56, 0.12], [-0.09, 1.48, 0.17], 0.03, 0.012), sdf.roundCone([0.04, 1.565, 0.13], [0.06, 1.5, 0.175], 0.028, 0.011));
+    locks.push(sdf.roundCone([0.02, 1.6, 0.13], [0.12, 1.555, 0.175], 0.034, 0.014));
     hair = hair.union(...locks, 0.022);
   }
-  parts.push([await form(kit, hair, capped ? 260 : 480, 0.011), P.hair, 0.2]);
+  parts.push([await form(kit, hair, capped ? 240 : 380, 0.022), P.hair, 0.2]);
   const at = (x, y) => project(skin, [x, y, 0], [x, y, 1]);
   for (const s of [1, -1]) {
     const e = at(s * 0.066, 1.428);
     const eye = sdf.ellipsoid(0.026, 0.035, 0.012).move(...sub(e.p, mul(e.n, 0.003)));
-    parts.push([await form(kit, eye, 40, 0.007), P.eye]);
+    parts.push([await form(kit, eye, 40, 0.009), P.eye]);
     parts.push([await form(kit, sdf.sphere(0.0085).move(...add(add(e.p, mul(e.n, 0.006)), [s * 0.01, 0.014, 0])), 16, 0.003), P.eyeGlint]);
-    const b0 = at(s * 0.03, 1.478), b1 = at(s * 0.105, 1.472);
+    const b0 = at(s * 0.03, 1.478), b1 = at(s * 0.105, 1.479);
     parts.push([await form(kit, sdf.roundCone(add(b0.p, mul(b0.n, 0.004)), add(b1.p, mul(b1.n, 0.002)), 0.017, 0.012), 40, 0.005), P.brow]);
   }
   const m = project(parts[1][0], [0, 1.305, 0], [0, 1.305, 1]);
