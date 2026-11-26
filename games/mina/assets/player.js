@@ -1,0 +1,365 @@
+export const PLAYER_SIZE = {
+  height: 1.72,
+  chin: 1.25,
+  jaw: 1.31,
+  mouth: 1.345,
+  nose: 1.39,
+  eyes: 1.466,
+  brows: 1.522,
+  hairline: 1.562,
+  ears: 1.43,
+  faceHalf: 0.155,
+  shoulder: 1.075,
+  scarfTip: 1.07,
+  hem: 0.74,
+  belt: 0.7,
+  crotch: 0.55,
+  knee: 0.37,
+  bootTop: 0.345,
+  bootCuff: 0.275,
+  fist: [0.328, 0.632, 0.025],
+  elbow: [0.29, 0.885, 0.0],
+  wrist: [0.312, 0.73, 0.02],
+  hip: [0.105, 0.64, 0],
+  ankle: [0.195, 0.1, 0],
+  toeOut: 28,
+};
+
+export const PLAYER_PALETTE = {
+  skin: '#d8955f',
+  lip: '#d98d64',
+  hair: '#5e3a2b',
+  hairLight: '#80553f',
+  beard: '#55311f',
+  brow: '#553022',
+  iris: '#3a2219',
+  glint: '#ffffff',
+  scarf: '#e0802c',
+  jacket: '#a63b28',
+  shirt: '#d4b37c',
+  cuff: '#ccab74',
+  sash: '#963424',
+  trousers: '#56603f',
+  boot: '#7f4d31',
+  bootCuff: '#94603f',
+  sole: '#5a3a2a',
+  strap: '#86604a',
+  satchel: '#6c4029',
+  buckle: '#c9a35c',
+  helmetLeather: '#7a4a2c',
+  helmetYellow: '#e3b23a',
+  helmetIron: '#8c8f93',
+  lamp: '#fff1c4',
+};
+
+export const PLAYER_JOINTS = [
+  { name: 'root', at: [0, 0, 0] },
+  { name: 'hips', parent: 'root', at: [0, 0.66, 0] },
+  { name: 'spine', parent: 'hips', at: [0, 0.8, 0] },
+  { name: 'chest', parent: 'spine', at: [0, 0.96, 0] },
+  { name: 'neck', parent: 'chest', at: [0, 1.16, -0.01] },
+  { name: 'head', parent: 'neck', at: [0, 1.3, 0], tail: [0, 1.66, 0] },
+  ...side('L', 1),
+  ...side('R', -1),
+  { name: 'helmet', parent: 'head', at: [0, 1.6, -0.01] },
+  { name: 'back', parent: 'chest', at: [0, 0.98, -0.17] },
+  { name: 'belt', parent: 'hips', at: [-0.2, 0.7, 0.06] },
+  { name: 'tool.R', parent: 'hand.R', at: [-0.322, 0.632, 0.045] },
+  { name: 'hold.L', parent: 'hand.L', at: [0.322, 0.632, 0.045] },
+];
+
+function side(s, k) {
+  const S = PLAYER_SIZE, x = (v) => [v[0] * k, v[1], v[2]];
+  return [
+    { name: `shoulder.${s}`, parent: 'chest', at: x([0.07, 1.07, -0.01]) },
+    { name: `upperarm.${s}`, parent: `shoulder.${s}`, at: x([0.205, 1.06, -0.01]) },
+    { name: `forearm.${s}`, parent: `upperarm.${s}`, at: x(S.elbow) },
+    { name: `hand.${s}`, parent: `forearm.${s}`, at: x(S.wrist), tail: x([0.325, 0.56, 0.03]) },
+    { name: `thigh.${s}`, parent: 'hips', at: x(S.hip) },
+    { name: `shin.${s}`, parent: `thigh.${s}`, at: x([0.13, S.knee, 0.0]) },
+    { name: `foot.${s}`, parent: `shin.${s}`, at: x(S.ankle) },
+    { name: `toe.${s}`, parent: `foot.${s}`, at: x([0.255, 0.04, 0.13]), tail: x([0.29, 0.03, 0.2]) },
+  ];
+}
+
+const ATTACH = ['root', 'helmet', 'back', 'belt', 'tool.R', 'hold.L'];
+
+export const PLAYER_POSES = {
+  rest: {},
+  swing: { 'upperarm.R': [-150, 0, 10], 'forearm.R': [-30, 0, 0], 'upperarm.L': [-120, 0, -10], 'forearm.L': [-40, 0, 0], spine: [-10, 0, 0], chest: [-8, 0, 0], head: [10, 0, 0] },
+  raise: { 'upperarm.L': [0, 0, 150], 'upperarm.R': [0, 0, -150], 'forearm.L': [0, 0, 20], 'forearm.R': [0, 0, -20] },
+  stride: { 'thigh.L': [-38, 0, 0], 'shin.L': [20, 0, 0], 'thigh.R': [30, 0, 0], 'shin.R': [45, 0, 0], 'foot.R': [-20, 0, 0], 'upperarm.L': [35, 0, 0], 'upperarm.R': [-35, 0, 0], 'forearm.R': [-30, 0, 0] },
+  crouch: { hips: [0, 0, 0], 'thigh.L': [-80, 0, -8], 'shin.L': [95, 0, 0], 'foot.L': [-15, 0, 0], 'thigh.R': [-80, 0, 8], 'shin.R': [95, 0, 0], 'foot.R': [-15, 0, 0], spine: [20, 0, 0], 'upperarm.L': [-60, 0, 10], 'upperarm.R': [-60, 0, -10], 'forearm.L': [-50, 0, 0], 'forearm.R': [-50, 0, 0], drop: 0.27 },
+};
+
+const FACETS = {
+  head: 84, hair: 46, brows: 14, eyes: 18, shirt: 18, jacket: 40, scarf: 24, sash: 8,
+  trousers: 40, boots: 44, cuffs: 12, arms: 16, fists: 44, satchel: 8,
+};
+
+function snapColors(m, palette) {
+  m.splitFaces();
+  const lin = (h) => [1, 3, 5].map((o) => (parseInt(h.slice(o, o + 2), 16) / 255) ** 2.2);
+  const rgb = palette.map(lin), pick = [];
+  for (let t = 0; t < m.idx.length; t += 3) {
+    const c = [0, 1, 2].map((k) => (m.c[m.idx[t] * 4 + k] + m.c[m.idx[t + 1] * 4 + k] + m.c[m.idx[t + 2] * 4 + k]) / 3);
+    let best = 0, bd = Infinity;
+    rgb.forEach((p, i) => { const d = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2; if (d < bd) { bd = d; best = i; } });
+    pick.push(palette[best]);
+  }
+  m.paintFaces((c, n, t) => pick[t]);
+}
+
+const PAINT = {
+  boots: (c) => c[1] < 0.03 ? PLAYER_PALETTE.sole : c[1] > PLAYER_SIZE.bootCuff - 0.004 ? PLAYER_PALETTE.bootCuff : PLAYER_PALETTE.boot,
+  arms: () => PLAYER_PALETTE.skin,
+  fists: () => PLAYER_PALETTE.skin,
+  hair: () => PLAYER_PALETTE.hair,
+  trousers: () => PLAYER_PALETTE.trousers,
+  shirt: () => PLAYER_PALETTE.shirt,
+  jacket: () => PLAYER_PALETTE.jacket,
+  scarf: () => PLAYER_PALETTE.scarf,
+  sash: () => PLAYER_PALETTE.sash,
+  cuffs: () => PLAYER_PALETTE.cuff,
+  brows: () => PLAYER_PALETTE.brow,
+};
+
+export async function build({ seed = 3, helmet = 0, look = 'color', facets = true, pose = 'rest', jitter = 0.022 } = {}, kit) {
+  const { sdf } = kit, C = PLAYER_PALETTE;
+  const forms = shapes(sdf, C, helmet);
+  const cut = async (name, shape, n, mirror) => {
+    const dense = await sdf.mesh(name === 'brows' || name === 'head' ? shape : shape.round(name === 'shirt' ? -0.012 : 0.007), { voxel: name === 'brows' || name === 'eyes' ? 0.0035 : 0.006, simplify: facets && n ? false : undefined });
+    let m = facets && n ? await kit.facet(dense, { facets: n, colorWeight: name === 'head' || name === 'eyes' ? 12 : 4, chord: 0.45 }) : dense;
+    if (mirror) m = m.mirror('x');
+    if (PAINT[name]) m.paintFaces((c) => PAINT[name](c));
+    if (name === 'head') snapColors(m, [PLAYER_PALETTE.skin, PLAYER_PALETTE.beard, PLAYER_PALETTE.lip]);
+    if (name === 'eyes') snapColors(m, [PLAYER_PALETTE.iris, PLAYER_PALETTE.glint, PLAYER_PALETTE.brow]);
+    return m.named(name);
+  };
+  const list = [
+    ['head', forms.head, FACETS.head, true],
+    ['hair', forms.hair, FACETS.hair, false],
+    ['brows', forms.brows, FACETS.brows, true],
+    ['shirt', forms.shirt, FACETS.shirt, true],
+    ['jacket', forms.jacket, FACETS.jacket, true],
+    ['scarf', forms.scarf, FACETS.scarf, true],
+    ['sash', forms.sash, FACETS.sash, true],
+    ['trousers', forms.trousers, FACETS.trousers, true],
+    ['boots', forms.boots, FACETS.boots, true],
+    ['cuffs', forms.cuffs, FACETS.cuffs, true],
+    ['arms', forms.arms, FACETS.arms, true],
+    ['fists', forms.fists, FACETS.fists, true],
+    ['satchel', forms.satchel, FACETS.satchel, false],
+  ];
+  const meshes = await Promise.all(list.map(([n, s, f, m]) => cut(n, s, f, m)));
+  meshes.splice(3, 0, features(kit, C, forms.face));
+  const skeleton = kit.skeleton(PLAYER_JOINTS);
+  const satchel = kit.bindJoint(meshes.pop(), skeleton, 'hips');
+  const [main, belt] = await Promise.all([
+    kit.skinWeights(kit.Mesh.merge(...meshes), skeleton, { voxel: 0.007, exclude: ATTACH }),
+    kit.skinWeights(strap(kit, C).named('strap'), skeleton, { voxel: 0.007, only: ['hips', 'spine', 'chest'] }),
+  ]);
+  const body = kit.Mesh.merge(main, belt, satchel);
+  if (look === 'grey') body.paintFaces(() => '#b8b4ac');
+  else if (jitter) body.jitterColors({ amount: jitter, hue: 0.004, saturation: 0.02, seed });
+  const parts = [{ name: 'body', mesh: body, material: { name: 'player', color: '#ffffff', roughness: 0.85 } }];
+  if (helmet) parts.push(...await helmetParts(kit, sdf, C, helmet, facets));
+  if (pose === 'sheet') {
+    const names = Object.keys(PLAYER_POSES), sheet = [];
+    names.forEach((n, i) => { for (const p of parts) { const q = { ...p, mesh: p.mesh.clone() }; delete q.joint; posePart({ ...q, joint: p.joint }, skeleton, PLAYER_POSES[n]); q.mesh.translate((i - (names.length - 1) / 2) * 1.0, 0, 0); sheet.push(q); } });
+    return { parts: sheet };
+  }
+  if (pose !== 'rest') { for (const p of parts) posePart(p, skeleton, PLAYER_POSES[pose] || {}); return { parts: parts.map(({ joint, ...p }) => p) }; }
+  return { parts, skeleton };
+}
+
+function shapes(sdf, C, helmet) {
+  const S = PLAYER_SIZE;
+  const skull = sdf.ellipsoid(0.172, 0.165, 0.162).move(0, 1.52, -0.015);
+  const jaw = sdf.box(0.335, 0.21, 0.225, { radius: 0.09 }).move(0, 1.4, 0.023);
+  const cheeks = sdf.ellipsoid(0.05, 0.04, 0.04).move(0.1, 1.42, 0.1).mirror('x');
+  const nose = sdf.roundCone([0, 1.404, 0.152], [0, 1.39, 0.165], 0.019, 0.024);
+  const ears = sdf.ellipsoid(0.026, 0.048, 0.032).move(0.18, S.ears, -0.01).mirror('x');
+  const neck = sdf.roundCone([0, 1.13, -0.015], [0, 1.32, -0.01], 0.075, 0.07);
+  const chin = sdf.roundCone([0, 1.33, 0.085], [0, 1.268, 0.088], 0.07, 0.028);
+  const stache = sdf.roundCone([0.0, 1.368, 0.148], [0.055, 1.352, 0.135], 0.012, 0.008).mirror('x');
+  const lip = sdf.ellipsoid(0.03, 0.01, 0.014).move(0, 1.341, 0.142);
+  const face = skull.union(jaw, 0.06).union(cheeks, 0.03).union(chin, 0.035).union(stache, 0.012).union(lip, 0.006).union(nose, 0.012).union(ears, 0.01).union(neck, 0.03);
+  const k = 0.36, kn = Math.hypot(1, k);
+  const sideburn = sdf.plane([1, 0, 0], -0.135).union(sdf.plane([-1, 0, 0], -0.135)).intersect(sdf.plane([0, 0, 1], 0.06), sdf.plane([0, 1, 0], 1.5));
+  const zone = sdf.plane([-k / kn, 1 / kn, 0], 1.373 / kn).union(sdf.plane([k / kn, 1 / kn, 0], 1.373 / kn), sideburn)
+    .intersect(sdf.plane([0, -0.5 / 1.118, -1 / 1.118], -0.645 / 1.118), sdf.plane([0, -1, 0], -1.18))
+    .subtract(sdf.ellipsoid(0.045, 0.065, 0.05).move(0.18, S.ears, -0.01).mirror('x'));
+  const mouth = sdf.ellipsoid(0.034, 0.0115, 0.05).move(0, 1.341, 0.15);
+  const head = face.subtract(zone).color(C.skin).union(face.intersect(zone).subtract(mouth).color(C.beard), face.intersect(zone).intersect(mouth).color(C.lip));
+  const surface = sdf.compile(face).dist, onFace = (x, y) => { let z = 0.3; for (let i = 0; i < 80; i++) { const d = surface(x, y, z); if (Math.abs(d) < 1e-4) break; z -= d; } return z; };
+  const eyeZ = onFace(0.074, S.eyes), eyeTilt = Math.atan2(onFace(0.064, S.eyes) - onFace(0.084, S.eyes), 0.02) * 180 / Math.PI;
+
+  const brow = sdf.box(0.088, 0.026, 0.03, { radius: 0.01 }).rotate(0, -14, -7).move(0.075, S.brows, 0.142).color(C.brow);
+  const face_ = { eyeZ, eyeTilt, lipZ: onFace(0, 1.341) };
+
+  const cap = sdf.ellipsoid(0.192, 0.18, 0.186).move(0, 1.53, -0.02);
+  const front = sdf.box(0.6, 0.3, 0.3).rotate(0, 0, -9).move(0, S.hairline - 0.15, 0.17);
+  const temples = sdf.box(0.6, 0.3, 0.4).move(0, 1.32, 0.11);
+  const nape = sdf.plane([0, -1, 0], -1.33);
+  const lock = (a, b, r1, r2) => sdf.roundCone(a, b, r1, r2);
+  const locks = [
+    lock([-0.13, 1.63, 0.07], [0.02, 1.592, 0.168], 0.05, 0.018),
+    lock([-0.06, 1.625, 0.13], [0.1, 1.552, 0.163], 0.036, 0.014),
+    lock([-0.04, 1.665, 0.07], [0.135, 1.565, 0.15], 0.055, 0.018),
+    lock([0.06, 1.655, 0.05], [0.205, 1.55, 0.08], 0.05, 0.016),
+    lock([-0.12, 1.63, 0.0], [-0.212, 1.555, 0.07], 0.05, 0.016),
+    lock([-0.08, 1.69, -0.02], [0.05, 1.712, 0.05], 0.05, 0.012),
+    lock([0.0, 1.69, -0.08], [0.13, 1.69, -0.01], 0.05, 0.012),
+    lock([-0.1, 1.68, -0.08], [-0.2, 1.645, -0.01], 0.045, 0.012),
+    lock([0.07, 1.63, -0.13], [0.19, 1.57, -0.09], 0.05, 0.015),
+    lock([-0.08, 1.63, -0.14], [-0.19, 1.56, -0.08], 0.05, 0.015),
+    lock([0.0, 1.6, -0.16], [0.02, 1.36, -0.17], 0.07, 0.04),
+  ];
+  let hair = cap.union(sdf.ellipsoid(0.17, 0.12, 0.12).move(0, 1.44, -0.075), 0.04).subtract(front).subtract(temples).intersect(nape).union(...locks, 0.012).color(C.hair);
+  if (helmet) hair = hair.intersect(sdf.plane([0, 1, 0], 1.6));
+
+  const chest = sdf.ellipsoid(0.19, 0.19, 0.125).move(0, 0.955, 0);
+  const belly = sdf.ellipsoid(0.198, 0.13, 0.125).move(0, 0.8, 0.008);
+  const yoke = sdf.capsule([-0.175, 1.065, -0.01], [0.175, 1.065, -0.01], 0.072);
+  const torso = chest.union(belly, 0.05).union(yoke, 0.05);
+  const shirt = torso.intersect(sdf.plane([0, -1, 0], -S.hem)).color(C.shirt);
+  const sash = sdf.ellipsoid(0.198, 0.09, 0.135).move(0, 0.722, 0.004).intersect(sdf.plane([0, -1, 0], -0.69)).intersect(sdf.plane([0, 1, 0], 0.755)).color(C.sash);
+
+  const sleeve = sdf.roundCone([0.215, 1.065, -0.01], [0.29, 0.905, 0.0], 0.078, 0.066).mirror('x');
+  const shell = torso.round(0.02).union(sleeve, 0.03);
+  const b = 0.16, a = 0.045, n = Math.hypot(1, b);
+  const opening = sdf.plane([1 / n, b / n, 0], (a + 1.12 * b) / n).intersect(sdf.plane([-1 / n, b / n, 0], (a + 1.12 * b) / n)).intersect(sdf.plane([0, 0, -1], -0.03));
+  const jacket = shell.subtract(opening).intersect(sdf.plane([0, -1, 0], -(S.hem - 0.005))).intersect(sdf.plane([0, 1, 0], 1.16)).color(C.jacket);
+
+  const ring = sdf.cone(0.19, 0.15, 0.13, { radius: 0.045 }).move(0, 1.19, -0.005);
+  const bib = sdf.extrude([[-0.215, 0.08], [0.215, 0.08], [0.02, -0.15]], 0.06, { radius: 0.02 }).rotate(-14, 0, 0).move(0, 1.2, 0.1);
+  const scarf = ring.union(bib, 0.05).union(sdf.ellipsoid(0.235, 0.045, 0.15).move(0, 1.125, -0.015), 0.04).color(C.scarf);
+
+  const pelvis = sdf.ellipsoid(0.19, 0.13, 0.13).move(0, 0.66, 0);
+  const thigh = sdf.roundCone([S.hip[0], 0.62, 0], [0.126, S.knee + 0.03, 0.0], 0.1, 0.07);
+  const knee = sdf.ellipsoid(0.06, 0.055, 0.05).move(0.128, S.knee + 0.01, 0.025);
+  const shin = sdf.roundCone([0.13, S.knee, 0.0], [0.17, 0.3, -0.005], 0.066, 0.078);
+  const calf = sdf.ellipsoid(0.06, 0.06, 0.055).move(0.15, 0.31, -0.02);
+  const legs = thigh.union(knee, 0.03).union(shin, 0.03).union(calf, 0.03).mirror('x');
+  const trousers = pelvis.union(legs, 0.04).intersect(sdf.plane([0, 1, 0], 0.745)).intersect(sdf.plane([0, -1, 0], -0.29)).color(C.trousers);
+
+  const yaw = PLAYER_SIZE.toeOut, ax = S.ankle[0];
+  const shaft = sdf.roundCone([ax - 0.004, 0.085, -0.02], [0.174, S.bootCuff, -0.004], 0.06, 0.07);
+  const cuff = sdf.cone(0.084, 0.097, S.bootTop - S.bootCuff + 0.006, { radius: 0.006 }).move(0.174, (S.bootTop + S.bootCuff) / 2 + 0.002, -0.004);
+  const place = (shape) => shape.rotate(0, yaw, 0).move(ax, 0, 0);
+  const instep = place(sdf.roundCone([0, 0.08, -0.01], [0, 0.06, 0.12], 0.058, 0.045));
+  const toe = place(sdf.box(0.112, 0.07, 0.11, { radius: 0.03 }).rotate(-6, 0, 0).move(0, 0.06, 0.135));
+  const heel = place(sdf.box(0.1, 0.075, 0.08, { radius: 0.02 }).move(0, 0.055, -0.045));
+  const sole = place(sdf.box(0.124, 0.028, 0.27, { radius: 0.008 }).move(0, 0.014, 0.05));
+  const heelBlock = place(sdf.box(0.108, 0.036, 0.075, { radius: 0.006 }).move(0, 0.018, -0.045));
+  const boots = shaft.union(instep, 0.04).union(toe, 0.03).union(heel, 0.03).union(cuff, 0.008).union(sole, 0.006).union(heelBlock, 0.004).mirror('x').color(C.boot);
+
+  const cuffs = sdf.roundCone([0.282, 0.915, 0.0], [0.292, 0.855, 0.005], 0.064, 0.062).mirror('x').color(C.cuff);
+  const [wx, wy, wz] = S.wrist;
+  const arms = sdf.roundCone([0.287, 0.875, 0.0], [wx, wy, wz], 0.05, 0.034)
+    .union(sdf.ellipsoid(0.05, 0.05, 0.048).move(0.292, 0.835, 0.006), 0.03).mirror('x').color(C.skin);
+  const [fx, fy, fz] = S.fist;
+  const core = sdf.box(0.1, 0.12, 0.11, { radius: 0.03 }).rotate(0, 0, -5).move(fx + 0.006, fy + 0.008, fz - 0.004);
+  const fingers = [0, 1, 2, 3].map((i) => sdf.capsule([fx - 0.032, fy + 0.045 - i * 0.03, fz + 0.045 - i * 0.004], [fx + 0.036, fy + 0.043 - i * 0.03, fz + 0.04 - i * 0.004], 0.0175 - i * 0.0012));
+  const knuckles = sdf.capsule([fx - 0.03, fy + 0.058, fz + 0.03], [fx + 0.04, fy + 0.055, fz + 0.022], 0.022);
+  const thumb = sdf.roundCone([fx - 0.05, fy + 0.035, fz + 0.012], [fx - 0.03, fy + 0.002, fz + 0.066], 0.024, 0.016);
+  const palmHeel = sdf.roundCone([wx, wy + 0.01, wz], [fx + 0.004, fy + 0.05, fz - 0.01], 0.036, 0.048);
+  const fists = core.union(...fingers, 0.008).union(knuckles, 0.012).union(thumb, 0.008).union(palmHeel, 0.025).mirror('x').color(C.skin);
+
+  const satchel = sdf.box(0.075, 0.11, 0.125, { radius: 0.015 }).rotate(0, 0, 6).move(0.245, 0.665, 0.035).color(C.satchel)
+    .union(sdf.box(0.08, 0.05, 0.13, { radius: 0.01 }).rotate(0, 0, 6).move(0.25, 0.7, 0.035).color('#6e432e'), 0.002);
+
+  return { face: face_, head, hair, brows: brow.mirror('x'), shirt, jacket, scarf, sash, trousers, boots, cuffs, arms, fists, satchel };
+}
+
+function features(kit, C, { eyeZ, eyeTilt, lipZ }) {
+  const oval = (rx, ry, rz, segs, color, [x, y, z], tilt = 0, roll = 0) => {
+    const a = tilt * Math.PI / 180, r = roll * Math.PI / 180;
+    return kit.sphere(1, { widthSegments: segs, heightSegments: Math.max(4, segs / 2) }).deform(([px, py, pz]) => {
+      const qx = px * rx * Math.cos(r) - py * ry * Math.sin(r), qy = px * rx * Math.sin(r) + py * ry * Math.cos(r), qz = pz * rz;
+      return [x + qx * Math.cos(a) + qz * Math.sin(a), y + qy, z - qx * Math.sin(a) + qz * Math.cos(a)];
+    }).paintFaces(() => color);
+  };
+  const S = PLAYER_SIZE, side = (k) => {
+    const ex = 0.074 * k, t = -eyeTilt * k, z = eyeZ + 0.004;
+    const off = (dx, dz) => [ex + dx * Math.cos(t * Math.PI / 180) + dz * Math.sin(t * Math.PI / 180), z - dx * Math.sin(t * Math.PI / 180) + dz * Math.cos(t * Math.PI / 180)];
+    const [gx, gz] = off(0.008 * k, 0.005), [lx, lz] = off(0, 0.002);
+    return [
+      oval(0.026, 0.033, 0.006, 10, C.iris, [ex, S.eyes, z], t),
+      oval(0.0075, 0.0075, 0.003, 6, C.glint, [gx, S.eyes + 0.013, gz], t),
+      oval(0.03, 0.0045, 0.005, 6, C.brow, [lx, S.eyes + 0.032, lz], t, -6 * k),
+    ];
+  };
+  return kit.Mesh.merge(...side(1), ...side(-1), oval(0.03, 0.0095, 0.007, 10, C.lip, [0, 1.341, lipZ + 0.004])).named('face features');
+}
+
+function strap(kit, C) {
+  const pts = [[-0.1, 1.08, -0.15], [-0.165, 1.115, -0.11], [-0.19, 1.13, -0.02], [-0.165, 1.11, 0.085], [-0.105, 1.07, 0.162], [0.0, 0.965, 0.178], [0.1, 0.86, 0.172], [0.19, 0.775, 0.142], [0.238, 0.74, 0.08], [0.25, 0.73, 0.0], [0.215, 0.77, -0.1], [0.1, 0.88, -0.148], [0.0, 0.98, -0.152], [-0.1, 1.08, -0.15]];
+  const rings = pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    const t = unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), out = unit([p[0], p[1] > 1.12 ? 0.6 : 0, p[2]]);
+    return { at: p, normal: t, side: out, color: C.strap };
+  });
+  return kit.loft({ shape: kit.loft.rect(0.014, 0.058), rings, caps: true });
+}
+
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
+
+async function helmetParts(kit, sdf, C, level, facets) {
+  const color = [C.helmetLeather, C.helmetYellow, C.helmetIron][Math.min(3, level) - 1];
+  const dome = sdf.ellipsoid(0.2, 0.15, 0.205).move(0, 1.6, -0.015).intersect(sdf.plane([0, -1, 0], -1.6));
+  const brim = sdf.cylinder(0.225, 0.02, { radius: 0.008 }).scale(1).move(0, 1.6, 0);
+  const ridge = sdf.box(0.05, 0.05, 0.4, { radius: 0.02 }).move(0, 1.73, -0.015).intersect(dome.round(0.015));
+  const shell = dome.union(brim, 0.02).union(ridge, 0.01).color(color);
+  const dense = await sdf.mesh(shell, { voxel: 0.006, simplify: facets ? false : undefined });
+  const mesh = (facets ? await kit.facet(dense, { facets: 26, chord: 0.45 }) : dense).mirror('x');
+  const parts = [{ name: 'helmet', mesh, material: { name: 'helmet', color: '#ffffff', roughness: level === 3 ? 0.45 : 0.75, metallic: level === 3 ? 0.6 : 0 }, joint: 'helmet' }];
+  if (level >= 2) {
+    const lamp = await sdf.mesh(sdf.cylinder(0.035, 0.03).rotate(90, 0, 0).move(0, 1.64, 0.2).color(C.lamp), { voxel: 0.004 });
+    parts.push({ name: 'lamp', mesh: lamp, material: { name: 'lamp lens', color: C.lamp, emissive: C.lamp, emissiveIntensity: 4 }, joint: 'helmet' });
+  }
+  return parts;
+}
+
+function posePart(part, skel, pose) {
+  const names = skel.names, at = PLAYER_JOINTS.reduce((o, j) => (o[j.name] = j.at, o), {});
+  const parent = PLAYER_JOINTS.reduce((o, j) => (o[j.name] = j.parent, o), {});
+  const world = {};
+  const rot = (e) => {
+    const [x, y, z] = (e || [0, 0, 0]).map((d) => d * Math.PI / 180);
+    const cx = Math.cos(x), sx = Math.sin(x), cy = Math.cos(y), sy = Math.sin(y), cz = Math.cos(z), sz = Math.sin(z);
+    const X = [1, 0, 0, 0, cx, -sx, 0, sx, cx], Y = [cy, 0, sy, 0, 1, 0, -sy, 0, cy], Z = [cz, -sz, 0, sz, cz, 0, 0, 0, 1];
+    return mul(mul(Y, X), Z);
+  };
+  const solve = (n) => {
+    if (world[n]) return world[n];
+    const p = parent[n], r = rot(pose[n]);
+    if (!p) return (world[n] = { R: r, t: [at[n][0], at[n][1] - (pose.drop || 0), at[n][2]] });
+    const W = solve(p), d = at[n].map((v, i) => v - at[p][i]);
+    return (world[n] = { R: mul(W.R, r), t: add(W.t, apply(W.R, d)) });
+  };
+  for (const n of names) solve(n);
+  const m = part.mesh;
+  if (part.joint) {
+    const W = world[part.joint], o = at[part.joint];
+    m.deform((p) => add(W.t, apply(W.R, [p[0] - o[0], p[1] - o[1], p[2] - o[2]])));
+    return;
+  }
+  const J = m.x.joints, Wt = m.x.weights;
+  m.deform((p, v) => {
+    const out = [0, 0, 0];
+    for (let k = 0; k < 4; k++) {
+      const w = Wt[v * 4 + k]; if (!w) continue;
+      const n = names[J[v * 4 + k]], W = world[n], o = at[n];
+      const q = add(W.t, apply(W.R, [p[0] - o[0], p[1] - o[1], p[2] - o[2]]));
+      out[0] += q[0] * w; out[1] += q[1] * w; out[2] += q[2] * w;
+    }
+    return out;
+  });
+}
+
+const mul = (a, b) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]));
+const apply = (R, v) => [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
