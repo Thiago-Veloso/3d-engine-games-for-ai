@@ -1,127 +1,533 @@
-const GEAR = '/games/lanternas/textures/gear.js';
+const TEX = '/games/lanternas/textures/castaway.js';
 const ISLAND = '/games/lanternas/textures/island.js';
+const DEG = Math.PI / 180;
 
-export const lanternHand = [0.3, 0.66, 0.17];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => mul(a, 1 / Math.hypot(...a));
+const perp = (v, axis) => unit(sub(v, mul(axis, dot(v, axis))));
+const sstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+
+const SHOULDER = [0.19, 1.44, -0.015], ELBOW_L = [0.24, 1.15, -0.04], WRIST_L = [0.3, 0.98, 0.15];
+const ELBOW_R = [-0.235, 1.15, -0.035], WRIST_R = [-0.27, 0.89, 0.012];
+
+function handFrame(wrist, elbow, side, fist) {
+  const F = unit(sub(wrist, elbow));
+  if (fist) {
+    const T = unit(cross(F, [0, 1, 0]));
+    return { W: wrist, F, T, P: unit(cross(F, T)) };
+  }
+  const P = perp([-side, 0, 0], F);
+  let T = unit(cross(F, P));
+  if (T[2] < 0) T = mul(T, -1);
+  return { W: wrist, F, T, P };
+}
+const LH = handFrame(WRIST_L, ELBOW_L, 1, true), RH = handFrame(WRIST_R, ELBOW_R, -1, false);
+const at = (h, f, t, n) => add(add(add(h.W, mul(h.F, f)), mul(h.T, t)), mul(h.P, n));
+const GRIP = at(LH, 0.086, 0, 0.018);
+const LANTERN_DROP = 0.167;
+
+export const lanternHand = [GRIP[0], GRIP[1] - LANTERN_DROP, GRIP[2]];
 
 export const joints = [
-  { name: 'hips', at: [0, 0.86, 0] },
-  { name: 'spine', parent: 'hips', at: [0, 1.08, 0] },
-  { name: 'neck', parent: 'spine', at: [0, 1.42, -0.01] },
-  { name: 'head', parent: 'neck', at: [0, 1.5, 0], tail: [0, 1.8, 0] },
-  { name: 'thigh.L', parent: 'hips', at: [0.095, 0.84, 0] },
-  { name: 'shin.L', parent: 'thigh.L', at: [0.1, 0.46, 0.015] },
-  { name: 'foot.L', parent: 'shin.L', at: [0.1, 0.1, 0], tail: [0.105, 0.04, 0.15] },
-  { name: 'thigh.R', parent: 'hips', at: [-0.095, 0.84, 0] },
-  { name: 'shin.R', parent: 'thigh.R', at: [-0.1, 0.46, 0.015] },
-  { name: 'foot.R', parent: 'shin.R', at: [-0.1, 0.1, 0], tail: [-0.105, 0.04, 0.15] },
-  { name: 'arm.L', parent: 'spine', at: [0.2, 1.35, -0.01] },
-  { name: 'forearm.L', parent: 'arm.L', at: [0.265, 1.09, 0.03] },
-  { name: 'hand.L', parent: 'forearm.L', at: [0.29, 0.86, 0.16], tail: [0.3, 0.8, 0.17] },
-  { name: 'arm.R', parent: 'spine', at: [-0.2, 1.35, -0.01] },
-  { name: 'forearm.R', parent: 'arm.R', at: [-0.26, 1.08, -0.02] },
-  { name: 'hand.R', parent: 'forearm.R', at: [-0.285, 0.86, 0.0], tail: [-0.29, 0.79, 0.0] },
+  { name: 'hips', at: [0, 0.95, 0] },
+  { name: 'spine', parent: 'hips', at: [0, 1.1, -0.01] },
+  { name: 'neck', parent: 'spine', at: [0, 1.47, -0.025] },
+  { name: 'head', parent: 'neck', at: [0, 1.56, -0.015], tail: [0, 1.76, -0.01] },
+  { name: 'thigh.L', parent: 'hips', at: [0.095, 0.91, 0] },
+  { name: 'shin.L', parent: 'thigh.L', at: [0.1, 0.5, 0.012] },
+  { name: 'foot.L', parent: 'shin.L', at: [0.105, 0.09, -0.012], tail: [0.12, 0.03, 0.15] },
+  { name: 'thigh.R', parent: 'hips', at: [-0.095, 0.91, 0] },
+  { name: 'shin.R', parent: 'thigh.R', at: [-0.1, 0.5, 0.012] },
+  { name: 'foot.R', parent: 'shin.R', at: [-0.105, 0.09, -0.012], tail: [-0.12, 0.03, 0.15] },
+  { name: 'arm.L', parent: 'spine', at: SHOULDER },
+  { name: 'forearm.L', parent: 'arm.L', at: ELBOW_L },
+  { name: 'hand.L', parent: 'forearm.L', at: WRIST_L, tail: at(LH, 0.095, 0, 0) },
+  { name: 'lantern', parent: 'hand.L', at: GRIP, tail: lanternHand },
+  { name: 'arm.R', parent: 'spine', at: [-SHOULDER[0], SHOULDER[1], SHOULDER[2]] },
+  { name: 'forearm.R', parent: 'arm.R', at: ELBOW_R },
+  { name: 'hand.R', parent: 'forearm.R', at: WRIST_R, tail: at(RH, 0.095, 0, 0) },
 ];
+const J = Object.fromEntries(joints.map((j) => [j.name, j.at]));
 
-const side = (v, s) => [v[0] * s, v[1], v[2]];
+const FOLDS = `
+const ax = p.b[0] - p.a[0], ay = p.b[1] - p.a[1], az = p.b[2] - p.a[2];
+const L = Math.hypot(ax, ay, az), ux = ax / L, uy = ay / L, uz = az / L;
+const px = x - p.a[0], py = y - p.a[1], pz = z - p.a[2];
+const s = px * ux + py * uy + pz * uz, t = s / L;
+if (t < -0.35 || t > 1.35) return 0;
+const qx = px - ux * s, qy = py - uy * s, qz = pz - uz * s;
+const e = p.e, fx = uy * e[2] - uz * e[1], fy = uz * e[0] - ux * e[2], fz = ux * e[1] - uy * e[0];
+const ang = Math.atan2(qx * fx + qy * fy + qz * fz, qx * e[0] + qy * e[1] + qz * e[2]);
+let d = 0;
+for (const r of p.rings) { const k = (t - r[0]) / r[1]; d -= r[2] * Math.exp(-k * k) * (1 - r[3] + r[3] * (0.5 + 0.5 * Math.cos(ang - r[4]))); }
+if (p.spiral) {
+  const sp = p.spiral, m = Math.min(Math.max((t - sp[3]) / 0.12, 0), 1) * Math.min(Math.max((sp[4] - t) / 0.12, 0), 1);
+  d -= sp[0] * m * (Math.abs(Math.sin(s * sp[1] + ang * sp[2] + (Math.sin(x * 23.1 + y * 17.3 + p.seed) * Math.sin(z * 19.7 - y * 11.1 + p.seed * 1.3)) * 1.4)) - 0.35);
+}
+return d;`;
 
-function limbs(sdf, s) {
-  const P = (n) => joints.find((j) => j.name === n + (s > 0 ? '.L' : '.R')).at;
-  const sh = P('arm'), el = P('forearm'), wr = P('hand');
-  const hip = P('thigh'), kn = P('shin'), an = P('foot');
-  const handTip = s > 0 ? [0.3, 0.8, 0.17] : [-0.29, 0.8, 0.0];
-  return {
-    sleeveUp: sdf.roundCone(sh, el, 0.062, 0.052),
-    sleeveLow: sdf.roundCone(el, [wr[0] - s * 0.003, wr[1] + 0.035, wr[2]], 0.05, 0.047)
-      .union(sdf.roundCone([wr[0], wr[1] + 0.05, wr[2]], [wr[0], wr[1] + 0.025, wr[2]], 0.056, 0.056), 0.01),
-    hand: sdf.ellipsoid(0.034, 0.045, 0.04).move(...wr).union(
-      sdf.roundCone(wr, handTip, 0.03, 0.026),
-      sdf.roundCone([wr[0] + s * 0.01, wr[1] - 0.005, wr[2] + 0.025], [wr[0] + s * 0.005, wr[1] - 0.03, wr[2] + 0.035], 0.014, 0.012), 0.015),
-    thigh: sdf.roundCone(hip, kn, 0.078, 0.062),
-    shin: sdf.roundCone(kn, [an[0], an[1] + 0.12, an[2]], 0.06, 0.054)
-      .union(sdf.torus(0.058, 0.018).move(an[0], an[1] + 0.13, an[2]), 0.012),
-    boot: sdf.roundCone([an[0], an[1] + 0.06, an[2] - 0.01], [an[0] + s * 0.005, an[1] - 0.04, an[2] + 0.1], 0.065, 0.05)
-      .union(sdf.cylinder(0.064, 0.12).move(an[0], an[1] + 0.02, an[2] - 0.005), 0.03)
-      .union(sdf.box(0.1, 0.03, 0.19, { radius: 0.012 }).move(an[0] + s * 0.003, 0.015, an[2] + 0.035), 0.02)
-      .intersect(sdf.plane([0, -1, 0], 0)),
+const SKIRT = `
+const t = (p.top - y) / (p.top - p.hem);
+const tc = Math.min(Math.max(t, 0), 1.2);
+const rx = p.rx0 + (p.rx1 - p.rx0) * tc - p.inset, rz = p.rz0 + (p.rz1 - p.rz0) * tc - p.inset;
+const zc = z - p.cz;
+const a = Math.atan2(x, zc);
+const w = Math.sin(a * 3 + y * 2.3 + p.seed) * 0.6 + Math.sin(a * 5.3 - y * 4.1 + p.seed * 2.1) * 0.4;
+const v = Math.abs(Math.sin((a * p.n + w * 2.4 + p.ph) * 0.5));
+const fold = p.amp * Math.pow(Math.max(tc, 0), 1.3) * (v - 0.62) * (1 - 0.45 * Math.max(Math.cos(a), 0));
+const kx = x / rx, kz = zc / rz, k = Math.hypot(kx, kz) || 1e-6;
+const gk = Math.hypot(kx / rx, kz / rz) / k;
+let d = (k - 1) * k / (gk * k) - fold;
+const hem = p.hem + p.hemDrop + 0.012 * (Math.sin(a * 3.1 + p.seed * 1.7) * 0.6 + Math.sin(a * 7.3 + p.seed) * 0.4) + 0.022 * Math.max(Math.cos(a), 0);
+return Math.max(d, hem - y, y - p.top);`;
+
+const SLIT = `
+const w = p.w * Math.min(Math.max((p.top - y) / (p.top - p.hem), 0), 1.3);
+return Math.max(Math.abs(x - p.x) - w * 0.5, y - p.top, p.side * (p.z - z));`;
+
+const BRIM = `
+const dx = x - p.c[0], dz = z - p.c[2];
+const r = Math.hypot(dx, dz * p.e);
+const th = Math.atan2(dx, dz);
+const b = 0.5 - 0.5 * Math.cos(th);
+const bb = b * b * (3 - 2 * b);
+const W = p.wf + (p.wb - p.wf) * Math.pow(b, 0.6);
+const s = p.sf + (p.sb - p.sf) * Math.pow(b, 0.35);
+const y0 = p.yf + (p.yb - p.yf) * bb;
+const u = r - p.r0, uc = Math.max(u, 0);
+const h = y0 - s * u - p.curl * uc * uc * bb + p.wave * Math.sin(th * 5 + 0.7) * uc;
+const g = Math.sqrt(1 + s * s);
+const t = p.t + p.bead * Math.max(0, 1 - (W - u) / 0.01);
+const sheet = Math.abs(y - h) / g - t * 0.5;
+const e2 = Math.max(u - W, p.r0 * 0.5 - r);
+return Math.hypot(Math.max(sheet, 0), Math.max(e2, 0)) + Math.min(Math.max(sheet, e2), 0);`;
+
+const COAT_SHAPE = `
+if (y < p.belt - 0.25 || y > 1.6) return 0;
+const g = (y - p.belt) / 0.03, pin = Math.exp(-g * g);
+const a = Math.atan2(x, z);
+const gat = Math.exp(-(((y - p.belt) / 0.075) ** 2)) * (1 - pin * 0.8);
+const back = Math.exp(-(((y - 1.22) / 0.12) ** 2)) * Math.max(-Math.cos(a), 0);
+return p.pinch * pin - p.gather * gat * (Math.abs(Math.sin(a * 8 + (Math.sin(x * 21 + z * 13 + p.seed) * 0.6 + Math.sin(y * 9 - x * 17 + p.seed * 1.9) * 0.4) * 1.6)) - 0.4)
+  - p.drape * back * (Math.abs(Math.sin(x * 38 + (Math.sin(y * 19 + z * 11 + p.seed) * 0.6 + Math.sin(x * 13 - y * 7 + p.seed * 2.3) * 0.4) * 1.5)) - 0.4);`;
+
+const SEAMS = `
+let d = 0;
+const groove = (q, w, depth) => depth * Math.exp(-(q / w) * (q / w));
+if (z < 0 && y > p.hem && y < 1.42) d += groove(x, 0.002, p.seam);
+const ax = Math.abs(x);
+if (ax > 0.1 && y < 1.3 && y > p.hem) d += groove(z + 0.005, 0.0022, p.seam);
+if (y > 1.36 && ax > 0.06 && ax < 0.2) d += groove(z + 0.012, 0.002, p.seam);
+for (const sh of p.arms) {
+  const qx = x - sh[0], qy = y - sh[1], qz = z - sh[2], dist = Math.hypot(qx, qy, qz);
+  if (dist < 0.14 && qx * Math.sign(sh[0]) > -0.01) d += groove(dist - 0.088, 0.002, p.seam);
+}
+for (const c of p.cuffs) {
+  const q = (x - c[0]) * c[3] + (y - c[1]) * c[4] + (z - c[2]) * c[5];
+  const rr = Math.hypot(x - c[0] - c[3] * q, y - c[1] - c[4] * q, z - c[2] - c[5] * q);
+  if (rr < 0.09) { d += groove(q, 0.0018, p.seam * 0.8); d += groove(q + 0.012, 0.0012, p.seam * 0.5); }
+}
+if (y < p.hem + 0.1) { d += groove(y - p.hem - 0.028, 0.0015, p.seam * 0.7); d += groove(y - p.hem - 0.036, 0.0012, p.seam * 0.5); }
+if (z > 0.05 && Math.abs(x - p.placket) < 0.03) d += groove(x - p.placket - 0.012, 0.0014, p.seam * 0.6);
+return d;`;
+
+const HAT_DETAIL = `
+let d = 0;
+const dx = x - p.c[0], dz = z - p.c[2];
+const a = Math.atan2(dx, dz);
+if (y > p.crownBase) {
+  const s = Math.abs(Math.sin(a * 3));
+  d += p.seam * Math.exp(-(((s * Math.hypot(dx, dz)) / 0.002) ** 2));
+} else {
+  const r = Math.hypot(dx, dz * p.e);
+  for (const rr of p.rings) d += p.seam * 0.7 * Math.exp(-(((r - rr) / 0.0016) ** 2));
+}
+const n = N3(x * 40, y * 40, z * 40, p.seed);
+d += p.crk * Math.exp(-((n / 0.08) ** 2));
+return d;`;
+
+const KNIT = `
+const n = N3(x * 18, y * 18, z * 18, p.seed);
+const rib = Math.abs(Math.sin((x * p.ax[0] + y * p.ax[1] + z * p.ax[2]) * p.freq + n * 0.6));
+return -p.amp * (rib - 0.5) + p.fuzz * N3(x * 260, y * 260, z * 260, p.seed + 1);`;
+
+const STRANDS = `
+const w = N3(x * 20, y * 20, z * 20, p.seed);
+const s = Math.abs(Math.sin((x * p.ax[0] + z * p.ax[2]) * p.freq + w * 3 + y * p.twist));
+return -p.amp * (s - 0.5) + p.fine * N3(x * 300, y * 120, z * 300, p.seed + 2);`;
+
+function headShape(sdf) {
+  const cran = sdf.ellipsoid(0.08, 0.087, 0.1).move(0, 1.672, -0.014).color('#ffffff');
+  const jaw = sdf.ellipsoid(0.064, 0.058, 0.072).move(0, 1.565, 0.01);
+  const jawSides = sdf.ellipsoid(0.022, 0.03, 0.03).move(0.052, 1.56, -0.012).union(sdf.ellipsoid(0.022, 0.03, 0.03).move(-0.052, 1.56, -0.012));
+  const chin = sdf.ellipsoid(0.027, 0.022, 0.024).move(0, 1.522, 0.058);
+  const cheeks = sdf.ellipsoid(0.024, 0.018, 0.022).move(0.045, 1.622, 0.06).union(sdf.ellipsoid(0.024, 0.018, 0.022).move(-0.045, 1.622, 0.06)).color('#f6d6cc');
+  const brow = sdf.capsule([-0.038, 1.663, 0.077], [0.038, 1.663, 0.077], 0.0105);
+  const sockets = sdf.sphere(0.016).move(0.032, 1.646, 0.093).union(sdf.sphere(0.016).move(-0.032, 1.646, 0.093));
+  const lid = (sx) => sdf.sphere(0.0136).move(sx, 1.645, 0.068).intersect(sdf.plane([0, -1, -0.35], -1.6765 / Math.hypot(1, 0.35)))
+    .union(sdf.sphere(0.0131).move(sx, 1.645, 0.068).intersect(sdf.plane([0, 1, -0.2], 1.6225 / Math.hypot(1, 0.2))));
+  const lids = lid(0.032).union(lid(-0.032)).color('#ead0c2');
+  const nose = sdf.roundCone([0, 1.648, 0.088], [0, 1.606, 0.102], 0.0072, 0.0098)
+    .union(sdf.sphere(0.0108).move(0, 1.601, 0.1), sdf.ellipsoid(0.0085, 0.0068, 0.008).move(0.0115, 1.596, 0.093), sdf.ellipsoid(0.0085, 0.0068, 0.008).move(-0.0115, 1.596, 0.093), 0.006)
+    .color('#f3d2c6');
+  const nostrils = sdf.sphere(0.0032).move(0.0065, 1.5905, 0.0985).union(sdf.sphere(0.0032).move(-0.0065, 1.5905, 0.0985));
+  const lips = sdf.capsule([-0.015, 1.566, 0.081], [0.015, 1.566, 0.081], 0.0048).color('#ecc8bc');
+  const mouth = sdf.capsule([-0.014, 1.5655, 0.0865], [0.014, 1.5655, 0.0865], 0.0013);
+  const ear = (s) => sdf.ellipsoid(0.011, 0.029, 0.019).rotate(0, s * 14, 0).move(s * 0.079, 1.635, -0.012)
+    .subtract(sdf.ellipsoid(0.006, 0.018, 0.012).move(s * 0.088, 1.638, -0.01), 0.004).color('#f4d2c6');
+  const neck = sdf.roundCone([0, 1.4, -0.025], [0, 1.575, -0.02], 0.053, 0.05);
+  return cran.union(jaw, jawSides, chin, 0.035).union(cheeks, brow, 0.028).union(neck, 0.035)
+    .subtract(sockets, 0.016).union(lids, 0.004).union(nose, 0.006).union(lips, 0.006).subtract(mouth, 0.003).subtract(nostrils, 0.003)
+    .union(ear(1), ear(-1), 0.006);
+}
+
+function eyeShapes(sdf) {
+  const eye = (s) => {
+    const c = [s * 0.032, 1.645, 0.068];
+    const ball = sdf.sphere(0.012).color('#c9bcad');
+    const iris = sdf.sphere(0.0122).intersect(sdf.plane([0, 0, -1], -0.0104)).color('#4d3a26');
+    const pupil = sdf.sphere(0.0124).intersect(sdf.plane([0, 0, -1], -0.0121)).color('#0e0a08');
+    return ball.union(iris, pupil).rotate(0, s * 6, 0).move(...c);
+  };
+  return eye(1).union(eye(-1));
+}
+
+function hairShapes(sdf, head) {
+  const beardZone = sdf.ellipsoid(0.1, 0.078, 0.11).move(0, 1.548, 0.016)
+    .union(sdf.ellipsoid(0.09, 0.03, 0.022).move(0, 1.598, 0.006), 0.015)
+    .intersect(sdf.plane([0, 0, -1], 0.03))
+    .subtract(sdf.ellipsoid(0.056, 0.03, 0.06).move(0, 1.63, 0.07), 0.015);
+  const beard = head.round(0.0048).intersect(beardZone, 0.005)
+    .subtract(sdf.ellipsoid(0.016, 0.0055, 0.03).move(0, 1.563, 0.09), 0.004)
+    .union(sdf.capsule([-0.021, 1.5765, 0.092], [0.021, 1.5765, 0.092], 0.0058).union(sdf.sphere(0.006).move(0.024, 1.568, 0.088), sdf.sphere(0.006).move(-0.024, 1.568, 0.088), 0.008), 0.006);
+  const hair = head.round(0.005).intersect(sdf.ellipsoid(0.11, 0.045, 0.07).move(0, 1.64, -0.085), 0.012)
+    .intersect(sdf.plane([0, 1, 0], 1.668));
+  return { beard, hair };
+}
+
+function handShape(sdf, h, fist) {
+  const fingers = [
+    { t: 0.027, L: 0.073, k: 0.094, r: 1 }, { t: 0.0085, L: 0.081, k: 0.098, r: 1.03 },
+    { t: -0.01, L: 0.076, k: 0.095, r: 0.97 }, { t: -0.027, L: 0.061, k: 0.087, r: 0.87 },
+  ];
+  const curl = fist ? [[80, 102, 66], [84, 103, 66], [87, 104, 68], [90, 106, 70]] : [[10, 20, 12], [15, 24, 15], [21, 30, 18], [28, 36, 22]];
+  const parts = [], meta = [];
+  fingers.forEach((fg, i) => {
+    const K = at(h, fg.k, fg.t, -0.003);
+    meta.push(sdf.roundCone(at(h, 0.01, fg.t * 0.65, 0.001), K, 0.0155, 0.0118 * fg.r));
+    let p0 = K, ang = 0;
+    const len = [0.45, 0.3, 0.25].map((f) => f * fg.L), rad = [0.0104, 0.0094, 0.0085, 0.0077].map((r) => r * fg.r);
+    for (let j = 0; j < 3; j++) {
+      ang += curl[i][j] * DEG;
+      const d = add(mul(h.F, Math.cos(ang)), mul(h.P, Math.sin(ang)));
+      const p1 = add(p0, mul(d, len[j]));
+      parts.push(sdf.roundCone(p0, p1, rad[j], rad[j + 1]));
+      p0 = p1;
+    }
+  });
+  const th = fist
+    ? [at(h, 0.016, 0.027, 0.006), at(h, 0.05, 0.039, 0.028), at(h, 0.073, 0.024, 0.044), at(h, 0.086, 0.004, 0.049)]
+    : [at(h, 0.016, 0.027, 0.006), at(h, 0.05, 0.043, 0.02), at(h, 0.078, 0.044, 0.03), at(h, 0.1, 0.038, 0.036)];
+  const thumb = sdf.roundCone(th[0], th[1], 0.0135, 0.0118).union(sdf.roundCone(th[1], th[2], 0.0112, 0.0098), sdf.roundCone(th[2], th[3], 0.0095, 0.0085), 0.004);
+  const pad = sdf.sphere(0.0165).move(...at(h, 0.036, 0.021, 0.01));
+  const heel = sdf.sphere(0.016).move(...at(h, 0.03, -0.02, 0.008));
+  const wrist = sdf.roundCone(at(h, -0.075, 0, 0), at(h, 0.012, 0, 0.001), 0.028, 0.024);
+  const palm = sdf.union(...meta, 0.016).union(pad, heel, 0.012).union(wrist, 0.018);
+  return palm.union(sdf.union(...parts, 0.003), 0.006).union(thumb, 0.012);
+}
+
+function sleeve(sdf, s, elbow, wrist, seed, bent) {
+  const S = [s * 0.175, 1.43, -0.015], dir = unit(sub(wrist, elbow)), up = unit(sub(elbow, S));
+  const end = add(wrist, mul(dir, 0.004));
+  const upper = sdf.roundCone(S, elbow, 0.074, 0.066);
+  const lower = sdf.roundCone(elbow, end, 0.065, 0.058);
+  const cuff = sdf.roundCone(add(end, mul(dir, -0.055)), add(end, mul(dir, -0.006)), 0.0615, 0.0615);
+  const inner = perp(mul(up, -1), dir);
+  const foldsLow = { a: elbow, b: end, e: inner, seed, rings: bent
+    ? [[0.08, 0.07, 0.007, 0.9, 0], [0.24, 0.08, 0.005, 0.7, 0.4], [0.42, 0.09, 0.003, 0.5, -0.5]]
+    : [[0.1, 0.09, 0.004, 0.6, 0], [0.35, 0.1, 0.003, 0.4, 2]], spiral: [0.0025, 70, 1, 0.1, 0.8] };
+  const foldsUp = { a: S, b: elbow, e: perp(mul(dir, 1), up), seed: seed + 5, rings: bent ? [[0.88, 0.07, 0.005, 0.9, 0]] : [[0.8, 0.1, 0.003, 0.6, 0]], spiral: [0.0022, 55, -1, 0.25, 0.85] };
+  const body = upper.displace({ body: FOLDS, params: foldsUp, amount: 0.012 })
+    .union(lower.displace({ body: FOLDS, params: foldsLow, amount: 0.012 }), 0.035)
+    .union(cuff, 0.006);
+  const open = sdf.roundCone(add(end, mul(dir, -0.07)), add(end, mul(dir, 0.05)), 0.043, 0.046);
+  const n = dir, o = dot(n, end);
+  return { shape: body.intersect(sdf.plane(n, o)).subtract(open, 0.004), S, end, dir };
+}
+
+function coatShapes(sdf, seed) {
+  const belt = 1.0, hem = 0.53, top = 1.04;
+  const chest = sdf.ellipsoid(0.172, 0.17, 0.122).move(0, 1.3, 0.004);
+  const belly = sdf.ellipsoid(0.166, 0.16, 0.124).move(0, 1.1, 0.008);
+  const shoulders = sdf.capsule([-0.168, 1.43, -0.018], [0.168, 1.43, -0.018], 0.066);
+  const back = sdf.ellipsoid(0.158, 0.13, 0.112).move(0, 1.35, -0.026);
+  const skirtP = { top, hem, rx0: 0.172, rx1: 0.232, rz0: 0.134, rz1: 0.186, cz: 0.004, n: 11, ph: 0.4, amp: 0.05, seed, inset: 0, hemDrop: 0 };
+  const skirt = sdf.custom(SKIRT, { params: skirtP, bounds: [[-0.32, hem - 0.06, -0.3], [0.32, top + 0.02, 0.3]], lipschitz: 1.6 });
+  const base = chest.union(belly, shoulders, back, 0.075).union(skirt, 0.05);
+  const torso = base
+    .displace({ body: COAT_SHAPE, params: { belt, pinch: 0.007, gather: 0.006, drape: 0.003, seed }, amount: 0.012 });
+  const yoke = chest.union(shoulders, back, 0.075).round(0.0095).intersect(sdf.plane([0, -1, 0.55], -1.33 / Math.hypot(1, 0.55) * 1));
+  const collar = sdf.cone(0.084, 0.09, 0.16).shell(0.014).move(0, 1.5, -0.02)
+    .intersect(sdf.box(0.4, 0.13, 0.4).move(0, 1.495, -0.02))
+    .intersect(sdf.plane([0, 1, 0.55], 1.52 / Math.hypot(1, 0.55)))
+    .subtract(sdf.box(0.07, 0.3, 0.12).move(0, 1.5, 0.08), 0.01);
+  const shell = torso.union(yoke, 0.004);
+  const placketX = -0.012;
+  const placket = base.round(0.0075).intersect(sdf.box(0.058, 1.0, 0.25).move(placketX + 0.029, 0.98, 0.15));
+  const pocket = (s) => skirt.round(0.0085).intersect(sdf.box(0.12, 0.125, 0.25, { radius: 0.01 }).move(s * 0.125, 0.79, 0.15))
+    .union(skirt.round(0.0145).intersect(sdf.box(0.132, 0.042, 0.25, { radius: 0.006 }).move(s * 0.125, 0.872, 0.15)));
+  const L = sleeve(sdf, 1, ELBOW_L, WRIST_L, seed + 11, true), R = sleeve(sdf, -1, ELBOW_R, WRIST_R, seed + 23, false);
+  const cavity = sdf.custom(SKIRT, { params: { ...skirtP, inset: 0.014, top: 0.95, hemDrop: -0.08 }, bounds: [[-0.32, hem - 0.15, -0.3], [0.32, 0.97, 0.3]], lipschitz: 1.6 });
+  const split = sdf.custom(SLIT, { params: { x: placketX, w: 0.05, top: 0.76, hem, z: 0.0, side: 1 }, bounds: [[-0.1, hem - 0.1, -0.05], [0.1, 0.78, 0.3]], lipschitz: 1.2 });
+  const vent = sdf.custom(SLIT, { params: { x: 0, w: 0.014, top: 0.72, hem, z: 0.0, side: -1 }, bounds: [[-0.05, hem - 0.1, -0.3], [0.05, 0.74, 0.05]], lipschitz: 1.2 });
+  const outer = shell.union(placket, pocket(1), pocket(-1), 0.002).union(collar, 0.012);
+  const coat = outer.union(L.shape, R.shape, 0.03).subtract(cavity).subtract(split, 0.003).subtract(vent, 0.002);
+  const beltBand = base.round(0.0085).intersect(sdf.box(0.6, 0.042, 0.5, { radius: 0.004 }).move(0, belt, 0));
+  const seams = {
+    seed: seed + 41, crk: 0.00035, seam: 0.0016, hem, placket: placketX,
+    arms: [[0.175, 1.43, -0.015], [-0.175, 1.43, -0.015]],
+    cuffs: [L, R].map((s) => { const c = add(s.end, mul(s.dir, -0.052)); return [...c, ...s.dir]; }),
+  };
+  return { coat, detail: coat.displace({ body: SEAMS, params: seams, amount: 0.004 }), beltBand, sleeves: [L, R], torso: shell.union(collar), belt };
+}
+
+function legShapes(sdf, seed) {
+  const pelvis = sdf.ellipsoid(0.152, 0.11, 0.118).move(0, 0.93, 0.0);
+  const leg = (s) => {
+    const hip = J[s > 0 ? 'thigh.L' : 'thigh.R'], knee = J[s > 0 ? 'shin.L' : 'shin.R'];
+    const ank = [s * 0.104, 0.26, -0.006];
+    const thigh = sdf.roundCone(hip, knee, 0.083, 0.061);
+    const kneeCap = sdf.sphere(0.058).move(knee[0], knee[1], knee[2] + 0.008);
+    const shin = sdf.roundCone(knee, ank, 0.058, 0.05).union(sdf.ellipsoid(0.05, 0.085, 0.048).move(s * 0.1, 0.39, -0.012), 0.04);
+    const folds = { a: knee, b: ank, e: [0, 0, -1], seed: seed + (s > 0 ? 3 : 9), rings: [[0.02, 0.1, 0.004, 0.8, 0], [0.62, 0.05, 0.006, 0.3, 1], [0.74, 0.04, 0.007, 0.3, -2], [0.85, 0.035, 0.006, 0.2, 2.5]], spiral: [0.002, 60, 1, 0.1, 0.6] };
+    const thighF = { a: hip, b: knee, e: [0, 0, 1], seed: seed + (s > 0 ? 4 : 10), rings: [[0.9, 0.08, 0.004, 0.8, 0]], spiral: [0.0018, 45, -1, 0.15, 0.85] };
+    return thigh.displace({ body: FOLDS, params: thighF, amount: 0.01 }).union(kneeCap, 0.03).union(shin.displace({ body: FOLDS, params: folds, amount: 0.012 }), 0.03);
+  };
+  const trousers = pelvis.union(leg(1), leg(-1), 0.05);
+  const boot = (s) => {
+    const x = s * 0.105;
+    const shaft = sdf.roundCone([x, 0.345, -0.012], [x, 0.12, -0.016], 0.0635, 0.052);
+    const heel = sdf.ellipsoid(0.047, 0.056, 0.058).move(x, 0.062, -0.045);
+    const vamp = sdf.roundCone([x, 0.085, 0.0], [x + s * 0.011, 0.047, 0.128], 0.05, 0.043);
+    const toe = sdf.ellipsoid(0.044, 0.034, 0.05).move(x + s * 0.013, 0.041, 0.148);
+    const upperRaw = shaft.union(heel, vamp, toe, 0.03);
+    const folds = { a: [x, 0.08, 0.0], b: [x, 0.34, -0.012], e: [0, 0, 1], seed: seed + (s > 0 ? 31 : 37), rings: [[0.22, 0.09, 0.005, 0.8, 0], [0.38, 0.08, 0.004, 0.6, 0.3], [0.92, 0.05, 0.003, 0.2, 0]] };
+    const top = sdf.torus(0.059, 0.0075).move(x, 0.343, -0.012);
+    const strap = shaft.round(0.0035).intersect(sdf.box(0.3, 0.022, 0.3, { radius: 0.003 }).move(x, 0.3, -0.012));
+    const upper = upperRaw.displace({ body: FOLDS, params: folds, amount: 0.008 }).union(top, 0.006).union(strap, 0.002)
+      .subtract(sdf.cylinder(0.048, 0.08).move(x, 0.375, -0.012), 0.006)
+      .intersect(sdf.plane([0, -1, 0], -0.017));
+    const sole = upperRaw.round(0.006).intersect(sdf.box(0.3, 0.03, 0.5).move(x, 0.015, 0), sdf.plane([0, 1, -0.08], 0.0285 / Math.hypot(1, 0.08)))
+      .union(upperRaw.round(0.004).intersect(sdf.box(0.3, 0.042, 0.09).move(x, 0.021, -0.05)), 0.002)
+      .region('sole');
+    return upper.union(sole).intersect(sdf.plane([0, -1, 0], 0));
+  };
+  return { trousers, boots: boot(1).union(boot(-1)) };
+}
+
+function scarfShape(sdf) {
+  const ring = sdf.torus(0.07, 0.027).rotate(-14, 0, 0).move(0, 1.488, -0.012)
+    .union(sdf.torus(0.066, 0.022).rotate(-6, 0, 0).move(0, 1.522, -0.02), 0.02);
+  return ring;
+}
+
+function lanternShape(sdf) {
+  const iron = sdf.revolve([[0, -0.272], [0.062, -0.272], [0.068, -0.258], [0.066, -0.238], [0.05, -0.222], [0.036, -0.219], [0.04, -0.214], [0.04, -0.21], [0, -0.21]])
+    .union(sdf.revolve([[0, -0.124], [0.036, -0.124], [0.05, -0.118], [0.052, -0.11], [0.03, -0.092], [0.014, -0.082], [0.014, -0.074], [0, -0.07]]), 0.002)
+    .union(sdf.torus(0.0395, 0.004).move(0, -0.216, 0), sdf.torus(0.036, 0.0035).move(0, -0.122, 0), 0.002)
+    .subtract(sdf.cylinder(0.0045, 0.02).move(0, -0.098, 0.034).repeatPolar(8), 0.001);
+  const tube = (s) => sdf.roundCone([s * 0.066, -0.243, 0], [s * 0.073, -0.17, 0], 0.0048, 0.0048)
+    .union(sdf.roundCone([s * 0.073, -0.17, 0], [s * 0.058, -0.104, 0], 0.0048, 0.0045), 0.004);
+  const guard = (a) => {
+    const c = Math.cos(a), s = Math.sin(a), P = (r, y) => [c * r, y, s * r];
+    return sdf.roundCone(P(0.042, -0.212), P(0.057, -0.167), 0.0022, 0.0022).union(sdf.roundCone(P(0.057, -0.167), P(0.041, -0.124), 0.0022, 0.0022), 0.003);
+  };
+  const guards = sdf.union(guard(Math.PI / 2), guard(-Math.PI / 2), guard(Math.PI / 4 + Math.PI / 2), guard(-Math.PI / 4 - Math.PI / 2), guard(Math.PI / 4), guard(-Math.PI / 4));
+  const bail = sdf.torus(0.07, 0.0028).rotate(90, 0, 0).move(0, -0.07, 0).intersect(sdf.plane([0, -1, 0], 0.088));
+  const ears = sdf.sphere(0.006).move(0.064, -0.096, 0).union(sdf.sphere(0.006).move(-0.064, -0.096, 0));
+  const metal = iron.union(tube(1), tube(-1), 0.004).union(guards, 0.003).union(bail, ears, 0.003);
+  const glass = sdf.revolve([[0, -0.212], [0.036, -0.212], [0.049, -0.19], [0.053, -0.167], [0.049, -0.145], [0.034, -0.124], [0, -0.124]]).shell(0.0042);
+  const flame = sdf.revolve([[0, -0.2], [0.006, -0.197], [0.0075, -0.188], [0.005, -0.177], [0.0012, -0.166], [0, -0.164]])
+    .union(sdf.cylinder(0.006, 0.012).move(0, -0.204, 0), 0.002);
+  return { metal, glass, flame };
+}
+
+function weigh(skel, fn) {
+  const ix = Object.fromEntries(skel.names.map((n, i) => [n, i]));
+  return (mesh) => {
+    for (let v = 0; v < mesh.vertexCount; v++) {
+      const p = [mesh.p[v * 3], mesh.p[v * 3 + 1], mesh.p[v * 3 + 2]];
+      const list = Object.entries(fn(p)).filter(([, w]) => w > 1e-3).sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const sum = list.reduce((s, [, w]) => s + w, 0) || 1;
+      const Jx = [0, 0, 0, 0], W = [0, 0, 0, 0];
+      list.forEach(([n, w], k) => { Jx[k] = ix[n]; W[k] = w / sum; });
+      if (!list.length) W[0] = 1;
+      mesh.setAttribute(v, 'joints', Jx).setAttribute(v, 'weights', W);
+    }
+    return mesh;
   };
 }
 
-export async function build({ seed = 1 } = {}, kit) {
+function segDist(p, a, b) {
+  const ab = sub(b, a), t = Math.min(Math.max(dot(sub(p, a), ab) / dot(ab, ab), 0), 1);
+  return { d: Math.hypot(...sub(p, add(a, mul(ab, t)))), t };
+}
+
+function armWeights(p, s) {
+  const k = s > 0 ? '.L' : '.R';
+  const S = J['arm' + k], E = J['forearm' + k], W = J['hand' + k];
+  const u = segDist(p, S, E), l = segDist(p, E, W);
+  const f = sstep(-0.03, 0.03, u.d - l.d);
+  const sp = 0.6 * (1 - sstep(0.0, 0.32, u.t)) * (1 - f);
+  return { spine: sp, ['arm' + k]: (1 - f) * (1 - sp), ['forearm' + k]: f };
+}
+
+function torsoWeights(p) {
+  const [x, y] = p, ax = Math.abs(x), s = x >= 0 ? 1 : -1, k = s > 0 ? '.L' : '.R';
+  const wn = sstep(1.42, 1.52, y), wsp = sstep(0.98, 1.18, y);
+  const w = { neck: wn, spine: wsp * (1 - wn), hips: (1 - wsp) * (1 - wn) };
+  const sh = J['arm' + k], ds = Math.hypot(...sub(p, sh));
+  const wa = 0.5 * sstep(0.12, 0.2, ax) * (1 - sstep(0.05, 0.14, ds));
+  const wt = 0.62 * sstep(0.95, 0.6, y), fl = sstep(-0.05, 0.05, x);
+  const keep = (1 - wa) * (1 - wt);
+  for (const n in w) w[n] *= keep;
+  w['arm' + k] = (w['arm' + k] || 0) + wa;
+  w['thigh.L'] = wt * fl; w['thigh.R'] = wt * (1 - fl);
+  return w;
+}
+
+function legWeights(p) {
+  const [x, y, z] = p, k = x >= 0 ? '.L' : '.R';
+  const wh = sstep(0.86, 0.99, y) + (1 - sstep(0.0, 0.07, Math.abs(x))) * sstep(0.8, 0.9, y) * 0.5;
+  const wk = sstep(0.55, 0.45, y);
+  const wa = Math.max(sstep(0.15, 0.07, y), sstep(0.02, 0.07, z) * sstep(0.17, 0.1, y));
+  const h = Math.min(wh, 1);
+  return { hips: h, ['thigh' + k]: (1 - h) * (1 - wk), ['shin' + k]: (1 - h) * wk * (1 - wa), ['foot' + k]: (1 - h) * wk * wa };
+}
+
+function headWeights(p) {
+  const wh = sstep(1.47, 1.56, p[1] + Math.max(p[2] - 0.0, 0) * 0.7);
+  return { head: wh, neck: 1 - wh };
+}
+
+function handWeights(h, k) {
+  return (p) => { const f = dot(sub(p, h.W), h.F); const w = sstep(-0.035, 0.01, f); return { ['hand' + k]: w, ['forearm' + k]: 1 - w }; };
+}
+
+function coatWeights(sdf, sleeves, torso) {
+  const dT = sdf.compile(torso).dist, dL = sdf.compile(sleeves[0].shape).dist, dR = sdf.compile(sleeves[1].shape).dist;
+  return (p) => {
+    const t = dT(...p), l = dL(...p), r = dR(...p);
+    if (l < t - 0.002 && l < r) return armWeights(p, 1);
+    if (r < t - 0.002) return armWeights(p, -1);
+    return torsoWeights(p);
+  };
+}
+
+export async function build({ seed = 1, bake = true } = {}, kit) {
   const { sdf } = kit;
   const skel = kit.skeleton(joints);
-  const L = limbs(sdf, 1), R = limbs(sdf, -1);
+  const tex = (name, params = {}) => kit.tex(name, params, { module: TEX, seed });
+  const island = (name, params = {}) => kit.tex(name, params, { module: ISLAND, seed });
 
-  const torso = sdf.ellipsoid(0.175, 0.24, 0.13).move(0, 1.18, -0.005)
-    .union(sdf.roundCone([-0.15, 1.33, -0.01], [0.15, 1.33, -0.01], 0.07, 0.07), 0.08);
-  const skirt = sdf.cone(0.215, 0.17, 0.42).move(0, 0.82, -0.01)
-    .subtract(sdf.box(0.06, 0.3, 0.2).move(0, 0.7, 0.14), 0.01);
-  const collar = sdf.torus(0.095, 0.03).rotate(-12, 0, 0).move(0, 1.4, -0.005);
-  const coat = torso.union(skirt, 0.06).union(collar, 0.02)
-    .union(sdf.box(0.07, 0.03, 0.03, { radius: 0.01 }).move(0.11, 1.0, 0.13), sdf.box(0.07, 0.03, 0.03, { radius: 0.01 }).move(-0.11, 1.0, 0.13), 0.01);
-  const belt = sdf.torus(0.168, 0.02).move(0, 0.98, 0).intersect(sdf.ellipsoid(0.2, 0.05, 0.16).move(0, 0.98, 0));
+  const head = headShape(sdf);
+  const { beard, hair } = hairShapes(sdf, head);
+  const coat = coatShapes(sdf, seed);
+  const legs = legShapes(sdf, seed);
+  const scarf = scarfShape(sdf);
+  const lantern = lanternShape(sdf);
 
-  const head = sdf.ellipsoid(0.112, 0.125, 0.112).move(0, 1.585, 0.0)
-    .union(sdf.ellipsoid(0.065, 0.05, 0.05).move(0, 1.515, 0.05), 0.05)
-    .union(sdf.ellipsoid(0.024, 0.022, 0.026).move(0, 1.585, 0.115), 0.015)
-    .union(sdf.ellipsoid(0.018, 0.03, 0.014).move(0.11, 1.585, -0.005), sdf.ellipsoid(0.018, 0.03, 0.014).move(-0.11, 1.585, -0.005), 0.01)
-    .union(sdf.roundCone([0, 1.44, -0.01], [0, 1.5, 0], 0.05, 0.055), 0.03);
-  const beard = sdf.ellipsoid(0.1, 0.07, 0.085).move(0, 1.5, 0.035)
-    .intersect(sdf.plane([0, 0, -1], -0.02))
-    .displace({ amount: 0.006, frequency: 40, octaves: 2, seed });
-  const eyes = sdf.ellipsoid(0.016, 0.02, 0.01).move(0.04, 1.61, 0.103).union(sdf.ellipsoid(0.016, 0.02, 0.01).move(-0.04, 1.61, 0.103));
-  const buttons = sdf.sphere(0.014).move(0, 1.25, 0.135).union(sdf.sphere(0.014).move(0, 1.12, 0.14), sdf.sphere(0.014).move(0, 0.89, 0.12));
+  const hatC = [0, 0, -0.014];
+  const crown = sdf.ellipsoid(0.094, 0.074, 0.104).move(0, 1.706, -0.014)
+    .intersect(sdf.plane([0, -1, 0.09], -1.688 / Math.hypot(1, 0.09)))
+    .displace({ amount: 0.004, frequency: 9, octaves: 2, seed: seed + 51 });
+  const brimP = { c: hatC, e: 0.92, r0: 0.093, wf: 0.03, wb: 0.15, sf: -0.6, sb: 1.12, yf: 1.698, yb: 1.668, curl: 0.9, wave: 0.01, t: 0.0065, bead: 0.0035 };
+  const brim = sdf.custom(BRIM, { params: brimP, bounds: [[-0.3, 1.45, -0.34], [0.3, 1.78, 0.25]], lipschitz: 1.7 });
+  const hat = crown.union(brim, 0.012);
+  const hatDetail = hat.displace({ body: HAT_DETAIL, params: { c: hatC, e: 0.92, crownBase: 1.705, rings: [0.112, 0.124, 0.136, 0.148], seam: 0.0011, crk: 0.0003, seed: seed + 52 }, amount: 0.003 });
 
-  const crown = sdf.ellipsoid(0.125, 0.095, 0.13).move(0, 1.665, -0.01).intersect(sdf.plane([0, -1, 0], -1.64));
-  const brim = sdf.cone(0.205, 0.125, 0.04).subtract(sdf.cone(0.19, 0.11, 0.04).move(0, -0.012, 0)).move(0, 1.64, -0.035);
-  const hat = crown.union(brim, 0.03).union(sdf.torus(0.13, 0.012).move(0, 1.655, -0.005), 0.005);
+  const leftHand = handShape(sdf, LH, true), rightHand = handShape(sdf, RH, false);
+  const skinShape = head.union(leftHand, rightHand);
+  const skinDetail = skinShape.displace({ amount: 0.0007, frequency: 160, octaves: 2, seed: seed + 61 });
 
-  const scarf = sdf.torus(0.083, 0.034).move(0, 1.425, 0.0)
-    .union(sdf.roundCone([0.05, 1.41, -0.07], [0.1, 1.2, -0.15], 0.035, 0.03).union(sdf.roundCone([0.06, 1.4, -0.06], [0.03, 1.22, -0.13], 0.032, 0.028), 0.01), 0.02)
-    .displace({ amount: 0.004, frequency: 30, octaves: 2, seed: seed + 1 });
+  const trousersDetail = legs.trousers.displace({ amount: 0.0012, frequency: 70, octaves: 2, ridged: true, seed: seed + 71 });
+  const bootsDetail = legs.boots.displace({ amount: 0.0009, frequency: 90, octaves: 2, ridged: true, seed: seed + 81 });
+  const scarfDetail = scarf.displace({ body: KNIT, params: { ax: [0, 1, 0.2], freq: 260, amp: 0.0016, fuzz: 0.0004, seed: seed + 91 }, amount: 0.002 });
+  const beardDetail = beard.displace({ body: STRANDS, params: { ax: [1, 0, 0.3], freq: 520, twist: 30, amp: 0.0006, fine: 0.0003, seed: seed + 101 }, amount: 0.0018 });
+  const hairDetail = hair.displace({ body: STRANDS, params: { ax: [1, 0, 1], freq: 480, twist: 10, amp: 0.0006, fine: 0.0003, seed: seed + 111 }, amount: 0.0018 });
 
-  const lh = lanternHand;
-  const lIron = new kit.Mesh();
-  lIron.merge(kit.cylinder(0.065, 0.025, { segments: 10 }).translate(lh[0], lh[1] - 0.11, lh[2]));
-  lIron.merge(kit.cylinder(0.065, 0.02, { segments: 10 }).translate(lh[0], lh[1] + 0.07, lh[2]));
-  lIron.merge(kit.cone(0.06, 0.05, { segments: 10 }).translate(lh[0], lh[1] + 0.09, lh[2]));
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    lIron.merge(kit.cylinder(0.006, 0.17, { segments: 4 }).translate(lh[0] + Math.cos(a) * 0.058, lh[1] - 0.09, lh[2] + Math.sin(a) * 0.058));
-  }
-  lIron.merge(kit.torus(0.05, 0.006, { segments: 14 }).rotate(90, 0, 0).translate(lh[0], lh[1] + 0.15, lh[2]));
-  const lGlass = kit.cylinder(0.05, 0.16, { segments: 10 }).translate(lh[0], lh[1] - 0.087, lh[2]);
+  const beardLow = beard.displace({ amount: 0.002, frequency: 45, octaves: 2, seed: seed + 102 });
+  const hairLow = hair.displace({ amount: 0.0022, frequency: 60, octaves: 2, seed: seed + 112 });
 
-  const v = 0.009;
-  const m = (shape, voxel = v) => kit.sdf.mesh(shape, { voxel });
-  const [coatM, beltM, headM, beardM, eyesM, buttonsM, hatM, scarfM, ...limbM] = await Promise.all([
-    m(coat), m(belt, 0.006), m(head, 0.006), m(beard, 0.006), m(eyes, 0.004), m(buttons, 0.004), m(hat, 0.006), m(scarf, 0.007),
-    ...[L, R].flatMap((x) => [m(x.sleeveUp), m(x.sleeveLow), m(x.hand, 0.005), m(x.thigh), m(x.shin), m(x.boot, 0.007)]),
+  const buckle = sdf.box(0.056, 0.05, 0.007, { radius: 0.003 }).subtract(sdf.box(0.036, 0.03, 0.03, { radius: 0.002 }))
+    .union(sdf.capsule([0.0, 1.0, 0.0], [0.016, 1.0, 0.0], 0.0028).move(0, -1.0, 0.004))
+    .rotate(-6, 0, 0).move(-0.004, coat.belt, 0.147);
+  const lanternAll = lantern.metal.union(lantern.glass.region('glass')).union(lantern.flame.region('flame')).move(GRIP[0], GRIP[1], GRIP[2]);
+
+  const M = (shape, voxel, extra = {}) => kit.sdf.mesh(shape, { voxel, ...extra });
+  const [coatM, beltM, trousersM, bootR, skinM, eyesM, beardM, hairM, hatM, scarfM, buckleM, lanternR] = await Promise.all([
+    M(coat.coat, 0.0052, { simplify: 0.0014 }), M(coat.beltBand, 0.004), M(legs.trousers, 0.007, { simplify: 0.0015 }), kit.sdf.regions(legs.boots, { voxel: 0.0045 }),
+    M(skinShape, 0.0026, { simplify: 0.0005 }), M(eyeShapes(sdf), 0.0011), M(beardLow, 0.003, { simplify: 0.0008 }), M(hairLow, 0.003), M(hat, 0.0024), M(scarf, 0.004), M(buckle, 0.0012), kit.sdf.regions(lanternAll, { voxel: 0.002, simplify: 0.0008 }),
   ]);
-  const bind = (mesh, j) => kit.bindJoint(mesh, skel, j);
-  const sideMeshes = (o, sfx) => {
-    const [sleeveUp, sleeveLow, hand, thigh, shin, boot] = limbM.slice(o, o + 6);
-    return {
-      sleeves: [bind(sleeveUp, 'arm' + sfx), bind(sleeveLow, 'forearm' + sfx)],
-      hand: bind(hand, 'hand' + sfx), trousers: [bind(thigh, 'thigh' + sfx), bind(shin, 'shin' + sfx)], boot: bind(boot, 'foot' + sfx),
-    };
-  };
-  const A = sideMeshes(0, '.L'), B = sideMeshes(6, '.R');
 
-  const gear = (name, params) => kit.tex(name, params, { module: GEAR, seed });
-  const coatMat = { name: 'castaway oilskin', texture: gear('oilskin', { color: '#b07a22', crease: '#6e4716', wear: '#c9994a' }), triplanar: true, scale: 0.5 };
+  const atlas = async (mesh, resolution) => kit.unwrap(await kit.unwrap(mesh), { layout: 'atlas', target: 'uv2', resolution });
+  const [coatU, trousersU, bootU, skinU, beardU, hairU, hatU, scarfU] = await Promise.all([
+    atlas(coatM, 768), atlas(trousersM, 512), atlas(bootR.default, 512), atlas(skinM, 768), atlas(beardM, 512), atlas(hairM, 512), atlas(hatM, 512), atlas(scarfM, 512),
+  ]);
+  const doBake = (low, high, opts) => (bake ? kit.bake(low, high, opts) : null);
+  const [coatB, trousersB, bootB, skinB, beardB, hairB, hatB, scarfB] = await Promise.all([
+    doBake(coatU, coat.detail, { size: 768, distance: 0.008, aoDistance: 0.05 }),
+    doBake(trousersU, trousersDetail, { size: 512, distance: 0.006, aoDistance: 0.04 }),
+    doBake(bootU, bootsDetail, { size: 512, distance: 0.005, aoDistance: 0.03 }),
+    doBake(skinU, skinDetail, { size: 768, distance: 0.004, aoDistance: 0.012 }),
+    doBake(beardU, beardDetail, { size: 512, distance: 0.004, aoDistance: 0.01 }),
+    doBake(hairU, hairDetail, { size: 512, distance: 0.004, aoDistance: 0.01 }),
+    doBake(hatU, hatDetail, { size: 512, distance: 0.004, aoDistance: 0.03 }),
+    doBake(scarfU, scarfDetail, { size: 512, distance: 0.004, aoDistance: 0.02 }),
+  ]);
+
+  const W = (fn) => weigh(skel, fn);
+  const leftW = handWeights(LH, '.L'), rightW = handWeights(RH, '.R');
+  W(coatWeights(sdf, coat.sleeves, coat.torso))(coatU);
+  const beltU = W(torsoWeights)(await kit.unwrap(beltM)), buckleU = W(() => ({ hips: 1 }))(await kit.unwrap(buckleM));
+  W(legWeights)(trousersU); W(legWeights)(bootU);
+  W((p) => (p[1] > 1.3 ? headWeights(p) : p[0] > 0 ? leftW(p) : rightW(p)))(skinU);
+  W(() => ({ head: 1 }))(eyesM); W(headWeights)(beardU); W(headWeights)(hairU); W(() => ({ head: 1 }))(hatU);
+  W((p) => { const w = sstep(1.43, 1.36, p[1]); return { neck: 1 - w, spine: w }; })(scarfU);
+  const lanternMeshes = {};
+  for (const k of ['default', 'glass', 'flame']) lanternMeshes[k] = W(() => ({ lantern: 1 }))(await kit.unwrap(lanternR[k]));
+  const soleM = W(legWeights)(await kit.unwrap(bootR.sole));
+
+  const baked = (b, extra = {}) => (b ? { bake: { ...b, uv: 'uv2' }, ...extra } : extra);
+  const oil = tex('oilskin', { color: '#a9781f', fold: '#7a5416', worn: '#c9a457', crinkle: 0.6 });
   return {
     skeleton: skel,
     parts: [
-      { name: 'coat', mesh: kit.Mesh.merge(bind(coatM, 'spine'), ...A.sleeves, ...B.sleeves), material: coatMat },
-      { name: 'hat', mesh: bind(hatM, 'head'), material: { name: 'castaway sou\'wester', texture: gear('oilskin', { color: '#9c6a1e', crease: '#5e3c12', wear: '#b88a40', creases: 0.4 }), triplanar: true, scale: 0.35 } },
-      { name: 'scarf', mesh: bind(scarfM, 'neck'), material: { name: 'castaway scarf', texture: gear('wool'), triplanar: true, scale: 0.2 } },
-      { name: 'trousers', mesh: kit.Mesh.merge(...A.trousers, ...B.trousers), material: { name: 'castaway trousers', texture: gear('canvas', { color: '#4a5560', dark: '#323a42', fade: '#66707a', patches: 1 }), triplanar: true, scale: 0.4 } },
-      { name: 'boots and belt', mesh: kit.Mesh.merge(A.boot, B.boot, bind(beltM, 'hips')), material: { name: 'castaway leather', texture: gear('leather'), triplanar: true, scale: 0.3 } },
-      { name: 'skin', mesh: kit.Mesh.merge(bind(headM, 'head'), A.hand, B.hand), material: { name: 'castaway skin', texture: gear('skin'), triplanar: true, scale: 0.3 } },
-      { name: 'beard', mesh: bind(beardM, 'head'), material: { name: 'castaway beard', texture: gear('wool', { color: '#6b4a32', dark: '#45301f', light: '#8d6a4a', rows: 60 }), triplanar: true, scale: 0.15 } },
-      { name: 'eyes and buttons', mesh: kit.Mesh.merge(bind(eyesM, 'head'), bind(buttonsM, 'spine')), material: { name: 'castaway dark', texture: gear('leather', { color: '#221a16', scuff: '#3a2f28', dark: '#120d0b' }), roughness: 0.4, triplanar: true, scale: 0.1 } },
-      { name: 'hand lantern', mesh: bind(lIron, 'hand.L'), material: { name: 'hand lantern iron', texture: kit.tex('ironwork', { rustAmount: 0.35 }, { module: ISLAND, seed }), scale: 0.3 } },
-      { name: 'hand lantern glass', mesh: bind(lGlass, 'hand.L'), material: { name: 'hand lantern flame', texture: kit.tex('glass', { sootAmount: 0.2 }, { module: ISLAND, seed }), emissive: '#ffb35c', emissiveStrength: 3, castShadow: false } },
+      { name: 'coat', mesh: coatU, material: { name: 'castaway oilskin coat', texture: oil, scale: 0.32, ...baked(coatB), layers: [
+        { color: '#8a7656', roughness: 1.2, blend: 'multiply', amount: 0.7, mask: { altitude: [0.68, 0.54], noise: { scale: 0.12, range: [0.3, 0.75] }, space: 'object' } },
+      ] } },
+      { name: 'belt', mesh: beltU, material: { name: 'castaway belt', texture: tex('bootLeather', { color: '#3e2819', scuff: '#7a5a40' }), scale: 0.2 } },
+      { name: 'hat', mesh: hatU, material: { name: 'castaway sou\'wester', texture: tex('oilskin', { color: '#9e7120', fold: '#704c14', crinkle: 0.8, grime: 0.5 }), scale: 0.25, ...baked(hatB), doubleSided: false } },
+      { name: 'scarf', mesh: scarfU, material: { name: 'castaway knit scarf', texture: tex('knit'), scale: 0.12, sheen: 0.6, sheenColor: '#d08a70', sheenRoughness: 0.6, ...baked(scarfB) } },
+      { name: 'trousers', mesh: trousersU, material: { name: 'castaway trousers', texture: tex('twill', { color: '#434c55', dark: '#2a3037', fade: '#69717a' }), scale: 0.3, ...baked(trousersB), layers: [
+        { color: '#7a6a58', roughness: 1.1, blend: 'multiply', mask: { altitude: [0.4, 0.3], noise: { scale: 0.06, range: [0.3, 0.6] }, space: 'object' } },
+      ] } },
+      { name: 'boots', mesh: bootU, material: { name: 'castaway boot leather', texture: tex('bootLeather'), scale: 0.18, ...baked(bootB), layers: [
+        { color: '#cfc6b4', roughness: 1.3, blend: 'screen', amount: 0.3, mask: { altitude: [0.05, 0.02], noise: { scale: 0.03, range: [0.45, 0.7] }, space: 'object' } },
+      ] } },
+      { name: 'soles', mesh: soleM, material: { name: 'castaway soles', texture: tex('bootLeather', { color: '#2a1d15', dark: '#160f0b', scuff: '#5a4a3c', oil: 0 }), scale: 0.15 } },
+      { name: 'skin', mesh: skinU, material: { name: 'castaway skin', texture: tex('skin'), scale: 0.12, specular: 0.4, sheen: 0.15, sheenColor: '#ffd8c4', ...baked(skinB) } },
+      { name: 'eyes', mesh: eyesM, material: { name: 'castaway eyes', color: '#ffffff', roughness: 0.12, specular: 0.6 } },
+      { name: 'beard', mesh: beardU, material: { name: 'castaway beard', texture: tex('hair', { color: '#5e412b', dark: '#33231a' }), scale: 0.06, sheen: 0.4, sheenColor: '#a07a5a', ...baked(beardB) } },
+      { name: 'hair', mesh: hairU, material: { name: 'castaway hair', texture: tex('hair', { color: '#5e412b', dark: '#33231a', greyAmount: 0.1 }), scale: 0.06, sheen: 0.4, sheenColor: '#a07a5a', ...baked(hairB) } },
+      { name: 'hand lantern', mesh: lanternMeshes.default, material: { name: 'hand lantern iron', texture: island('ironwork', { rustAmount: 0.4 }), scale: 0.15 } },
+      { name: 'belt buckle', mesh: buckleU, material: { name: 'hand lantern iron', texture: island('ironwork', { rustAmount: 0.4 }), scale: 0.15 } },
+      { name: 'hand lantern glass', mesh: lanternMeshes.glass, material: { name: 'hand lantern glass', texture: island('glass', { sootAmount: 0.35 }), scale: 0.15, emissive: '#ff9a40', emissiveStrength: 0.0025, opacity: 0.55, roughness: 0.15, castShadow: false } },
+      { name: 'hand lantern flame', mesh: lanternMeshes.flame, material: { name: 'hand lantern flame', color: '#ffd9a0', emissive: '#ffb050', emissiveStrength: 0.008, castShadow: false } },
     ],
     collider: { type: 'cylinder', radius: 0.3, height: 1.7, walkable: false, name: 'castaway' },
   };
