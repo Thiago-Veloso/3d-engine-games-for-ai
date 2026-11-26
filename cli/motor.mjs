@@ -19,7 +19,7 @@ const args = parseArgs(rest);
 
 const HELP = `motor <command> [options]
 
-  serve [--port 8080] [--public <game>]    Serve the engine at http://localhost:<port> (open /?game=<name>).
+  serve [--port 8080] [--public <game>]    Serve the engine at http://localhost:<port> (open /?game=<name>; /watch mirrors agents' pages).
                                            --public: only the files needed to play that game (for sharing)
   serve --site out/build/<g>/site          Serve a game build as a static host would (precompressed files, cache headers)
   build --game <g> [--q medium]            The game as it ships to players: plays it headless once to record what it builds,
@@ -153,9 +153,11 @@ const commands = {
     }
     const publicGame = typeof args.public === 'string' ? args.public : null, recDir = recRoot(ROOT, args['rec-dir']);
     try { const c = cleanRec(recDir); if (c.removed.length) console.log('rec cleanup: removed ' + c.removed.join(', ')); } catch {}
-    const { url } = await startServer(ROOT, Number(args.port || 8080), { quiet: !args.verbose, publicGame, recDir });
+    const port = Number(args.port || 8080), { createWatch } = await import('./lib/watch.mjs');
+    const watch = publicGame ? null : createWatch(`http://127.0.0.1:${port}`);
+    const { url } = await startServer(ROOT, port, { quiet: !args.verbose, publicGame, recDir, watch });
     if (publicGame) console.log(`Public mode: only the files needed to play "${publicGame}" at ${url.replace('127.0.0.1', 'localhost')}/?game=${publicGame}`);
-    else console.log(`Engine served at ${url.replace('127.0.0.1', 'localhost')}  (games: ${listGames().join(', ')})`);
+    else console.log(`Engine served at ${url.replace('127.0.0.1', 'localhost')}  (games: ${listGames().join(', ')}); agents' headless pages live at ${url.replace('127.0.0.1', 'localhost')}/watch`);
   },
   build: async () => {
     const game = need('game');

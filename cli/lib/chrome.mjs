@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { publishWatch } from './watch.mjs';
 
 const CANDIDATES = [
   process.env.MOTOR_CHROME,
@@ -38,8 +39,8 @@ export async function launch({ width = 1280, height = 720, dpr = 1, headless = t
   });
   const browser = await connect(wsUrl);
   const { targetInfos } = await browser.send('Target.getTargets');
-  const page = targetInfos.find((t) => t.type === 'page');
-  const { sessionId } = await browser.send('Target.attachToTarget', { targetId: page.targetId, flatten: true });
+  const target = targetInfos.find((t) => t.type === 'page');
+  const { sessionId } = await browser.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
   const send = (method, params = {}) => browser.send(method, params, sessionId);
   await send('Runtime.enable');
   await send('Page.enable');
@@ -59,6 +60,7 @@ export async function launch({ width = 1280, height = 720, dpr = 1, headless = t
     await withTimeout(loaded, 60000, 'page load timed out');
   }
   async function close() {
+    watch?.stop();
     try { await withTimeout(browser.send('Browser.close'), 1500, 'close'); } catch {}
     browser.close();
     try { proc.kill('SIGKILL'); } catch {}
@@ -70,7 +72,10 @@ export async function launch({ width = 1280, height = 720, dpr = 1, headless = t
     await send('Page.reload', {});
     await withTimeout(loaded, 60000, 'page reload timed out');
   }
-  return { send, evaluate, navigate, reload, resize, close, logs, process: proc };
+  const page = { send, evaluate, navigate, reload, resize, close, logs, process: proc, onEvent: (m, fn) => browser.on(m, fn) };
+  const watch = publishWatch(page, 'motor ' + process.argv.slice(2).join(' '));
+  page.watch = watch;
+  return page;
 }
 
 function withTimeout(p, ms, msg) {

@@ -4,7 +4,7 @@ All commands: `node cli/motor.mjs <command>` (Node 22+, Chrome installed). Rende
 
 | Command | Use |
 |---|---|
-| `serve --port 8080` | For a human to play: open `http://localhost:8080/?game=<g>`. |
+| `serve --port 8080` | For a human to play: open `http://localhost:8080/?game=<g>`. `http://localhost:8080/watch` mirrors the agents' headless pages live (Watching the agents below). |
 | `build --game <g> [--q medium] [--seconds 4] [--record '<js>'] [--compare] [--runs 3]` | The game as players receive it, in `out/build/<g>/site`, and `out/build/<g>/report.json` (sizes, what was baked, what to cut); `--compare` measures first and repeat visits of the dev path and the build and diffs a still of each (docs/build.md). |
 | `serve --site out/build/<g>/site [--port 8080]` | Serves a build as a static host would: precompressed `.br`/`.gz`, hashed files cached for a year, `index.html` revalidated. |
 | `doctor` | Checks that headless Chrome (or `--browser safari`) can render with WebGPU; also says whether GPU timestamps exist there and which compressed texture formats it has (`compressedTextures`: bc, astc, etc2). Run it first if anything fails. |
@@ -100,6 +100,10 @@ A cold page command starts Chrome, creates the WebGPU device, compiles every pip
 `eval` without `--game` runs in whatever page is open, as it is (inspect the live state); with `--game` it loads that game first as above. `--fresh` runs any command in its own Chrome as before. Safari commands never use the session. One command at a time uses the page; a second waits for it.
 
 **Telemetry from a person playing.** Open `http://localhost:<port>/?game=<g>&telemetry=1` (the session prints the link) in any browser: every 2 s the page sends its frame times (median, p95, p99, max), GPU and CPU ms, draws, quality, resolution and camera, and each hitch (a frame interval over 33 ms) with its time, place and causes measured in that frame and the one before: `pipelines` and `shaders` compiled, `textures` and `buffers` created, `uploadMB` (1 MB or more), `texgen` recipe sets built, `textureJobs`, `assets` built, `lods` jobs, `streamLoads` and `streamUnloads`, `staticRebuilds`, `gcMB` (the heap dropped: garbage collection, Chrome only), `longFrameMs` (the frame's own CPU time), `hidden` (the tab was in the background); `unknown` when nothing was measured (often the GPU or the browser). `motor session telemetry` sums the last `--since` seconds per browser: frame times, the count of hitches per cause and the 12 worst; every report is also appended to `out/session/telemetry.jsonl`. `telemetry=1` works on any server, but only the session's server receives it.
+
+## Watching the agents
+
+`motor serve` (not `--site`, not `--public`) also serves `http://localhost:<port>/watch`: every headless Chrome page the CLI drives right now (`shot`, `record`, `profile`, `view`, `eval`, the `motor session` page...) side by side, live and read-only, each captioned with the command that drives it (`session: motor shot --game mina ...` for the session page). Nothing is sent to the pages. The dev server writes `out/watch.json` with its address; each CLI page checks in there every 1.5 s and streams small JPEG frames (640x400 at most, about 4 per second, through the Chrome DevTools screencast) only while a `/watch` tab is open, so with no viewer it costs nothing. A page shows a picture only after it paints (a `--paused` shot may show none). `MOTOR_WATCH=0` turns publishing off for one command; `MOTOR_WATCH=http://host:port` points it at another server.
 
 ## Audit
 

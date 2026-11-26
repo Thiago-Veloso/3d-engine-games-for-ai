@@ -63,7 +63,7 @@ export function remotePage(s, size) {
   };
   return {
     remote: true, logs, base, mutates: false, navigation: null,
-    async navigate(url) { const r = await post('/__session/navigate', { url, size }); token = r.token; since = r.logStart; this.navigation = r; return r; },
+    async navigate(url) { const r = await post('/__session/navigate', { url, size, cmd: 'motor ' + process.argv.slice(2).join(' ') }); token = r.token; since = r.logStart; this.navigation = r; return r; },
     async evaluate(expression, { timeout = 120000 } = {}) { return (await post('/__session/evaluate', { expression, timeout, token, mutates: this.mutates })).value; },
     async flushLogs() { const r = await (await fetch(base + '/__session/logs?since=' + since)).json(); logs.push(...r.logs); since = r.next; },
     async close() { if (token) await post('/__session/release', { token }).catch(() => {}); token = null; },
@@ -108,8 +108,9 @@ export async function serveSession(root, { port = 8130, size = '1280x720', idle 
     return { error: 'page never became ready' };
   };
 
-  async function navigate({ url, size: want }) {
+  async function navigate({ url, size: want, cmd }) {
     const token = await acquire(), logStart = logBase + page.logs.length;
+    if (page.watch) page.watch.label = 'session: ' + (cmd || url || 'attached');
     if (want && (want.width !== curSize[0] || want.height !== curSize[1] || (want.dpr || 1) !== (curSize[2] || 1))) { await page.resize(want.width, want.height, want.dpr || 1); curSize = [want.width, want.height, want.dpr || 1]; }
     if (!url) return { token, logStart, reused: true, reason: 'attached to the current page', url: current?.url || null };
     const { load, view } = split(url);
