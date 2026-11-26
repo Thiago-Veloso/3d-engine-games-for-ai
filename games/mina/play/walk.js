@@ -1,0 +1,283 @@
+import { defineControls } from '../systems/controls.js';
+import { MAP } from '../world/clearing.js';
+import { animatePlayer } from '../animation/player-motion.js';
+
+export const WALK = {
+  speed: 1.9,
+  accelerate: 4,
+  brake: 2.2,
+  turn: 7,
+  gravity: 20,
+  radius: 0.3,
+  height: 1.7,
+  stepHeight: 0.4,
+  maxSlope: 45,
+  corner: 0.45,
+  arrive: 0.06,
+  reach: 0.6,
+  clearance: 0.08,
+  lowProp: 0.6,
+  keys: false,
+  spawn: { at: [-1.4, -12.6], yaw: 160 },
+};
+
+export const FOLLOW = {
+  offset: [0, 10.1, 11.7],
+  lookHeight: 0.9,
+  fov: 40,
+  settle: 5,
+  heightSettle: 3.5,
+  deadZone: 1.1,
+  bounds: { x: [-6.5, 7], z: [-11, 13] },
+};
+
+export const FLOORS = ['clearing-ground', 'stepping-stone'];
+
+export const INTERACTIVE = { pine: 0.75, 'ore-rock': 0.85, 'fallen-log': 0 };
+
+export const REFUSALS = ['Nem doido eu subo ali.', 'Por ali não dá.', 'Melhor não.', 'Hmm, não tem caminho.', 'Daqui não passo.'];
+
+export const STORY = ['Ainda não. Preciso entender o que meu pai procurava.', 'Não posso ir embora sem descobrir o que aconteceu com ele.', 'A resposta está na mina, não lá fora.', 'O pai não desceu lá à toa...'];
+
+export const EXIT = { ring: 0.9, width: 4 };
+
+export const BUBBLE = { seconds: 2.2, story: 1.6, height: 2.15 };
+
+const isExit = (p) => p[2] > MAP.ring.at[1] + MAP.ring.r[1] * EXIT.ring && Math.abs(p[0] - MAP.path(p[2])) < EXIT.width;
+
+const MARK = { seconds: 0.55, radius: 0.28 };
+
+const ring = (name, color, glow) => (p, k) => ({
+  mesh: k.torus(1, 0.07).transform({ scale: [1, 0.25, 1] }).translate(0, 0.04, 0),
+  material: { name, color, roughness: 0.6, emissive: color, emissiveStrength: glow },
+});
+
+const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
+
+function ringBounds(scene) {
+  const R = MAP.ring, n = 64, k = 1.1, pts = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
+    pts.push([R.at[0] + k * R.r[0] * Math.sign(c) * Math.abs(c) ** (2 / R.power), R.at[1] + k * R.r[1] * Math.sign(s) * Math.abs(s) ** (2 / R.power)]);
+  }
+  scene.physics.layer('bounds');
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n];
+    const len = Math.hypot(bx - ax, bz - az), yaw = (Math.atan2(bx - ax, bz - az) * 180) / Math.PI;
+    scene.physics.collider({ type: 'box', size: [0.4, 12, len + 0.5], name: 'walk bound', walkable: false, layer: 'bounds', mask: ['character'] }, { position: [(ax + bx) / 2, -4, (az + bz) / 2], rotation: [0, yaw, 0] });
+  }
+}
+
+function bubbleView() {
+  if (typeof document === 'undefined') return null;
+  const el = document.createElement('div');
+  el.className = 'mina-bubble';
+  const style = document.createElement('style');
+  style.textContent = `.mina-bubble{position:fixed;left:0;top:0;z-index:20;pointer-events:none;max-width:220px;padding:7px 13px 8px;border-radius:14px;background:#fbf3df;color:#4a3524;border:2px solid #6b4a2e;box-shadow:0 3px 0 rgba(60,40,20,.25);font:600 15px/1.25 "Nunito","Trebuchet MS",system-ui,sans-serif;white-space:normal;width:max-content;text-align:center;opacity:0;transform:translate(-50%,-100%) scale(.85);transition:opacity .25s ease,transform .25s cubic-bezier(.3,1.6,.5,1)}.mina-bubble.on{opacity:1}.mina-bubble:after{content:"";position:absolute;left:50%;bottom:-9px;width:12px;height:12px;margin-left:-7px;background:#fbf3df;border-right:2px solid #6b4a2e;border-bottom:2px solid #6b4a2e;transform:rotate(45deg)}`;
+  document.head.appendChild(style);
+  document.body.appendChild(el);
+  return el;
+}
+
+function carveLow(scene, nav) {
+  for (const [entity, model, t] of scene.world.query('model', 'transform')) {
+    const name = model.asset?.name, b = model.asset?.bounds;
+    if (!b || FLOORS.includes(name) || !scene.world.get(entity, 'colliders') || t.rotation?.length !== 3) continue;
+    const k = typeof t.scale === 'number' ? t.scale : 1, high = (b.max[1] - b.min[1]) * k;
+    if (high > WALK.lowProp) continue;
+    const yaw = (t.rotation[1] * Math.PI) / 180, cx = ((b.min[0] + b.max[0]) / 2) * k, cz = ((b.min[2] + b.max[2]) / 2) * k;
+    const x = t.position[0] + cx * Math.cos(yaw) + cz * Math.sin(yaw), z = t.position[2] - cx * Math.sin(yaw) + cz * Math.cos(yaw);
+    nav.obstacle({ position: [x, t.position[1], z], size: [(b.max[0] - b.min[0]) * k, 2, (b.max[2] - b.min[2]) * k], yaw: t.rotation[1] });
+  }
+}
+
+export async function walkClearing(scene, kit) {
+  defineControls(scene.input);
+  ringBounds(scene);
+  const ph = scene.physics, input = scene.input;
+  const [sx, sz] = WALK.spawn.at;
+  const ground = ph.raycast([sx, 30, sz], [0, -1, 0], 60)?.point[1] ?? 0;
+  const id = scene.add(await scene.asset('player', {}), { position: [sx, ground, sz], rotation: [0, WALK.spawn.yaw, 0], static: false, collider: false });
+  const markId = scene.add(await scene.build(ring('click marker', '#f6ecd2', 0.6)), { position: [0, -50, 0], scale: 0.001, static: false, collider: false });
+  const glowId = scene.add(await scene.build(ring('hover ring', '#ffe3a1', 1.2)), { position: [0, -50, 0], scale: 0.001, static: false, collider: false });
+  const ctrl = ph.character({ position: [sx, ground + 0.05, sz], radius: WALK.radius, height: WALK.height, stepHeight: WALK.stepHeight, snap: WALK.stepHeight, maxSlope: WALK.maxSlope });
+  animatePlayer(scene, id, { ctrl });
+  const floorOf = (c) => {
+    if (c.entity == null) return c.name === 'walk bound' ? false : null;
+    return FLOORS.includes(scene.world.get(c.entity, 'model')?.asset?.name) ? null : false;
+  };
+  const nav = scene.navmesh({ name: 'walker', agent: { radius: WALK.radius + WALK.clearance, height: WALK.height, maxSlope: WALK.maxSlope, stepHeight: WALK.stepHeight }, bounds: { min: [-17, -3, -19], max: [18, 8, 16] }, areaOf: floorOf });
+  carveLow(scene, nav);
+  const state = { vx: 0, vz: 0, vy: 0, yaw: (WALK.spawn.yaw * Math.PI) / 180, face: null, path: null, at: 0, look: null, mark: -1, bubble: -1, line: 0, story: 0, speak: false, hover: null, ready: false };
+  nav.whenReady().then(() => { state.ready = true; });
+  const bubble = bubbleView();
+  const tr = scene.world.get(id, 'transform'), markT = scene.world.get(markId, 'transform'), glowT = scene.world.get(glowId, 'transform');
+  const view = [0, 0, 0], lookAt = [0, 0, 0];
+  const notBound = (c) => c.name !== 'walk bound';
+
+  const pickAt = (x, y) => {
+    const { origin, dir } = scene.pick.ray(x, y);
+    return ph.raycast(origin, dir, 200, { exclude: [ctrl], filter: notBound, triggers: false });
+  };
+  const thing = (hit) => {
+    if (!hit || hit.entity == null) return null;
+    const model = scene.world.get(hit.entity, 'model'), name = model?.asset?.name;
+    if (!(name in INTERACTIVE)) return null;
+    const t = scene.world.get(hit.entity, 'transform');
+    const b = model.asset.bounds, s = typeof t.scale === 'number' ? t.scale : 1;
+    const radius = INTERACTIVE[name] || (b ? Math.min(2.2, 0.5 * Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) * s) : 1);
+    return { entity: hit.entity, name, at: t.position, radius };
+  };
+  const say = (lines, counter) => {
+    if (!bubble) return;
+    bubble.textContent = lines[state[counter]++ % lines.length];
+    bubble.classList.add('on');
+    state.bubble = BUBBLE.seconds + (lines === STORY ? BUBBLE.story : 0);
+  };
+  const refuse = (point) => {
+    state.path = null;
+    state.speak = false;
+    state.face = Math.atan2(point[0] - ctrl.position[0], point[2] - ctrl.position[2]);
+    say(REFUSALS, 'line');
+  };
+  const leave = (point) => {
+    const n = nav.nearest(point);
+    const r = nav.findPath(ctrl.position, n ? n.point : point);
+    state.face = Math.atan2(point[0] - ctrl.position[0], point[2] - ctrl.position[2]);
+    if (r.status === 'none' || r.points.length < 2) { state.path = null; return say(STORY, 'story'); }
+    state.path = r.points;
+    state.at = 0;
+    state.face = Math.atan2(point[0] - r.points[r.points.length - 1][0], point[2] - r.points[r.points.length - 1][2]);
+    state.speak = true;
+  };
+  const walkTo = (goal, face) => {
+    const n = nav.nearest(goal);
+    if (!n || Math.hypot(n.point[0] - goal[0], n.point[2] - goal[2]) > WALK.reach) return false;
+    const r = nav.findPath(ctrl.position, n.point);
+    if (r.status !== 'complete' || r.points.length < 1) return false;
+    state.path = r.points;
+    state.at = 0;
+    state.face = face;
+    state.speak = false;
+    markT.position[0] = n.point[0]; markT.position[1] = n.point[1]; markT.position[2] = n.point[2];
+    state.mark = MARK.seconds;
+    return true;
+  };
+  const click = (x, y) => {
+    const hit = pickAt(x, y);
+    if (!hit) return;
+    const obj = thing(hit);
+    if (obj) {
+      const dx = ctrl.position[0] - obj.at[0], dz = ctrl.position[2] - obj.at[2], d = Math.hypot(dx, dz) || 1;
+      const stand = obj.radius + WALK.radius + 0.25;
+      const goal = [obj.at[0] + (dx / d) * stand, hit.point[1], obj.at[2] + (dz / d) * stand];
+      const n = nav.nearest(goal);
+      const spot = n ? n.point : goal;
+      if (!walkTo(spot, Math.atan2(obj.at[0] - spot[0], obj.at[2] - spot[2]))) refuse(obj.at);
+      return;
+    }
+    if (isExit(hit.point)) return leave(hit.point);
+    if (hit.normal[1] < Math.cos((WALK.maxSlope * Math.PI) / 180) || !walkTo(hit.point, null)) refuse(hit.point);
+  };
+  const hover = () => {
+    const obj = thing(pickAt(input.mouse.x, input.mouse.y));
+    const canvas = scene.engine.canvas;
+    if (canvas) canvas.style.cursor = obj ? 'pointer' : 'default';
+    state.hover = obj;
+    if (!obj) { glowT.scale = 0.001; glowT.position[1] = -50; return; }
+    glowT.position[0] = obj.at[0]; glowT.position[1] = obj.at[1] + 0.02; glowT.position[2] = obj.at[2];
+    glowT.scale = obj.radius + 0.25;
+  };
+
+  const steer = (dt) => {
+    const p = ctrl.position;
+    let wx = 0, wz = 0, slow = WALK.speed;
+    if (WALK.keys) {
+      const [ix, iy] = input.vector('move');
+      if (ix || iy) { state.path = null; wx = ix * WALK.speed; wz = -iy * WALK.speed; }
+    }
+    if (state.path) {
+      const pts = state.path;
+      while (state.at < pts.length - 1 && Math.hypot(pts[state.at][0] - p[0], pts[state.at][2] - p[2]) < WALK.corner) state.at++;
+      const c = pts[state.at];
+      let left = Math.hypot(c[0] - p[0], c[2] - p[2]);
+      for (let i = state.at; i < pts.length - 1; i++) left += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][2] - pts[i][2]);
+      if (left < WALK.arrive) { state.path = null; if (state.speak) { state.speak = false; say(STORY, 'story'); } }
+      else {
+        slow = Math.min(WALK.speed, Math.sqrt(2 * WALK.brake * left));
+        const d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
+        wx = ((c[0] - p[0]) / d) * slow; wz = ((c[2] - p[2]) / d) * slow;
+      }
+    }
+    const moving = wx || wz;
+    const k = damp(moving ? WALK.accelerate : WALK.accelerate * 1.6, dt);
+    state.vx += (wx - state.vx) * k;
+    state.vz += (wz - state.vz) * k;
+    state.vy = ctrl.grounded ? -1 : state.vy - WALK.gravity * dt;
+    ctrl.move([state.vx * dt, state.vy * dt, state.vz * dt], dt);
+    const sp = Math.hypot(state.vx, state.vz);
+    if (sp > 0.15) state.yaw += wrap(Math.atan2(state.vx, state.vz) - state.yaw) * damp(WALK.turn, dt);
+    else if (state.face != null) state.yaw += wrap(state.face - state.yaw) * damp(WALK.turn * 0.7, dt);
+  };
+
+  const spring = (i, goal, rate, dt) => {
+    const l = state.look, v = state.lookV, e = goal - l[i];
+    v[i] += (rate * rate * e - 2 * rate * v[i]) * dt;
+    l[i] += v[i] * dt;
+  };
+  const place = (dt) => {
+    const [px, py, pz] = ctrl.position;
+    const tx = clamp(px, FOLLOW.bounds.x), tz = clamp(pz, FOLLOW.bounds.z), ty = py + FOLLOW.lookHeight;
+    if (!state.look) { state.look = [tx, ty, tz]; state.lookV = [0, 0, 0]; }
+    const l = state.look;
+    if (dt > 0) {
+      const ex = tx - l[0], ez = tz - l[2], e = Math.hypot(ex, ez), k = e > FOLLOW.deadZone ? (e - FOLLOW.deadZone) / e : 0;
+      spring(0, l[0] + ex * k, FOLLOW.settle, dt);
+      spring(2, l[2] + ez * k, FOLLOW.settle, dt);
+      spring(1, ty, FOLLOW.heightSettle, dt);
+    }
+    view[0] = l[0] + FOLLOW.offset[0]; view[1] = l[1] + FOLLOW.offset[1]; view[2] = l[2] + FOLLOW.offset[2];
+    lookAt[0] = l[0]; lookAt[1] = l[1]; lookAt[2] = l[2];
+    scene.engine.camera.position = view;
+    scene.engine.camera.lookAt(lookAt);
+  };
+
+  const effects = (dt) => {
+    if (state.mark >= 0) {
+      state.mark -= dt;
+      const u = Math.max(0, state.mark / MARK.seconds);
+      markT.scale = state.mark > 0 ? MARK.radius * (0.4 + 0.6 * Math.sin(u * Math.PI * 0.5 + 0.4)) * u ** 0.3 : 0.001;
+      if (state.mark <= 0) markT.position[1] = -50;
+    }
+    if (bubble && state.bubble >= 0) {
+      state.bubble -= dt;
+      if (state.bubble <= 0) bubble.classList.remove('on');
+      const s = scene.toScreen(id, { offset: [0, BUBBLE.height, 0] });
+      if (s && s.onScreen) bubble.style.transform = `translate(${s.clientX}px, ${s.clientY}px) translate(-50%, -100%) scale(${state.bubble > 0 ? 1 : 0.85})`;
+    }
+  };
+
+  scene.camera({ fov: FOLLOW.fov });
+  scene.controller({
+    pointerLock: false,
+    update(dt, inp) {
+      if (dt <= 0) return place(0);
+      if (state.ready) {
+        if (inp.pressed('point')) {
+          const a = inp.action('point');
+          const tap = a.device === 'touch' && inp.gestures.find((g) => g.type === 'tap');
+          if (tap) click(tap.x, tap.y); else click(inp.mouse.x, inp.mouse.y);
+        } else if (inp.lastDevice !== 'touch') hover();
+      }
+      steer(dt);
+      tr.position[0] = ctrl.position[0]; tr.position[1] = ctrl.position[1]; tr.position[2] = ctrl.position[2];
+      tr.rotation[1] = (state.yaw * 180) / Math.PI;
+      place(dt);
+      effects(dt);
+    },
+  });
+  place(0);
+  return { id, ctrl, nav, state, click };
+}

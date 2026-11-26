@@ -6,4 +6,5 @@ export async function setup(scene, kit) {
   if (hero) return (await import('./stages/hero.js')).heroStage(scene, kit, hero);
   if (miner) return (await import('./stages/character.js')).characterStage(scene, kit, miner);
   await setupStage(scene, kit);
+  if (!query?.get('stage')) await (await import('./play/walk.js')).walkClearing(scene, kit);
 }
