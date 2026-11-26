@@ -146,6 +146,7 @@ Progress is saved automatically (levels, storage, inventory, floors reached, dep
 - **Rocks:** crack stages while being hit, then crumble into pieces with simple physics.
 
 ## 7. Characters and animation
+- **Tools on the body:** axe and pickaxe hang on his back or belt and a sword at the waist, always visible. He draws the tool he needs (draw animation), keeps it in hand while repeating that action, and stows it to draw another (e.g. axe away, pickaxe out to mine).
 - **Helmet only underground:** outside he goes bareheaded (hair visible); he puts the helmet on when entering the mine and takes it off when coming back.
 - **Main character:** chunky, stylized adult miner (see `refs/character.jpg`): big head, beard, gloves, boots, backpack. Helmet, belt and bag change visibly with upgrades.
 - **Animations:** idle, walk, run, loaded walk (heavier), swing pickaxe, swing axe, hammer at a station, pick up, eat, drink, place dynamite, get hit, pass out, sleep, climb into the elevator. Each action has its own animation, smooth blending and no sliding feet.
@@ -224,3 +225,13 @@ Every step: build one thing, check it in close-up and from the game camera (noth
 - Shadows flickered when the shadow update was skipped between frames. Keep sun shadows updated every frame and aligned.
 - Pale, overexposed outdoor colors looked cheap. Keep the tone rich and slightly dark like the reference.
 - Running several GPU-heavy jobs at once slowed the person's machine. Run one at a time and close headless sessions.
+
+## Ideas under consideration (not decided)
+
+### Mystical mine with a hidden civilization (2026-11-26, the person is still thinking)
+- Inside the mine lives a small hidden people (working name "Mineirinhos"): little beings of stone and moss living in villages lit by crystals and mushrooms.
+- The father lived among them; each village keeps a memory of him (an object, a story, a favor). The diary pages could become their conversations and memories.
+- The heart of the mountain keeps their world alive: the father realized that taking it up would save his family from poverty but extinguish their world, so he stayed to protect it. The final dilemma becomes the player's.
+- Creatures: some feared by the villagers (slimes feeding on crystal light), some friendly and tameable (a little stone critter that helps carry ore).
+- NPCs with routines who trade, give tasks and teach recipes and upgrades; each deep floor is a different village (mushroom, crystal, ember).
+- Tone: lighter and more fun day to day, emotional at the end.
