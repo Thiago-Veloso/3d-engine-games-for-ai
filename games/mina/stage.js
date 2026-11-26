@@ -5,6 +5,7 @@ import { makeClearing, pathX, pathDistance } from './world/clearing.js';
 import { quatTo } from './shapes/plants.js';
 import { placeFallenLog, hitFallenLog, fallenLogSystem } from './play/fallen-logs.js';
 import { replica } from './stages/replica.js';
+import { map } from './stages/map.js';
 import { lightClearing } from './lighting/daylight.js';
 const GRASS = '#62952f';
 
@@ -24,7 +25,8 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   scene.camera({ position: [0, 15, 13.5], target: [0, 2, -1], fov: 40 });
   lightClearing(scene);
   const show = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stage') : null;
-  if (!show && pines) return clearing(scene, kit);
+  if (!show && pines) return map(scene, kit);
+  if (show === 'composition') return clearing(scene, kit);
   if (show === 'replica') return replica(scene, kit);
   const ground = await scene.build((p, k) => ({ mesh: k.plane(120, 120, { segX: 4, segZ: 4 }), material: { name: 'stage grass', color: GRASS, roughness: 0.95, specular: 0.3 } }));
   scene.add(ground, { collider: false });
@@ -194,12 +196,12 @@ export async function dressPatch(scene, kit, placed, g, { area = [-16, -16, 16, 
   }
   for (let i = 0; i < 40; i++) {
     const z = r.range(g.laneRange[0], g.laneRange[1]), x = g.path(z) + r.range(-2.4, 2.4);
-    if (free(x, z, 0) && g.dirt(x, z) < 0.6) ivy(ri() < 0.45, loose[i % loose.length], x, z, r.range(0.25, 0.42) + 0.35);
+    if (free(x, z, 0) && g.dirt(x, z) < 0.6 && !inPocket(x, z)) ivy(ri() < 0.45, loose[i % loose.length], x, z, r.range(0.25, 0.42) + 0.35);
   }
   for (let i = 0; i < 120; i++) {
     const z = r.range(g.laneRange[0], g.laneRange[1]), side = r.range(0, 1) < 0.5 ? -1 : 1;
     const x = g.path(z) + side * r.range(2.6, 3.2);
-    if (free(x, z, 0)) ivy(ri() < 0.55, i % 3 ? cover[i % cover.length] : loose[i % loose.length], x, z, r.range(0.5, 0.8) + 0.1);
+    if (free(x, z, 0) && g.dirt(x, z) < 0.3 && !inPocket(x, z)) ivy(ri() < 0.55, i % 3 ? cover[i % cover.length] : loose[i % loose.length], x, z, r.range(0.5, 0.8) + 0.1);
   }
   const pebbles = await Promise.all([5, 6, 7].map((seed) => scene.asset('pebbles', { seed, count: 4, spread: 0.3, size: 0.1 })));
   for (let i = 0; i < 14; i++) {

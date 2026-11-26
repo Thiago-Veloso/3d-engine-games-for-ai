@@ -1,0 +1,77 @@
+import { makeClearing, MAP } from '../world/clearing.js';
+import { dressPatch } from '../stage.js';
+import { placeFallenLog, fallenLogSystem } from '../play/fallen-logs.js';
+import { placeMineable, miningSystem } from '../play/mining.js';
+import { placeChoppable, choppingSystem } from '../play/chopping.js';
+
+const STEPS = [5.6, 4.4, 3.2, 2.0, 0.8, -0.4, -1.6, -2.8, -4.0, -5.2];
+
+export const MAP_PIECES = {
+  mineable: [[[3.4, -1.0], 'none', 1], [[-3.6, -3.6], 'copper', 2], [[5.0, -4.6], 'copper', 4], [[-3.4, 3.2], 'none', 3]],
+  logs: [[[4.6, 4.2], 25, 3, 3.6], [[-6.4, 0.2], 75, 5, 4.0], [[6.4, -7.2], 140, 7, 3.4]],
+  choppable: [[-5.6, 7.0, 6.5], [6.0, 8.0, 7], [-6.0, -6.0, 6], [7.6, -12.6, 7.5], [-8.6, -9.6, 6.8]],
+  posts: [[-1.2, 5.2, 0], [MAP.path(-6.4) + 1.4, -6.4, 200], [3.6, -8.0, 160], [-2.0, -8.0, 20]],
+  yard: { fire: [0.9, -10.0], seats: [[-0.6, -9.0, 30, 'log'], [2.5, -9.4, 110, 'stump'], [0.4, -11.7, 80, 'stump']], woodstore: [4.2, -13.7, 0] },
+};
+
+export async function map(scene, kit) {
+  const g = makeClearing(kit.noise, MAP);
+  const rr = kit.noise.rng(505);
+  const placed = [];
+  const { cabin, mine, yard } = MAP;
+  const inCabin = (x, z, pad = 0) => Math.abs(x - cabin.at[0]) < cabin.size[0] / 2 + pad && Math.abs(z - cabin.at[1]) < cabin.size[1] / 2 + pad || Math.hypot(x - yard.at[0], z - yard.at[1]) < yard.r + pad;
+  for (let i = 0; i < 900 && placed.filter((p) => p.asset === 'pine').length < 120; i++) {
+    const a = rr.range(0, Math.PI * 2), d = rr.range(11.5, 27);
+    const x = Math.cos(a) * d * 1.05, z = Math.sin(a) * d;
+    if (inCabin(x, z, 3) || g.pathDistance(x, z) < 4 && z > MAP.lane[0] - 2 && z < MAP.lane[1] + 4) continue;
+    if (Math.abs(x - mine.at[0]) < 6 && z > -24 && z < -12) continue;
+    if (placed.some((p) => Math.hypot(p.at[0] - x, p.at[1] - z) < 1.9)) continue;
+    placed.push({ asset: 'pine', params: { seed: 200 + i, height: rr.range(5.5, 9), width: rr.range(0.9, 1.1) }, at: [x, z], yaw: rr.range(0, 360) });
+  }
+  placed.push(...STEPS.map((z, i) => ({ asset: 'stepping-stone', params: { seed: 300 + i, size: i % 3 === 0 ? 0.6 : 0.5 }, at: [MAP.path(z) + (i % 2 ? 0.2 : -0.18), z] })));
+  const rimRocks = [
+    ['boulder', { seed: 41, size: 3.2 }, [-6.2, -16.2], 20], ['boulder', { seed: 43, size: 2.4 }, [6.4, -14.8], 80],
+    ['slab', { seed: 46, standing: true, length: 1.6 }, [6.0, -12.6], 60], ['boulder', { seed: 44, size: 2.2 }, [-9.2, -13.6], 50],
+    ['boulder', { seed: 47, size: 2.4 }, [-8.8, -6.5], 40], ['boulder', { seed: 48, size: 2.0 }, [9.0, -2.5], 10],
+    ['slab', { seed: 49, length: 2.2 }, [-9.5, 0.5], 70], ['slab', { seed: 50, standing: true, length: 2.0 }, [10.2, 4.5], 20],
+    ['boulder', { seed: 51, size: 2.8 }, [-10.5, 10.5], 0], ['boulder', { seed: 52, size: 2.6 }, [9.8, 11.0], 50],
+    ['slab', { seed: 53, length: 1.6, moss: 0.4 }, [MAP.path(-4.4) + 1.9, -4.4], 15], ['slab', { seed: 54, length: 1.4, moss: 0.3 }, [MAP.path(0.4) - 2.0, 0.4], 70],
+    ['pebbles', { seed: 55 }, [3.6, -12.8]], ['pebbles', { seed: 56 }, [MAP.path(-1) - 1.3, -1]], ['pebbles', { seed: 57 }, [2.5, 4.8]],
+  ];
+  placed.push(...rimRocks.map(([asset, params, at, yaw = 0]) => ({ asset, params, at, yaw })));
+  const shade = placed.filter((p) => p.asset === 'pine').map((p) => [p.at[0], p.at[1], 2.6]);
+  scene.add(await scene.asset('clearing-ground', { shade, layout: 'map' }));
+  const far = await scene.build((p, k) => ({ mesh: k.plane(180, 180, { segX: 4, segZ: 4 }).translate(0, -0.62, 0), material: { name: 'far ground', color: '#3e6424', roughness: 0.95, specular: 0.3 } }));
+  scene.add(far, { collider: false });
+  scene.physics.groundPlane(false);
+  const radius = { pine: 0.3, boulder: 0.8, slab: 0.5, pebbles: 0.3 };
+  for (const { asset, params = {}, at, yaw = 0 } of placed) {
+    const y = asset === 'stepping-stone' ? g.lowest(at[0], at[1], 0.3) + 0.02 : g.lowest(at[0], at[1], (radius[asset] ?? 0.3) * ((params.size ?? 2.4) / 2.4)) - 0.06;
+    scene.add(await scene.asset(asset, params), { position: [at[0], y, at[1]], rotation: [0, yaw, 0] });
+  }
+  scene.add(await scene.asset('cliff', { seed: 3 }), { position: [mine.at[0], g.lowest(mine.at[0], mine.face, 1) - 0.1, mine.face - 1.6] });
+  scene.add(await scene.asset('cabin-footprint'), { position: [cabin.at[0], g.lowest(cabin.at[0], cabin.at[1], 2) - 0.05, cabin.at[1]] });
+  const Y = MAP_PIECES.yard;
+  scene.add(await scene.asset('fire-pit', { seed: 2 }), { position: [Y.fire[0], g.height(Y.fire[0], Y.fire[1]) - 0.02, Y.fire[1]] });
+  for (const [x, z, yaw, kind] of Y.seats) scene.add(await scene.asset(kind === 'log' ? 'log' : 'stump', kind === 'log' ? { seed: 77, radius: 0.18, length: 1.3, warm: true } : { seed: Math.round(x * 13), radius: 0.24, height: 0.42 }), { position: [x, g.lowest(x, z, 0.3) - 0.03, z], rotation: [0, yaw, 0] });
+  scene.add(await scene.asset('woodstore', { stored: 14 }), { position: [Y.woodstore[0], g.lowest(Y.woodstore[0], Y.woodstore[1], 0.9) - 0.03, Y.woodstore[1]], rotation: [0, Y.woodstore[2], 0] });
+  for (const [x, z, yaw] of MAP_PIECES.posts) scene.add(await scene.asset('lantern-post', { seed: Math.round(x * 10) }), { position: [x, g.lowest(x, z, 0.1) - 0.02, z], rotation: [0, yaw, 0] });
+  const rocks = [];
+  for (const [at, ore, seed] of MAP_PIECES.mineable) rocks.push(await placeMineable(scene, kit, { position: [at[0], g.lowest(at[0], at[1], 0.5) - 0.05, at[1]], yaw: seed * 70, params: { seed, ore } }));
+  miningSystem(scene, rocks);
+  const logs = [];
+  for (const [at, yaw, seed, length] of MAP_PIECES.logs) logs.push(await placeFallenLog(scene, kit, { position: [at[0], g.lowest(at[0], at[1], 1.2) - 0.05, at[1]], yaw, params: { seed, length } }));
+  fallenLogSystem(scene, logs);
+  const trees = [];
+  for (const [x, z, height] of MAP_PIECES.choppable) trees.push(await placeChoppable(scene, kit, { position: [x, g.lowest(x, z, 0.3) - 0.05, z], yaw: x * 40, params: { seed: Math.round(400 + x * 7), height } }));
+  choppingSystem(scene, trees);
+  const all = [
+    ...placed,
+    { asset: 'boulder', params: { size: 4 }, at: [mine.at[0], mine.face - 1] },
+    ...MAP_PIECES.posts.map(([x, z]) => ({ asset: 'pebbles', at: [x, z] })),
+    ...MAP_PIECES.mineable.map(([at]) => ({ asset: 'ore-rock', at })),
+    ...MAP_PIECES.logs.map(([at]) => ({ asset: 'fallen-log', at })),
+    ...MAP_PIECES.choppable.map(([x, z]) => ({ asset: 'pine', at: [x, z] })),
+  ];
+  return dressPatch(scene, kit, all, g, { area: [-24, -24, 24, 22], pockets: [[yard.at[0], yard.at[1], yard.r + 1.2], [cabin.at[0], cabin.at[1], 3.6]] });
+}

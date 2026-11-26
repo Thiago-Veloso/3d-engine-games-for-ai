@@ -53,6 +53,7 @@ export function makeClearing(noise, layout = CLEARING) {
     const inLane = z < laneMax && z > laneMin;
     const inField = inLane ? open : 1;
     const rim = smooth(layout.rim[0], layout.rim[1], Math.hypot(x, z));
+    for (const p of layout.flats || []) { const dx = Math.max(0, Math.abs(x - p.at[0]) - p.size[0] / 2), dz = Math.max(0, Math.abs(z - p.at[1]) - p.size[1] / 2); h *= smooth(0, p.blend ?? 2, Math.hypot(dx, dz)); }
     return (base + h * inField - 0.04 * (1 - smooth(0, layout.pathWidth, dp)) * (inLane ? 1 : 0)) * (1 - rim) - 0.6 * rim;
   };
   const normal = (x, z) => {
@@ -61,9 +62,11 @@ export function makeClearing(noise, layout = CLEARING) {
     return n.map((v) => v / l);
   };
   const dirt = (x, z) => {
-    if (z > laneMax || z < laneMin) return 0;
+    let yard = 0;
+    for (const y of layout.yards || []) yard = Math.max(yard, 1 - smooth(y.r - 1.2, y.r + 0.9, Math.hypot(x - y.at[0], z - y.at[1]) * (1 + 0.12 * n2(x, z, 0.8, 19))));
+    if (z > laneMax || z < laneMin) return yard;
     const dp = pathDistance(x, z) * (1 + 0.35 * n2(x, z, 1.4, 11));
-    return 1 - smooth(layout.pathWidth * 0.3, layout.pathWidth * 1.9, dp);
+    return Math.max(yard, 1 - smooth(layout.pathWidth * 0.3, layout.pathWidth * 1.9, dp));
   };
   const { size, quad } = layout;
   const seg = Math.round(size / quad), half = size / 2;
@@ -111,5 +114,37 @@ export const REPLICA = {
     { at: [7.2, 5.2], r: 2.8, h: 1.1 },
     { at: [-4, -9], r: 4, h: 2.0 },
     { at: [5, -9.5], r: 4.2, h: 2.2 },
+  ],
+};
+
+export const MAP = {
+  size: 64,
+  quad: 0.5,
+  pathWidth: 0.7,
+  lane: [-8.2, 6],
+  tilt: [0, 0],
+  rim: [27, 31],
+  path: (z) => 0.4 + 1.3 * Math.sin(z * 0.2 + 0.5) + 0.35 * Math.sin(z * 0.55),
+  mine: { at: [0.6, -17.2], face: -14.6 },
+  yard: { at: [0.6, -10.6], r: 4.6 },
+  cabin: { at: [-5.6, -12.2], size: [5.2, 4.4] },
+  yards: [{ at: [0.6, -10.6], r: 4.6 }],
+  flats: [{ at: [0.6, -10.6], size: [10, 8], blend: 2.2 }, { at: [-5.6, -12.2], size: [6.4, 5.6], blend: 1.8 }],
+  mounds: [
+    { at: [-7.5, -3], r: 3.6, h: 1.5 },
+    { at: [-9.5, 3.5], r: 3.2, h: 1.3 },
+    { at: [-6.5, -9.5], r: 3.0, h: 1.6 },
+    { at: [6.8, -5.5], r: 3.4, h: 1.5 },
+    { at: [8.5, 1.5], r: 3.2, h: 1.3 },
+    { at: [7.0, -11.5], r: 3.0, h: 1.7 },
+    { at: [-6.5, -16.5], r: 5, h: 3.2 },
+    { at: [7.5, -16.5], r: 5, h: 3.2 },
+    { at: [0.6, -21], r: 6, h: 4.2 },
+    { at: [-14, -6], r: 5.5, h: 2.4 },
+    { at: [14, -6], r: 5.5, h: 2.4 },
+    { at: [-14.5, 6.5], r: 5, h: 2.0 },
+    { at: [13.5, 7.5], r: 5, h: 2.0 },
+    { at: [-6, 16], r: 5, h: 1.8 },
+    { at: [5.5, 16.5], r: 5, h: 1.8 },
   ],
 };

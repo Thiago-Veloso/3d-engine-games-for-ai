@@ -1,4 +1,4 @@
-import { CLEARING, REPLICA, makeClearing } from '../world/clearing.js';
+import { CLEARING, REPLICA, MAP, makeClearing } from '../world/clearing.js';
 import { lin, mix } from '../shapes/stone.js';
 
 const GRASS_DARK = lin('#4a7428');
@@ -16,7 +16,7 @@ const LANE = lin('#78a640');
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export function build({ shade = [], layout = 'clearing' } = {}, kit) {
-  const L = layout === 'replica' ? REPLICA : CLEARING;
+  const L = layout === 'replica' ? REPLICA : layout === 'map' ? MAP : CLEARING;
   const { quad } = L;
   const g = makeClearing(kit.noise, L);
   const { seg, half } = g;
@@ -52,11 +52,13 @@ export function build({ shade = [], layout = 'clearing' } = {}, kit) {
     const k = (0.96 + sq * 0.08) * speck;
     return [c[0] * k, c[1] * k, c[2] * k, 0];
   };
-  const h = quad / 2;
   const Q = (x, z) => [x, g.facet(x, z).y, z];
   for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) {
     const even = (i + j) % 2 === 0;
-    for (let sj = 0; sj < 2; sj++) for (let si = 0; si < 2; si++) {
+    const pcx = -half + (i + 0.5) * quad, pcz = -half + (j + 0.5) * quad;
+    const pd = g.pathDistance(pcx, pcz), nearPath = pd > 0.15 && pd < 1.9 && pcz > g.laneRange[0] - 1 && pcz < g.laneRange[1] + 1;
+    const n = nearPath ? 4 : 2, h = quad / n;
+    for (let sj = 0; sj < n; sj++) for (let si = 0; si < n; si++) {
       const x0 = -half + i * quad + si * h, z0 = -half + j * quad + sj * h;
       const a = Q(x0, z0), b = Q(x0 + h, z0), c = Q(x0, z0 + h), d = Q(x0 + h, z0 + h);
       const cx = x0 + h / 2, cz = z0 + h / 2, e = 0.9;
