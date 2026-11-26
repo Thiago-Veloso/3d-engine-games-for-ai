@@ -19,11 +19,22 @@ import { m4 } from './engine/core/math.js';
 const p = new URLSearchParams(location.search);
 const game = p.get('game'), name = p.get('asset'), names = (name || '').split(',').map((x) => x.trim()).filter(Boolean);
 const texture = p.get('texture') ? { recipe: p.get('texture'), module: p.get('module') || `/games/${game}/textures/${p.get('file') || 'surfaces'}.js`, seed: Number(p.get('seed') || 1) } : null;
+const builder = p.get('export') && names.length === 1 ? (async () => {
+  const m = await import(name.startsWith('/') ? (name.endsWith('.js') ? name : name + '.js') : `/games/${game}/assets/${name}.js`), f = m[p.get('export')];
+  if (typeof f !== 'function') throw new Error(`asset ${name} has no ${p.get('export')}() export`);
+  return f;
+})() : null;
+const source = async () => (builder ? builder : name);
 let params = {};
 try { params = JSON.parse(p.get('params') || '{}'); } catch (e) { window.viewerError = 'bad params JSON: ' + e.message; }
 const litFile = p.get('lighting') ? (async () => {
   const u = new URL(p.get('lighting'), location.href);
   if (u.origin !== location.origin) throw new Error(`lighting file must be served by this server: ${u}`);
+  if (u.pathname.endsWith('.js')) {
+    const m = await import(u.pathname), L = m.viewerLighting;
+    if (!L) throw new Error(`lighting module ${u.pathname} has no viewerLighting export`);
+    return typeof L === 'function' ? await L() : L;
+  }
   const r = await fetch(u); if (!r.ok) throw new Error(`lighting file ${u.pathname}: ${r.status}`);
   return r.json();
 })() : null;
@@ -82,7 +93,7 @@ async function toggleLights(e) {
   }
   if (lamps.on) lamps.was.clear();
   if (!lamps.off || !assetRef || assetRef.group || assetId === null) return;
-  const a = await e.scene.asset(name, lamps.on ? params : { ...params, ...lamps.off });
+  const a = await e.scene.asset(await source(), lamps.on ? params : { ...params, ...lamps.off });
   e.world.destroy(assetId); assetRef = a; assetId = e.scene.add(a);
 }
 function liveHud(e) {
@@ -102,16 +113,76 @@ function liveHud(e) {
   }, 200);
 }
 
+function orbitControls(e) {
+  const cv = e.canvas, o = { target: null, dist: 1, yaw: 0, pitch: 0, last: null }, ptrs = new Map();
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const moved = () => !o.last || e.camera.position.some((v, k) => Math.abs(v - o.last[k]) > 1e-5);
+  const sync = () => {
+    if (o.target && !moved()) return;
+    const c = e.camera, f = c.forward(), along = dot(sub(center, c.position), f);
+    o.dist = Math.max(fit * 0.05, along > 0 ? along : Math.hypot(...sub(center, c.position)));
+    o.target = c.position.map((v, k) => v + f[k] * o.dist);
+    o.yaw = Math.atan2(-f[0], -f[2]); o.pitch = Math.asin(Math.max(-1, Math.min(1, -f[1])));
+  };
+  const apply = () => {
+    const cp = Math.cos(o.pitch), t = o.target;
+    e.camera.position = [t[0] + o.dist * Math.sin(o.yaw) * cp, t[1] + o.dist * Math.sin(o.pitch), t[2] + o.dist * Math.cos(o.yaw) * cp];
+    e.camera.near = Math.max(0.002, Math.min(0.1, o.dist * 0.01));
+    e.camera.lookAt(t); o.last = e.camera.position.slice();
+  };
+  const pan = (dx, dy) => {
+    const c = e.camera, k = 2 * o.dist * Math.tan(c.viewFov() / 2) / cv.clientHeight, f = c.forward();
+    const right = [Math.cos(c.yaw), 0, -Math.sin(c.yaw)], up = [right[1] * f[2] - right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1] - right[1] * f[0]];
+    o.target = o.target.map((v, i) => v - right[i] * dx * k + up[i] * dy * k);
+  };
+  const zoom = (s) => { o.dist = Math.min(fit * 200, Math.max(fit * 0.02, o.dist * s)); };
+  let pinch = 0;
+  cv.style.touchAction = 'none';
+  cv.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  cv.addEventListener('pointerdown', (ev) => { sync(); cv.setPointerCapture(ev.pointerId); ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, pan: ev.button === 2 || ev.button === 1 || ev.shiftKey }); pinch = 0; });
+  cv.addEventListener('pointermove', (ev) => {
+    const q = ptrs.get(ev.pointerId); if (!q) return;
+    const dx = ev.clientX - q.x, dy = ev.clientY - q.y; q.x = ev.clientX; q.y = ev.clientY;
+    sync();
+    if (ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) zoom(pinch / Math.max(1, d)); pinch = d; pan(dx / 2, dy / 2);
+    } else if (q.pan || ev.shiftKey) pan(dx, dy);
+    else { o.yaw -= dx * 0.008; o.pitch = Math.max(-1.55, Math.min(1.55, o.pitch + dy * 0.008)); }
+    apply();
+  });
+  const up = (ev) => { ptrs.delete(ev.pointerId); pinch = 0; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', (ev) => { ev.preventDefault(); sync(); zoom(Math.exp((ev.deltaMode ? ev.deltaY * 33 : ev.deltaY) * 0.0015)); apply(); }, { passive: false });
+  return {
+    frame() {
+      sync();
+      const c = e.camera, half = Math.min(c.fov, 2 * Math.atan(cv.clientWidth / Math.max(1, cv.clientHeight) * Math.tan(c.fov / 2))) / 2;
+      if (!o.last) { o.yaw = Math.atan2(0.62, 0.66); o.pitch = 0.42; }
+      o.target = center.slice(); o.dist = fit / Math.sin(half) * 1.08; apply();
+      return this.get();
+    },
+    get() { sync(); return { position: e.camera.position.map((v) => +v.toFixed(4)), target: o.target.map((v) => +v.toFixed(4)), fov: +(e.camera.fov / DEG).toFixed(2) }; },
+    set({ position, target, fov }) {
+      if (fov) e.camera.fov = fov * DEG;
+      const d = sub(position, target);
+      o.target = target.slice(); o.dist = Math.max(1e-3, Math.hypot(...d)); o.yaw = Math.atan2(d[0], d[2]); o.pitch = Math.asin(Math.max(-1, Math.min(1, d[1] / o.dist)));
+      apply(); return this.get();
+    },
+  };
+}
+
 const studio = async (scene, kit) => {
   scene.environment({ time: p.get('time') ? Number(p.get('time')) : 14, clouds: 0.25, fog: { density: 0.0005 } });
   if (texture) return textureStudio(scene, kit);
   scene.engine.canvas.style.visibility = 'hidden';
   scene.player({ mode: 'fly' });
+  if (p.get('orbit') === '1') scene.controller({ pointerLock: false, update() {} });
   scene.camera({ position: [1.7, 1.3, 1.9], target: [0, 0.45, 0] });
   const untouched = ((p0, y0, q0) => () => e.camera.position.every((v, k) => Math.abs(v - p0[k]) < 1e-6) && e.camera.yaw === y0 && e.camera.pitch === q0)(e.camera.position.slice(), e.camera.yaw, e.camera.pitch);
   const live = litFile ? liveLighting(await litFile) : null;
   hud.status = `building ${names.map((n) => labelOf(n)).join(', ')}...`;
-  const asset = names.length > 1 ? await lineUp(scene) : await scene.asset(name, params);
+  const asset = names.length > 1 ? await lineUp(scene) : await scene.asset(await source(), params);
   const [min, max] = [asset.bounds.min, asset.bounds.max];
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
   const r = Math.max(0.5, Math.hypot(...size) / 2);
@@ -128,8 +199,9 @@ const studio = async (scene, kit) => {
     { label: 'side', position: [c[0] + d, c[1], c[2]], target: c },
     { label: 'top', position: [c[0] + 0.01, c[1] + d * 1.1, c[2] + d * 0.25], target: c },
   ];
+  if (p.get('orbit') === '1') window.viewer.orbit = orbitControls(scene.engine);
   if (live) await live.apply(scene, untouched);
-  else if (untouched()) scene.camera(window.viewer.views[0]);
+  else if (untouched()) { if (window.viewer.orbit) window.viewer.orbit.frame(); else scene.camera(window.viewer.views[0]); }
   const R = scene.engine.renderer, cv = scene.engine.canvas, t0 = performance.now();
   R.exposureInstant = true; R.resetExposure();
   await window.engine.idle(2);

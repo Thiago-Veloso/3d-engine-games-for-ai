@@ -15,6 +15,7 @@
 <script type="module">
   import { Engine } from './engine/engine.js';
   const p = new URLSearchParams(location.search);
+  if (!p.get('game') && location.protocol.startsWith('http')) { const a = document.createElement('a'); a.href = '/studio'; a.textContent = 'Motor Studio'; a.style.cssText = 'position:fixed;top:10px;right:12px;z-index:9;font:13px system-ui;color:#cfe3ee;background:rgba(0,0,0,.55);padding:5px 10px;border-radius:6px;text-decoration:none'; document.body.appendChild(a); }
   Engine.start({ canvas: document.getElementById('view'), game: (p.get('game') || 'sandbox').replace(/[^a-z0-9_-]/gi, ''), quality: p.get('q') || 'medium', params: p });
 </script>
 </body>
