@@ -49,9 +49,10 @@ export async function build({ seed = 1, lit = false } = {}, kit) {
   iron.merge(kit.cylinder(1.6, 0.55, { segments: 10 }).translate(0, G, 0));
   for (let i = 0; i < 10; i++) {
     const a = ((i + 0.5) / 10) * Math.PI * 2;
-    iron.merge(kit.box(0.07, 1.8, 0.07, { base: true }).translate(0, G + 0.55, 1.5).rotate(0, (a * 180) / Math.PI, 0));
+    iron.merge(kit.box(0.11, 1.8, 0.11, { base: true }).translate(0, G + 0.55, 1.52).rotate(0, (a * 180) / Math.PI, 0));
   }
   iron.merge(kit.cylinder(1.62, 0.08, { segments: 10 }).translate(0, G + 2.35, 0));
+  iron.merge(kit.cylinder(1.58, 0.06, { segments: 10 }).translate(0, G + 1.45, 0));
   iron.merge(kit.cylinder(1.8, 0.85, { radiusTop: 0.18, segments: 10 }).translate(0, G + 2.43, 0));
   iron.merge(kit.sphere(0.22, { widthSegments: 10, heightSegments: 7 }).translate(0, G + 3.42, 0));
   iron.merge(kit.cylinder(0.025, 0.9, { segments: 5 }).translate(0, G + 3.5, 0));
@@ -65,7 +66,7 @@ export async function build({ seed = 1, lit = false } = {}, kit) {
   }
   const glassMat = lit
     ? { name: 'beacon glass lit', texture: tex('glass', { sootAmount: 0.15 }), emissive: '#ffcf7a', emissiveStrength: 8, castShadow: false }
-    : { name: 'beacon glass', texture: tex('glass', { color: '#4d5257', sootAmount: 0.3 }), castShadow: false };
+    : { name: 'beacon glass', texture: tex('glass', { color: '#7d878c', sootAmount: 0.25 }), roughness: 0.6, castShadow: false };
 
   const ring = [];
   for (let i = 0; i < posts; i++) {

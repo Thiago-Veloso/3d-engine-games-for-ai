@@ -1,7 +1,9 @@
 import * as route from './route.js';
 import { makeShape, sampler, coast, island } from './shape.js';
+import { variants as lanternVariants } from '../assets/lantern.js';
 
 const TEX = '/games/lanternas/textures/island.js';
+const GEAR = '/games/lanternas/textures/gear.js';
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const flatDist = (x, z, p) => Math.hypot(x - p[0], z - p[2]);
 
@@ -27,9 +29,12 @@ async function terrain(scene, kit, height, trailDistance, coastQ) {
     return [trail, sand, 0, 1];
   }, 512));
   const tex = (name, params = {}) => kit.tex(name, params, { module: TEX });
+  const grain = { texture: kit.tex('meadowDetail', {}, { module: GEAR }), scale: 0.45, size: 512, albedo: 0.35, normal: 1, roughness: 0.3, distance: [3, 16] };
   await scene.terrain(t, {
     name: 'island ground', texture: tex('meadow'), scale: 3, antiTiling: true, variation: [0.85, 1.12], variationScale: 30,
+    detail: { ...grain, antiTiling: true },
     layers: [
+      { texture: tex('meadow'), mapping: 'triplanar', scale: 3, heightBlend: 0.15, detail: grain, mask: { facing: [0.96, 0.88] } },
       { texture: tex('sand'), scale: 3, heightBlend: 0.2, mask: { map: splat, mapUv: 'uv2', channel: 'g' } },
       { texture: tex('trail'), scale: 2.5, heightBlend: 0.25, mask: { map: splat, mapUv: 'uv2', channel: 'r', noise: { scale: 1.2, range: [0.15, 0.4] } } },
       { texture: tex('cliff'), mapping: 'triplanar', scale: 6, heightBlend: 0.2, mask: { facing: [0.8, 0.62] } },
@@ -116,9 +121,10 @@ export async function buildIsland(scene, kit) {
   ];
   for (const [name, params, x, z, yaw] of props) scene.add(await scene.asset(name, params), { position: on(x, z), rotation: [0, yaw, 0], name });
 
-  const [lanternUnlit, lanternLit, lighthouse, door] = await Promise.all([
-    scene.asset('lantern', { lit: false }), scene.asset('lantern', { lit: true }),
-    scene.asset('lighthouse', {}), scene.asset('lighthouse-door', {}),
+  const [lighthouse, door, hero, ship, ...lamps] = await Promise.all([
+    scene.asset('lighthouse', {}), scene.asset('lighthouse-door', {}), scene.asset('castaway', {}), scene.asset('ship', {}),
+    ...lanternVariants.flatMap((v) => [scene.asset('lantern', { ...v, lit: false }), scene.asset('lantern', { ...v, lit: true })]),
   ]);
-  return { height, trailDistance, models: { lanternUnlit, lanternLit, lighthouse, door } };
+  const lanterns = lanternVariants.map((v, i) => ({ unlit: lamps[i * 2], lit: lamps[i * 2 + 1] }));
+  return { height, trailDistance, models: { lanternUnlit: lanterns[0].unlit, lanternLit: lanterns[0].lit, lanterns, lighthouse, door, hero, ship } };
 }
