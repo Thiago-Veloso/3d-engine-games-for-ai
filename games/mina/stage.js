@@ -18,9 +18,9 @@ export const PINE_GROUP = [
 ];
 
 export async function setupStage(scene, kit, { pines = true } = {}) {
-  lightClearing(scene);
   scene.controller('none');
   scene.camera({ position: [0, 15, 13.5], target: [0, 2, -1], fov: 40 });
+  lightClearing(scene);
   const show = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stage') : null;
   if (!show && pines) return clearing(scene, kit);
   const ground = await scene.build((p, k) => ({ mesh: k.plane(120, 120, { segX: 4, segZ: 4 }), material: { name: 'stage grass', color: GRASS, roughness: 0.95, specular: 0.3 } }));
@@ -130,16 +130,17 @@ async function dressPatch(scene, kit, placed, g) {
   const free = (x, z, pad = 0) => blockers.every((b) => Math.hypot(b.at[0] - x, b.at[1] - z) > b.radius + pad);
   const near = (x, z) => Math.min(...blockers.filter((b) => b.radius > 0.6).map((b) => Math.hypot(b.at[0] - x, b.at[1] - z) - b.radius));
   const grass = await Promise.all([1, 2, 3, 4].map((seed) => scene.asset('grass-clump', { seed, height: 0.55 + seed * 0.08 })));
-  const cover = await Promise.all([1, 2, 3].map((seed) => scene.asset('ground-cover', { seed, radius: 0.7 + seed * 0.15 })));
+  const cover = await Promise.all([1, 2, 3].map((seed) => scene.asset('ground-cover', { seed, radius: 0.7 + seed * 0.12, density: 1.2 })));
+  const loose = await Promise.all([4, 5, 6].map((seed) => scene.asset('ground-cover', { seed, radius: 0.6, density: 0.55 })));
+  const roots = await Promise.all([7, 8].map((seed) => scene.asset('ground-cover', { seed, radius: 0.85, density: 1.2, dry: 0.2 })));
   const flowerKinds = ['lavender', 'white', 'blue', 'yellow'];
   const flowers = await Promise.all(flowerKinds.flatMap((kind, i) => [1, 2].map((v) => scene.asset('flowers', { seed: i * 2 + v, kind }))));
   const ferns = await Promise.all([1, 2].map((seed) => scene.asset('fern', { seed })));
-  cover.forEach((c) => flat.add(c));
+  [...cover, ...loose, ...roots].forEach((c) => flat.add(c));
   const twigs = await Promise.all([1, 2].map((seed) => scene.asset('twig', { seed })));
   const lists = new Map();
-  const put = (asset, x, z, scale = 1) => {
+  const put = (asset, x, z, scale = 1, yaw = r.range(0, 360)) => {
     if (!lists.has(asset)) lists.set(asset, []);
-    const yaw = r.range(0, 360);
     if (flat.has(asset)) {
       const n = g.normal(x, z), q = quatTo(n), a = (yaw * Math.PI) / 360, y = [0, Math.sin(a), 0, Math.cos(a)];
       const rot = [q[3] * y[0] + q[0] * y[3] + q[1] * y[2] - q[2] * y[1], q[3] * y[1] - q[0] * y[2] + q[1] * y[3] + q[2] * y[0], q[3] * y[2] + q[0] * y[1] - q[1] * y[0] + q[2] * y[3], q[3] * y[3] - q[0] * y[0] - q[1] * y[1] - q[2] * y[2]];
@@ -169,29 +170,33 @@ async function dressPatch(scene, kit, placed, g) {
     const b = band(x, z);
     if (dense(x, z) ? b > 0.5 && r.range(0, 1) < 0.32 : b > 0.7 && r.range(0, 1) < 0.2) put(grass[i % grass.length], x, z, r.range(0.9, 1.3));
   }
+  const ri = kit.noise.rng(22);
+  const ivy = (keep, asset, x, z, scale) => { const yaw = r.range(0, 360); if (keep) put(asset, x, z, scale, yaw); };
   for (let i = 0; i < 900; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
     if (!free(x, z, -0.6) || onPath(x, z)) continue;
-    if (dense(x, z) ? r.range(0, 1) < 0.7 : r.range(0, 1) < 0.22) put(cover[i % cover.length], x, z, r.range(0.8, 1.3));
+    const close = near(x, z) < 1.1;
+    if (dense(x, z) ? r.range(0, 1) < 0.7 : r.range(0, 1) < 0.22) ivy(ri() < (close ? 0.36 : 0.12), close ? cover[i % cover.length] : loose[i % loose.length], x, z, r.range(0.8, 1.3));
   }
   for (let i = 0; i < 3000; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
     const slope = 1 - g.normal(x, z)[1], h = g.height(x, z);
-    if (slope > 0.18 && slope < 0.5 && h > 0.45 && free(x, z, -0.3) && r.range(0, 1) < 0.35) put(cover[i % cover.length], x, z, r.range(0.5, 0.8));
+    if (slope > 0.18 && slope < 0.5 && h > 0.45 && free(x, z, -0.3) && r.range(0, 1) < 0.35) ivy(ri() < 0.1, loose[i % loose.length], x, z, r.range(0.5, 0.8) + 0.35);
   }
   for (const b of blockers) {
+    const pine = pines.some((p) => p[0] === b.at[0] && p[1] === b.at[1]);
     const ring = b.radius > 0.6 ? 6 : b.radius > 0.4 ? 3 : 0;
-    for (let k = 0; k < ring; k++) { const a = (k / ring) * Math.PI * 2 + r.range(-0.4, 0.4), d = b.radius * r.range(0.75, 1.0); const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; put(cover[k % cover.length], x, z, onPath(x, z) ? r.range(0.3, 0.45) : r.range(0.6, 0.95)); }
+    for (let k = 0; k < ring; k++) { const a = (k / ring) * Math.PI * 2 + r.range(-0.4, 0.4), d = b.radius * r.range(0.75, 1.0); const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; ivy(k % 2 === 0, pine ? roots[k % roots.length] : cover[k % cover.length], x, z, onPath(x, z) ? r.range(0.3, 0.45) + 0.1 : r.range(0.6, 0.95)); }
     if (b.radius > 0.6 && r.range(0, 1) < 0.5) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.25; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z) && !onPath(x, z)) put(r.range(0, 1) < 0.5 ? ferns[0] : twigs[0], x, z); }
   }
   for (let i = 0; i < 40; i++) {
     const z = r.range(-8, 11), x = pathX(z) + r.range(-2.4, 2.4);
-    if (free(x, z, 0) && g.dirt(x, z) < 0.6) put(cover[i % cover.length], x, z, r.range(0.25, 0.42));
+    if (free(x, z, 0) && g.dirt(x, z) < 0.6) ivy(ri() < 0.45, loose[i % loose.length], x, z, r.range(0.25, 0.42) + 0.35);
   }
   for (let i = 0; i < 120; i++) {
     const z = r.range(-8, 11), side = r.range(0, 1) < 0.5 ? -1 : 1;
     const x = pathX(z) + side * r.range(2.6, 3.2);
-    if (free(x, z, 0)) put(cover[i % cover.length], x, z, r.range(0.5, 0.8));
+    if (free(x, z, 0)) ivy(ri() < 0.55, i % 3 ? cover[i % cover.length] : loose[i % loose.length], x, z, r.range(0.5, 0.8) + 0.1);
   }
   const pebbles = await Promise.all([5, 6, 7].map((seed) => scene.asset('pebbles', { seed, count: 4, spread: 0.3, size: 0.1 })));
   for (let i = 0; i < 14; i++) {
@@ -213,7 +218,7 @@ async function dressPatch(scene, kit, placed, g) {
     if (free(x, z, 0.2) && !onPath(x, z)) put(ferns[i % 2], x, z);
   }
   for (const [asset, list] of lists) scene.instances(asset, list, { collider: false });
-  foliageBend(scene, [...grass, ...flowers, ...cover, ...ferns], []);
+  foliageBend(scene, [...grass, ...flowers, ...cover, ...loose, ...roots, ...ferns], []);
 }
 
 async function chopTest(scene, kit) {

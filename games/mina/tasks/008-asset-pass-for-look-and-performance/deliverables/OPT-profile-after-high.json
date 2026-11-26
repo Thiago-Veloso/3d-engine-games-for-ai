@@ -1,0 +1,442 @@
+{
+  "game": "mina",
+  "quality": "high",
+  "resolution": [
+    2560,
+    1600
+  ],
+  "pixels": 4096000,
+  "output": [
+    2560,
+    1600
+  ],
+  "display": [
+    2560,
+    1600
+  ],
+  "upscale": "none",
+  "fps": 15,
+  "gpuMs": 62.48,
+  "cpuMs": 1.53,
+  "passSpans": [
+    [
+      "culling",
+      0,
+      0.022
+    ],
+    [
+      "shadows",
+      0.205,
+      0.435
+    ],
+    [
+      "shadows",
+      0.385,
+      0.938
+    ],
+    [
+      "prepass",
+      0.804,
+      2.487
+    ],
+    [
+      "occlusion",
+      2.526,
+      2.991
+    ],
+    [
+      "prepass",
+      3.069,
+      3.106
+    ],
+    [
+      "ao",
+      3.075,
+      17.203
+    ],
+    [
+      "ao",
+      3.101,
+      17.571
+    ],
+    [
+      "main",
+      17.929,
+      51.449
+    ],
+    [
+      "volumetric",
+      18.987,
+      53.201
+    ],
+    [
+      "volumetric",
+      53.29,
+      53.828
+    ],
+    [
+      "volumetric",
+      19.049,
+      54.474
+    ],
+    [
+      "taa",
+      19.1,
+      58.994
+    ],
+    [
+      "bloom",
+      19.161,
+      59.244
+    ],
+    [
+      "bloom",
+      19.205,
+      59.312
+    ],
+    [
+      "bloom",
+      19.255,
+      59.333
+    ],
+    [
+      "bloom",
+      19.31,
+      59.343
+    ],
+    [
+      "bloom",
+      19.346,
+      59.36
+    ],
+    [
+      "bloom",
+      19.396,
+      59.378
+    ],
+    [
+      "bloom",
+      19.416,
+      59.398
+    ],
+    [
+      "bloom",
+      19.449,
+      59.422
+    ],
+    [
+      "bloom",
+      19.489,
+      59.449
+    ],
+    [
+      "bloom",
+      19.53,
+      59.49
+    ],
+    [
+      "bloom",
+      19.576,
+      59.605
+    ],
+    [
+      "tonemap",
+      19.619,
+      60.624
+    ],
+    [
+      "effects",
+      19.669,
+      61.772
+    ]
+  ],
+  "draws": 389,
+  "triangles": 316009,
+  "instances": 790,
+  "lights": 0,
+  "rendering": {
+    "views": 0,
+    "features": {
+      "antialias": "taa",
+      "taa": {
+        "feedback": 0.9,
+        "sharpness": 0.15
+      },
+      "ao": {
+        "intensity": 1.7,
+        "radius": 0.9,
+        "thickness": 0.3
+      },
+      "ssr": false,
+      "contactShadows": false,
+      "fogCulling": true,
+      "rayTracing": false,
+      "pathTrace": false,
+      "gi": false,
+      "volumetric": true,
+      "resolution": null,
+      "shadows": {
+        "softness": 2.2,
+        "minRadius": 1.5,
+        "split": 0.97
+      },
+      "localShadows": {
+        "minRadius": 1.5,
+        "maxRadius": 24,
+        "search": 3
+      }
+    },
+    "samples": 1,
+    "active": {
+      "taa": true,
+      "ao": true,
+      "ssr": false,
+      "contactShadows": false,
+      "localContact": false,
+      "rtShadows": false,
+      "rtAO": false,
+      "rtReflections": false,
+      "rtGI": false,
+      "rtLocalShadows": false,
+      "rtRefraction": false,
+      "rtColoredShadows": false,
+      "rtTranslucency": false,
+      "pathTrace": false,
+      "sunShadowMaps": true,
+      "fogCulling": false,
+      "prepass": true,
+      "sharedDepth": true
+    },
+    "device": {
+      "shaderF16": true,
+      "transientAttachments": false,
+      "keptTargets": false
+    },
+    "lights": {
+      "lights": 0,
+      "shadowed": 0,
+      "tiles": 0,
+      "tilesRendered": 0,
+      "clustered": false,
+      "total": 0
+    },
+    "gi": null,
+    "transparent": {
+      "drawn": 0,
+      "sceneCopies": 0
+    },
+    "probes": {
+      "count": 0,
+      "baked": 0,
+      "size": 0
+    },
+    "grass": [],
+    "decals": {
+      "decals": 0,
+      "uploaded": 0,
+      "layers": 0,
+      "active": false,
+      "supported": true
+    },
+    "impostors": {
+      "assets": 0,
+      "pending": 0,
+      "list": []
+    },
+    "pipelines": {
+      "async": 36,
+      "sync": 2,
+      "syncAfterReady": 2,
+      "pending": 0,
+      "asyncMs": 734,
+      "loadCompileMs": 9,
+      "lastSync": [
+        "volume inject|{\"density\":\"density *= mix(V.user[0].x, 1.0, smoothstep(11.0, 22.0",
+        "volume apply"
+      ]
+    },
+    "resolution": {
+      "render": [
+        2560,
+        1600
+      ],
+      "pixels": 4096000,
+      "output": [
+        2560,
+        1600
+      ],
+      "display": [
+        2560,
+        1600
+      ],
+      "scale": 1,
+      "upscale": "none",
+      "dynamic": null,
+      "setting": {
+        "mode": "quality",
+        "pixelDensity": "display"
+      }
+    }
+  },
+  "textures": 0,
+  "camera": {
+    "position": [
+      0,
+      15,
+      13.5
+    ],
+    "yaw": 0,
+    "pitch": -41.88,
+    "zoom": 1,
+    "mode": "walk"
+  },
+  "top": [
+    {
+      "pass": "main",
+      "material": "pine needles",
+      "draws": 36,
+      "triangles": 87432,
+      "instances": 36,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "tall grass",
+      "draws": 4,
+      "triangles": 76176,
+      "instances": 285,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "flower petals lavender",
+      "draws": 3,
+      "triangles": 29232,
+      "instances": 24,
+      "alpha": false
+    },
+    {
+      "pass": "shadows",
+      "material": "pine needles",
+      "draws": 8,
+      "triangles": 22680,
+      "instances": 8,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "flower petals yellow",
+      "draws": 2,
+      "triangles": 22476,
+      "instances": 29,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "flower stems",
+      "draws": 10,
+      "triangles": 18468,
+      "instances": 68,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "pine core",
+      "draws": 35,
+      "triangles": 9828,
+      "instances": 35,
+      "alpha": false
+    },
+    {
+      "pass": "shadows",
+      "material": "clearing ground",
+      "draws": 1,
+      "triangles": 9800,
+      "instances": 1,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "clearing ground",
+      "draws": 1,
+      "triangles": 9800,
+      "instances": 1,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "stone",
+      "draws": 21,
+      "triangles": 7225,
+      "instances": 21,
+      "alpha": false
+    },
+    {
+      "pass": "shadows",
+      "material": "tall grass",
+      "draws": 4,
+      "triangles": 5856,
+      "instances": 22,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "ground ivy",
+      "draws": 8,
+      "triangles": 3662,
+      "instances": 167,
+      "alpha": false
+    }
+  ],
+  "browser": "chrome",
+  "timing": "gpu",
+  "frameMs": {
+    "median": 66.9,
+    "p95": 72.6,
+    "p99": 74.9,
+    "max": 112.3
+  },
+  "loadMs": 236,
+  "cost": {
+    "shadows": -2.69,
+    "shadowFilter": 1.55,
+    "reflection": 0.1,
+    "water": -0.01,
+    "alphaTest": 0.31,
+    "maxDistance": 0.11,
+    "terrain": 0.21,
+    "sky": 0.37,
+    "particles": -0.5,
+    "bloom": 0.35,
+    "taa": 3.55,
+    "ao": 3.02,
+    "transparent": -0.44
+  },
+  "savedByEngine": {
+    "lod": 0.23,
+    "occlusion": 0.07,
+    "tiny": -0.02,
+    "gpuCulling": -0.14,
+    "hzb": 0.14
+  },
+  "budget": {
+    "ok": false,
+    "over": [
+      "GPU 62.48 ms > 12"
+    ]
+  },
+  "hint": "biggest cost: taa (3.55 ms of 62.48); see top for what fills it",
+  "rawPassTimes": {
+    "culling": 0.07,
+    "shadows": 0.82,
+    "prepass": 1.68,
+    "occlusion": 0.49,
+    "ao": 14.78,
+    "main": 33.27,
+    "volumetric": 3.92,
+    "taa": 3.94,
+    "bloom": 0.68,
+    "tonemap": 1,
+    "effects": 1.2
+  }
+}

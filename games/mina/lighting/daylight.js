@@ -51,14 +51,17 @@ export function lightClearing(scene) {
     antialias: 'taa',
     ao: { intensity: 1.7, radius: 0.9, thickness: 0.3 },
     shadows: { softness: 2.2 },
+    gi: false,
   });
   const air = scene.volumetric(AIR);
   const { low, high, clearing } = AIR_FROM_ABOVE;
-  scene.system(() => {
+  const fromAbove = () => {
     const y = scene.engine.camera.position[1];
     const k = Math.min(1, Math.max(0, (y - low) / (high - low)));
     air.params[0] = 1 + (clearing - 1) * k * k * (3 - 2 * k);
-  });
+  };
+  fromAbove();
+  scene.system(fromAbove);
   const [look] = scene.engine.renderer.setEffects([{ name: 'mina look', code: LOOK, params: GRADE.slice() }]);
   return { air, look };
 }

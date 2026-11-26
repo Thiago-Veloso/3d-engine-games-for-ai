@@ -3,8 +3,9 @@ import { lin, mix, plantMaterial } from '../shapes/plants.js';
 const DARK = lin('#4e8a2e');
 const MID = lin('#74ad3c');
 const LIGHT = lin('#9ad04a');
+const DRY = ['#8a5a30', '#a8763e', '#6e4a2a'].map(lin);
 
-export function build({ seed = 1, radius = 0.8, leaf = 0.28, density = 1.8 } = {}, kit) {
+export function build({ seed = 1, radius = 0.8, leaf = 0.42, density = 1.1, dry = 0.05 } = {}, kit) {
   const r = kit.noise.rng(seed);
   const ox = r.range(-50, 50), oz = r.range(-50, 50);
   const want = Math.round(density * Math.PI * radius * radius / (leaf * leaf) * 0.75);
@@ -19,10 +20,12 @@ export function build({ seed = 1, radius = 0.8, leaf = 0.28, density = 1.8 } = {
     if (spots.some((q) => Math.abs(q[0] - x) < cell && Math.abs(q[1] - z) < cell)) continue;
     spots.push([x, z]);
     const inner = 1 - d / edge;
-    const size = leaf * r.range(0.8, 1.2);
-    const lift = 0.015 + inner * 0.05 * r.range(0.3, 1);
+    const fallen = r.range(0, 1) < dry;
+    const size = leaf * r.range(0.8, 1.2) * (fallen ? 0.8 : 1);
+    const lift = fallen ? 0.008 : 0.012 + inner * 0.025 * r.range(0.3, 1);
     const pick = r.range(0, 1) + inner * 0.25;
-    const c = pick < 0.4 ? mix(DARK, MID, r.range(0, 0.4)) : pick < 0.85 ? mix(MID, LIGHT, r.range(0, 0.4)) : mix(LIGHT, MID, r.range(0, 0.2));
+    const c = fallen ? mix(DRY[Math.floor(r.range(0, 3))], DRY[Math.floor(r.range(0, 3))], r.range(0, 0.5))
+      : pick < 0.4 ? mix(DARK, MID, r.range(0, 0.4)) : pick < 0.85 ? mix(MID, LIGHT, r.range(0, 0.4)) : mix(LIGHT, MID, r.range(0, 0.2));
     leaves.push(kit.plane(size, size)
       .rotate(r.range(-5, 5), r.range(0, 90), r.range(-5, 5))
       .translate(x, lift, z)

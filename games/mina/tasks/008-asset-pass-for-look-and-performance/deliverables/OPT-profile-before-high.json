@@ -1,0 +1,558 @@
+{
+  "game": "mina",
+  "quality": "high",
+  "resolution": [
+    2560,
+    1600
+  ],
+  "pixels": 4096000,
+  "output": [
+    2560,
+    1600
+  ],
+  "display": [
+    2560,
+    1600
+  ],
+  "upscale": "none",
+  "fps": 17,
+  "gpuMs": 60.16,
+  "cpuMs": 4.76,
+  "passSpans": [
+    [
+      "culling",
+      0,
+      0.039
+    ],
+    [
+      "shadows",
+      0.125,
+      0.798
+    ],
+    [
+      "prepass",
+      0.413,
+      2.399
+    ],
+    [
+      "occlusion",
+      2.441,
+      2.845
+    ],
+    [
+      "prepass",
+      2.922,
+      2.956
+    ],
+    [
+      "ao",
+      2.928,
+      14.187
+    ],
+    [
+      "ao",
+      2.952,
+      14.486
+    ],
+    [
+      "giTrace",
+      15.606,
+      17.011
+    ],
+    [
+      "giBlend",
+      17.047,
+      17.169
+    ],
+    [
+      "giGather",
+      17.218,
+      23.95
+    ],
+    [
+      "main",
+      24.038,
+      52.202
+    ],
+    [
+      "volumetric",
+      25,
+      53.607
+    ],
+    [
+      "volumetric",
+      53.655,
+      53.946
+    ],
+    [
+      "volumetric",
+      25.069,
+      54.541
+    ],
+    [
+      "taa",
+      25.114,
+      57.527
+    ],
+    [
+      "bloom",
+      25.154,
+      57.74
+    ],
+    [
+      "bloom",
+      25.18,
+      57.788
+    ],
+    [
+      "bloom",
+      25.22,
+      57.804
+    ],
+    [
+      "bloom",
+      25.261,
+      57.814
+    ],
+    [
+      "bloom",
+      25.283,
+      57.833
+    ],
+    [
+      "bloom",
+      25.314,
+      57.852
+    ],
+    [
+      "bloom",
+      25.34,
+      57.88
+    ],
+    [
+      "bloom",
+      25.365,
+      57.888
+    ],
+    [
+      "bloom",
+      25.388,
+      57.92
+    ],
+    [
+      "bloom",
+      25.418,
+      57.944
+    ],
+    [
+      "bloom",
+      25.46,
+      58.028
+    ],
+    [
+      "tonemap",
+      25.481,
+      58.823
+    ],
+    [
+      "effects",
+      25.512,
+      59.865
+    ]
+  ],
+  "draws": 491,
+  "triangles": 547106,
+  "instances": 1716,
+  "lights": 0,
+  "rendering": {
+    "views": 0,
+    "features": {
+      "antialias": "taa",
+      "taa": {
+        "feedback": 0.9,
+        "sharpness": 0.15
+      },
+      "ao": {
+        "intensity": 1.7,
+        "radius": 0.9,
+        "thickness": 0.3
+      },
+      "ssr": false,
+      "contactShadows": false,
+      "fogCulling": true,
+      "rayTracing": false,
+      "pathTrace": false,
+      "gi": true,
+      "volumetric": true,
+      "resolution": null,
+      "shadows": {
+        "softness": 2.2,
+        "minRadius": 1.5,
+        "split": 0.97
+      },
+      "localShadows": {
+        "minRadius": 1.5,
+        "maxRadius": 24,
+        "search": 3
+      }
+    },
+    "samples": 1,
+    "active": {
+      "taa": true,
+      "ao": true,
+      "ssr": false,
+      "contactShadows": false,
+      "localContact": false,
+      "rtShadows": false,
+      "rtAO": false,
+      "rtReflections": false,
+      "rtGI": false,
+      "rtLocalShadows": false,
+      "rtRefraction": false,
+      "rtColoredShadows": false,
+      "rtTranslucency": false,
+      "pathTrace": false,
+      "sunShadowMaps": true,
+      "fogCulling": false,
+      "prepass": true,
+      "sharedDepth": true
+    },
+    "device": {
+      "shaderF16": true,
+      "transientAttachments": false,
+      "keptTargets": false
+    },
+    "lights": {
+      "lights": 0,
+      "shadowed": 0,
+      "tiles": 0,
+      "tilesRendered": 0,
+      "clustered": false,
+      "total": 0
+    },
+    "gi": {
+      "supported": true,
+      "active": true,
+      "running": true,
+      "settled": true,
+      "volumes": [
+        {
+          "name": "camera cascade 0",
+          "enabled": true,
+          "update": "dynamic",
+          "counts": [
+            16,
+            8,
+            16
+          ],
+          "probes": 2048,
+          "spacing": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "min": [
+            -4,
+            13,
+            9.5
+          ],
+          "max": [
+            4,
+            17,
+            17.5
+          ],
+          "first": 0,
+          "updates": 42.09,
+          "ready": true,
+          "baked": null,
+          "active": 2048,
+          "inside": 0,
+          "relocated": 0,
+          "maxOffset": 0,
+          "updatedOnGPU": 2048
+        },
+        {
+          "name": "camera cascade 1",
+          "enabled": true,
+          "update": "dynamic",
+          "counts": [
+            16,
+            8,
+            16
+          ],
+          "probes": 2048,
+          "spacing": [
+            2,
+            2,
+            2
+          ],
+          "min": [
+            -16,
+            6,
+            -4
+          ],
+          "max": [
+            16,
+            22,
+            28
+          ],
+          "first": 2048,
+          "updates": 39.36,
+          "ready": true,
+          "baked": null,
+          "active": 2047,
+          "inside": 1,
+          "relocated": 4,
+          "maxOffset": 0.807,
+          "updatedOnGPU": 2048
+        }
+      ],
+      "probes": 4096,
+      "settings": {
+        "rays": 128,
+        "probes": 256,
+        "hysteresis": 0.98,
+        "distance": 40,
+        "sharpness": 50,
+        "lights": 8,
+        "bounce": 1,
+        "relocate": true,
+        "classify": true,
+        "change": 0.5,
+        "settle": 32,
+        "camera": true,
+        "gather": true,
+        "idle": 24
+      },
+      "raysPerFrame": 1280,
+      "idleFrames": 0,
+      "atlas": [
+        2048,
+        1474
+      ],
+      "memoryMB": 36.16,
+      "epoch": 4
+    },
+    "transparent": {
+      "drawn": 0,
+      "sceneCopies": 0
+    },
+    "probes": {
+      "count": 0,
+      "baked": 0,
+      "size": 0
+    },
+    "grass": [],
+    "decals": {
+      "decals": 0,
+      "uploaded": 0,
+      "layers": 0,
+      "active": false,
+      "supported": true
+    },
+    "impostors": {
+      "assets": 0,
+      "pending": 0,
+      "list": []
+    },
+    "pipelines": {
+      "async": 36,
+      "sync": 2,
+      "syncAfterReady": 2,
+      "pending": 0,
+      "asyncMs": 1781,
+      "loadCompileMs": 148,
+      "lastSync": [
+        "volume inject|{\"density\":\"density *= mix(V.user[0].x, 1.0, smoothstep(11.0, 22.0",
+        "volume apply"
+      ]
+    },
+    "resolution": {
+      "render": [
+        2560,
+        1600
+      ],
+      "pixels": 4096000,
+      "output": [
+        2560,
+        1600
+      ],
+      "display": [
+        2560,
+        1600
+      ],
+      "scale": 1,
+      "upscale": "none",
+      "dynamic": null,
+      "setting": {
+        "mode": "quality",
+        "pixelDensity": "display"
+      }
+    }
+  },
+  "textures": 0,
+  "camera": {
+    "position": [
+      0,
+      15,
+      13.5
+    ],
+    "yaw": 0,
+    "pitch": -41.88,
+    "zoom": 1,
+    "mode": "walk"
+  },
+  "top": [
+    {
+      "pass": "shadows",
+      "material": "tall grass",
+      "draws": 4,
+      "triangles": 113544,
+      "instances": 425,
+      "alpha": false
+    },
+    {
+      "pass": "shadows",
+      "material": "pine needles",
+      "draws": 36,
+      "triangles": 87432,
+      "instances": 36,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "pine needles",
+      "draws": 36,
+      "triangles": 87432,
+      "instances": 36,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "tall grass",
+      "draws": 4,
+      "triangles": 76176,
+      "instances": 285,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "ground ivy",
+      "draws": 3,
+      "triangles": 44556,
+      "instances": 571,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "flower petals lavender",
+      "draws": 3,
+      "triangles": 29232,
+      "instances": 24,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "flower petals yellow",
+      "draws": 2,
+      "triangles": 22476,
+      "instances": 29,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "flower stems",
+      "draws": 10,
+      "triangles": 17916,
+      "instances": 66,
+      "alpha": false
+    },
+    {
+      "pass": "shadows",
+      "material": "pine core",
+      "draws": 36,
+      "triangles": 10044,
+      "instances": 36,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "pine core",
+      "draws": 35,
+      "triangles": 9828,
+      "instances": 35,
+      "alpha": false
+    },
+    {
+      "pass": "shadows",
+      "material": "clearing ground",
+      "draws": 1,
+      "triangles": 9800,
+      "instances": 1,
+      "alpha": false
+    },
+    {
+      "pass": "main",
+      "material": "clearing ground",
+      "draws": 1,
+      "triangles": 9800,
+      "instances": 1,
+      "alpha": false
+    }
+  ],
+  "browser": "chrome",
+  "timing": "gpu",
+  "frameMs": {
+    "median": 59.4,
+    "p95": 61.5,
+    "p99": 62.7,
+    "max": 62.8
+  },
+  "loadMs": 11162,
+  "cost": {
+    "shadows": 0.12,
+    "shadowFilter": 0.5,
+    "reflection": -0.04,
+    "water": 0.44,
+    "alphaTest": 0.23,
+    "maxDistance": 0.05,
+    "terrain": 0.08,
+    "sky": -0.01,
+    "particles": 0,
+    "bloom": 0.14,
+    "taa": 3.18,
+    "ao": 2.45,
+    "transparent": -0.04
+  },
+  "savedByEngine": {
+    "lod": 0.17,
+    "occlusion": -0.01,
+    "tiny": -0.01,
+    "gpuCulling": -0.1,
+    "hzb": -0.07
+  },
+  "budget": {
+    "ok": false,
+    "over": [
+      "GPU 60.16 ms > 12",
+      "CPU 4.76 ms > 4"
+    ]
+  },
+  "hint": "biggest cost: taa (3.18 ms of 60.16); see top for what fills it",
+  "rawPassTimes": {
+    "culling": 0.05,
+    "shadows": 0.98,
+    "prepass": 1.66,
+    "occlusion": 0.4,
+    "ao": 11.53,
+    "main": 28.34,
+    "volumetric": 2.28,
+    "taa": 2.99,
+    "bloom": 0.51,
+    "tonemap": 0.79,
+    "effects": 1.05,
+    "giGather": 6.72,
+    "giTrace": 1.12,
+    "giBlend": 0.12
+  }
+}
