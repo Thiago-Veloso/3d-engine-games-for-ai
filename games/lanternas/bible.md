@@ -62,6 +62,9 @@ As built in B2: an island about 165 x 145 m whose south face is one broad slope 
 - `play/lanterns.js`, `play/shadows.js`, `play/lighthouse.js` (gameplay): the lantern posts (light, sparks, safe pools), the shadow pool (spawn away from light, chase, dissolve, hit), the tower with door, beam and ship.
 - `play/placeholders.js` (gameplay): simple stand-in models for every `models` key, built only when the game passes none.
 - `ui/hud.js` (gameplay): plain DOM HUD: lantern count, hand lantern pips, sun arc, opening line, interact prompt over the target, hit vignette, fade, end screens.
+- `light/mood.js` (lighting): `setupMood(scene, startHour)` sets the base environment, the grading keyframes over the run's hour (`keys`), its own sun path (`sky.sunElevation`, `sky.sunAzimuth`: golden at 17:00, sunset about 17:45, -15 degrees at 19:00), a moon and the star sky; `lightRun(scene, run)` adds a downward pool spot under each lantern, scales lantern lights, lantern glass, hand flame, shadow eyes and sparks by `lantern.duskBoost` over the hour, and turns on the beam mist when the beam is lit. `beamModel(scene)` is the beam shaft passed as `models.beam`.
+- `light/night-sky.js` (lighting): `nightSky(scene, { stars })` star field in the sky hook, in light units, so it shows only once the sky is dark.
+- `light/beam.js` (lighting): `beamShaft` asset (soft cone that fades along its length and toward its edges), `beamMist(scene, medium)` volumetric mist with an emissive beam cone, `aim(lamp, dir, { angle, reach, color, glow })` each frame.
 
 ## Budget (owner: Director)
 60 fps on an M1 with engine defaults (agents/knowledge/performance.md). Use the engine's auto settings (`scene.performance`) if trivial.

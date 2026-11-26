@@ -9,7 +9,7 @@ export function createLighthouse(scene, { place, shipPlace, models }) {
   const beamId = scene.add(models.beam, { position: lamp.slice(), scale: 0.001, static: false, collider: false, name: 'lighthouse beam' });
   const spot = scene.light({ type: 'spot', position: lamp.slice(), direction: [0, 0, 1], angle: T.beamAngle, softness: 0.4, intensity: T.beamIntensity, range: T.beamRange, color: T.beamColor, name: 'lighthouse beam light' });
   world.get(spot, 'light').enabled = false;
-  const lampLight = scene.light({ position: lamp.slice(), color: T.beamColor, intensity: 20, range: 14, name: 'lighthouse lamp' });
+  const lampLight = scene.light({ position: lamp.slice(), color: T.beamColor, intensity: T.lampIntensity, range: T.lampRange, name: 'lighthouse lamp' });
   world.get(lampLight, 'light').enabled = false;
   const shipId = scene.add(models.ship, { position: shipPlace.position.slice(), rotation: [0, shipPlace.yaw, 0], static: false, collider: false, name: 'ship' });
   const toIsland = Math.atan2(place.position[0] - shipPlace.position[0], place.position[2] - shipPlace.position[2]) * 180 / Math.PI;

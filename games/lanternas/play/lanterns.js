@@ -31,7 +31,7 @@ export function createLanterns(scene, { points, unlit, lit }) {
       l.lit = true;
       world.get(l.light, 'light').enabled = true;
       const s = T.sparks;
-      world.create({ particles: { kind: 'burst', position: l.lamp.slice(), count: s.count, size: s.size, life: s.life, speed: s.speed, gravity: s.gravity, color: s.color, emissive: 1, upward: s.upward } });
+      world.create({ particles: { kind: 'burst', position: l.lamp.slice(), count: s.count, size: s.size, life: s.life, speed: s.speed, gravity: s.gravity, color: s.color, emissive: s.emissive, upward: s.upward } });
       await scene.setAsset(l.id, lit);
     },
     reset() {

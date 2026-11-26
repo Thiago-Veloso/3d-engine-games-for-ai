@@ -34,24 +34,29 @@ export const camera = {
 };
 
 export const handLantern = {
-  color: '#ffb866',
-  intensity: 0.9,
-  range: 4,
+  color: '#ffa04a',
+  intensity: 0.0005,
+  range: 3.6,
   offset: [0.32, 0.7, 0.18],
   levels: [1, 0.55, 0.25],
   refillRate: 0.8,
+  flameGlow: 0.003,
 };
 
 export const lantern = {
   lampHeight: 2.15,
   color: '#ffb35c',
-  intensity: 9,
-  range: 9,
+  intensity: 0.006,
+  range: 3.2,
   flicker: 0.08,
   shadow: false,
+  pool: { color: '#ffbb6a', intensity: 0.03, angle: 132, softness: 0.14, range: 11, drop: 0.3 },
+  glassGlow: 0.006,
+  duskBoost: [[17, 60], [17.6, 30], [18, 10], [18.5, 2.5], [19, 1]],
   safeRadius: 5,
   reach: 2.3,
-  sparks: { count: 46, size: 0.04, life: 0.9, speed: 3.2, gravity: 7, color: '#ffc46b', upward: 1.4 },
+  sparks: { count: 46, size: 0.04, life: 0.9, speed: 3.2, gravity: 7, color: '#ffc46b', upward: 1.4, emissive: 0.002 },
+  sparkGlow: 0.002,
 };
 
 export const shadows = {
@@ -64,6 +69,7 @@ export const shadows = {
   keepAway: 3,
   touchRadius: 0.75,
   wobble: 0.6,
+  eyeGlow: 0.008,
   dissolveTime: 0.45,
   riseTime: 0.8,
   clearOnRespawn: 16,
@@ -76,10 +82,14 @@ export const lighthouse = {
   lampReach: 2.6,
   climbFade: 0.7,
   beamColor: '#ffd590',
-  beamIntensity: 60,
+  beamIntensity: 6,
+  shaft: { length: 90, base: 0.35, end: 8, color: '#ffd28a', strength: 0.0025, opacity: 0.05 },
+  shaftMist: { color: [1, 0.6, 0.26], glow: 2.2e-5, reach: 60, angle: 7 },
+  lampIntensity: 0.02,
+  lampRange: 9,
   beamRange: 120,
   beamAngle: 14,
-  beamTilt: -9,
+  beamTilt: -11,
   beamSpin: 40,
   shipTurnTime: 6,
   endDelay: 4,
