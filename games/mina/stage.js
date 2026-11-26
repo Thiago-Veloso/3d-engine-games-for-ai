@@ -1,6 +1,8 @@
 import { placeMineable, hitRock, miningSystem } from './play/mining.js';
 import { foliageBend } from './play/foliage.js';
 import { placeChoppable, chopTree, choppingSystem, fallBenders } from './play/chopping.js';
+import { makeClearing, pathX, pathDistance } from './world/clearing.js';
+import { quatTo } from './shapes/plants.js';
 const GRASS = '#62952f';
 
 
@@ -23,16 +25,16 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   scene.rendering({ antialias: 'taa', ao: { intensity: 1.4, radius: 1.2, thickness: 0.2 }, shadows: { softness: 1.6 } });
   scene.controller('none');
   scene.camera({ position: [0, 15, 13.5], target: [0, 2, -1], fov: 40 });
+  const show = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stage') : null;
+  if (!show && pines) return clearing(scene, kit);
   const ground = await scene.build((p, k) => ({ mesh: k.plane(120, 120, { segX: 4, segZ: 4 }), material: { name: 'stage grass', color: GRASS, roughness: 0.95, specular: 0.3 } }));
   scene.add(ground, { collider: false });
-  const show = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stage') : null;
   if (show === 'pines') return placeAll(scene, PINE_GROUP.map(({ at, ...params }) => ({ asset: 'pine', params, at, yaw: params.seed * 47 })));
   if (show === 'lineup') return placeAll(scene, ROCK_LINEUP);
   if (show === 'mine') return mineTest(scene, kit);
   if (show === 'plants') return placeAll(scene, PLANT_LINEUP);
   if (show === 'grass') return grassTest(scene, kit);
   if (show === 'chop') return chopTest(scene, kit);
-  if (pines) { await placeAll(scene, ROCK_COMPOSITION); return dressPatch(scene, kit, ROCK_COMPOSITION); }
 }
 
 async function placeAll(scene, list) {
@@ -65,12 +67,9 @@ export const ROCK_COMPOSITION = [
   { asset: 'slab', params: { seed: 4, standing: true, length: 2.3 }, at: [-1.7, -2.6], yaw: 0 },
   { asset: 'slab', params: { seed: 6, standing: true, length: 1.9 }, at: [1.9, -3.4], yaw: 50 },
   { asset: 'slab', params: { seed: 9, moss: 0.3 }, at: [4.4, -1.8], yaw: 110 },
-  { asset: 'stepping-stone', params: { seed: 1 }, at: [0.1, 4.4] },
-  { asset: 'stepping-stone', params: { seed: 2, size: 0.45 }, at: [0.5, 3.2] },
-  { asset: 'stepping-stone', params: { seed: 3 }, at: [-0.1, 2.0] },
-  { asset: 'stepping-stone', params: { seed: 4, size: 0.44 }, at: [0.4, 0.8] },
-  { asset: 'stepping-stone', params: { seed: 5 }, at: [0.0, -0.4] },
-  { asset: 'stepping-stone', params: { seed: 6, size: 0.42 }, at: [0.3, -1.6] },
+  ...[5.6, 4.4, 3.2, 2.0, 0.8, -0.4, -1.6, -2.8, -4.0, -5.2].map((z, i) => ({ asset: 'stepping-stone', params: { seed: i + 1, size: i % 2 ? 0.44 : 0.52 }, at: [pathX(z) + (i % 2 ? 0.12 : -0.1), z] })),
+  { asset: 'slab', params: { seed: 12, length: 1.4, moss: 0.4 }, at: [pathX(3.6) - 1.45, 3.6], yaw: 70 },
+  { asset: 'slab', params: { seed: 14, length: 1.2, moss: 0.3 }, at: [pathX(-3.2) + 1.4, -3.2], yaw: 20 },
   { asset: 'pebbles', params: { seed: 1 }, at: [-1.5, 0.9] },
   { asset: 'pebbles', params: { seed: 2, count: 5 }, at: [1.6, 2.6] },
   { asset: 'pebbles', params: { seed: 3, count: 6 }, at: [-4.3, -0.6] },
@@ -128,7 +127,8 @@ async function grassTest(scene, kit) {
 
 const KEEP_CLEAR = { pine: 1.2, boulder: 1.7, slab: 1.1, 'stepping-stone': 0.45, pebbles: 0.3, 'ore-rock': 0.8 };
 
-async function dressPatch(scene, kit, placed) {
+async function dressPatch(scene, kit, placed, g) {
+  const flat = new Set();
   const r = kit.noise.rng(21);
   const blockers = placed.map(({ asset, params = {}, at }) => ({ at, radius: (KEEP_CLEAR[asset] ?? 0.5) * ((params.size ?? 2.4) / 2.4) ** (asset === 'boulder' ? 1 : 0) }));
   const free = (x, z, pad = 0) => blockers.every((b) => Math.hypot(b.at[0] - x, b.at[1] - z) > b.radius + pad);
@@ -138,33 +138,43 @@ async function dressPatch(scene, kit, placed) {
   const flowerKinds = ['lavender', 'white', 'blue', 'yellow'];
   const flowers = await Promise.all(flowerKinds.flatMap((kind, i) => [1, 2].map((v) => scene.asset('flowers', { seed: i * 2 + v, kind }))));
   const ferns = await Promise.all([1, 2].map((seed) => scene.asset('fern', { seed })));
+  cover.forEach((c) => flat.add(c));
   const twigs = await Promise.all([1, 2].map((seed) => scene.asset('twig', { seed })));
   const lists = new Map();
-  const put = (asset, x, z, scale = 1) => { if (!lists.has(asset)) lists.set(asset, []); lists.get(asset).push({ position: [x, 0, z], rotation: [0, r.range(0, 360), 0], scale }); };
-  const area = [-9, -9, 9, 6];
+  const put = (asset, x, z, scale = 1) => {
+    if (!lists.has(asset)) lists.set(asset, []);
+    const yaw = r.range(0, 360);
+    if (flat.has(asset)) {
+      const n = g.normal(x, z), q = quatTo(n), a = (yaw * Math.PI) / 360, y = [0, Math.sin(a), 0, Math.cos(a)];
+      const rot = [q[3] * y[0] + q[0] * y[3] + q[1] * y[2] - q[2] * y[1], q[3] * y[1] - q[0] * y[2] + q[1] * y[3] + q[2] * y[0], q[3] * y[2] + q[0] * y[1] - q[1] * y[0] + q[2] * y[3], q[3] * y[3] - q[0] * y[0] - q[1] * y[1] - q[2] * y[2]];
+      lists.get(asset).push({ position: [x, g.height(x, z) - 0.01, z], rotation: rot, scale });
+    } else lists.get(asset).push({ position: [x, g.lowest(x, z, 0.12 * scale) - 0.02, z], rotation: [0, yaw, 0], scale });
+  };
+  const area = [-16, -16, 16, 11];
   const band = (x, z) => {
     const n = kit.noise.noise3(x * 0.22 + 3, 0, z * 0.5) * 0.5 + 0.5;
     const m = kit.noise.noise3(x * 0.6, 7, z * 0.6) * 0.5 + 0.5;
     return n * 0.75 + m * 0.25;
   };
-  const onPath = (x, z) => Math.abs(x - 0.2) < 0.9 && z > -2.2 && z < 5;
-  for (let i = 0; i < 1600; i++) {
+  const onPath = (x, z) => pathDistance(x, z) < 1.4 && z > -8.4 && z < 6.8;
+  for (let i = 0; i < 4000; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
     if (!free(x, z, 0.05) || onPath(x, z)) continue;
     const edge = near(x, z);
-    const tall = band(x, z) > 0.58 || (edge < 0.9 && band(x, z) > 0.4);
+    const slope = 1 - g.normal(x, z)[1];
+    const tall = band(x, z) > 0.6 || (edge < 0.9 && band(x, z) > 0.4) || (slope > 0.12 && slope < 0.55 && band(x, z) > 0.3);
     if (tall && r.range(0, 1) < 0.75) put(grass[i % grass.length], x, z, r.range(0.9, 1.3));
   }
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 700; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
-    if (free(x, z, -0.6) && !(Math.abs(x - 0.2) < 0.25 && z > -2.2 && z < 5)) put(cover[i % cover.length], x, z, r.range(0.8, 1.4));
+    if (free(x, z, -0.6) && g.dirt(x, z) < 0.05 && pathDistance(x, z) > 1.5) put(cover[i % cover.length], x, z, r.range(0.8, 1.4));
   }
   for (const b of blockers) {
     const ring = b.radius > 0.6 ? 6 : b.radius > 0.4 ? 3 : 0;
     for (let k = 0; k < ring; k++) { const a = (k / ring) * Math.PI * 2 + r.range(-0.4, 0.4), d = b.radius * r.range(0.75, 1.0); put(cover[k % cover.length], b.at[0] + Math.cos(a) * d, b.at[1] + Math.sin(a) * d, r.range(0.6, 0.95)); }
     if (b.radius > 0.6 && r.range(0, 1) < 0.5) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.25; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z)) put(r.range(0, 1) < 0.5 ? ferns[0] : twigs[0], x, z); }
   }
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 26; i++) {
     const cx = r.range(area[0], area[2]), cz = r.range(area[1], area[3]);
     const kind = flowers[i % flowers.length];
     const n = Math.round(r.range(2, 4.4));
@@ -175,7 +185,12 @@ async function dressPatch(scene, kit, placed) {
   }
   for (let i = 0; i < 8; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
-    if (free(x, z, 0.2)) put(i % 2 ? ferns[i % 2] : twigs[1], x, z);
+    if (free(x, z, 0.2)) put(ferns[i % 2], x, z);
+  }
+  for (let i = 0; i < 90; i++) {
+    const z = r.range(-8, 6.5), side = r.range(0, 1) < 0.5 ? -1 : 1;
+    const x = pathX(z) + side * r.range(0.9, 1.3);
+    if (free(x, z, 0)) put(cover[i % cover.length], x, z, r.range(0.35, 0.6));
   }
   for (const [asset, list] of lists) scene.instances(asset, list, { collider: false });
   foliageBend(scene, [...grass, ...flowers, ...cover, ...ferns], []);
@@ -203,4 +218,22 @@ async function chopTest(scene, kit) {
   scene.system((world, dt, time) => {
     if (time >= next && tree.state === 'standing') { next += every; chopTree(scene, tree, time, [-1, 0, 0.15]); }
   });
+}
+
+const PLACE_RADIUS = { pine: 0.3, boulder: 0.9, slab: 0.6, 'ore-rock': 0.5, pebbles: 0.3, 'stepping-stone': 0 };
+
+async function clearing(scene, kit) {
+  const g = makeClearing(kit.noise);
+  const pines = ROCK_COMPOSITION.filter((p) => p.asset === 'pine').map((p) => [p.at[0], p.at[1], 2.6]);
+  const ground = await scene.asset('clearing-ground', { shade: pines });
+  scene.add(ground);
+  const far = await scene.build((p, k) => ({ mesh: k.plane(160, 160, { segX: 4, segZ: 4 }).translate(0, -0.62, 0), material: { name: 'far ground', color: '#3e6424', roughness: 0.95, specular: 0.3 } }));
+  scene.add(far, { collider: false });
+  scene.physics.groundPlane(false);
+  for (const { asset, params = {}, at, yaw = 0 } of ROCK_COMPOSITION) {
+    const r = (PLACE_RADIUS[asset] ?? 0.3) * (asset === 'boulder' ? (params.size ?? 2.4) / 2.4 : 1);
+    const y = asset === 'stepping-stone' ? g.height(at[0], at[1]) : g.lowest(at[0], at[1], r) - (asset === 'pine' ? 0.05 : 0.08);
+    scene.add(await scene.asset(asset, params), { position: [at[0], y, at[1]], rotation: [0, yaw, 0] });
+  }
+  return dressPatch(scene, kit, ROCK_COMPOSITION, g);
 }
