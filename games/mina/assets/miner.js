@@ -265,7 +265,7 @@ async function head(kit, P, { capped, seed }) {
   const beard = await kit.csg.intersect(await kit.csg.intersect(beardRaw, under), front);
   const hairRaw = loft(kit, [{ y: j - 0.05, w: 0.26, d: 0.26, c: 0.06, z: -0.012 }, { y: j + 0.005, w: 0.315, d: 0.312, c: 0.07, z: -0.006 }, { y: j + 0.06, w: 0.362, d: 0.357, c: 0.075 }, { y: j + 0.13, w: 0.384, d: 0.374, c: 0.08 }, { y: j + 0.3, w: 0.39, d: 0.38, c: 0.08 }, { y: j + 0.37, w: 0.36, d: 0.35, c: 0.08 }]);
   const hairBack = await kit.csg.intersect(hairRaw, kit.box(1, 1, 1).translate(0, j, 0.03 - 0.5));
-  const cap = loft(kit, [{ y: j + 0.29, w: 0.392, d: 0.36, c: 0.08, z: -0.018 }, { y: j + 0.37, w: 0.392, d: 0.388, c: 0.085, z: -0.004 }, { y: j + 0.42, w: 0.36, d: 0.35, c: 0.085, z: -0.004 }, { y: j + 0.45, w: 0.25, d: 0.24, c: 0.065, z: -0.004 }]);
+  const cap = loft(kit, [{ y: j + 0.29, w: 0.392, d: 0.36, c: 0.08, z: -0.018 }, { y: j + 0.37, w: 0.392, d: 0.388, c: 0.105, z: -0.004 }, { y: j + 0.42, w: 0.355, d: 0.345, c: 0.1, z: -0.004 }, { y: j + 0.45, w: 0.25, d: 0.24, c: 0.065, z: -0.004 }]);
   const parts = [[skull, P.skin], [beard, P.hair, 790], [hairBack, P.hair, 790], [cap.clone(), P.hair, 790]];
   if (!capped) parts.push(...tufts(kit, P, cap, seed));
   parts.push([loft(kit, [{ y: j + 0.105, w: 0.082, d: 0.05, c: 0.018, z: 0.188 }, { y: j + 0.14, w: 0.072, d: 0.05, c: 0.018, z: 0.19 }, { y: j + 0.2, w: 0.04, d: 0.026, c: 0.01, z: 0.181 }]), P.nose]);
@@ -280,7 +280,7 @@ async function head(kit, P, { capped, seed }) {
     parts.push([loft(kit, [{ y: j + 0.15, w: 0.05, d: 0.06, c: 0.016, x: s * 0.2, z: -0.005 }, { y: j + 0.25, w: 0.05, d: 0.065, c: 0.018, x: s * 0.2, z: -0.01 }]), P.ear]);
   }
   parts.push([block(kit, 0.055, 0.01, 0.014, [0, j + 0.072, 0.19], { c: 0.004 }), P.mouth]);
-  for (const [x, w, h] of [[-0.11, 0.06, 0.05], [-0.04, 0.08, 0.075], [0.04, 0.075, 0.06], [0.115, 0.06, 0.045]]) {
+  if (!capped) for (const [x, w, h] of [[-0.11, 0.06, 0.05], [-0.04, 0.08, 0.075], [0.04, 0.075, 0.06], [0.115, 0.06, 0.045]]) {
     parts.push([loft(kit, [{ y: j + 0.375 - h, w: w * 0.5, d: 0.026, c: 0.008, x: x * 1.05, z: 0.178 }, { y: j + 0.38, w, d: 0.05, c: 0.015, x, z: 0.172 }]), P.hair, 790]);
   }
   return parts;
@@ -311,7 +311,7 @@ function helmet(kit, P) {
   parts.push([ribbon(kit, ridge.map((h) => h.p), ridge.map((h) => h.n), 0.05, 0.018), P.helmetDark]);
   const lampY = j + 0.405;
   const along = (rings) => loft(kit, rings, { axis: 'z' });
-  parts.push([along([{ y: 0.19, w: 0.13, d: 0.075, c: 0.02, z: lampY - 0.002 }, { y: 0.215, w: 0.13, d: 0.075, c: 0.02, z: lampY - 0.002 }]), P.lamp]);
+  parts.push([along([{ y: 0.19, w: 0.12, d: 0.07, c: 0.024, z: lampY - 0.002 }, { y: 0.222, w: 0.12, d: 0.07, c: 0.024, z: lampY - 0.002 }]), P.lamp]);
   parts.push([along([{ y: 0.2, w: 0.09, d: 0.09, c: 0.026, z: lampY }, { y: 0.255, w: 0.1, d: 0.1, c: 0.029, z: lampY }, { y: 0.265, w: 0.1, d: 0.1, c: 0.029, z: lampY }]), P.lamp]);
   parts.push([along([{ y: 0.262, w: 0.106, d: 0.106, c: 0.031, z: lampY }, { y: 0.276, w: 0.106, d: 0.106, c: 0.031, z: lampY }]), P.bezel]);
   const lens = along([{ y: 0.27, w: 0.074, d: 0.074, c: 0.022, z: lampY }, { y: 0.279, w: 0.07, d: 0.07, c: 0.021, z: lampY }]);
