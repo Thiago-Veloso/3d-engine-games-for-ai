@@ -18,7 +18,7 @@ export async function replica(scene, kit) {
     if (pines.some((p) => Math.hypot(p.at[0] - x, p.at[1] - z) < 1.75)) continue;
     pines.push({ asset: 'pine', params: { seed: 60 + i, height: z > -2 ? rr.range(3.8, 5) : rr.range(4.5, 6.4), width: rr.range(0.9, 1.05) }, at: [x, z], yaw: rr.range(0, 360) });
   }
-  for (const at of [[0.4, -9.4], [2.4, -10.2], [-1.4, -10.4]]) pines.push({ asset: 'pine', params: { seed: 90 + pines.length, height: rr.range(4.5, 6) }, at, yaw: rr.range(0, 360) });
+  for (const at of [[0.6, -12.6], [3.0, -12.8], [-1.6, -13]]) pines.push({ asset: 'pine', params: { seed: 90 + pines.length, height: rr.range(4.5, 6) }, at, yaw: rr.range(0, 360) });
   const placed = [
     ...pines,
     ...SLAB_Z.map((z, i) => ({ asset: 'stepping-stone', params: { seed: 30 + i, size: i % 3 === 0 ? 0.72 : 0.58 }, at: [REPLICA.path(z) + (i % 2 ? 0.28 : -0.22), z] })),

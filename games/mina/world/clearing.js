@@ -63,7 +63,7 @@ export function makeClearing(noise, layout = CLEARING) {
   const dirt = (x, z) => {
     if (z > laneMax || z < laneMin) return 0;
     const dp = pathDistance(x, z) * (1 + 0.35 * n2(x, z, 1.4, 11));
-    return 1 - smooth(layout.pathWidth * 0.6, layout.pathWidth * 1.25, dp);
+    return 1 - smooth(layout.pathWidth * 0.3, layout.pathWidth * 1.9, dp);
   };
   const { size, quad } = layout;
   const seg = Math.round(size / quad), half = size / 2;
@@ -98,16 +98,18 @@ export const REPLICA = {
   quad: 0.5,
   pathWidth: 0.6,
   lane: [-6, 5.5],
-  tilt: [0.035, -0.11],
+  tilt: [-0.07, -0.17],
   rim: [40, 44],
   path: (z) => -1.2 - 0.38 * z + 0.25 * Math.sin(z * 0.9),
   mounds: [
-    { at: [0.8, -6.2], r: 3.4, h: 1.7 },
-    { at: [-6.5, -1], r: 3.6, h: 1.5 },
+    { at: [0.8, -9.2], r: 4.6, h: 3.0 },
+    { at: [-6.5, -1], r: 3.6, h: 1.6 },
     { at: [-6, 5], r: 3, h: 1.2 },
-    { at: [6.5, -2.5], r: 3.6, h: 1.6 },
-    { at: [7, 4.5], r: 3, h: 1.1 },
-    { at: [-4, -9], r: 4, h: 1.8 },
-    { at: [5, -9.5], r: 4.2, h: 1.9 },
+    { at: [6.2, -3.5], r: 3.2, h: 1.8 },
+    { at: [6.8, -0.5], r: 3.0, h: 1.6 },
+    { at: [7.0, 2.5], r: 3.0, h: 1.4 },
+    { at: [7.2, 5.2], r: 2.8, h: 1.1 },
+    { at: [-4, -9], r: 4, h: 2.0 },
+    { at: [5, -9.5], r: 4.2, h: 2.2 },
   ],
 };

@@ -91,12 +91,27 @@ export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } =
   const coneBase = attachAt[coneFrom - 1] - prev.R * Math.tan(prev.droop) * 0.35;
   const coneH = H + 0.15 - coneBase;
   const coneR = prev.R * 0.62;
-  const cone = kit.cylinder(coneR, coneH, { radiusTop: 0.02, segments: 7, heightSegments: 2 })
-    .deform(([x, y, z]) => { const t = y / coneH; const bulge = 1 + 0.06 * Math.sin(Math.PI * t); return [x * bulge, y, z * bulge]; })
+  const cr = kit.noise.rng(seed * 71 + 5);
+  const jag = Array.from({ length: 7 * 4 }, () => [cr.range(0.82, 1.14), cr.range(-0.05, 0.05)]);
+  const tipLean = [cr.range(-0.08, 0.08), cr.range(-0.08, 0.08)];
+  const cone = kit.cylinder(coneR, coneH, { radiusTop: 0.015, segments: 7, heightSegments: 3 })
+    .deform(([x, y, z]) => {
+      const t = y / coneH, ring = Math.min(3, Math.round(t * 3)), ang = Math.round(((Math.atan2(z, x) / (Math.PI * 2)) * 7 + 7)) % 7;
+      const [k, dy] = t > 0.99 ? [1, 0] : jag[ring * 7 + ang];
+      const bulge = (1 + 0.06 * Math.sin(Math.PI * t)) * k;
+      return [x * bulge + tipLean[0] * t * t, y + dy * coneH * (t > 0.01 && t < 0.99 ? 1 : 0), z * bulge + tipLean[1] * t * t];
+    })
     .translate(lean[0], coneBase, lean[1])
     .computeNormals({ flat: true })
     .colorize((p) => { const t = Math.min(1, Math.max(0, (p[1] - coneBase) / coneH)); const c = mix(mix(NEEDLE_DEEP, crownTint, 0.6), mix(crownTint, NEEDLE_TIP, 0.55), t); return [c[0], c[1], c[2], 0]; });
   needles.push(cone);
+  for (let j = 0; j < 3; j++) {
+    const yaw = cr.range(0, 360) + j * 120;
+    needles.push(plate(kit, {
+      width: coneR * cr.range(0.9, 1.3), length: coneR * cr.range(1.4, 1.9), thick: 0.03, pitch: cr.range(55, 68), yaw, roll: cr.range(-6, 6),
+      at: [lean[0], coneBase + coneH * cr.range(0.08, 0.22), lean[1]], root: mix(NEEDLE_DEEP, crownTint, 0.6), tip: mix(crownTint, NEEDLE_TIP, 0.5), rootShade: 0.8, split: 1,
+    }));
+  }
   const crown = kit.Mesh.merge(...needles);
   const inner = kit.Mesh.merge(...fill).colorize(() => [...INNER, 0]);
   const trunk = kit.cylinder(0.11 + H * 0.012, H * 0.8, { radiusTop: 0.05, segments: 7 })
