@@ -38,13 +38,22 @@ Almost none: one opening line, the end message, the ship's horn. No dialogue.
 ## Art direction (owner: art director)
 Placeholder for builders to refine: warm stylized low-poly, chunky readable shapes, soft gradients. Golden hour sliding to deep blue night; lanterns and the lighthouse beam are the warm amber accents against cool blues and violets. Shadows are flat near-black blobs with two bright eyes, readable against the dusk.
 
+As built in B2 (asset artist): low-poly faceted forms with flat shading (rocks from displaced icospheres, pines as stacked seven-sided cones, round trees as clustered icospheres) carrying soft procedural surfaces from `textures/island.js` (meadow, sand, trail, cliff, bark, needles, canopy, boards, paintedBoards, masonry, ironwork, glass). Warm olive meadow, pale warm sand, red-brown trail; the lighthouse is whitewashed masonry with two brick-red bands, a grey stone plinth and dark painted iron; the wreck is a faded teal rowboat with weathered trim. Lantern glass is dark smoky when unlit and warm emissive amber when lit.
+
 ## Audio direction (owner: audio)
 Not in this first task. Later: surf, wind, a lantern whoosh, shadow whispers, the ship's horn.
 
 ## Level design (owner: level design director)
 Placeholder for builders to refine: one small island, roughly 120 to 160 m across. Start on a beach with the wreck. One readable route climbing to the lighthouse on the highest point, with the five lanterns spread so each next one is visible or hinted from the last. Rocks, a few trees and props shape the path and make dark pockets where shadows emerge.
 
+As built in B2: an island about 165 x 145 m whose south face is one broad slope from the beach (south, +z) up to a flat clifftop plateau (28 m) in the north, where the lighthouse stands; cliffs drop into the sea on the north and the high sides. The route is five switchback legs across the slope, a lantern at each turn, so the next lantern always sits in view across and above the last; a dirt trail is carved as a gentle bench between them (trail about 510 m, straight lines about 490 m: about 2.5 minutes at the 3.4 m/s walk). Tree clusters and boulders sit between the legs and toward the island's edges as dark pockets; small stones line the trail. Positions live in `world/route.js`; terrain shape in `world/shape.js`.
+
 ## Building blocks (every author appends its own)
+- `world/shape.js`: island heightfield from `route.js` (`makeShape(noise, route)` gives heights and trail distance grids, `sampler(grid)`, `coast(noise)`, `island` constants).
+- `world/island.js`: `buildIsland(scene, kit)` builds terrain, water, trees, rocks, wreck and props; returns `{ height, trailDistance, models: { lanternUnlit, lanternLit, lighthouse, door } }` for `startRun`.
+- `assets/lantern.js` `{ seed, lit }`: post-top lantern, lamp center at `lampHeight` 2.15 m above its base. `assets/lighthouse.js` `{ lit }`: tower, gallery floor at 13.2 m, lamp center at 14.6 m, door recess on +z; exports `gallery`, `plinth`, `radiusAt(y)`. `assets/lighthouse-door.js`: door leaf hinged at x = 0, opening toward +x.
+- `assets/rock.js` `{ seed, size, flat, stretch, detail, tone }`, `assets/tree.js` `{ seed, kind: 'pine' | 'round', height }`, `assets/wreck.js`, `assets/barrel.js` `{ seed, tipped }`, `assets/crate.js` `{ seed, size, broken }`.
+- `textures/island.js`: the game's GPU surface recipes (list in Art direction).
 - `world/route.js` (gameplay): plain data every system reads positions from: `start { position, yaw }` (yaw is the camera yaw in degrees, 0 looks toward -Z), `wreck`, `lanterns` (five `{ position, yaw }` in route order, position is the post base), `lighthouse { position, door, top }` (tower base center, the point in front of the door, the gallery floor where the player lands), `ship { position, yaw }`.
 - `play/run.js` (gameplay): `startRun(scene, kit, { models })` builds the whole loop (clock, lanterns, shadows, hits, collapse and respawn, lighthouse finale, win and lose, retry) and returns the run state, also at `scene.store.lanternas` (`hour`, `progress`, `darkness`, `phase`, `onHorn` hook for the ship's horn). `models` replaces any placeholder by key: `hero`, `lanternUnlit`, `lanternLit`, `lighthouse`, `door` (hinge at its local x = 0, 1.2 m wide), `shadow`, `ship`, `beam` (points along +Z from the lamp).
 - `play/tuning.js` (gameplay): every tuning value: clock (17:00 to 19:00 over 240 s), hero speeds and hits, camera, hand lantern, lantern light and safe radius, shadow spawn and speed curves, lighthouse beam, interface text.

@@ -1,19 +1,19 @@
-export const start = { position: [0, 0, 40], yaw: 0 };
+export const start = { position: [4, 0.69, 62], yaw: 37 };
 
-export const wreck = { position: [3.5, 0, 43], yaw: 30 };
+export const wreck = { position: [11, 0.34, 65.5], yaw: 30 };
 
 export const lanterns = [
-  { position: [-6, 0, 26], yaw: 0 },
-  { position: [8, 0, 10], yaw: 0 },
-  { position: [-8, 0, -6], yaw: 0 },
-  { position: [6, 0, -22], yaw: 0 },
-  { position: [-4, 0, -38], yaw: 0 },
+  { position: [-46, 2.22, 45], yaw: 80 },
+  { position: [52, 4.91, 29], yaw: -100 },
+  { position: [-52, 10.71, 12], yaw: 80 },
+  { position: [48, 15.38, -5], yaw: -100 },
+  { position: [-38, 22.06, -22], yaw: 60 },
 ];
 
 export const lighthouse = {
-  position: [6, 0, -56],
-  door: [6, 0, -52.9],
-  top: [6, 14, -53],
+  position: [0, 28, -48],
+  door: [0, 28.3, -45.35],
+  top: [0, 41.2, -45.4],
 };
 
-export const ship = { position: [-40, 0, -180], yaw: 90 };
+export const ship = { position: [-60, 0, -230], yaw: 90 };
