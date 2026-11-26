@@ -23,7 +23,7 @@ function plate(kit, { width, length, thick, pitch, yaw, roll, at, root, tip, roo
     return [c[0] * s, c[1] * s, c[2] * s, 0];
   };
   const l1 = length * split, l2 = length - l1 + thick;
-  const upper = kit.box(width, thick, l1).translate(0, 0, l1 / 2).colorize((p) => tint((p[2] / l1) * split));
+  const upper = kit.box(width, thick, l1).translate(0, 0, l1 / 2).deform(([x, y, z]) => [x * (0.28 + 0.72 * Math.min(1, z / l1)), y, z]).colorize((p) => tint((p[2] / l1) * split));
   const lower = kit.box(width * 0.97, thick, l2).translate(0, 0, l2 / 2).colorize((p) => tint(split + (p[2] / l2) * (1 - split)))
     .rotate(-flick, 0, 0).translate(0, 0, l1 - thick);
   return upper.merge(lower).rotate(0, 0, roll).rotate(pitch, 0, 0).rotate(0, yaw, 0).translate(at[0], at[1], at[2]);
@@ -52,11 +52,14 @@ export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } =
   const weightSum = drops.slice(1).reduce((x, y) => x + y, 0);
   const attachAt = [firstY];
   for (let i = 1; i < count; i++) attachAt.push(attachAt[i - 1] + (lastY - firstY) * drops[i] / weightSum);
+  const coneFrom = tiersShape.findIndex((t) => t.u > 0.8);
   for (let i = 0; i < count; i++) {
     const { u, R, droop } = tiersShape[i];
+    if (i >= coneFrom) break;
     const attachY = attachAt[i] + (i > 0 && i < count - 1 ? r.range(-0.05, 0.05) * jitter : 0);
     const k = attachY / H;
     const off = [lean[0] * k * k, lean[1] * k * k];
+    const inset = 0.06 + R * 0.04;
     const len0 = R / Math.sin(Math.PI / 2 - droop);
     const plateW = u > 0.8 ? 0.3 + R * 0.2 : Math.min(1.15, 0.36 + R * 0.34);
     const n = Math.max(6, Math.round((2 * Math.PI * R) / (plateW * 0.8)));
@@ -74,7 +77,7 @@ export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } =
         const tip = mix(root, tierTip, layer ? 0.3 : r.range(0.5, 0.9));
         needles.push(plate(kit, {
           width: plateW * r.range(0.85, 1.12), length: len, thick: 0.03, pitch, yaw, roll: r.range(-5, 5) * jitter,
-          at: [off[0], attachY + r.range(-0.05, 0.03) - (layer ? 0.05 : 0), off[1]],
+          at: [off[0] + Math.sin(yaw * Math.PI / 180) * inset, attachY + r.range(-0.05, 0.03) - (layer ? 0.05 : 0), off[1] + Math.cos(yaw * Math.PI / 180) * inset],
           root, tip, rootShade: i === count - 1 ? 0.9 : 0.5, flick: u > 0.7 ? 0 : (layer ? 6 : r.range(11, 16)) * (1 - u * 0.4), split: r.range(0.55, 0.7),
         }));
       }
@@ -83,20 +86,17 @@ export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } =
     if (i < count - 1) fill.push(kit.cylinder(R * 0.72, drop * 0.85, { radiusTop: 0.04, segments: 9 }).translate(off[0], attachY - drop * 0.85, off[1]));
   }
 
-  const tipOff = [lean[0], lean[1]];
-  const cluster = [
-    { n: 5, len: 0.45, pitch: 68, y: H + 0.24, w: 0.14 },
-  ];
-  for (const ring of cluster) {
-    const turn = r.range(0, 360);
-    for (let j = 0; j < ring.n; j++) {
-      needles.push(plate(kit, {
-        width: ring.w * r.range(0.85, 1.15), length: ring.len * r.range(0.9, 1.05), thick: 0.03,
-        pitch: ring.pitch + r.range(-3, 3) * jitter, yaw: turn + ((j + r.range(-0.15, 0.15)) / ring.n) * 360, roll: r.range(-3, 3) * jitter,
-        at: [tipOff[0], ring.y, tipOff[1]], root: crownTint, tip: mix(crownTint, NEEDLE_TIP, 0.7), rootShade: 0.9, split: 1,
-      }));
-    }
-  }
+  const top = tiersShape[coneFrom];
+  const prev = tiersShape[coneFrom - 1];
+  const coneBase = attachAt[coneFrom - 1] - prev.R * Math.tan(prev.droop) * 0.35;
+  const coneH = H + 0.15 - coneBase;
+  const coneR = prev.R * 0.62;
+  const cone = kit.cylinder(coneR, coneH, { radiusTop: 0.02, segments: 7, heightSegments: 2 })
+    .deform(([x, y, z]) => { const t = y / coneH; const bulge = 1 + 0.06 * Math.sin(Math.PI * t); return [x * bulge, y, z * bulge]; })
+    .translate(lean[0], coneBase, lean[1])
+    .computeNormals({ flat: true })
+    .colorize((p) => { const t = Math.min(1, Math.max(0, (p[1] - coneBase) / coneH)); const c = mix(mix(NEEDLE_DEEP, crownTint, 0.6), mix(crownTint, NEEDLE_TIP, 0.55), t); return [c[0], c[1], c[2], 0]; });
+  needles.push(cone);
   const crown = kit.Mesh.merge(...needles);
   const inner = kit.Mesh.merge(...fill).colorize(() => [...INNER, 0]);
   const trunk = kit.cylinder(0.11 + H * 0.012, H * 0.8, { radiusTop: 0.05, segments: 7 })

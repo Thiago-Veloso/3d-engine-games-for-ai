@@ -3,6 +3,8 @@ import { foliageBend } from './play/foliage.js';
 import { placeChoppable, chopTree, choppingSystem, fallBenders } from './play/chopping.js';
 import { makeClearing, pathX, pathDistance } from './world/clearing.js';
 import { quatTo } from './shapes/plants.js';
+import { placeFallenLog, hitFallenLog, fallenLogSystem } from './play/fallen-logs.js';
+import { replica } from './stages/replica.js';
 import { lightClearing } from './lighting/daylight.js';
 const GRASS = '#62952f';
 
@@ -23,6 +25,7 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   lightClearing(scene);
   const show = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stage') : null;
   if (!show && pines) return clearing(scene, kit);
+  if (show === 'replica') return replica(scene, kit);
   const ground = await scene.build((p, k) => ({ mesh: k.plane(120, 120, { segX: 4, segZ: 4 }), material: { name: 'stage grass', color: GRASS, roughness: 0.95, specular: 0.3 } }));
   scene.add(ground, { collider: false });
   if (show === 'pines') return placeAll(scene, PINE_GROUP.map(({ at, ...params }) => ({ asset: 'pine', params, at, yaw: params.seed * 47 })));
@@ -31,6 +34,7 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   if (show === 'plants') return placeAll(scene, PLANT_LINEUP);
   if (show === 'grass') return grassTest(scene, kit);
   if (show === 'chop') return chopTest(scene, kit);
+  if (show === 'log') return logTest(scene, kit);
 }
 
 async function placeAll(scene, list) {
@@ -121,9 +125,9 @@ async function grassTest(scene, kit) {
   foliageBend(scene, [...kinds, ...flowers], [path]);
 }
 
-const KEEP_CLEAR = { pine: 1.2, boulder: 1.7, slab: 1.1, 'stepping-stone': 0.45, pebbles: 0.3, 'ore-rock': 0.8 };
+const KEEP_CLEAR = { pine: 1.2, boulder: 1.7, slab: 1.1, 'stepping-stone': 0.45, pebbles: 0.3, 'ore-rock': 0.8, 'fallen-log': 1.6 };
 
-async function dressPatch(scene, kit, placed, g) {
+export async function dressPatch(scene, kit, placed, g, { area = [-16, -16, 16, 11], pockets = [[-2.9, 6.6, 1.9], [3.9, 5.2, 1.7]], extras = true } = {}) {
   const flat = new Set();
   const r = kit.noise.rng(21);
   const blockers = placed.map(({ asset, params = {}, at }) => ({ at, radius: (KEEP_CLEAR[asset] ?? 0.5) * ((params.size ?? 2.4) / 2.4) ** (asset === 'boulder' ? 1 : 0) }));
@@ -147,19 +151,18 @@ async function dressPatch(scene, kit, placed, g) {
       lists.get(asset).push({ position: [x, g.height(x, z) - 0.01, z], rotation: rot, scale });
     } else lists.get(asset).push({ position: [x, g.lowest(x, z, 0.12 * scale) - 0.02, z], rotation: [0, yaw, 0], scale });
   };
-  const area = [-16, -16, 16, 11];
   const band = (x, z) => {
     const n = kit.noise.noise3(x * 0.22 + 3, 0, z * 0.5) * 0.5 + 0.5;
     const m = kit.noise.noise3(x * 0.6, 7, z * 0.6) * 0.5 + 0.5;
     return n * 0.75 + m * 0.25;
   };
-  const POCKETS = [[-2.9, 6.6, 1.9], [3.9, 5.2, 1.7]];
+  const POCKETS = pockets;
   const inPocket = (x, z) => POCKETS.some((p) => Math.hypot(p[0] - x, p[1] - z) < p[2]);
-  const onPath = (x, z) => pathDistance(x, z) < 2.75 && z < 12 && z > -8.6 || inPocket(x, z);
+  const onPath = (x, z) => g.pathDistance(x, z) < 2.75 && z < g.laneRange[1] && z > g.laneRange[0] || inPocket(x, z);
   const pines = placed.filter((p) => p.asset === 'pine').map((p) => p.at);
   const dense = (x, z) => {
-    const pd = pathDistance(x, z);
-    if (pd > 2.75 && pd < 3.9 && z < 12 && z > -8.6) return true;
+    const pd = g.pathDistance(x, z);
+    if (pd > 2.75 && pd < 3.9 && z < g.laneRange[1] && z > g.laneRange[0]) return true;
     if (near(x, z) < 1.1) return true;
     if (pines.some((p) => Math.hypot(p[0] - x, p[1] - z) < 2.4)) return true;
     return g.height(x, z) > 0.55;
@@ -190,17 +193,17 @@ async function dressPatch(scene, kit, placed, g) {
     if (b.radius > 0.6 && r.range(0, 1) < 0.5) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.25; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z) && !onPath(x, z)) put(r.range(0, 1) < 0.5 ? ferns[0] : twigs[0], x, z); }
   }
   for (let i = 0; i < 40; i++) {
-    const z = r.range(-8, 11), x = pathX(z) + r.range(-2.4, 2.4);
+    const z = r.range(g.laneRange[0], g.laneRange[1]), x = g.path(z) + r.range(-2.4, 2.4);
     if (free(x, z, 0) && g.dirt(x, z) < 0.6) ivy(ri() < 0.45, loose[i % loose.length], x, z, r.range(0.25, 0.42) + 0.35);
   }
   for (let i = 0; i < 120; i++) {
-    const z = r.range(-8, 11), side = r.range(0, 1) < 0.5 ? -1 : 1;
-    const x = pathX(z) + side * r.range(2.6, 3.2);
+    const z = r.range(g.laneRange[0], g.laneRange[1]), side = r.range(0, 1) < 0.5 ? -1 : 1;
+    const x = g.path(z) + side * r.range(2.6, 3.2);
     if (free(x, z, 0)) ivy(ri() < 0.55, i % 3 ? cover[i % cover.length] : loose[i % loose.length], x, z, r.range(0.5, 0.8) + 0.1);
   }
   const pebbles = await Promise.all([5, 6, 7].map((seed) => scene.asset('pebbles', { seed, count: 4, spread: 0.3, size: 0.1 })));
   for (let i = 0; i < 14; i++) {
-    const z = r.range(-8, 11), x = pathX(z) + r.range(-1.3, 1.3);
+    const z = r.range(g.laneRange[0], g.laneRange[1]), x = g.path(z) + r.range(-1.3, 1.3);
     if (free(x, z, 0.1)) put(pebbles[i % pebbles.length], x, z);
   }
   for (let i = 0; i < 34; i++) {
@@ -216,6 +219,11 @@ async function dressPatch(scene, kit, placed, g) {
   for (let i = 0; i < 8; i++) {
     const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
     if (free(x, z, 0.2) && !onPath(x, z)) put(ferns[i % 2], x, z);
+  }
+  const dry = await Promise.all([1, 2, 3].map((seed) => scene.asset('twig', { seed: seed + 10, size: 0.7, lying: true })));
+  for (let i = 0; i < 30; i++) {
+    const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
+    if (free(x, z, 0.1) && g.dirt(x, z) < 0.2) put(dry[i % dry.length], x, z, r.range(0.8, 1.3));
   }
   for (const [asset, list] of lists) scene.instances(asset, list, { collider: false });
   foliageBend(scene, [...grass, ...flowers, ...cover, ...loose, ...roots, ...ferns], []);
@@ -268,5 +276,18 @@ async function clearing(scene, kit) {
     const params = { seed: 30 + i, height: rr.range(6, 9.5), width: rr.range(0.9, 1.1) };
     scene.add(await scene.asset('pine', params), { position: [x, g.lowest(x, z, 0.3) - 0.05, z], rotation: [0, rr.range(0, 360), 0] });
   }
-  return dressPatch(scene, kit, ROCK_COMPOSITION, g);
+  const logs = [];
+  for (const [at, yaw, seed, length] of FALLEN_LOGS) logs.push(await placeFallenLog(scene, kit, { position: [at[0], g.lowest(at[0], at[1], 1.2) - 0.05, at[1]], yaw, params: { seed, length } }));
+  fallenLogSystem(scene, logs);
+  return dressPatch(scene, kit, [...ROCK_COMPOSITION, ...FALLEN_LOGS.map(([at]) => ({ asset: 'fallen-log', at }))], g);
+}
+
+const FALLEN_LOGS = [[[-4.8, 4.6], 30, 3, 3.8], [[4.6, -4.8], 15, 5, 4.4], [[-8.5, 6.5], 120, 7, 3.4]];
+
+async function logTest(scene, kit) {
+  scene.camera({ position: [1.5, 3.6, 5.5], target: [0, 0.4, 0], fov: 40 });
+  const log = await placeFallenLog(scene, kit, { position: [0, 0, 0], yaw: 12, params: { seed: 3 } });
+  fallenLogSystem(scene, [log]);
+  let next = 0.5;
+  scene.system((world, dt, time) => { if (time >= next && !log.broken) { next += 0.7; hitFallenLog(scene, log, time, [0.3, 0, 1]); } });
 }

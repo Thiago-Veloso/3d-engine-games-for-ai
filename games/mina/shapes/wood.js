@@ -30,10 +30,13 @@ export function ringCap(kit, radius, y, { rings = 4, sides = 8, seed = 1, up = 1
   return { mesh: m, rim: prev, jitter };
 }
 
-export function barkTint(mesh, kit, seed, height) {
+export const WARM_BARK = lin('#8a4e28');
+export const WARM_BARK_LIGHT = lin('#b06a36');
+
+export function barkTint(mesh, kit, seed, height, warm = false) {
   return mesh.colorize((p) => {
     const v = kit.noise.noise3(p[0] * 7 + seed, p[1] * 3, p[2] * 7) * 0.5 + 0.5;
-    const c = mix(BARK, BARK_LIGHT, v * 0.6);
+    const c = warm ? mix(WARM_BARK, WARM_BARK_LIGHT, v * 0.7) : mix(BARK, BARK_LIGHT, v * 0.6);
     const s = 0.78 + 0.22 * Math.min(1, p[1] / Math.max(0.2, height));
     return [c[0] * s, c[1] * s, c[2] * s, 0];
   });
