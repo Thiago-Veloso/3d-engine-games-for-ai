@@ -6,8 +6,6 @@ The contract between the Director of a game and the agents it starts, and the on
 
 You do not see the conversation with the person. Your context is the brief (its section of `games/<g>/tasks/<task>/plan.md` and that task's `task.md`), the game's `bible.md`, the decisions in `memory/decisions.md` that touch your work, your role file in `agents/roles/` (or the role the brief gives you), and the pages of `docs/` your work needs. Read what serves the work, not the whole engine.
 
-Before working on an asset, read `games/<g>/reviews/<asset>.json` (Motor Studio, `docs/tools.md`) and treat the person's comments there as review feedback; after addressing one, write a short reply in it.
-
 ## Understand before building
 
 The most common way an AI-made game fails is building the wrong thing well: the person often does not know what they want until they see it. Whoever shapes direction (the Director and the domain directors) first understands what the person imagines: asks, offers concrete alternatives when they hesitate, and says the understanding back until they recognize their game in it. Before any large work, the cheapest thing that shows whether we are on the right path (a blockout, a mood image, a rough prototype, a small playable test) goes in front of the person, and again wherever changing course is still cheap. Questions for the person go through the Director: write them in the task's `questions.md`. Ask by default; decide only when the person delegates or does not answer, and then record the decision and its reason.

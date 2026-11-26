@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { publishWatch } from './watch.mjs';
 
 const CANDIDATES = [
   process.env.MOTOR_CHROME,
@@ -60,7 +59,6 @@ export async function launch({ width = 1280, height = 720, dpr = 1, headless = t
     await withTimeout(loaded, 60000, 'page load timed out');
   }
   async function close() {
-    await watch?.stop();
     try { await withTimeout(browser.send('Browser.close'), 1500, 'close'); } catch {}
     browser.close();
     try { proc.kill('SIGKILL'); } catch {}
@@ -72,10 +70,7 @@ export async function launch({ width = 1280, height = 720, dpr = 1, headless = t
     await send('Page.reload', {});
     await withTimeout(loaded, 60000, 'page reload timed out');
   }
-  const page = { send, evaluate, navigate, reload, resize, close, logs, process: proc, onEvent: (m, fn) => browser.on(m, fn) };
-  const watch = publishWatch(page, 'motor ' + process.argv.slice(2).join(' '));
-  page.watch = watch;
-  return page;
+  return { send, evaluate, navigate, reload, resize, close, logs, process: proc };
 }
 
 function withTimeout(p, ms, msg) {

@@ -12,7 +12,7 @@ export const MIME = {
   '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.webm': 'audio/webm', '.avif': 'image/avif', '.gif': 'image/gif',
 };
 
-export function startServer(root, port = 0, { quiet = true, publicGame = null, routes = null, revalidate = false, onRequest = null, onServe = null, link = null, recDir = null, watch = null } = {}) {
+export function startServer(root, port = 0, { quiet = true, publicGame = null, routes = null, revalidate = false, onRequest = null, onServe = null, link = null, recDir = null } = {}) {
   const allow = publicGame && [
     /^\/index\.html$/, /^\/engine\/.+\.js$/, /^\/tools\/.+\.js$/,
     new RegExp(`^/games/${publicGame}/((?!tasks/|memory/)[\\w/-]+\\.js|media/.+)$`),
@@ -21,7 +21,6 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null, r
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end('bad url'); return; }
     if (onRequest) onRequest(p);
-    if (watch && !publicGame && watch.route(req, res, p)) return;
     if (routes && !publicGame && routes(req, res, p)) return;
     if (req.method === 'POST' && p === '/__rec' && !publicGame) { const d = recDir || process.env.MOTOR_REC_DIR || path.join(root, 'out', 'rec'); return saveUpload(req, res, path.resolve(d)); }
     if (req.method === 'POST' && p === '/__bench' && !publicGame) {

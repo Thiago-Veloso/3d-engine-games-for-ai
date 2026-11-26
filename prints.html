@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prints</title>
+<style>
+  :root { color-scheme: dark; --bg: #121417; --panel: #1b1e23; --line: #2b3038; --text: #dde3ea; --dim: #8b95a3; --accent: #f0c75e; --warn: #e8875b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 16px; background: rgba(18,20,23,.95); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0 8px 0 0; }
+  header .note { color: var(--dim); font-size: 12.5px; }
+  select, button, label.chk { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
+  main { padding: 8px 16px 40px; }
+  h2 { font-size: 15px; margin: 22px 0 4px; color: var(--accent); }
+  h3 { font-size: 13px; margin: 14px 0 8px; color: var(--dim); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+  .card.kept { border-color: var(--accent); }
+  .thumb { aspect-ratio: 16 / 10; background: #0b0c0e; display: flex; align-items: center; justify-content: center; cursor: zoom-in; position: relative; overflow: hidden; }
+  .thumb img, .thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+  .thumb .play { position: absolute; font-size: 28px; color: #fff; text-shadow: 0 0 6px #000; pointer-events: none; }
+  .meta { padding: 6px 8px; display: flex; gap: 6px; align-items: center; }
+  .meta .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  .sub { color: var(--dim); font-size: 11.5px; padding: 0 8px 7px; display: flex; justify-content: space-between; gap: 6px; }
+  .soon { color: var(--warn); }
+  .star { background: none; border: none; font-size: 18px; padding: 0 2px; color: var(--dim); }
+  .star.on { color: var(--accent); }
+  a.dl { color: var(--dim); text-decoration: none; font-size: 15px; }
+  a.dl:hover, .star:hover { color: var(--text); }
+  .empty { color: var(--dim); padding: 40px 0; }
+  #view { position: fixed; inset: 0; background: rgba(0,0,0,.92); display: none; z-index: 10; flex-direction: column; }
+  #view.open { display: flex; }
+  #view .bar { display: flex; gap: 10px; align-items: center; padding: 10px 14px; }
+  #view .bar .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+  #view .bar a, #view .bar button { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; text-decoration: none; font: inherit; cursor: pointer; }
+  #view .stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 0 12px 12px; }
+  #view .stage img, #view .stage video { max-width: 100%; max-height: 100%; object-fit: contain; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Prints</h1>
+  <select id="game"><option value="">Todos os jogos</option></select>
+  <label class="chk"><input type="checkbox" id="onlyKept"> Só guardados</label>
+  <span class="note" id="note"></span>
+</header>
+<main id="list"><div class="empty">Carregando…</div></main>
+<div id="view">
+  <div class="bar"><span class="t" id="vt"></span><button id="vstar">☆ Guardar</button><a id="vdl" href="#">Baixar</a><button id="vprev">‹</button><button id="vnext">›</button><button id="vclose">Fechar</button></div>
+  <div class="stage" id="stage"></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const fileUrl = (p, dl) => '/__prints/file?p=' + encodeURIComponent(p) + (dl ? '&dl=1' : '');
+let data = { items: [], days: 3, now: Date.now() }, shown = [], cur = -1;
+
+function left(it) {
+  if (it.kept) return 'guardado';
+  const ms = it.deleteAt - Date.now();
+  if (ms < 3600e3) return 'apaga em menos de 1 h';
+  if (ms < 86400e3) return `apaga em ${Math.ceil(ms / 3600e3)} h`;
+  const d = Math.ceil(ms / 86400e3);
+  return `apaga em ${d} ${d === 1 ? 'dia' : 'dias'}`;
+}
+const when = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const size = (b) => b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e3) + ' kB';
+const base = (p) => p.split('/').pop();
+
+async function load() {
+  data = await (await fetch('/__prints/list')).json();
+  const games = [...new Set(data.items.map((i) => i.game))].sort(), sel = $('game'), v = sel.value;
+  sel.innerHTML = '<option value="">Todos os jogos</option>' + games.map((g) => `<option${g === v ? ' selected' : ''}>${g}</option>`).join('');
+  render();
+}
+
+function render() {
+  const g = $('game').value, only = $('onlyKept').checked;
+  shown = data.items.filter((i) => (!g || i.game === g) && (!only || i.kept));
+  const kept = data.items.filter((i) => i.kept).length;
+  $('note').textContent = `${shown.length} itens · ${kept} guardados · os não guardados são apagados ${data.days} dias depois de criados`;
+  const list = $('list');
+  if (!shown.length) { list.innerHTML = '<div class="empty">Nada por aqui.</div>'; return; }
+  const groups = new Map();
+  shown.forEach((it, idx) => {
+    if (!groups.has(it.game)) groups.set(it.game, new Map());
+    const t = groups.get(it.game);
+    if (!t.has(it.task)) t.set(it.task, []);
+    t.get(it.task).push(idx);
+  });
+  const frag = document.createDocumentFragment();
+  for (const [game, tasks] of groups) {
+    const h = document.createElement('h2'); h.textContent = game === 'out' ? 'Outros (out/)' : game; frag.appendChild(h);
+    for (const [task, idxs] of tasks) {
+      const h3 = document.createElement('h3'); h3.textContent = task; frag.appendChild(h3);
+      const grid = document.createElement('div'); grid.className = 'grid';
+      for (const idx of idxs) grid.appendChild(card(shown[idx], idx));
+      frag.appendChild(grid);
+    }
+  }
+  list.replaceChildren(frag);
+}
+
+function card(it, idx) {
+  const c = document.createElement('div');
+  c.className = 'card' + (it.kept ? ' kept' : '');
+  const soon = !it.kept && it.deleteAt - Date.now() < 86400e3;
+  c.innerHTML = `<div class="thumb">${it.kind === 'video'
+    ? `<video src="${fileUrl(it.path)}#t=0.1" preload="metadata" muted playsinline></video><span class="play">▶</span>`
+    : `<img loading="lazy" decoding="async" src="${fileUrl(it.path)}" alt="">`}</div>
+    <div class="meta"><span class="name" title="${it.path}">${base(it.path)}</span>
+    <button class="star${it.kept ? ' on' : ''}" title="${it.kept ? 'Guardado: não será apagado' : 'Guardar'}">${it.kept ? '★' : '☆'}</button>
+    <a class="dl" href="${fileUrl(it.path, true)}" title="Baixar">⤓</a></div>
+    <div class="sub"><span>${when(it.mtime)} · ${size(it.bytes)}</span><span class="${soon ? 'soon' : ''}">${left(it)}</span></div>`;
+  c.querySelector('.thumb').onclick = () => open(idx);
+  c.querySelector('.star').onclick = () => toggle(it);
+  return c;
+}
+
+async function toggle(it) {
+  const r = await fetch('/__prints/keep', { method: 'POST', body: JSON.stringify({ path: it.path, keep: !it.kept }) });
+  if (!r.ok) { alert('Não foi possível: ' + ((await r.json()).error || r.status)); return; }
+  it.kept = !it.kept;
+  if (!it.kept) it.deleteAt = it.mtime + data.days * 86400e3;
+  render();
+  if (cur >= 0) open(cur);
+}
+
+function open(idx) {
+  if (idx < 0 || idx >= shown.length) return;
+  cur = idx;
+  const it = shown[idx], stage = $('stage');
+  $('vt').textContent = `${it.path} · ${when(it.mtime)} · ${size(it.bytes)} · ${left(it)}`;
+  $('vdl').href = fileUrl(it.path, true);
+  $('vstar').textContent = it.kept ? '★ Guardado' : '☆ Guardar';
+  $('vstar').onclick = () => toggle(it);
+  stage.innerHTML = it.kind === 'video' ? `<video src="${fileUrl(it.path)}" controls autoplay loop playsinline></video>` : `<img src="${fileUrl(it.path)}" alt="">`;
+  $('view').classList.add('open');
+}
+function close() { cur = -1; $('view').classList.remove('open'); $('stage').innerHTML = ''; }
+
+$('vclose').onclick = close;
+$('vprev').onclick = () => open(cur - 1);
+$('vnext').onclick = () => open(cur + 1);
+$('stage').onclick = (e) => { if (e.target === $('stage')) close(); };
+addEventListener('keydown', (e) => {
+  if (cur < 0) return;
+  if (e.key === 'Escape') close();
+  else if (e.key === 'ArrowLeft') open(cur - 1);
+  else if (e.key === 'ArrowRight') open(cur + 1);
+});
+$('game').onchange = render;
+$('onlyKept').onchange = render;
+load().catch((err) => { $('list').innerHTML = '<div class="empty">Erro ao carregar: ' + err.message + '</div>'; });
+</script>
+</body>
+</html>

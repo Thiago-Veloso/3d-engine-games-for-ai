@@ -1,9 +1,11 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { startServer } from './server.mjs';
 import { launch } from './chrome.mjs';
 
+const LEASE_IDLE = 60000;
 const VIEW_PARAMS = ['cam', 'look', 'time'];
 const WATCH = ['engine', 'tools', 'games', 'lab'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,20 +54,33 @@ export async function telemetry(root, { since = 120 } = {}) {
   return (await fetch(`http://127.0.0.1:${s.port}/__session/telemetry?since=${since}`)).json();
 }
 
+function request(port, p, body) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json' } }, (res) => {
+      let t = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => { t += d; });
+      res.on('end', () => { try { resolve(JSON.parse(t)); } catch { reject(new Error(`session ${p}: bad reply (${res.statusCode}) ${t.slice(0, 200)}`)); } });
+      res.on('error', reject);
+    });
+    req.on('error', (err) => reject(new Error(`session ${p}: ${err.code || err.message}`)));
+    req.end(body);
+  });
+}
+
 export function remotePage(s, size) {
   const base = `http://127.0.0.1:${s.port}`, logs = [];
   let token = null, since = 0;
   const post = async (p, b) => {
-    const r = await fetch(base + p, { method: 'POST', body: JSON.stringify(b) });
-    const j = await r.json();
+    const j = await request(s.port, p, JSON.stringify(b));
     if (j.error) throw new Error(j.error);
     return j;
   };
   return {
     remote: true, logs, base, mutates: false, navigation: null,
-    async navigate(url) { const r = await post('/__session/navigate', { url, size, cmd: 'motor ' + process.argv.slice(2).join(' ') }); token = r.token; since = r.logStart; this.navigation = r; return r; },
+    async navigate(url) { const r = await post('/__session/navigate', { url, size }); token = r.token; since = r.logStart; this.navigation = r; return r; },
     async evaluate(expression, { timeout = 120000 } = {}) { return (await post('/__session/evaluate', { expression, timeout, token, mutates: this.mutates })).value; },
-    async flushLogs() { const r = await (await fetch(base + '/__session/logs?since=' + since)).json(); logs.push(...r.logs); since = r.next; },
+    async flushLogs() { const r = await request(s.port, '/__session/logs?since=' + since); logs.push(...r.logs); since = r.next; },
     async close() { if (token) await post('/__session/release', { token }).catch(() => {}); token = null; },
   };
 }
@@ -75,6 +90,7 @@ export async function serveSession(root, { port = 8130, size = '1280x720', idle 
   let page = null, routesReady = null;
   const pending = startServer(root, port, { routes: (...a) => (routesReady ? routesReady(...a) : false), revalidate: true });
   const { server } = await pending;
+  server.requestTimeout = 0;
   page = await launch({ width: w0, height: h0 });
   const changed = new Set(), reports = [], clients = new Map();
   let current = null, dirty = false, lastUse = Date.now(), lease = null, waiters = [], logBase = 0, curSize = [w0, h0];
@@ -86,10 +102,11 @@ export async function serveSession(root, { port = 8130, size = '1280x720', idle 
   try { watchers.push(fs.watch(root, (ev, f) => { if (f === 'index.html' || f === 'view.html') changed.add(f); })); } catch {}
 
   const acquire = async () => {
-    while (lease && Date.now() - lease.at < 15 * 60000) await new Promise((r) => waiters.push(r));
-    lease = { token: Math.random().toString(36).slice(2), at: Date.now() };
+    while (lease && (lease.busy > 0 || Date.now() - lease.at < LEASE_IDLE)) await Promise.race([new Promise((r) => waiters.push(r)), sleep(1000)]);
+    lease = { token: Math.random().toString(36).slice(2), at: Date.now(), busy: 1 };
     return lease.token;
   };
+  const done = (token) => { if (lease && lease.token === token) { lease.busy = Math.max(0, lease.busy - 1); lease.at = Date.now(); } };
   const release = (token) => { if (lease && lease.token === token) { lease = null; const w = waiters; waiters = []; w.forEach((r) => r()); } };
   const logsSince = (n) => { const from = Math.max(0, n - logBase); return { logs: page.logs.slice(from), next: logBase + page.logs.length }; };
   const trimLogs = () => { if (page.logs.length > 20000) { page.logs.splice(0, 10000); logBase += 10000; } };
@@ -108,9 +125,11 @@ export async function serveSession(root, { port = 8130, size = '1280x720', idle 
     return { error: 'page never became ready' };
   };
 
-  async function navigate({ url, size: want, cmd }) {
+  async function navigate({ url, size: want }) {
     const token = await acquire(), logStart = logBase + page.logs.length;
-    if (page.watch) page.watch.label = 'session: ' + (cmd || url || 'attached');
+    try { return await openPage(token, logStart, url, want); } finally { done(token); }
+  }
+  async function openPage(token, logStart, url, want) {
     if (want && (want.width !== curSize[0] || want.height !== curSize[1] || (want.dpr || 1) !== (curSize[2] || 1))) { await page.resize(want.width, want.height, want.dpr || 1); curSize = [want.width, want.height, want.dpr || 1]; }
     if (!url) return { token, logStart, reused: true, reason: 'attached to the current page', url: current?.url || null };
     const { load, view } = split(url);
@@ -139,14 +158,14 @@ export async function serveSession(root, { port = 8130, size = '1280x720', idle 
 
   async function evaluate({ expression, timeout = 120000, token, mutates }) {
     let own = null;
-    if (!lease || lease.token !== token) own = await acquire();
+    if (!lease || lease.token !== token) own = await acquire(); else lease.busy++;
     try {
       let value;
       try { value = await page.evaluate(expression, { timeout }); } catch (err) { dirty = true; throw err; }
       if (mutates) dirty = true;
       trimLogs();
       return { value };
-    } finally { if (own) release(own); }
+    } finally { if (own) release(own); else done(token); }
   }
 
   const body = (req) => new Promise((res) => { let b = ''; req.on('data', (d) => { b += d; if (b.length > 4e6) req.destroy(); }); req.on('end', () => { try { res(b ? JSON.parse(b) : {}); } catch { res({}); } }); });

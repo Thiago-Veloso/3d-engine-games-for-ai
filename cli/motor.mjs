@@ -19,7 +19,7 @@ const args = parseArgs(rest);
 
 const HELP = `motor <command> [options]
 
-  serve [--port 8080] [--public <game>]    Serve the engine at http://localhost:<port> (open /?game=<name>; /watch mirrors agents' pages; /studio reviews assets).
+  serve [--port 8080] [--public <game>]    Serve the engine at http://localhost:<port> (open /?game=<name>; /prints: screenshots and recordings).
                                            --public: only the files needed to play that game (for sharing)
   serve --site out/build/<g>/site          Serve a game build as a static host would (precompressed files, cache headers)
   build --game <g> [--q medium]            The game as it ships to players: plays it headless once to record what it builds,
@@ -164,11 +164,10 @@ const commands = {
     }
     const publicGame = typeof args.public === 'string' ? args.public : null, recDir = recRoot(ROOT, args['rec-dir']);
     try { const c = cleanRec(recDir); if (c.removed.length) console.log('rec cleanup: removed ' + c.removed.join(', ')); } catch {}
-    const port = Number(args.port || 8080), { createWatch } = await import('./lib/watch.mjs');
-    const watch = publicGame ? null : createWatch(`http://127.0.0.1:${port}`), studio = publicGame ? null : (await import('./lib/studio.mjs')).createStudio(ROOT);
-    const { url } = await startServer(ROOT, port, { quiet: !args.verbose, publicGame, recDir, watch, routes: studio?.route });
+    const prints = publicGame ? null : (await import('./lib/prints.mjs')).createPrints(ROOT);
+    const { url } = await startServer(ROOT, Number(args.port || 8080), { quiet: !args.verbose, publicGame, recDir, routes: prints?.route });
     if (publicGame) console.log(`Public mode: only the files needed to play "${publicGame}" at ${url.replace('127.0.0.1', 'localhost')}/?game=${publicGame}`);
-    else console.log(`Engine served at ${url.replace('127.0.0.1', 'localhost')}  (games: ${listGames().join(', ')}); agents' headless pages live at ${url.replace('127.0.0.1', 'localhost')}/watch; review assets at ${url.replace('127.0.0.1', 'localhost')}/studio`);
+    else { console.log(`Engine served at ${url.replace('127.0.0.1', 'localhost')}  (games: ${listGames().join(', ')}); screenshots and recordings at ${url.replace('127.0.0.1', 'localhost')}/prints`); prints.start(); }
   },
   build: async () => {
     const game = need('game');
