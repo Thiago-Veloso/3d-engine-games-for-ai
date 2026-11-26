@@ -12,6 +12,11 @@ const INNER = lin('#12291f');
 const BARK = lin('#3b2a1f');
 
 function plate(kit, { width, length, thick, pitch, yaw, roll, at, root, tip, rootShade, flick = 0, split = 0.62 }) {
+  if (split >= 1) {
+    return kit.box(width, thick, length).translate(0, 0, length / 2)
+      .colorize((p) => { const t = Math.min(1, Math.max(0, p[2] / length)); const c = mix(root, tip, t); const s = rootShade + (1 - rootShade) * t; return [c[0] * s, c[1] * s, c[2] * s, 0]; })
+      .rotate(0, 0, roll).rotate(pitch, 0, 0).rotate(0, yaw, 0).translate(at[0], at[1], at[2]);
+  }
   const tint = (t) => {
     const c = mix(root, tip, Math.pow(Math.min(1, Math.max(0, t)), 1.5));
     const s = rootShade + (1 - rootShade) * Math.min(1, t * 2.2);
@@ -74,10 +79,22 @@ export function build({ seed = 1, height = 6.5, width = 1, jitter = 1, tiers } =
     if (i < count - 1) fill.push(kit.cylinder(R * 0.72, drop * 0.85, { radiusTop: 0.04, segments: 9 }).translate(off[0], attachY - drop * 0.85, off[1]));
   }
 
-  const top = tiersShape[count - 1];
   const tipOff = [lean[0], lean[1]];
-  needles.push(kit.cylinder(0.17, 1.3, { radiusTop: 0.01, segments: 5 }).translate(tipOff[0], H - 0.95, tipOff[1])
-    .colorize((p) => { const t = Math.min(1, Math.max(0, (p[1] - (H - 0.95)) / 1.3)); const c = mix(crownTint, NEEDLE_TIP, t * 0.6); return [c[0], c[1], c[2], 0]; }));
+  const cluster = [
+    { n: 8, len: 0.5, pitch: 54, y: H - 0.14, w: 0.24 },
+    { n: 6, len: 0.3, pitch: 42, y: H + 0.0, w: 0.2 },
+    { n: 4, len: 0.16, pitch: 24, y: H + 0.07, w: 0.16 },
+  ];
+  for (const ring of cluster) {
+    const turn = r.range(0, 360);
+    for (let j = 0; j < ring.n; j++) {
+      needles.push(plate(kit, {
+        width: ring.w * r.range(0.85, 1.15), length: ring.len * r.range(0.9, 1.05), thick: 0.03,
+        pitch: ring.pitch + r.range(-3, 3) * jitter, yaw: turn + ((j + r.range(-0.15, 0.15)) / ring.n) * 360, roll: r.range(-3, 3) * jitter,
+        at: [tipOff[0], ring.y, tipOff[1]], root: crownTint, tip: mix(crownTint, NEEDLE_TIP, 0.7), rootShade: 0.9, split: 1,
+      }));
+    }
+  }
   const crown = kit.Mesh.merge(...needles);
   const inner = kit.Mesh.merge(...fill).colorize(() => [...INNER, 0]);
   const trunk = kit.cylinder(0.11 + H * 0.012, H * 0.8, { radiusTop: 0.05, segments: 7 })
