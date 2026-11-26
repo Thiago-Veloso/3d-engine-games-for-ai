@@ -159,7 +159,7 @@ es.addEventListener('sessions', (e) => {
   for (const [id, c] of cards) if (!ids.has(id)) { c.el.remove(); cards.delete(id); }
   for (const s of list) {
     let c = cards.get(s.id);
-    if (!c) { const el = document.createElement('div'); el.className = 'card'; el.innerHTML = '<img alt=""><div class="cap"><span class="age"></span><a class="open" target="_blank" rel="noopener">abrir</a><span class="label"></span></div>'; grid.appendChild(el); c = { el, img: el.querySelector('img'), label: el.querySelector('.label'), age: el.querySelector('.age'), open: el.querySelector('.open'), ts: 0 }; cards.set(s.id, c); }
+    if (!c) { const el = document.createElement('div'); el.className = 'card'; el.innerHTML = '<img alt=""><div class="cap"><span class="age"></span><a class="open" target="_top">abrir</a><span class="label"></span></div>'; grid.appendChild(el); c = { el, img: el.querySelector('img'), label: el.querySelector('.label'), age: el.querySelector('.age'), open: el.querySelector('.open'), ts: 0 }; cards.set(s.id, c); }
     c.label.textContent = s.label; c.label.title = s.label; c.ended = s.ended; c.open.style.display = s.link ? '' : 'none'; if (s.link) c.open.href = s.link; c.el.classList.toggle('ended', !!s.ended);
     if (s.frame && !c.ts) { c.ts = s.ts; c.img.src = '/__watch/frame/' + s.id + '?t=' + s.ts; }
     grid.appendChild(c.el);
