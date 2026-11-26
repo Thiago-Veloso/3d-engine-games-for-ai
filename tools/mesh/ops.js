@@ -3,8 +3,10 @@ import { csg } from './csg.js';
 import { unwrap } from './unwrap.js';
 import { simplify, simplifyChain } from './simplify.js';
 import { bake, bakeTile, bakeFinish } from './bake.js';
+import { facet } from './facet.js';
+import { skinWeights } from './skinvox.js';
 
-export const SOURCES = ['ops.js', 'bake.js', 'sdf.js', 'contour.js', 'csg.js', 'unwrap.js', 'simplify.js', 'meshdist.js', 'flip.js', '../noise.js', '../../engine/core/math.js'];
+export const SOURCES = ['ops.js', 'bake.js', 'sdf.js', 'contour.js', 'csg.js', 'unwrap.js', 'simplify.js', 'meshdist.js', 'flip.js', 'facet.js', 'skinvox.js', '../noise.js', '../../engine/core/math.js'];
 
 export function runOp(op, args) {
   switch (op) {
@@ -23,6 +25,8 @@ export function runOp(op, args) {
     case 'unwrap': return unwrap(args.mesh, args.opts || {});
     case 'simplify': return { data: simplify(args.mesh, args.opts || {}) };
     case 'simplifyChain': return { levels: simplifyChain(args.mesh, args.targets, args.opts || {}) };
+    case 'facet': return facet(args.mesh, args.opts || {});
+    case 'skinWeights': return skinWeights(args.mesh, args.bones, args.opts || {});
     case 'bake': return bake(args.low, args.high, args.opts || {});
     case 'bakeTile': return bakeTile(args.low, args.high, args.opts || {});
     case 'bakeFinish': return bakeFinish(args.tiles, args.opts || {});

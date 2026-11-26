@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './lib/server.mjs';
-import { watchViewers } from './lib/watch.mjs';
 import { launch } from './lib/chrome.mjs';
 import { launchSafari } from './lib/safari.mjs';
 import { contextHook } from './lib/context-hook.mjs';
@@ -82,7 +81,18 @@ const HELP = `motor <command> [options]
        [--rendering '{json}']              Rendering features for the sheet (antialias, ao, ssr, textures)
        [--lod 2 | all] [--zoom 4]          Force a level of detail (all: each view once per level); inspection zoom that
                                            magnifies without changing the level drawn; every label names the level drawn
+       [--ortho]                           Named views become orthographic (also ortho-front, ortho-side, ortho-back,
+                                           ortho-left, ortho-top): true proportions, no perspective
+       [--reference '{json}' | @ref.json]  A reference image behind/over the asset, orthographic, at true scale: one or a
+                                           list of { image, view: front|side|back|left, crop: [x,y,w,h], height, ground,
+                                           centerX, opacity, modes: [ref, model, over, silhouette], background, tolerance };
+                                           silhouette compares the outlines (IoU, width per height band) in the summary
+       [--silhouette]                      Every view drawn as a black silhouette on white (compare outlines)
        <name> may also be a module path from the repository root: --asset lab/chair/chair (no --game needed)
+  measure --image <file> --height 1.75     The silhouette of a reference image (background found from its borders or
+       [--rows 24] [--crop x,y,w,h]        alpha) measured at a known height: width, left and right per height row, in
+       [--tolerance 30] [--background auto|#hex|alpha] [--center px] [--out f.png]  meters, as JSON, and an image with
+                                           the mask and the rows drawn (PNG read in Node; other formats through Chrome)
   view --game <g> --pieces                 Comparison sheet of the scene's pieces: every distinct asset the game placed (named
        [--match regex] [--max 24]          assets and glTF files; inline builders are listed as left out), side by side at the
        [--min-size 0.05]                   same scale and light, tallest first, rows when many, labeled, with a 1.8 m figure
@@ -214,6 +224,7 @@ const commands = {
     const [cw, ch] = typeof args.cell === 'string' ? args.cell.split('x').map(Number) : [0, 0];
     const opts = { turntable: Number(args.turntable || 0), inspect: !!args.inspect, uv: !!args.uv, views: viewsArg(args.views), lens: num(args.lens), fov: num(args.fov),
       figure: figureArg(args.figure), debug: args.pathtrace ? 'pathtrace' : typeof args.debug === 'string' ? args.debug : '', cols: Number(args.cols || 0), width: cw, height: ch,
+      ortho: !!args.ortho, silhouette: !!args.silhouette, reference: refArg(args.reference),
       env: jsonArg(args.env), lights: jsonArg(args.lights), lighting: jsonArg(args.lighting), lit: typeof args.lit === 'string' ? args.lit : null, rendering: jsonArg(args.rendering), lod: args.lod === 'all' ? 'all' : num(args.lod) ?? null, zoom: num(args.zoom) ?? null, light: lightArg() };
     await withPage('/view.html?' + q, { width: 1280, height: 860 }, async (page) => {
       await readyPage(page);
@@ -247,6 +258,37 @@ const commands = {
       }
       console.log(JSON.stringify(res, null, 2));
     }, { mutates: true });
+  },
+  measure: async () => {
+    const file = path.resolve(need('image')), height = Number(need('height'));
+    const { silhouette, profile } = await import('../tools/view/reference.js');
+    let img;
+    if (fs.readFileSync(file).subarray(0, 4).toString('hex') === '89504e47') img = decodePng(fs.readFileSync(file));
+    else await withPage('/cli/probe.html', { width: 320, height: 200 }, async (page) => {
+      const rel = '/' + path.relative(ROOT, file).split(path.sep).join('/');
+      if (rel.startsWith('/..')) throw new Error('the image must be inside the repository to be read through the browser');
+      const r = await page.evaluate(`(async () => { const m = await import('/tools/view/reference.js'), im = await m.loadImage(${JSON.stringify(rel)}); let s = ''; const u = new Uint8Array(im.data.buffer); for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return { width: im.width, height: im.height, b64: btoa(s) }; })()`, { timeout: 60000 });
+      img = { width: r.width, height: r.height, data: new Uint8Array(Buffer.from(r.b64, 'base64')) };
+    }, { session: false });
+    const crop = typeof args.crop === 'string' ? args.crop.split(',').map(Number) : null;
+    const opts = { crop, height, rows: Number(args.rows || 24), tolerance: Number(args.tolerance || 30), background: typeof args.background === 'string' ? args.background : 'auto', centerX: args.center !== undefined ? Number(args.center) : null };
+    const sil = silhouette(img, opts), r = profile(sil, opts);
+    const out = outPath(args.out, path.basename(file).replace(/\.\w+$/, '') + '-measure.png');
+    const { label } = await import('./lib/video.mjs'), W = sil.width, H = sil.height, scale = Math.max(1, Math.round(900 / H)), OW = W * scale, OH = H * scale;
+    const src = crop ? (await import('../tools/view/reference.js')).cropImage(img, crop) : img, pix = new Uint8Array(OW * OH * 4);
+    for (let y = 0; y < OH; y++) for (let x = 0; x < OW; x++) {
+      const i = Math.floor(y / scale) * W + Math.floor(x / scale), o = (y * OW + x) * 4, on = sil.mask[i];
+      pix[o] = on ? src.data[i * 4] * 0.35 + 140 : src.data[i * 4] * 0.4; pix[o + 1] = on ? src.data[i * 4 + 1] * 0.35 + 20 : src.data[i * 4 + 1] * 0.4; pix[o + 2] = on ? src.data[i * 4 + 2] * 0.35 + 30 : src.data[i * 4 + 2] * 0.4; pix[o + 3] = 255;
+    }
+    const mpp = r.metersPerPixel, cx = r.pixels.centerX, ground = sil.bbox.y1 + 1, img2 = { width: OW, height: OH, data: pix };
+    for (const row of r.rows) {
+      const yp = Math.round((ground - row.y / mpp) * scale);
+      for (const [a, b] of row.segments || []) for (let x = Math.round((a / mpp + cx) * scale); x < Math.round((b / mpp + cx) * scale); x++) if (x >= 0 && x < OW && yp >= 0 && yp < OH) { const o = (yp * OW + x) * 4; pix[o] = 255; pix[o + 1] = 230; pix[o + 2] = 0; }
+      if (yp >= 0 && yp < OH - 20) label(img2, `${row.y.toFixed(2)} ${row.width.toFixed(2)}`, 2, Math.max(0, yp - 10), 1);
+    }
+    for (let y = 0; y < OH; y++) { const x = Math.round(cx * scale), o = (y * OW + x) * 4; if (x >= 0 && x < OW) { pix[o] = 80; pix[o + 1] = 200; pix[o + 2] = 255; } }
+    fs.writeFileSync(out, encodePng(img2));
+    console.log(JSON.stringify({ image: path.relative(process.cwd(), out), ...r, rows: '@rows' }, null, 2).replace('"@rows"', '[\n' + r.rows.map((x) => '    ' + JSON.stringify(x)).join(',\n') + '\n  ]'));
   },
   inspect: async () => {
     const asset = need('asset'), file = assetFile(asset), game = file ? args.game || null : need('game');
@@ -559,6 +601,17 @@ function viewsArg(v) {
   if (v.trim().startsWith('[')) return JSON.parse(v);
   return v.split(',').map((x) => x.trim()).filter(Boolean);
 }
+function refArg(v) {
+  const r = jsonArg(v);
+  if (!r) return null;
+  return [].concat(r).map((x) => {
+    if (!x.image) throw new Error('--reference needs an image');
+    const f = path.resolve(x.image), rel = path.relative(ROOT, f);
+    if (/^https?:|^\//.test(x.image) && !fs.existsSync(f)) return x;
+    if (rel.startsWith('..')) throw new Error(`reference image ${x.image} must be inside the repository`);
+    return { ...x, image: '/' + rel.split(path.sep).join('/') };
+  });
+}
 function jsonArg(v) {
   if (!v || v === true) return null;
   return JSON.parse(v.startsWith('@') ? fs.readFileSync(path.resolve(v.slice(1)), 'utf8') : v);
@@ -604,12 +657,7 @@ async function readyPage(page) {
   throw new Error('page never became ready\n' + page.logs.slice(-15).join('\n'));
 }
 async function withPage(url, size, fn, { mutates = false, session = true } = {}) {
-  const canSession = session && browser() === 'chrome' && !args.fresh;
-  let live = canSession ? await findSession(ROOT) : null;
-  if (!live && canSession && url && (await watchViewers()) > 0) {
-    console.error('/watch is open: starting a persistent session (closes after 10 min without commands)');
-    live = await startSession(ROOT, { idle: 10 }).catch(() => null);
-  }
+  const live = session && browser() === 'chrome' && !args.fresh ? await findSession(ROOT) : null;
   if (live) {
     const page = remotePage(live, size);
     page.mutates = mutates;

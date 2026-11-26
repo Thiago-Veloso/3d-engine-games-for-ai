@@ -16,6 +16,7 @@
 import { Engine } from './engine/engine.js';
 import { inspect } from './tools/mesh/inspect.js';
 import { m4 } from './engine/core/math.js';
+import { silhouette, scaleOf, cropImage, compareMasks, loadImage } from './tools/view/reference.js';
 const p = new URLSearchParams(location.search);
 const game = p.get('game'), name = p.get('asset'), names = (name || '').split(',').map((x) => x.trim()).filter(Boolean);
 const texture = p.get('texture') ? { recipe: p.get('texture'), module: p.get('module') || `/games/${game}/textures/${p.get('file') || 'surfaces'}.js`, seed: Number(p.get('seed') || 1) } : null;
@@ -63,8 +64,10 @@ async function lineUp(scene) {
   });
   return { bounds: { min, max }, parts: [], triangles: assets.reduce((s, a) => s + a.triangles, 0), buildMs: Math.max(...assets.map((a) => a.buildMs)), group: true };
 }
-function project(e, q, w, h) {
-  const c = e.camera, f = c.forward(), M = m4.mul(m4.perspective(c.viewFov ? c.viewFov() : c.fov || 1, w / h, c.near || 0.05, 1e4), m4.lookAt(c.position, [c.position[0] + f[0], c.position[1] + f[1], c.position[2] + f[2]]));
+function project(e, q0, w, h) {
+  const c = e.camera;
+  if (c.ortho) { const M = c.matrix(w / h), q = [q0[0] - c.position[0], q0[1] - c.position[1], q0[2] - c.position[2]], x = M[0] * q[0] + M[4] * q[1] + M[8] * q[2] + M[12], y = M[1] * q[0] + M[5] * q[1] + M[9] * q[2] + M[13]; return [(x * 0.5 + 0.5) * w, (0.5 - y * 0.5) * h]; }
+  const q = q0, f = c.forward(), M = m4.mul(m4.perspective(c.viewFov ? c.viewFov() : c.fov || 1, w / h, c.near || 0.05, 1e4), m4.lookAt(c.position, [c.position[0] + f[0], c.position[1] + f[1], c.position[2] + f[2]]));
   const x = M[0] * q[0] + M[4] * q[1] + M[8] * q[2] + M[12], y = M[1] * q[0] + M[5] * q[1] + M[9] * q[2] + M[13], ww = M[3] * q[0] + M[7] * q[1] + M[11] * q[2] + M[15];
   return ww <= 1e-6 ? null : [(x / ww * 0.5 + 0.5) * w, (0.5 - y / ww * 0.5) * h];
 }
@@ -394,8 +397,23 @@ function resolveView(v, g, aspect) {
     const eyeH = (fig?.height ?? 1.8) * 0.935, b = assetRef.bounds, dist = Math.max(0.9, (b.max[2] - b.min[2]) / 2 + 0.8);
     return { label: `eye height ${eyeH.toFixed(2)} m`, ...out, position: [center[0] + dist * 0.35, b.min[1] + eyeH, center[2] + dist], target: [center[0], b.min[1] + (b.max[1] - b.min[1]) * 0.45, center[2]] };
   }
+  const orthoName = v.preset && v.preset.startsWith('ortho-') ? v.preset.slice(6) : null;
+  if (v.preset && (orthoName || v.ortho || g.ortho) && v.preset !== 'eye') {
+    const name = orthoName || v.preset, dir = PRESETS[name]; if (!dir) throw new Error(`unknown view "${v.preset}" (use ${Object.keys(PRESETS).map((k) => 'ortho-' + k).join(', ')})`);
+    const { c, r } = frameBox(fig), ax = viewAxes(dir), ext = [[Infinity, -Infinity], [Infinity, -Infinity]], b = assetRef.bounds;
+    const boxes = [[b.min, b.max]];
+    if (fig) { const { H, at } = figurePlacement(fig), w = 0.16 * H; boxes.push([[at[0] - w, at[1], at[2] - w], [at[0] + w, at[1] + H, at[2] + w * 2]]); }
+    for (const [lo, hi] of boxes) for (let i = 0; i < 8; i++) {
+      const q = [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]].map((x, k) => x - c[k]);
+      for (const [k, a] of [[0, ax.right], [1, ax.up]]) { const d = q[0] * a[0] + q[1] * a[1] + q[2] * a[2]; ext[k][0] = Math.min(ext[k][0], d); ext[k][1] = Math.max(ext[k][1], d); }
+    }
+    for (const [k, lo, hi] of v.extents || []) { ext[k][0] = Math.min(ext[k][0], lo); ext[k][1] = Math.max(ext[k][1], hi); }
+    const du = (ext[0][0] + ext[0][1]) / 2, dv = (ext[1][0] + ext[1][1]) / 2, F = c.map((x, k) => x + ax.right[k] * du + ax.up[k] * dv);
+    const orthoSize = Math.max(ext[1][1] - ext[1][0], (ext[0][1] - ext[0][0]) / aspect) * (v.margin ?? 1.1), l = Math.hypot(...dir), dist = r * 4 + 1;
+    return { label: `${name}, orthographic`, ...out, projection: 'orthographic', orthoSize, axes: ax, center: F, position: dir.map((x, k) => F[k] + x / l * dist), target: F };
+  }
   if (v.preset) {
-    const dir = PRESETS[v.preset]; if (!dir) throw new Error(`unknown view "${v.preset}" (use ${[...Object.keys(PRESETS), 'eye'].join(', ')})`);
+    const dir = PRESETS[v.preset]; if (!dir) throw new Error(`unknown view "${v.preset}" (use ${[...Object.keys(PRESETS), 'eye', ...Object.keys(PRESETS).map((k) => 'ortho-' + k)].join(', ')})`);
     const l = Math.hypot(...dir), { c, r } = frameBox(fig), half = Math.min(fov, 2 * Math.atan(aspect * Math.tan(fov * DEG / 2)) / DEG) * DEG / 2;
     const d = r / Math.sin(half) * 1.04;
     return { label: `${v.preset}${v.lens || g.lens ? `, ${v.lens || g.lens} mm` : `, fov ${Math.round(fov)}`}`, ...out, position: dir.map((x, k) => c[k] + x / l * d), target: c };
@@ -433,19 +451,82 @@ function lodTag() {
   return drawn.map((d) => `${many && d.material ? d.material + ' ' : ''}LOD ${d.level}/${d.levels - 1} ${d.triangles} tris`).join(', ') + forced;
 }
 
+function viewAxes(dir) {
+  const l = Math.hypot(...dir), f = dir.map((x) => -x / l), up0 = Math.abs(f[1]) > 0.99 ? [0, 0, -1] : [0, 1, 0];
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], n = (a) => { const k = Math.hypot(...a) || 1; return a.map((x) => x / k); };
+  const right = n(cr(f, up0)), up = n(cr(right, f));
+  return { right, up, forward: f };
+}
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function showAsset(scene, on) {
+  if (assetRef?.group) { for (const pl of placed) { if (on && pl.id === null) pl.id = scene.add(pl.asset, { position: pl.at }); if (!on && pl.id !== null) { scene.engine.world.destroy(pl.id); pl.id = null; } } return; }
+  if (on && assetId === null) assetId = scene.add(assetRef);
+  if (!on && assetId !== null) { scene.engine.world.destroy(assetId); assetId = null; }
+}
+async function prepareReference(R, i) {
+  const img = await loadImage(R.image), sil = silhouette(img, { crop: R.crop || null, background: R.background ?? 'auto', tolerance: R.tolerance ?? 30, alpha: R.alpha ?? 128 });
+  const src = cropImage(img, R.crop || null), w = src.width, h = src.height;
+  if (R.flip) for (let y = 0; y < h; y++) for (let x = 0; x < w >> 1; x++) {
+    const a = y * w + x, b = y * w + (w - 1 - x);
+    for (let k = 0; k < 4; k++) { const t = src.data[a * 4 + k]; src.data[a * 4 + k] = src.data[b * 4 + k]; src.data[b * 4 + k] = t; }
+    const t = sil.mask[a]; sil.mask[a] = sil.mask[b]; sil.mask[b] = t;
+  }
+  if (R.flip) { const bb = sil.bbox; sil.bbox = { ...bb, x0: w - 1 - bb.x1, x1: w - 1 - bb.x0 }; }
+  const canvas = new OffscreenCanvas(w, h); canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(src.data), w, h), 0, 0);
+  const md = new Uint8ClampedArray(w * h * 4); for (let k = 0; k < w * h; k++) { md[k * 4] = md[k * 4 + 1] = md[k * 4 + 2] = 255; md[k * 4 + 3] = sil.mask[k] ? 255 : 0; }
+  const maskCanvas = new OffscreenCanvas(w, h); maskCanvas.getContext('2d').putImageData(new ImageData(md, w, h), 0, 0);
+  const b = assetRef.bounds, ground = R.ground ?? b.min[1], height = R.height ?? (b.max[1] - ground);
+  const cx0 = R.centerX !== undefined ? (R.flip ? w - R.centerX : R.centerX) : undefined, { mpp, cx, ground: gpx } = scaleOf(sil, { height, centerX: cx0 });
+  const view = R.view || 'front', dir = PRESETS[view]; if (!dir || view === 'top' || view === 'under') throw new Error(`reference view "${view}" (use front, back, side, right, left)`);
+  const ax = viewAxes(dir), off = R.offset || [0, 0], rc = dot3(center, ax.right) + off[0];
+  const S = (ix) => (ix - cx) * mpp + rc, Y = (iy) => ground + off[1] + (gpx - iy) * mpp;
+  return { ...R, index: i, view, w, h, sil, canvas, maskCanvas, mpp, height, ground, S, Y, axes: ax, opacity: R.opacity ?? 0.5,
+    extents: [[0, S(sil.bbox.x0) - rc + off[0], S(sil.bbox.x1 + 1) - rc + off[0]], [1, Y(sil.bbox.y1 + 1) - center[1], Y(sil.bbox.y0) - center[1]]] };
+}
+function refRect(ref, v, W, H) {
+  const ppm = H / v.orthoSize, Fs = dot3(v.center, v.axes.right), Fy = v.center[1];
+  const u = (s) => W / 2 + (s - Fs) * ppm, vv = (y) => H / 2 - (y - Fy) * ppm;
+  return [u(ref.S(0)), vv(ref.Y(0)), ref.w * ref.mpp * ppm, ref.h * ref.mpp * ppm, ppm];
+}
+async function grabCell(e, W, H, frames = 4) {
+  await e.renderer.renderPaced(() => e.render(), frames);
+  e.render();
+  const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(e.canvas, 0, 0, W, H);
+  return g.getImageData(0, 0, W, H).data;
+}
+function modelMask(cell, bg, W, H) {
+  const m = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) { const d = Math.abs(cell[i * 4] - bg[i * 4]) + Math.abs(cell[i * 4 + 1] - bg[i * 4 + 1]) + Math.abs(cell[i * 4 + 2] - bg[i * 4 + 2]); m[i] = d > 24 ? 1 : 0; }
+  return m;
+}
+function refMask(ref, v, W, H) {
+  const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true }), [x, y, w, h] = refRect(ref, v, W, H);
+  g.drawImage(ref.maskCanvas, x, y, w, h);
+  const d = g.getImageData(0, 0, W, H).data, m = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) m[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+  return m;
+}
+
 window.viewer = {
   async sheet({ turntable = 0, inspect: insp = false, uv = false, views: wanted = null, lens = null, fov = null, figure = null, debug = '', cols: wantCols = 0, width: cellW = 0, height: cellH = 0,
-    env = null, lights = null, lighting = null, lit = null, rendering = null, lod = null, zoom = null, light = true } = {}) {
+    env = null, lights = null, lighting = null, lit = null, rendering = null, lod = null, zoom = null, light = true, ortho = false, silhouette: silAll = false, reference = null } = {}) {
     await window.viewer.loaded;
     if (window.viewerError) throw new Error(window.viewerError);
     await window.engine.idle(4);
     const E = window.engine, e = E.engine, scene = e.scene, kit = (await import('./engine/assets/library.js')).kit, d = radius * 2.6, c = center;
     const fig0 = figure ? { height: 1.8, pose: 'stand', ...(typeof figure === 'number' ? { height: figure } : figure) } : null;
-    const g = { lens, fov, figure: fig0, debug, lod: typeof lod === 'number' ? lod : null, zoom }, W0 = cellW || 640, H0 = cellH || 400;
+    const g = { lens, fov, figure: fig0, debug, lod: typeof lod === 'number' ? lod : null, zoom, ortho }, W0 = cellW || 640, H0 = cellH || 400;
+    if ((reference || silAll) && !assetRef) throw new Error('--reference and --silhouette need an asset');
+    const refs = reference ? await Promise.all([].concat(reference).map(prepareReference)) : [], refInfo = [];
+    const MODES = ['ref', 'model', 'over', 'silhouette'];
+    for (const R of refs) for (const m of R.modes || MODES) if (!MODES.includes(m)) throw new Error(`unknown reference mode "${m}" (use ${MODES.join(', ')})`);
+    const refViews = refs.flatMap((R) => (R.modes || MODES).map((mode) => ({ preset: 'ortho-' + R.view, ref: R, refMode: mode, extents: R.extents, figure: false, label: `${R.view}, orthographic: ${mode === 'ref' ? 'reference' : mode === 'over' ? `reference over the model, ${Math.round(R.opacity * 100)}%` : mode === 'silhouette' ? 'outlines (black both, blue model only, red reference only)' : 'model'}` })));
     let views = this.views;
     if (turntable > 0) { const dt = fit * 2.4; views = Array.from({ length: turntable }, (_, i) => { const a = (i / turntable) * Math.PI * 2; return { label: `${Math.round(a * 180 / Math.PI)} deg`, position: [c[0] + Math.sin(a) * dt, c[1] + dt * 0.35, c[2] + Math.cos(a) * dt], target: c }; }); }
     if (wanted) views = wanted;
     else if (turntable <= 0 && (figure || lens || fov)) views = ['3q', '3q-back', 'side', 'top'];
+    else if (turntable <= 0 && ortho) views = ['ortho-front', 'ortho-side', 'ortho-back', 'ortho-top'];
+    if (refViews.length) views = [...refViews, ...(wanted || [])];
     if (rendering) E.setRendering(rendering);
     const table = lightingTable(lighting), names = table ? (lit ? (Array.isArray(lit) ? lit : String(lit).split(',')).map((x) => x.trim()).filter(Boolean) : Object.keys(table)) : [];
     for (const n of names) if (!table[n]) throw new Error(`unknown lighting "${n}" (have ${Object.keys(table).join(', ')})`);
@@ -453,21 +534,26 @@ window.viewer = {
     if (names.length) views = views.flatMap((v) => (isObj(v) && v.lighting ? [v] : names.map((n) => ({ ...(isObj(v) ? v : { preset: v }), lighting: n }))));
     const lightingOn = !!(shared || names.length || views.some((v) => isObj(v) && (v.lighting || v.env || v.lights)));
     if (lod === 'all') { const n = lodCount(); views = views.flatMap((v) => Array.from({ length: n + 1 }, (_, k) => ({ ...(isObj(v) ? v : { preset: v }), lod: k }))); }
-    if (wanted || lens || fov || figure || debug || lightingOn || lod !== null || zoom) {
+    let current = null;
+    if (wanted || lens || fov || figure || debug || lightingOn || lod !== null || zoom || ortho || silAll || refViews.length) {
       const prevFov = e.camera.fov, prevNear = e.camera.near;
       views = views.map((v0) => {
         const v = resolveView(v0, g, W0 / H0), L = v.lighting ? lightingOf(v.lighting) : null, own = v.env || v.lights ? { env: v.env, lights: v.lights } : null;
         const tag = L ? L.label || L.name : '', force = v.lod ?? g.lod;
         let fid = null, lids = [];
+        const masked = silAll || v.refMode === 'silhouette';
         return { ...v, label: tag ? `${v.label ? v.label + ' / ' : ''}${tag}` : v.label, before: async () => {
+          current = { v, bg: null };
           e.camera.fov = v.fov * DEG; e.camera.near = Math.max(0.005, Math.min(0.1, frameBox(v.figure).r * 0.02));
+          if (v.projection) { e.camera.projection = v.projection; e.camera.orthoSize = v.orthoSize; }
+          if (masked) { E.debugView('normals'); E.setCamera(v); showAsset(scene, false); current.bg = await grabCell(e, W0, H0); showAsset(scene, true); }
           if (lightingOn) lids = useLighting(E, baseEnv, [shared, L, own]);
           if (v.figure) fid = await figureId(scene, v.figure);
           if (v.debug) E.debugView(v.debug);
           if (force !== null && force !== undefined) E.forceLod(force);
           e.camera.zoom = Math.max(1, v.zoom ?? g.zoom ?? 1);
           await E.idle(lightingOn ? 6 : 3);
-        }, after: () => { E.forceLod(null); e.camera.zoom = 1; if (fid !== null) e.world.destroy(fid); fid = null; for (const id of lids) e.world.destroy(id); lids = []; if (v.debug) E.debugView(''); e.camera.fov = prevFov; e.camera.near = prevNear; } };
+        }, after: () => { current = null; if (masked && !v.debug) E.debugView(''); e.camera.projection = 'perspective'; E.forceLod(null); e.camera.zoom = 1; if (fid !== null) e.world.destroy(fid); fid = null; for (const id of lids) e.world.destroy(id); lids = []; if (v.debug) E.debugView(''); e.camera.fov = prevFov; e.camera.near = prevNear; } };
       });
     }
     if ((insp || uv) && assetRef?.group) throw new Error('inspect one asset at a time (--inspect and --uv take a single --asset)');
@@ -484,10 +570,36 @@ window.viewer = {
       ];
     }
     const spread = names.length > 1 && names.length <= 4 && (wanted || []).some((v) => !(isObj(v) && v.lighting));
-    const cols = wantCols || (insp ? 3 : spread ? names.length : Math.min(2, views.length)), W = W0, H = H0;
+    let cols = wantCols || (insp ? 3 : spread ? names.length : Math.min(2, views.length)); const W = W0, H = H0;
     const tris = info.triangles ?? assetRef?.triangles, title = assetRef?.group ? `${placed.map((pl) => `${pl.label} (${pl.asset.triangles} tris)`).join('  |  ')}` : texture ? `${texture.recipe}  ${JSON.stringify(params)}  seed ${texture.seed}  ${info.scale} m per tile` : `${name}  ${JSON.stringify(params)}  ${tris} tris  size ${info.size?.join(' x ')} m${fig0 ? `  figure ${fig0.height.toFixed(2)} m` : ''}`;
     views = views.map((v) => (isObj(v) ? { ...v, label: () => [typeof v.label === 'function' ? v.label() : v.label, lodTag()].filter(Boolean).join('  |  ') } : v));
-    const made = await E.contactSheet(views, { cols, width: W, height: H, title, light, annotate: placed.length ? (g2, x, y, w, h) => drawLabels(e, g2, x, y, w, h) : null });
+    const annotate = (g2, x, y, w, h) => {
+      const cur = current, v = cur?.v, R = v?.ref;
+      if (cur?.bg) {
+        const cell = g2.getImageData(x, y, w, h), d = cell.data, mm = modelMask(d, cur.bg, w, h), rm = R && v.refMode === 'silhouette' ? refMask(R, v, w, h) : null;
+        for (let i = 0; i < w * h; i++) {
+          const a = mm[i], b = rm ? rm[i] : 0, col = a && (b || !rm) ? [22, 22, 22] : a ? [40, 110, 230] : b ? [225, 60, 50] : [244, 244, 240];
+          d[i * 4] = col[0]; d[i * 4 + 1] = col[1]; d[i * 4 + 2] = col[2]; d[i * 4 + 3] = 255;
+        }
+        g2.putImageData(cell, x, y);
+        if (rm) {
+          const c = compareMasks(mm, rm, w, h, R.rows || 16), ppm = h / v.orthoSize, yOf = (py) => { const q = v.center[1] + (h / 2 - py) / ppm; return Math.abs(q) < 0.005 ? 0 : q; };
+          const f2 = (x) => (x / ppm).toFixed(3), bands = c.bands.map((bd) => `${yOf(bd.to).toFixed(2)}-${yOf(bd.from).toFixed(2)} m: model ${f2(bd.model)}, reference ${f2(bd.ref)} (${bd.model >= bd.ref ? '+' : ''}${f2(bd.model - bd.ref)})`).reverse();
+          refInfo.push({ view: R.view, image: R.image, iou: +c.iou.toFixed(3), modelOnly: +c.modelOnly.toFixed(3), refOnly: +c.refOnly.toFixed(3), metersPerPixel: +R.mpp.toPrecision(4), height: +R.height.toFixed(3), bands });
+          g2.font = '14px system-ui'; g2.fillStyle = 'rgba(0,0,0,.6)'; const txt = `IoU ${c.iou.toFixed(3)}   model only ${(c.modelOnly * 100).toFixed(1)}%   reference only ${(c.refOnly * 100).toFixed(1)}%`;
+          g2.fillRect(x, y + h - 24, g2.measureText(txt).width + 16, 24); g2.fillStyle = '#fff'; g2.fillText(txt, x + 8, y + h - 7);
+        }
+      } else if (R && (v.refMode === 'ref' || v.refMode === 'over')) {
+        const [rx, ry, rw, rh] = refRect(R, v, w, h);
+        g2.save(); g2.beginPath(); g2.rect(x, y, w, h); g2.clip();
+        if (v.refMode === 'ref') { g2.fillStyle = '#2a2e33'; g2.fillRect(x, y, w, h); g2.globalAlpha = 1; } else g2.globalAlpha = R.opacity;
+        g2.drawImage(R.canvas, x + rx, y + ry, rw, rh); g2.restore();
+      }
+      if (R) { const [, , , , ppm] = refRect(R, v, w, h), gy = y + h / 2 - (R.ground - v.center[1]) * ppm, ty = gy - R.height * ppm; g2.save(); g2.strokeStyle = 'rgba(255,220,0,.7)'; g2.setLineDash([6, 4]); g2.beginPath(); g2.moveTo(x, gy); g2.lineTo(x + w, gy); g2.moveTo(x, ty); g2.lineTo(x + w, ty); g2.stroke(); g2.restore(); }
+      if (placed.length) drawLabels(e, g2, x, y, w, h);
+    };
+    if (refViews.length && !wantCols) cols = Math.max(...refs.map((R) => (R.modes || MODES).length));
+    const made = await E.contactSheet(views, { cols, width: W, height: H, title, light, annotate });
     let image = light ? made.image : made;
     if (lightingOn) useLighting(E, baseEnv, []);
     if (reports.some((r) => r.rep.uv.present !== false) && (insp || uv)) {
@@ -501,6 +613,7 @@ window.viewer = {
     const out = { ...info };
     if (e.renderer.ptSheet) { out.pathTrace = e.renderer.ptSheet; e.renderer.ptSheet = null; }
     if (light) out.light = made.light;
+    if (refInfo.length) out.reference = refInfo;
     if (assetRef?.group) { await E.idle(1); out.assets = placed.map((pl) => ({ asset: pl.label, triangles: pl.asset.triangles, textures: E.assetTextures(pl.asset) })); }
     else if (assetRef) { await E.idle(1); out.textures = E.assetTextures(assetRef); }
     if (reports.length) {

@@ -194,6 +194,50 @@ export class Mesh {
     return this;
   }
 
+  mirror(axis = 'x', { at = 0, keep = '+', clip = true, weld = 1e-4, seam = 'auto' } = {}) {
+    const k = { x: 0, y: 1, z: 2 }[axis];
+    if (k === undefined) throw new Error(`mirror axis "${axis}" (use x, y or z)`);
+    this.syncGroups();
+    const sg = keep === '-' ? -1 : 1, side = (v) => sg * (this.p[v * 3 + k] - at);
+    const lerp = (a, b, t) => {
+      const L = (arr, n) => Array.from({ length: n }, (_, j) => arr[a * n + j] + (arr[b * n + j] - arr[a * n + j]) * t);
+      const n = L(this.n, 3), l = Math.hypot(...n) || 1, x = {};
+      for (const key in this.x) x[key] = key === 'joints' ? this.x[key].slice((t < 0.5 ? a : b) * 4, (t < 0.5 ? a : b) * 4 + 4) : L(this.x[key], EXTRA[key]);
+      const p = L(this.p, 3); p[k] = at;
+      return this.addVertex(p, n.map((v) => v / l), L(this.uv, 2), L(this.c, 4), x);
+    };
+    if (clip) {
+      const idx = [], tg = this.tg ? [] : null, cut = new Map();
+      const edgeVert = (a, b) => { const key = a < b ? a + ',' + b : b + ',' + a; if (!cut.has(key)) { const sa = side(a), sb = side(b); cut.set(key, lerp(a, b, sa / (sa - sb))); } return cut.get(key); };
+      for (let t = 0; t < this.triangleCount; t++) {
+        const v = [this.idx[t * 3], this.idx[t * 3 + 1], this.idx[t * 3 + 2]], s = v.map((i) => side(i)), inside = s.map((x) => x >= -weld);
+        if (inside.every(Boolean)) { idx.push(...v); if (tg) tg.push(this.tg[t]); continue; }
+        if (!inside.some(Boolean)) continue;
+        const poly = [];
+        for (let j = 0; j < 3; j++) {
+          const a = v[j], b = v[(j + 1) % 3], ia = inside[j], ib = inside[(j + 1) % 3];
+          if (ia) poly.push(a);
+          if (ia !== ib && Math.abs(s[j]) > weld && Math.abs(s[(j + 1) % 3]) > weld) poly.push(edgeVert(a, b));
+        }
+        for (let j = 1; j + 1 < poly.length; j++) { idx.push(poly[0], poly[j], poly[j + 1]); if (tg) tg.push(this.tg[t]); }
+      }
+      this.idx = idx; if (tg) this.tg = tg;
+    }
+    const n0 = this.vertexCount, map = new Int32Array(n0), onSeam = new Uint8Array(n0);
+    for (let v = 0; v < n0; v++) if (Math.abs(this.p[v * 3 + k] - at) <= weld) { this.p[v * 3 + k] = at; onSeam[v] = 1; }
+    for (let v = 0; v < n0; v++) {
+      if (onSeam[v] && seam === 'smooth') { this.n[v * 3 + k] = 0; const l = Math.hypot(this.n[v * 3], this.n[v * 3 + 1], this.n[v * 3 + 2]) || 1; for (let j = 0; j < 3; j++) this.n[v * 3 + j] /= l; }
+      if (onSeam[v] && Math.abs(this.n[v * 3 + k]) < 1e-3) { map[v] = v; continue; }
+      const p = this.p.slice(v * 3, v * 3 + 3), n = this.n.slice(v * 3, v * 3 + 3), x = this.extraOf(v);
+      p[k] = 2 * at - p[k]; n[k] = -n[k];
+      if (x.tangent) { x.tangent[k] = -x.tangent[k]; x.tangent[3] = -x.tangent[3]; }
+      map[v] = this.addVertex(p, n, this.uv.slice(v * 2, v * 2 + 2), this.c.slice(v * 4, v * 4 + 4), x);
+    }
+    const nt = this.idx.length / 3;
+    for (let t = 0; t < nt; t++) { this.idx.push(map[this.idx[t * 3]], map[this.idx[t * 3 + 2]], map[this.idx[t * 3 + 1]]); if (this.tg) this.tg.push(this.tg[t]); }
+    return this;
+  }
+
   displace(fn) {
     for (let i = 0; i < this.vertexCount; i++) {
       const p = [this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]], n = [this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2]];
@@ -244,6 +288,66 @@ export class Mesh {
     });
   }
   twist(radiansPerMeter) { return this.deform(([x, y, z]) => { const a = y * radiansPerMeter, c = Math.cos(a), s = Math.sin(a); return [x * c - z * s, y, x * s + z * c]; }); }
+
+  splitFaces() {
+    const m = new Mesh();
+    for (const k in this.x) m.enableAttribute(k);
+    for (let i = 0; i < this.idx.length; i++) {
+      const v = this.idx[i];
+      m.addVertex(this.p.slice(v * 3, v * 3 + 3), this.n.slice(v * 3, v * 3 + 3), this.uv.slice(v * 2, v * 2 + 2), this.c.slice(v * 4, v * 4 + 4), this.extraOf(v));
+    }
+    m.idx = Array.from({ length: this.idx.length }, (_, i) => i);
+    Object.assign(this, { p: m.p, n: m.n, uv: m.uv, c: m.c, idx: m.idx, x: m.x });
+    return this;
+  }
+  facets({ angle = 1 } = {}) {
+    const nt = this.triangleCount, b = this.bounds(), q = Math.max(1e-9, (b.radius || 1) * 1e-6), pid = new Map(), id = (v) => { const k = `${Math.round(this.p[v * 3] / q)},${Math.round(this.p[v * 3 + 1] / q)},${Math.round(this.p[v * 3 + 2] / q)}`; let x = pid.get(k); if (x === undefined) { x = pid.size; pid.set(k, x); } return x; };
+    const N = [], C = [], edges = new Map(), cosA = Math.cos(angle * Math.PI / 180);
+    for (let t = 0; t < nt; t++) {
+      const v = [this.idx[t * 3], this.idx[t * 3 + 1], this.idx[t * 3 + 2]], P = v.map((k) => [this.p[k * 3], this.p[k * 3 + 1], this.p[k * 3 + 2]]);
+      N.push(faceNormal(P[0], P[1], P[2])); C.push(v.map((k) => this.c.slice(k * 4, k * 4 + 3)).flat());
+      const w = v.map(id);
+      for (let k = 0; k < 3; k++) { const a = w[k], c = w[(k + 1) % 3], key = a < c ? a + ',' + c : c + ',' + a; const L = edges.get(key); if (L) L.push(t); else edges.set(key, [t]); }
+    }
+    const parent = Array.from({ length: nt }, (_, i) => i), find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+    const sameColor = (a, b) => C[a].every((x, k) => Math.abs(x - C[b][k]) < 1e-4);
+    for (const L of edges.values()) if (L.length === 2) { const [a, c] = L; if (N[a][0] * N[c][0] + N[a][1] * N[c][1] + N[a][2] * N[c][2] >= cosA && sameColor(a, c)) parent[find(a)] = find(c); }
+    const ids = new Map();
+    return Array.from({ length: nt }, (_, t) => { const r = find(t); if (!ids.has(r)) ids.set(r, ids.size); return ids.get(r); });
+  }
+  paintFaces(fn, { palette = null, split = true } = {}) {
+    if (split) this.splitFaces();
+    this.syncGroups();
+    const col = (c) => (typeof c === 'string' && palette && palette[c] !== undefined ? col(palette[c]) : typeof c === 'string' ? hexLinear(c) : c);
+    for (let t = 0; t < this.triangleCount; t++) {
+      const v = [this.idx[t * 3], this.idx[t * 3 + 1], this.idx[t * 3 + 2]], P = v.map((k) => [this.p[k * 3], this.p[k * 3 + 1], this.p[k * 3 + 2]]);
+      const center = [0, 1, 2].map((k) => (P[0][k] + P[1][k] + P[2][k]) / 3), c = fn(center, faceNormal(P[0], P[1], P[2]), t, this.groupOf(t));
+      if (c === null || c === undefined || c === false) continue;
+      const rgb = col(c);
+      for (const k of v) { this.c[k * 4] = rgb[0]; this.c[k * 4 + 1] = rgb[1]; this.c[k * 4 + 2] = rgb[2]; }
+    }
+    return this;
+  }
+  jitterColors({ amount = 0.06, hue = 0.015, saturation = 0.05, seed = 1, by = 'facet', angle = 1 } = {}) {
+    this.splitFaces();
+    const groups = by === 'triangle' ? Array.from({ length: this.triangleCount }, (_, t) => t) : this.facets({ angle }), done = new Map();
+    const hash = (x) => { let h = (seed * 374761393 + x * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+    const key = new Map(), b = this.bounds(), q = Math.max(1e-6, (b.radius || 1) * 1e-3);
+    for (let t = 0; t < this.triangleCount; t++) {
+      const g = groups[t]; if (key.has(g)) continue;
+      const v = this.idx[t * 3];
+      key.set(g, Math.round(this.p[v * 3] / q) * 73856093 ^ Math.round(this.p[v * 3 + 1] / q) * 19349663 ^ Math.round(this.p[v * 3 + 2] / q) * 83492791);
+    }
+    for (let t = 0; t < this.triangleCount; t++) {
+      const g = groups[t]; let f = done.get(g);
+      if (!f) { const k = key.get(g); f = [hash(k) * 2 - 1, hash(k + 1) * 2 - 1, hash(k + 2) * 2 - 1]; done.set(g, f); }
+      for (let j = 0; j < 3; j++) {
+        const v = this.idx[t * 3 + j], [r, gg, bb] = jitterRgb([this.c[v * 4], this.c[v * 4 + 1], this.c[v * 4 + 2]], f[0] * amount, f[1] * hue, f[2] * saturation);
+        this.c[v * 4] = r; this.c[v * 4 + 1] = gg; this.c[v * 4 + 2] = bb;
+      }
+    }
+    return this;
+  }
 
   colorize(fn) {
     for (let i = 0; i < this.vertexCount; i++) {
@@ -330,7 +434,23 @@ export class Mesh {
   }
 }
 
-const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export function hexLinear(hex) {
+  if (Array.isArray(hex)) return hex.slice(0, 3);
+  const h = String(hex).replace('#', ''), n = parseInt(h.length === 3 ? h.split('').map((x) => x + x).join('') : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+}
+const toS = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(Math.max(0, c), 1 / 2.4) - 0.055), toL = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+function jitterRgb(rgb, dv, dh, ds) {
+  const [r, g, b] = rgb.map(toS), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0; if (d > 1e-6) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (((h / 6 + dh) % 1) + 1) % 1;
+  const s = Math.min(1, Math.max(0, (mx > 0 ? d / mx : 0) * (1 + ds))), v = Math.min(1, Math.max(0, mx * (1 + dv)));
+  const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  const out = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6];
+  return out.map(toL);
+}
+
+const cross3 = (a, b) =>[a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 export function faceNormal(a, b, c) {
   const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];

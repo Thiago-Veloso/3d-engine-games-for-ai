@@ -11,6 +11,7 @@ import * as sdfShapes from '../../tools/mesh/sdf.js';
 import { runOp, hashValue } from '../../tools/mesh/ops.js';
 import { inspect } from '../../tools/mesh/inspect.js';
 import { trimSheet, trimWGSL, trimMap } from '../../tools/mesh/trim.js';
+import * as referenceTools from '../../tools/view/reference.js';
 
 const MODEL_PARAMS = { scene: true, node: true, merge: true, scale: true, position: true, rotation: true, lod: true, meshlets: true, collider: true, skeleton: true };
 
@@ -70,6 +71,22 @@ export const kit = {
     const d = asData(mesh), r = await runMesh('unwrap', { mesh: d, opts }), m = asMesh(r.data);
     if (d.attributes?.includes('tangent') && (opts.target || 'uv') === 'uv') m.computeTangents();
     m.unwrapStats = r.stats; return m;
+  },
+  facet: async (mesh, opts = {}) => {
+    const r = await runMesh('facet', { mesh: asData(mesh), opts }), m = asMesh(r.data);
+    m.facetStats = r.stats; return m;
+  },
+  skinWeights: async (mesh, skel, opts = {}) => {
+    const segs = meshKit.boneSegments(skel), allowed = new Set((opts.only ? [].concat(opts.only) : skel.names).map((n) => skel.joint(n)));
+    for (const n of [].concat(opts.exclude || [])) allowed.delete(skel.joint(n));
+    const bones = [...allowed].map((j) => ({ joint: j, segments: segs[j] })), { only, exclude, ...rest } = opts;
+    const r = await runMesh('skinWeights', { mesh: asData(mesh), bones, opts: rest }), m = mesh.toData ? mesh : asMesh(mesh);
+    for (let v = 0; v < m.vertexCount; v++) m.setAttribute(v, 'joints', Array.from(r.joints.subarray(v * 4, v * 4 + 4))).setAttribute(v, 'weights', Array.from(r.weights.subarray(v * 4, v * 4 + 4)));
+    m.skinStats = r.stats; return m;
+  },
+  reference: {
+    measure: async (image, opts = {}) => referenceTools.measure(await referenceTools.loadImage(image), opts),
+    silhouette: async (image, opts = {}) => referenceTools.silhouette(await referenceTools.loadImage(image), opts),
   },
   pixels: (px) => pixelsRef(px),
   bake: async (low, high, opts = {}) => {

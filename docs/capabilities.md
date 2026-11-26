@@ -124,6 +124,12 @@ Limits now: normal maps bend only reflected rays (and only on surfaces smoother 
 | Baking | Normal, AO and height from a detailed source onto a low mesh | `kit.bake` | modeling.md, Baking |
 | Simplification | An asset's own low-poly variant | `mesh.simplify`, `kit.simplifyChain` | assets.md |
 | Inspection | Open edges, non-manifold, degenerate, uv stretch, texel density | `kit.inspect`, `motor inspect`, `view --inspect` | modeling.md, Inspection |
+| Reference tracing | A reference image measured at a known height (width and spans per height row, in meters) and compared with the model: orthographic overlay at true scale, outline compare with IoU and width per height band; orthographic named views; black silhouettes | `motor measure --image f --height 1.75`, `kit.reference.measure`, `view --reference '{json}'`, `--views ortho-front`, `--ortho`, `--silhouette` | modeling.md, Stylized low-poly characters |
+| Ring loft (box modeling) | Cages of cross-section rings along a path: per-ring shape, size, rotation, offset, color; caps, open half rings mirrored and welded, one Catmull-Clark level, snap onto an SDF; limbs, torsos, tails, horns, handles | `kit.loft({ rings, sides, caps, mirror, subdivide, snap })` | modeling.md, Stylized low-poly characters |
+| Mirror with welded seam | Clip on a plane, mirror the half, weld the centerline into one closed mesh | `mesh.mirror('x', opts)` | same |
+| Planar faceting | Variational Shape Approximation: a surface cut into N planar facets (per part), corners on the planes' crossings, no slivers, closed; the low-poly look from any dense mesh; worker pool, cached (100k-triangle head to 90 facets about 3 s once) | `await kit.facet(mesh, { facets, featureWeight, colorWeight })` | same |
+| Facet colors | Paint triangles by rule or palette; per-facet value, hue and saturation jitter | `mesh.paintFaces(fn, { palette })`, `mesh.jitterColors(opts)`, `mesh.facets()` | same |
+| Volumetric skin weights | Bone distances measured inside the voxelized body: no bleeding between legs, arm and torso, fingers; worker pool (sandbox legs about 0.5 s) | `await kit.skinWeights(mesh, skeleton, { voxel, blend })` | same; animation.md |
 | glTF/GLB import | Meshes, materials, node tree, skins, animations | `scene.asset('media/x.glb', { node, scale, collider })` | import.md |
 | Plain data precomputed | Heavy `game.js` work shipped baked in the build | `scene.data(fn, params)` | build.md |
 | Caches | Recipes, LODs, modeling jobs kept in IndexedDB across visits | `?cache=0`, `engine.clearCaches()` | tools.md |
@@ -239,7 +245,8 @@ Every command is `node cli/motor.mjs <command>` and works headless (tools.md has
 | Tool | What, when | Details |
 |---|---|---|
 | `shot` | A picture of the game with performance and light numbers; `--sweep` contact sheet of cameras x hours x qualities; `--labels` names objects; `--frames` filmstrip; `--paused` deterministic; `--debug <view>`; `--pathtrace N` | tools.md |
-| `view` | Contact sheet of one asset or several side by side; `--pieces`: every piece a scene placed, side by side at the same scale and light; named views, lens, figure for scale, lightings, `--lod all`, `--zoom`, `--inspect`, `--turntable` | tools.md |
+| `view` | Contact sheet of one asset or several side by side; `--pieces`: every piece a scene placed, side by side at the same scale and light; named views (also orthographic), lens, figure for scale, lightings, `--lod all`, `--zoom`, `--inspect`, `--turntable`, `--reference` overlay and outline compare, `--silhouette` | tools.md |
+| `measure` | A reference image's silhouette measured at a known height, rows of widths in meters, and a check image | tools.md; modeling.md |
 | `record` | Video at a fixed step with a flicker map and a stability number: flicker, shimmer, popping, crawling noise one still cannot show; `--frozen` isolates renderer noise; `--analyze` a live recording | tools.md, Recording motion |
 | C key (live) | Records the canvas as the person sees it, saved by `motor serve` in `out/rec/live-*` | tools.md, Recording motion |
 | `diff` | Where two pictures differ, with numbers | tools.md |
