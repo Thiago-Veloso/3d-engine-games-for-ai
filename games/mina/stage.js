@@ -1,4 +1,5 @@
 import { placeMineable, hitRock, miningSystem } from './play/mining.js';
+import { foliageBend } from './play/foliage.js';
 const GRASS = '#62952f';
 
 
@@ -27,7 +28,9 @@ export async function setupStage(scene, kit, { pines = true } = {}) {
   if (show === 'pines') return placeAll(scene, PINE_GROUP.map(({ at, ...params }) => ({ asset: 'pine', params, at, yaw: params.seed * 47 })));
   if (show === 'lineup') return placeAll(scene, ROCK_LINEUP);
   if (show === 'mine') return mineTest(scene, kit);
-  if (pines) return placeAll(scene, ROCK_COMPOSITION);
+  if (show === 'plants') return placeAll(scene, PLANT_LINEUP);
+  if (show === 'grass') return grassTest(scene, kit);
+  if (pines) { await placeAll(scene, ROCK_COMPOSITION); return dressPatch(scene, kit, ROCK_COMPOSITION); }
 }
 
 async function placeAll(scene, list) {
@@ -89,4 +92,82 @@ async function mineTest(scene, kit) {
     next += every;
     for (const rock of rocks) hitRock(scene, rock, time, [-rock.position[0] * 0.3, 0, 1]);
   });
+}
+
+export const PLANT_LINEUP = [
+  { asset: 'grass-clump', params: { seed: 1, height: 0.8 }, at: [-4.2, 0] },
+  { asset: 'grass-clump', params: { seed: 2, height: 0.5 }, at: [-3.4, 0.3] },
+  { asset: 'ground-cover', params: { seed: 1, radius: 0.6 }, at: [-2.2, 0] },
+  { asset: 'flowers', params: { seed: 1, kind: 'lavender' }, at: [-1.0, 0] },
+  { asset: 'flowers', params: { seed: 2, kind: 'white' }, at: [-0.2, 0] },
+  { asset: 'flowers', params: { seed: 3, kind: 'blue' }, at: [0.6, 0] },
+  { asset: 'flowers', params: { seed: 4, kind: 'yellow' }, at: [1.4, 0] },
+  { asset: 'fern', params: { seed: 1 }, at: [2.5, 0] },
+  { asset: 'twig', params: { seed: 1 }, at: [3.7, 0] },
+];
+
+async function grassTest(scene, kit) {
+  scene.camera({ position: [0, 4.6, 5.4], target: [0, 0.2, 0], fov: 40 });
+  const r = kit.noise.rng(5);
+  const kinds = await Promise.all([1, 2, 3, 4].map((seed) => scene.asset('grass-clump', { seed, height: 0.75 + seed * 0.05 })));
+  const flowers = await Promise.all(['lavender', 'white', 'blue', 'yellow'].map((kind, i) => scene.asset('flowers', { seed: i + 1, kind })));
+  const groups = kinds.map(() => []);
+  for (let i = 0; i < 150; i++) {
+    const x = r.range(-4, 4), z = r.range(-1.6, 1.6);
+    groups[i % groups.length].push({ position: [x, 0, z], rotation: [0, r.range(0, 360), 0], scale: r.range(0.8, 1.2) });
+  }
+  groups.forEach((list, i) => scene.instances(kinds[i], list, { collider: false }));
+  flowers.forEach((f, i) => scene.instances(f, Array.from({ length: 6 }, () => ({ position: [r.range(-3.5, 3.5), 0, r.range(-2, 1.5)], rotation: [0, r.range(0, 360), 0] })), { collider: false }));
+  const probe = scene.add(await scene.build((p, k) => ({ mesh: k.cylinder(0.25, 1.6, { segments: 12 }).colorize(() => [0.25, 0.22, 0.2, 0]), material: { name: 'probe', color: '#ffffff', roughness: 0.8 } })), { position: [-4.5, 0, 0], static: false, collider: false });
+  const path = (time) => { const u = Math.min(1, Math.max(0, (time - 0.3) / 4.2)); return [-4.5 + 9 * u, 0, Math.sin(u * 3.0) * 0.6]; };
+  scene.system((world, dt, time) => { scene.world.get(probe, 'transform').position = path(time); });
+  foliageBend(scene, [...kinds, ...flowers], [path]);
+}
+
+const KEEP_CLEAR = { pine: 1.2, boulder: 1.7, slab: 1.1, 'stepping-stone': 0.45, pebbles: 0.3, 'ore-rock': 0.8 };
+
+async function dressPatch(scene, kit, placed) {
+  const r = kit.noise.rng(21);
+  const blockers = placed.map(({ asset, params = {}, at }) => ({ at, radius: (KEEP_CLEAR[asset] ?? 0.5) * ((params.size ?? 2.4) / 2.4) ** (asset === 'boulder' ? 1 : 0) }));
+  const free = (x, z, pad = 0) => blockers.every((b) => Math.hypot(b.at[0] - x, b.at[1] - z) > b.radius + pad);
+  const near = (x, z) => Math.min(...blockers.filter((b) => b.radius > 0.6).map((b) => Math.hypot(b.at[0] - x, b.at[1] - z) - b.radius));
+  const grass = await Promise.all([1, 2, 3, 4].map((seed) => scene.asset('grass-clump', { seed, height: 0.55 + seed * 0.08 })));
+  const cover = await Promise.all([1, 2, 3].map((seed) => scene.asset('ground-cover', { seed, radius: 0.7 + seed * 0.15 })));
+  const flowerKinds = ['lavender', 'white', 'blue', 'yellow'];
+  const flowers = await Promise.all(flowerKinds.flatMap((kind, i) => [1, 2].map((v) => scene.asset('flowers', { seed: i * 2 + v, kind }))));
+  const ferns = await Promise.all([1, 2].map((seed) => scene.asset('fern', { seed })));
+  const twigs = await Promise.all([1, 2].map((seed) => scene.asset('twig', { seed })));
+  const lists = new Map();
+  const put = (asset, x, z, scale = 1) => { if (!lists.has(asset)) lists.set(asset, []); lists.get(asset).push({ position: [x, 0, z], rotation: [0, r.range(0, 360), 0], scale }); };
+  const area = [-9, -9, 9, 6];
+  for (let i = 0; i < 900; i++) {
+    const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
+    if (!free(x, z, 0.1) || Math.abs(x - 0.2) < 0.9 && z > -2.2 && z < 5) continue;
+    const edge = near(x, z);
+    const clumpy = kit.noise.noise3(x * 0.35, 0, z * 0.35) * 0.5 + 0.5;
+    if (r.range(0, 1) < (edge < 1.2 ? 0.8 : 0.08 + Math.pow(clumpy, 2) * 0.7)) put(grass[i % grass.length], x, z, r.range(0.8, 1.25));
+  }
+  for (let i = 0; i < 70; i++) {
+    const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
+    if (free(x, z, -0.4)) put(cover[i % cover.length], x, z, r.range(0.8, 1.3));
+  }
+  for (const b of blockers.filter((q) => q.radius > 0.6)) {
+    for (let k = 0; k < 3; k++) { const a = r.range(0, Math.PI * 2), d = b.radius + r.range(0, 0.4); put(cover[k % cover.length], b.at[0] + Math.cos(a) * d, b.at[1] + Math.sin(a) * d, r.range(0.7, 1)); }
+    if (r.range(0, 1) < 0.7) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.3; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z)) put(flowers[Math.floor(r.range(0, flowers.length))], x, z, r.range(1.4, 1.8)); }
+    if (r.range(0, 1) < 0.5) { const a = r.range(0, Math.PI * 2), d = b.radius + 0.25; const x = b.at[0] + Math.cos(a) * d, z = b.at[1] + Math.sin(a) * d; if (free(x, z)) put(r.range(0, 1) < 0.5 ? ferns[0] : twigs[0], x, z); }
+  }
+  for (let i = 0; i < 18; i++) {
+    const cx = r.range(area[0], area[2]), cz = r.range(area[1], area[3]);
+    const kind = flowers[i % flowers.length];
+    for (let k = 0; k < 3; k++) {
+      const x = cx + r.range(-0.4, 0.4), z = cz + r.range(-0.4, 0.4);
+      if (free(x, z, 0.15)) put(kind, x, z, r.range(1.4, 1.8));
+    }
+  }
+  for (let i = 0; i < 8; i++) {
+    const x = r.range(area[0], area[2]), z = r.range(area[1], area[3]);
+    if (free(x, z, 0.2)) put(i % 2 ? ferns[i % 2] : twigs[1], x, z);
+  }
+  for (const [asset, list] of lists) scene.instances(asset, list, { collider: false });
+  foliageBend(scene, [...grass, ...flowers, ...cover, ...ferns], []);
 }
