@@ -199,6 +199,61 @@ One sheet that shows what a viewer of motion feels before they can name it. The 
 
 Measured and written to `<out>.json`: per foot, the contacts (from the clips' contact markers or a `gait`, else detected: within `--contact-height` 0.03 m of the foot's lowest height) with the slide in cm (the farthest the foot travels on the ground during the contact, in world space); pops (a frame whose joint speed is over 2.5 times both neighbours' and 0.4 m/s above them); and the 30 vs 144 fps check: the same seconds replayed from a snapshot at both rates, every tracked joint compared at the shared instants (every 1/6 s), max and mean difference in cm and per joint. An in-place clip played with no travel shows its whole stride as slide: give `--ground-speed` (the speed it was made for, moved along the character's facing) or review it in the game. The check replays from `scene.snapshot`, so state the game keeps outside it (closures not registered with `scene.state.register`) is not rewound and shows as a difference. In the sandbox lab (`?game=sandbox&animlab=1`) a sheet of three views and eight frames takes 20 to 40 s.
 
+### Verifying motion: `motor animcheck`
+
+```
+node cli/motor.mjs animcheck --game <g> [--entity name] [--actions walk,jog,turn,sit,chop,mine,draw] [--stages test,map]
+     [--rates 12,30,60,144] [--checks ground,slide,self,world,tool,limits,pops,posture,visibility,rates,reference]
+     [--thresholds slideCm=2,refDeg=20 | @thresholds.json] [--no-sheet] [--shots-per-action 4] [--max-shots 20] [--trace hips,foot.L] [--out f]
+```
+
+An automatic verifier that finds what the person would find: it drives the character through each action of the game, in every stage the game lists (a clean test stage and the real map), simulates it frame by frame without rendering, and reports every failure with its time, its value against the limit and an image of the frame. It is the animator's own gate: `motor anim` shows motion to an eye, `animcheck` measures it. Exit code 1 on any failure. Outputs: `<out>.json` (every issue, grouped into events with `from`, `to`, the peak `t`, `value`, `limit`, `severity` = value / limit, the world `point`), `<out>-<stage>-issues.png` (the worst frames, the worst of each kind first, with the place ringed in red, the ground line dashed in cyan for feet, the two body parts drawn for an interpenetration) and `<out>-<stage>-reference.png` (the reference comparison below). A test stage of seven actions takes about a minute; a heavy map costs its load time plus about as much.
+
+**The spec.** The engine knows nothing of the game's actions, so the game writes them once in `games/<g>/animcheck.js` (the animator owns it; keep top-level imports out, import game modules inside the functions, since the CLI reads the file in Node first):
+
+```js
+export default {
+  entity: 'player',                                   // the character: entity name or asset name
+  stages: { test: 'mocap=play&script=none', map: '' },// query strings of the stages to check in
+  ignore: ['clearing-ground', 'grass-clump'],         // asset names the body may pass through (floors, grass)
+  thresholds: { slideCm: 2 },                         // the game's own limits over the defaults
+  async prepare(ctx) {},                              // once per stage: load what the checks need (reference data)
+  async reset(ctx) {},                                // before every run: put the game's own state back (the snapshot restores the engine's)
+  mode(ctx) { return 'move'; },                       // per frame: 'move' | 'sit' | 'act' | 'transition' (posture rules below)
+  tools(ctx) { return [{ name: 'axe', entity, handle: [[0, -0.09, 0], [0, 0.45, 0]], head: [0, 0.5, 0.1], edge: [0, 0, 1],
+    hands: ['hand.R', 'hand.L'], grip: () => ['tool.R'], held: () => true, symmetric: false }]; },   // points in the tool's own space
+  actions: {
+    chop: { stages: ['test', 'map'], seconds: 8,
+      start(ctx) { /* set the action going with the game's own code */ return { seconds, target: { entity, point }, seat }; },
+      reference: { clips: ['chop'], joints(clip, phase, ctx) { return { hips: [x, y, z], 'thigh.L': [...], ... }; } } },
+  },
+};
+```
+
+`ctx`: `scene`, `engine`, `anim` (the animator), `id`, `stage`, `query`, `fps`, `time` (seconds into the action), `at(seconds, fn)` (do something later in the action: stand up, turn again), `step(seconds)` (simulate, inside `reset`), `position()`, `nearest(assetName, filter)`, `groundAt(x, z, aboveY)`. Each action starts from the same state: the scene is snapshotted once per stage (`scene.snapshot`), restored before every run, then `reset` and `start` run. State the game keeps in closures is the spec's job in `reset`; the report says when two runs at the same rate still differ (`replay`), which means the rate comparison cannot be trusted.
+
+**What it measures** (each check can be turned off with `--checks`; every limit is a threshold in `ANIMCHECK_THRESHOLDS`, strict by default, overridable per run, per game and per action):
+
+| Check | Fails when | Thresholds (default) |
+|---|---|---|
+| ground | the sole sinks into the ground, or floats above it while the foot is planted (the sole is the lowest skinned vertices of the foot and toe, skinned on the CPU exactly as the GPU does; the ground is the engine floor under it) | `sinkCm` 1.5, `floatCm` 2 |
+| slide | a planted foot skates: the sole vertices that stay on the ground move (summed over the contact, so a heel-to-toe roll is not a slide); also how far the ankle drifts | `slideCm` 2 |
+| self | one body part passes into another: capsules fitted to each joint's skin (median radius, rest overlaps subtracted), confirmed against that joint's own triangles | `selfPenCm` 1.5 |
+| world | a body part passes into anything solid near it (the target, a seat, a rock on the way), measured against the object's triangles | `worldPenCm` 2 |
+| tool | a tool passes into the body (the holding hands excepted) or into the world; a tool not held floats off the body; the handle is not in the gripping hands; at the clip's `impact` event the head faces away from the target (`edge` against the target's surface normal; `symmetric` for a double head) or misses it | `toolBodyPenCm` 1, `toolWorldPenCm` 3, `toolDetachCm` 3, `gripCm` 3, `bladeDeg` 30, `headMissCm` 10 |
+| limits | a knee or elbow bends the wrong way (judged in the limb's own frame, so shoulder twist does not fool it) or folds past a body's range; a foot twists against its knee or points away from the body's facing (the foot turning backwards before a turn); the head turns or pitches too far from the chest; the chest twists against the hips; a joint turns more than `flipDeg` in one frame (a twist flip) | `kneeBackDeg` 3, `elbowBackDeg` 8, `kneeMaxDeg` 160, `elbowMaxDeg` 155, `footTwistDeg` 30, `footYawDeg` 45, `neckYawDeg` 75, `neckPitchDeg` 50, `spineTwistDeg` 45, `flipDeg` 60 |
+| pops | a joint's angular speed spikes over `popRatio` times both neighbours and `popDegS` above them; head, hands, feet or hips jump in speed; the character's root jumps; each says when it happens at a transition and between which states | `popRatio` 2.5, `popDegS` 300, `popMs` 0.4, `rootJumpCm` 4 |
+| posture | the spine (hips to neck) leans from vertical more than allowed for the mode; seated, the underside of the hips and thighs is off the seat; acting, the body faces away from the target | `standSpineDeg` 20, `actSpineDeg` 40, `sitSpineDeg` 15, `seatGapCm` 3, `faceDeg` 25 |
+| visibility | joint transforms are not finite (the character vanishes); the body reaches outside the bounds the renderer culls it by; the character leaves the game camera's view (`camera: false` in the spec or action skips it) | `boundsCm` 1 |
+| rates | the same action at 12, 30 and 144 fps against 60: the body-local pose (hips, head, hands, feet) and the path differ at the shared instants (every 1/6 s); any failure that shows only at one rate is reported with `fps` | `rateCm` 3, `ratePathCm` 10 |
+| reference | the pose departs from the reference: see below | `refDeg` 20 |
+
+**Reference comparison.** An action with `reference` is compared, frame by frame, with real motion matched by phase: whenever one of its `clips` plays with most of the weight, its normalized phase picks the reference pose (`joints(clip, phase)` returns world positions by the character's joint names, in any units and facing: the source motion capture played on its own skeleton, for example). The reference is scaled to the character's leg, turned to its facing and placed at its hips, then each bone (hips to chest, chest to neck, neck to head, upper arm, forearm, thigh, shin, foot) is compared by direction. A bone whose mean difference passes `refDeg`, or whose worst passes twice that, is an issue with the phase where it is worst. The reference sheet shows eight phases per action from the side: the character with its bones white (yellow over half the limit, red over it) and the reference skeleton in cyan, with the three bones that differ most under each frame. Photographs or frames of real people doing the action go in `games/<g>/animcheck/refs/<action>/` (png, jpg or webp; a name that starts with the phase, `0.25-plant.jpg`, places it, otherwise the files spread over the cycle in name order) and appear under the matching frames, for the eye: images are not measured.
+
+**Reading it.** Fix from the top: the sheet puts the worst of each kind first and the JSON sorts by severity. A failure at one frame rate only is a frame-rate bug in the game's code (a value advanced per frame instead of per second, a spring without substeps). `--trace hips,foot.L` adds every frame's state, contacts, sole height and those joints to the JSON, to see what happened around a failure. `window.engine.animCheck({ spec: '/games/<g>/animcheck.js', stage, actions, rates, checks, thresholds })` runs it from a page (the CLI adds `keepData=1` to the URL: the checks need the meshes' data on the CPU).
+
+What it cannot judge: appeal, weight and timing (look at `motor anim` sheets and play it); skin stretching and candy-wrapper twists inside a limb (it sees joints, capsules and triangles, not deformation quality); glTF rigs with a root transform are measured in their bind space and may be off by that transform.
+
 ### Performance and level of detail
 
 - GPU: linear blend skinning in the vertex shader (4 joints per vertex), one storage buffer of joint matrices (3 rows of 4 floats per joint) for every character; each entity's range start rides in its instance matrix, so copies of one character in view draw in one call. Only the joint ranges that changed are uploaded. Automatic mesh LOD works on skinned meshes.

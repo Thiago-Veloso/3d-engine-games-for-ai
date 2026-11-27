@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startServer } from './lib/server.mjs';
 import { launch } from './lib/chrome.mjs';
 import { launchSafari } from './lib/safari.mjs';
@@ -147,6 +147,13 @@ const HELP = `motor <command> [options]
        [--clip c] [--seconds s] [--frames 8] --cam/--look) as frame sheets with onion skin, joint arcs (head, hands, feet),
        [--views side,front,top] [--joints ..] foot contacts on a timeline with slide in cm, joint speed spikes (pops) and a 30
        [--feet ..] [--ground-speed v]        vs 144 fps consistency check; writes <out>.png and <out>.json (docs/animation.md)
+  animcheck --game <g> [--entity name]     Automatic animation verifier: drives the character through each action of the game's
+       [--actions walk,sit] [--stages a,b]   games/<g>/animcheck.js (stages: a clean test stage, the real map) and reports failures
+       [--rates 12,30,60,144] [--checks ..]  with timestamps: feet sinking, floating or sliding; body, tool and world interpenetration;
+       [--thresholds k=v,.. | @t.json]       tool grip and facing; joint limits and flips; pops at transitions; posture; culling and
+       [--no-sheet] [--out f]                camera visibility; rate stability; pose difference against a reference matched by phase.
+                                           Writes <out>.json, <out>-<stage>-issues.png and <out>-<stage>-reference.png; exits 1 on
+                                           any failure (docs/animation.md, Verifying motion)
   task new --game <g> "<title>"            Create a task folder from the template
   context-hook                             Claude Code hook: reports context usage to the Director
 
@@ -537,6 +544,52 @@ const commands = {
       fs.writeFileSync(out.replace(/\.png$/i, '') + '.json', JSON.stringify(r.report, null, 1));
       console.log(pretty({ image: path.relative(process.cwd(), out), ...r.report, feet: Object.fromEntries(Object.entries(r.report.feet).map(([k, v]) => [k, { source: v.source, contacts: v.contacts, slideMaxCm: v.slideMaxCm, slideMeanCm: v.slideMeanCm }])), pops: r.report.pops.slice(0, 8) }));
     }, { mutates: true });
+  },
+  animcheck: async () => {
+    const game = need('game'), base = outPath(args.out, `${game}-animcheck.png`).replace(/\.(png|json)$/i, '');
+    const list = (v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : undefined);
+    const specFile = path.resolve(ROOT, typeof args.spec === 'string' ? args.spec : `games/${game}/animcheck.js`);
+    if (!fs.existsSync(specFile)) throw new Error(`animcheck: no spec at ${path.relative(ROOT, specFile)} (docs/animation.md, Verifying motion)`);
+    const specUrl = '/' + path.relative(ROOT, specFile).split(path.sep).join('/');
+    const { default: spec } = await import(pathToFileURL(specFile).href + '?t=' + Date.now()).catch((err) => { throw new Error('animcheck: the spec does not load in Node (keep its top-level imports browser-free or lazy): ' + err.message); });
+    let thresholds = {};
+    if (typeof args.thresholds === 'string') thresholds = args.thresholds.startsWith('@') ? JSON.parse(fs.readFileSync(path.resolve(args.thresholds.slice(1)), 'utf8')) : Object.fromEntries(args.thresholds.split(',').map((kv) => kv.split('=')).map(([k, v]) => [k.trim(), Number(v)]));
+    const stages = list(args.stages) || Object.keys(spec.stages || { default: '' });
+    const refDir = path.resolve(ROOT, spec.refs || `games/${game}/animcheck/refs`), refImages = {};
+    if (fs.existsSync(refDir)) for (const d of fs.readdirSync(refDir)) {
+      const dir = path.join(refDir, d); if (!fs.statSync(dir).isDirectory()) continue;
+      const files = fs.readdirSync(dir).filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f)).sort();
+      refImages[d] = files.map((f, i) => { const m = /^(0?\.\d+|1(\.0+)?|0)(?=[^\d]|$)/.exec(f); return { name: f, url: '/' + path.relative(ROOT, path.join(dir, f)).split(path.sep).join('/'), phase: m ? Number(m[1]) : i / files.length }; });
+    }
+    const report = { game, spec: path.relative(ROOT, specFile), stages: [], pass: true, failures: 0, sheets: [] };
+    for (const stage of stages) {
+      const q = new URLSearchParams({ game, q: args.q || 'medium', hud: '0', timing: '1', keepData: '1' });
+      for (const [k, v] of new URLSearchParams((spec.stages || {})[stage] || '')) q.set(k, v);
+      const opts = { spec: specUrl, stage, entity: typeof args.entity === 'string' ? args.entity : undefined, actions: list(args.actions)?.filter((a) => !spec.actions?.[a]?.stages || spec.actions[a].stages.includes(stage)),
+        rates: list(args.rates)?.map(Number), checks: list(args.checks), thresholds: { ...(spec.thresholds || {}), ...thresholds }, sheet: !args['no-sheet'], refImages, trace: list(args.trace), traceEvery: Number(args['trace-every'] || 1), maxShots: Number(args['max-shots'] || 20), shotsPerAction: Number(args['shots-per-action'] || 4) };
+      if (opts.actions && !opts.actions.length) continue;
+      const t0 = Date.now();
+      await withPage('/?' + q, { width: 1280, height: 720 }, async (page) => {
+        await readyPage(page);
+        await page.evaluate('window.engine.idle(4)', { timeout: 900000 });
+        const r = await page.evaluate(`window.engine.animCheck(${JSON.stringify(opts)})`, { timeout: 3600000 });
+        for (const [k, data] of Object.entries(r.sheets || {})) { const f = `${base}-${stage}-${k}.png`; fs.writeFileSync(f, Buffer.from(data.split(',')[1], 'base64')); report.sheets.push(path.relative(process.cwd(), f)); }
+        delete r.sheets;
+        r.seconds = Math.round((Date.now() - t0) / 1000);
+        report.stages.push(r);
+        report.failures += r.failures; if (!r.pass) report.pass = false;
+      }, { mutates: true });
+    }
+    fs.writeFileSync(base + '.json', JSON.stringify(report, null, 1));
+    const lines = [];
+    for (const st of report.stages) for (const a of st.actions) {
+      if (a.error) { lines.push(`${st.stage}/${a.action}: ERROR ${a.error.split('\n')[0]}`); continue; }
+      lines.push(`${st.stage}/${a.action}: ${a.pass ? 'PASS' : 'FAIL'} ${a.issues.length} issues ${JSON.stringify(a.counts)}`);
+      for (const x of a.issues.slice(0, Number(args.top || 5))) lines.push(`   ${x.t}s ${x.check}: ${x.msg}`);
+    }
+    console.log(lines.join('\n'));
+    console.log(pretty({ pass: report.pass, failures: report.failures, json: path.relative(process.cwd(), base + '.json'), sheets: report.sheets }));
+    if (!report.pass) process.exitCode = 1;
   },
   audio: async () => audioCommand(ROOT, args),
   record: async () => recordCommand(ROOT, args, { withPage, readyPage, need, jsonArg, rawPage }),

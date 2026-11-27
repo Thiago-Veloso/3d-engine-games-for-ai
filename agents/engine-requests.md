@@ -30,3 +30,4 @@ Format: `- [ ] <date> <game> <what is needed, in one line> (why: <what it unbloc
 ## In progress
 
 ## Done
+- [x] 2026-11-27 mina Automatic animation verifier (why: the person kept finding obvious animation bugs the agents could not see) → done in docs/animation.md, Verifying motion: `node cli/motor.mjs animcheck --game <g>` with the game's `games/<g>/animcheck.js` spec; animator roles must pass it before reporting.
