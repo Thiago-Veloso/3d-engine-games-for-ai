@@ -1,2 +1,3 @@
 B-mocap animator done: player animation from CMU mocap (walk, brisk, jog, start/stop, turn in place, sit, chop, mine, draw/stow) retargeted and baked; videos M1-M6 in deliverables
 A4 animator partial: animcheck fixes (feet calibrated/pinned, sole-pivot planter, rigid boot soles, phase-aligned loops, stride-matched cycle, matched stops, two-hand grip and aim, turn travel, seated legs, sword/back gear, springs); failures 1010/1159 -> 399/584, still FAIL; chop blocked by low pine skirt
+A4b animator partial: seats lowered to 0.38 m (test stump, map stumps and log seat); pine trim blocked on asset/VFX (questions.md); sit, turn, grip, fps-at-stop, map springs, head hunch still open

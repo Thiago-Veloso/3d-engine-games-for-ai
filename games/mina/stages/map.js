@@ -84,7 +84,7 @@ export async function map(scene, kit) {
   await placeCabin(scene, { position: [cabin.at[0], g.lowest(cabin.at[0], cabin.at[1], 2) - 0.02, cabin.at[1]], stage: Number((typeof location !== 'undefined' && new URLSearchParams(location.search).get('cabin')) ?? MAP_PIECES.cabinStage) || 0, groundAt: (x, z) => g.height(x, z) });
   const Y = MAP_PIECES.yard;
   scene.add(await scene.asset('fire-pit', { seed: 2, radius: 0.5 }), { position: [Y.fire[0], g.height(Y.fire[0], Y.fire[1]) - 0.02, Y.fire[1]] });
-  for (const [x, z, yaw, kind] of Y.seats) scene.add(await scene.asset(kind === 'log' ? 'log' : 'stump', kind === 'log' ? { seed: 77, radius: 0.22, length: 1.5, warm: true } : { seed: Math.round(x * 13), radius: 0.19, height: 0.44 }), { position: [x, g.lowest(x, z, 0.3) - 0.03, z], rotation: [0, yaw, 0] });
+  for (const [x, z, yaw, kind] of Y.seats) scene.add(await scene.asset(kind === 'log' ? 'log' : 'stump', kind === 'log' ? { seed: 77, radius: 0.19, length: 1.5, warm: true } : { seed: Math.round(x * 13), radius: 0.19, height: 0.41 }), { position: [x, g.lowest(x, z, 0.3) - 0.03, z], rotation: [0, yaw, 0] });
   scene.add(await scene.asset('woodstore', { stored: 14 }), { position: [Y.woodstore[0], g.lowest(Y.woodstore[0], Y.woodstore[1], 0.9) - 0.03, Y.woodstore[1]], rotation: [0, Y.woodstore[2], 0] });
   for (const [x, z, yaw] of MAP_PIECES.posts) scene.add(await scene.asset('lantern-post', { seed: Math.round(x * 10) }), { position: [x, g.lowest(x, z, 0.1) - 0.02, z], rotation: [0, yaw, 0] });
   const exitAtW = exitAt;

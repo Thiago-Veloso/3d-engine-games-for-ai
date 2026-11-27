@@ -82,7 +82,7 @@ export async function mocapPlay(scene, kit, query) {
     R[key] = key === 'pine' ? 0.75 : Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2;
     R[key + 'Id'] = scene.add(a, { position: [S[key][0], 0, S[key][1]] });
   }
-  const stump = await scene.asset('stump', { seed: 5, radius: 0.19, height: 0.44 });
+  const stump = await scene.asset('stump', { seed: 5, radius: 0.19, height: 0.38 });
   scene.add(stump, { position: [S.stump[0], 0, S.stump[1]] });
   const id = scene.add(await scene.asset('player', {}), { position: [0, 0, 0], rotation: [0, 0, 0], static: false, collider: false });
   const motion = animatePlayer(scene, id, {});
@@ -140,7 +140,7 @@ export async function mocapPlay(scene, kit, query) {
     chop: [[0.5, () => strikeAt('pine', 'axe', 'side')], [6.5, () => { w.task = { tool: 'axe', style: 'side', point: w.point }; }]],
     mine: [[0.5, () => strikeAt('rock', 'pickaxe', 'down')], [6.2, () => { w.task = { tool: 'pickaxe', style: 'down', point: w.point }; }]],
     high: [[0.5, () => strikeAt('tall', 'pickaxe', 'high')], [6.2, () => { w.task = { tool: 'pickaxe', style: 'high', point: w.point }; }]],
-    sit: [[0.5, () => { const seat = [S.stump[0], 0.44, S.stump[1]], away = toward(S.stump, [0, 0]), s = motion.sitSpot(seat, away); go([s[0], s[2]], { face: away, task: { seat } }); }], [6.5, () => { motion.stand(); w.wait = 0.55; go([1.2, -1.6]); }]],
+    sit: [[0.5, () => { const seat = [S.stump[0], 0.38, S.stump[1]], away = toward(S.stump, [0, 0]), s = motion.sitSpot(seat, away); go([s[0], s[2]], { face: away, task: { seat } }); }], [6.5, () => { motion.stand(); w.wait = 0.55; go([1.2, -1.6]); }]],
   }[query.get('script') || 'walk'] || [];
   let clock = 0;
   scene.system((world, dt) => { clock += dt; while (script.length && clock >= script[0][0]) script.shift()[1](); }, 5);
