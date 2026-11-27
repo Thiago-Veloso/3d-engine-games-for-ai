@@ -46,3 +46,6 @@ Next: Director watches every video frame by frame vs reference before showing th
 5. Frame-rate drift at stops (12/30 vs 60 fps).
 6. Spring snaps of hair/scarf/beard on the map; head hunch in walk.
 Questions logged in games/mina/tasks/013-player-character/questions.md. Seats lowered to 0.38 m (commit e6ddd19).
+
+## Naturalness (person, 2026-11-27): not only errors
+Some motion is wrong without any "bug": angles that do not look human, or the body sliding as if pushed by an outside force while the legs just cycle (root motion not driven by the legs: playback speed vs travel speed mismatch, no weight transfer). Review must compare side by side against real reference video at the same phase and speed (same camera angle, synced playback, overlay/ghost), and plot motion curves (pelvis height and sway, center of mass over the support foot, travel speed vs stride x cadence). Extend `motor animcheck` with a synced side-by-side reference video mode and these curves; the Director judges by that comparison, not by single frames.
