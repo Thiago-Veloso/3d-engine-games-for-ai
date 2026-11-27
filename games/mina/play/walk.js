@@ -8,8 +8,8 @@ import { hitRock } from './mining.js';
 import { hitFallenLog } from './fallen-logs.js';
 
 export const WALK = {
-  speed: 1.9,
-  jog: { speed: 3.3, path: 7, after: 1.2, until: 2.8 },
+  speed: 1.4,
+  jog: { speed: 2.6, path: 7, after: 1.2, until: 2.8 },
   accelerate: 4,
   brake: 2.2,
   turn: 7,
