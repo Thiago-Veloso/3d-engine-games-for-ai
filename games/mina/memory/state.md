@@ -39,7 +39,7 @@ The person rejected the current animation (stiff, "trying not to fall", tools fa
 Next: Director watches every video frame by frame vs reference before showing the person.
 
 ## Next briefs, one at a time, each must pass `motor animcheck` (2026-11-27)
-1. Pine trim: asset artist adds a `trimmed` param / separate lowest tier to the pine; technical artist makes falling plates + needle particles; animator animates the swipe then the standing trunk chop.
+1. Pine trim (person's spec): two swipes at the low branches before chopping. Each swipe removes only the low branch plates on the side he is hitting, about 90° each, so the two together open about 180° facing him (never all 360°); plates fall with needle particles. Then he steps in and chops the trunk standing. Asset artist: make the lowest tier(s) of the pine removable by angular sector (e.g. plates grouped into sectors, or a param `trim: [startAngle, endAngle]`); technical artist: falling plates + needle particles; animator: two swipes + step-in chop.
 2. Sit without gliding (hips settle onto the 0.38 m seats).
 3. Turn: foot slide when the requested angle differs from the clip.
 4. Pickaxe left-hand grip (two-hand IK).
