@@ -62,3 +62,6 @@ Queue, one piece per FRESH agent, each reading the domain STYLE.md first (rules 
 5. Then: build of the game on 8140 for the person; tree regrowth cycle; cabin interior; mine.
 Dev links: http://localhost:8080/?game=mina (opens at quality 1, no HUD; &hud=1, &q=medium). Phone: LAN https://192.168.18.131:8443 via MOTOR_HOST/MOTOR_TLS_* (server running) and an ngrok tunnel (running; public URL, stop it when the person is done). Prints page: /prints.
 Decisions this session: point-and-click with one click = keep working until the target breaks; pines keep their model, two branch swipes (~90° each, 180° facing the player) then trunk chop; speeds walk 1.8 / jog 3.4 snappy; helmet only in the mine; tools on the back, sword at the hip; mystical-mine civilization idea documented as "under consideration" in the GDD.
+
+## Focus change (person, 2026-11-27): basics first
+Pine chop polish paused (any uncommitted chop work discarded or left as is). Make the basic animations perfect first, one fresh agent each, in this order: 1 idle, 2 walk, 3 jog (with walk<->jog transitions), 4 sit (bug: he sits, then after a moment slides off the seat). Only then complex actions (chop, mine, turn, draw/stow).
