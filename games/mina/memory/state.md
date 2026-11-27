@@ -32,3 +32,4 @@ Design: `design/mina/GDD.md` (source of truth) and refs in `design/mina/refs/` (
 
 ## Character and animation verdict (2026-11-26 late)
 The person rejected the current animation (stiff, "trying not to fall", tools far from the body and pointing the wrong way, sitting on the log leans forward oddly, walk still strange) and finds the model's head odd. Plan: restart character + animation together. Model built for animation (clean deformation loops at shoulders, elbows, hips, knees; appealing head), and motion based on real human reference (real walking videos / free motion-capture data) instead of hand-tuned procedural gait. Pending the person's go-ahead to download mocap data.
+- Also: when turning, a foot rotates backwards before the body turns (procedural foot planting bug); the restart must turn the body first with feet stepping into the new direction.
