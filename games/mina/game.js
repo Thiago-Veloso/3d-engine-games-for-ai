@@ -8,5 +8,7 @@ export async function setup(scene, kit) {
   if (hero) return (await import('./stages/hero.js')).heroStage(scene, kit, hero);
   if (miner) return (await import('./stages/character.js')).characterStage(scene, kit, miner);
   await setupStage(scene, kit);
+  if (!query?.get('q')) scene.engine.renderer.setQuality('low');
+  if (query?.get('hud') !== '1') scene.debugHud(false);
   if (!query?.get('stage')) await (await import('./play/walk.js')).walkClearing(scene, kit);
 }
