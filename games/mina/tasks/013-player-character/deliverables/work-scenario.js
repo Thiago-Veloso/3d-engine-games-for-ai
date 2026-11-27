@@ -1,0 +1,13 @@
+const view = window.__minaView || 'game';
+const walk = await import('/games/mina/play/walk.js');
+if (view === 'close') Object.assign(walk.FOLLOW, { offset: [2.6, 1.6, 3.0], lookHeight: 0.85, deadZone: 0, settle: 6, heightSettle: 6, fov: 40, bounds: { x: [-99, 99], z: [-99, 99] } });
+if (view === 'close') scene.camera({ fov: 40 });
+const wait = async (f) => { for (let i = 0; i < 1200 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); };
+await wait(() => window.engine.skeletons?.().length && scene.skeleton(window.engine.skeletons()[0].id ?? window.engine.skeletons()[0].entity).motion?.walker?.ready);
+const sk = window.engine.skeletons()[0], id = sk.id ?? sk.entity, m = scene.skeleton(id).motion;
+const { MAP_PIECES } = await import('/games/mina/stages/map.js');
+const p = scene.world.get(id, 'transform').position;
+const kind = window.__minaWork || 'pine', list = kind === 'pine' ? MAP_PIECES.live.trees : MAP_PIECES.live.rocks;
+const target = list.slice().sort((a, b) => Math.hypot(a.position[0] - p[0], a.position[2] - p[2]) - Math.hypot(b.position[0] - p[0], b.position[2] - p[2]))[0];
+let clock = 0, started = false;
+scene.system((w, dt) => { clock += dt; if (!started && clock > 0.5) { started = true; m.workOn(target.id); } }, -5);

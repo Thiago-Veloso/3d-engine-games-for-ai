@@ -11,6 +11,8 @@ const load = async () => {
   return M;
 };
 const sources = new Map();
+const work = { entity: null };
+const MIMED = new Set(['chop', 'mine']);
 const mirror = (n) => n.replace(/\.L$/, '.X').replace(/\.R$/, '.L').replace(/\.X$/, '.R');
 
 const parts = (ctx) => { const m = ctx.anim.motion; return { m, w: m.walker, g: m.gear }; };
@@ -64,30 +66,6 @@ function targets(ctx) {
   };
 }
 
-function strike(kind, tool, style) {
-  return {
-    stages: ['test', 'map'],
-    seconds: 8,
-    start(ctx) {
-      let T = null, spot = null, plan = null;
-      for (const c of [].concat(targets(ctx)[kind])) {
-        try {
-          const near = standSpot(ctx, c), g = ctx.groundAt(near[0], near[2], near[1] + 1) ?? 0;
-          plan = M.actions.strikePlan(ctx.scene, { entity: c.entity, at: c.at, from: near, kind: tool, style, ground: g });
-          if (!plan) continue;
-          spot = ctx.stage === 'map' ? reachable(ctx, plan.spot) : plan.spot;
-          if (spot) { T = c; break; }
-        } catch (err) { spot = null; }
-      }
-      if (!T) throw new Error(`no reachable ${kind}`);
-      const face = heading(spot, plan.point);
-      const d = goTo(ctx, spot, { face, task: { tool, style, at: T.at, point: plan.point } });
-      return { seconds: Math.min(14, 6.5 + d / 1.6), target: { entity: T.entity, point: plan.point } };
-    },
-    reference: { clips: [kind === 'pine' ? 'chop' : 'mine'] },
-  };
-}
-
 function reachable(ctx, p) {
   const nav = ctx.engine.navmeshes[0], n = nav.nearest(p);
   if (!n || Math.hypot(n.point[0] - p[0], n.point[2] - p[2]) > 0.35 || nav.findPath(ctx.position(), n.point).status !== 'complete') return null;
@@ -109,10 +87,11 @@ const spec = {
   },
   async reset(ctx) {
     const { m, w, g } = parts(ctx), { STOW, basisQuat } = M.actions;
+    m.worker?.cancel();
     Object.assign(w, { path: null, at: 0, wait: 0, task: null, face: null, vx: 0, vz: 0, went: 0, long: false });
     w.yaw = (ctx.engine.world.get(ctx.id, 'transform').rotation[1] || 0) * Math.PI / 180;
     Object.assign(m.state, { mode: 'idle', t: 0, seat: null, turn: null, sitW: 0, legsW: 0, hangW: 0, dangle: false, feetAt: null, drift: [0, 0, 0], taken: null, shift: [0, 0, 0], shiftGoal: [0, 0, 0], seatDrop: 0, hold: false, cycle: null, lean: 0, roll: 0 });
-    Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0 });
+    Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0, lastY: null, frame: null, point: null, strikeT: 0, run: (g.state.run || 0) + 1 });
     for (const [k, id] of Object.entries(g.ids)) ctx.anim.attach(id, STOW[k].joint, { position: STOW[k].position, rotation: basisQuat(STOW[k].down, STOW[k].face) });
     ctx.anim.play('idle', { fade: 0, restart: true });
     for (const L of ['reach', 'strike']) ctx.anim.stop(L, 0);
@@ -169,8 +148,30 @@ const spec = {
       },
       reference: { clips: ['sit', 'seated', 'rise'] },
     },
-    chop: strike('pine', 'axe', 'side'),
-    mine: strike('rock', 'pickaxe', 'down'),
+    chop: {
+      stages: ['test', 'map'],
+      seconds: 24,
+      start(ctx) {
+        const m = ctx.anim.motion;
+        if (ctx.stage === 'map') { const T = targets(ctx).pine[0]; work.entity = T.entity; m.workOn(T.entity); }
+        else { work.entity = ctx.nearest('pine')?.id; m.workOn('pine'); }
+        return {};
+      },
+      target(ctx) { const p = ctx.anim.motion.gear.state.point; return { entity: work.entity, ...(p ? { point: p } : {}) }; },
+      reference: { clips: ['mine'] },
+    },
+    mine: {
+      stages: ['test', 'map'],
+      seconds: 14,
+      start(ctx) {
+        const m = ctx.anim.motion;
+        if (ctx.stage === 'map') { const T = targets(ctx).rock[0]; work.entity = T.entity; m.workOn(T.entity); }
+        else { work.entity = ctx.nearest('ore-rock', (id, t) => Math.hypot(t.position[0] - M.play.PLAY_SPOTS.rock[0], t.position[2] - M.play.PLAY_SPOTS.rock[1]) < 0.2)?.id; m.workOn('rock'); }
+        return {};
+      },
+      target(ctx) { const p = ctx.anim.motion.gear.state.point; return { entity: work.entity, ...(p ? { point: p } : {}) }; },
+      reference: { clips: ['mine'] },
+    },
     draw: {
       stages: ['test', 'map'],
       seconds: 5,
@@ -186,6 +187,7 @@ for (const a of Object.values(spec.actions)) if (a.reference) a.reference.joints
   const u = ((d.reverse ? 1 - phase : phase) + (d.phase || 0)) % 1, f = Math.min(bvh.frames - 1, Math.max(0, Math.round(d.frames[0] + u * (d.frames[1] - d.frames[0]))));
   const { world } = M.bvh.bvhFrame(bvh, f), out = {};
   for (const [name, [src]] of Object.entries(M.rt.CMU_MAP)) {
+    if (MIMED.has(clip) && /arm|hand/.test(name)) continue;
     const from = d.mirrored ? M.rt.CMU_MAP[mirror(name)]?.[0] : src, k = bvh.index.get(from);
     if (k === undefined) continue;
     const p = world[k].p;

@@ -77,7 +77,12 @@ export async function mocapPlay(scene, kit, query) {
   scene.add(ground, { collider: { type: 'box', size: [60, 0.2, 60], offset: [0, -0.1, 0] } });
   const S = PLAY_SPOTS;
   const R = {};
-  for (const [key, name, params] of [['pine', 'pine', { seed: 12, height: 4.2, width: 0.55 }], ['rock', 'ore-rock', { seed: 2, ore: 'copper', size: 0.8 }], ['tall', 'ore-rock', { seed: 4, size: 1.3 }]]) {
+  const { placeChoppable, choppingSystem, chopTree } = await import('../play/chopping.js');
+  const { makeWorker } = await import('../play/work.js');
+  const tree = await placeChoppable(scene, kit, { position: [S.pine[0], 0, S.pine[1]], yaw: 20, params: { seed: 361, height: 6.5 } });
+  choppingSystem(scene, [tree]);
+  R.pine = tree.skirt.R; R.pineId = tree.id; R.tree = tree;
+  for (const [key, name, params] of [['rock', 'ore-rock', { seed: 2, ore: 'copper', size: 0.8 }], ['tall', 'ore-rock', { seed: 4, size: 1.3 }]]) {
     const a = await scene.asset(name, params), b = a.bounds;
     R[key] = key === 'pine' ? 0.75 : Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2;
     R[key + 'Id'] = scene.add(a, { position: [S[key][0], 0, S[key][1]] });
@@ -123,9 +128,22 @@ export async function mocapPlay(scene, kit, query) {
     tr.rotation[1] = w.yaw * 180 / Math.PI;
     if (w.task && !w.path && Math.hypot(w.vx, w.vz) < 0.5 && (w.face == null || motion.ready(w.face))) {
       const t = w.task; w.task = null;
-      if (t.seat) motion.sit(t.seat); else gear.swing(t.tool, null, t.style, t.point);
+      if (t.arrive) arrive(true); else if (t.seat) motion.sit(t.seat); else gear.swing(t.tool, null, t.style, t.point);
     }
   }, 10);
+  let arriving = null;
+  const arrive = (ok) => { const r = arriving; arriving = null; r?.(ok); };
+  const goSpot = (spot, face) => new Promise((res) => { arrive(false); const p = tr.position; w.path = [[p[0], 0, p[2]], [spot[0], 0, spot[2]]]; w.at = 1; w.went = 0; w.long = false; w.face = face; arriving = res; w.task = { arrive: true }; });
+  motion.tree = tree;
+  const worker = motion.worker = makeWorker(scene, { gear, go: goSpot, here: () => tr.position });
+  const { strikePlan: plan } = await import('../animation/player-actions.js');
+  motion.workOn = (kind) => {
+    worker.cancel(); arrive(false);
+    if (kind === 'pine') return worker.start({ entity: tree.id, at: tree.position, tool: 'axe', style: 'side', tree, alive: () => tree.state === 'standing', hit: (from) => chopTree(scene, tree, clock, from),
+      plan: (from) => { const d = Math.hypot(from[0] - tree.position[0], from[2] - tree.position[2]) || 1; return plan(scene, { entity: tree.id, at: tree.position, from: [tree.position[0] + (from[0] - tree.position[0]) / d * 2, 0, tree.position[2] + (from[2] - tree.position[2]) / d * 2], kind: 'axe', style: 'side' }); } });
+    const key = kind === 'tall' ? 'tall' : 'rock', at = [S[key][0], 0, S[key][1]], hits = { n: 0 };
+    return worker.start({ entity: R[key + 'Id'], at, tool: 'pickaxe', style: key === 'tall' ? 'high' : 'down', alive: () => hits.n < 4, hit: () => { hits.n++; }, plan: (from) => plan(scene, { entity: R[key + 'Id'], at, from, kind: 'pickaxe', style: key === 'tall' ? 'high' : 'down' }) });
+  };
   const go = (to, opts = {}) => { const p = tr.position; w.path = [[p[0], 0, p[2]], ...(opts.via || []).map((q) => [q[0], 0, q[1]]), [to[0], 0, to[1]]]; w.at = 1; w.went = 0; w.long = !!opts.long; w.face = opts.face ?? null; w.task = opts.task || null; };
   const toward = (from, at) => Math.atan2(at[0] - from[0], at[1] - from[1]);
   const strikeAt = (key, tool, style) => {
@@ -137,8 +155,8 @@ export async function mocapPlay(scene, kit, query) {
   const script = {
     walk: [[0.5, () => go([0, 9], { long: true })], [6.5, () => go([0, 2.5])]],
     turn: [[0.5, () => go([-1.5, -1.0])], [3.2, () => go([1.5, 0.8])], [6.0, () => { w.face = Math.PI / 2; }], [8.0, () => { w.face = -Math.PI * 0.8; }]],
-    chop: [[0.5, () => strikeAt('pine', 'axe', 'side')], [6.5, () => { w.task = { tool: 'axe', style: 'side', point: w.point }; }]],
-    mine: [[0.5, () => strikeAt('rock', 'pickaxe', 'down')], [6.2, () => { w.task = { tool: 'pickaxe', style: 'down', point: w.point }; }]],
+    chop: [[0.5, () => motion.workOn('pine')]],
+    mine: [[0.5, () => motion.workOn('rock')]],
     high: [[0.5, () => strikeAt('tall', 'pickaxe', 'high')], [6.2, () => { w.task = { tool: 'pickaxe', style: 'high', point: w.point }; }]],
     sit: [[0.5, () => { const seat = [S.stump[0], 0.38, S.stump[1]], away = toward(S.stump, [0, 0]), s = motion.sitSpot(seat, away); go([s[0], s[2]], { face: away, task: { seat } }); }], [6.5, () => { motion.stand(); w.wait = 0.55; go([1.2, -1.6]); }]],
   }[query.get('script') || 'walk'] || [];

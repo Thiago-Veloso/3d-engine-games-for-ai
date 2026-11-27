@@ -6,6 +6,7 @@ import { MAP_PIECES } from '../stages/map.js';
 import { chopTree } from './chopping.js';
 import { hitRock } from './mining.js';
 import { hitFallenLog } from './fallen-logs.js';
+import { makeWorker } from './work.js';
 
 export const WALK = {
   speed: 1.8,
@@ -22,6 +23,7 @@ export const WALK = {
   corner: 0.45,
   arrive: 0.06,
   reach: 0.6,
+  stall: { speed: 0.15, seconds: 0.5 },
   clearance: 0.08,
   lowProp: 0.6,
   keys: false,
@@ -168,7 +170,7 @@ export async function walkClearing(scene, kit) {
     state.face = Math.atan2(point[0] - r.points[r.points.length - 1][0], point[2] - r.points[r.points.length - 1][2]);
     state.speak = true;
   };
-  const walkTo = (goal, face) => {
+  const walkTo = (goal, face, quiet = false) => {
     const n = nav.nearest(goal);
     if (!n || Math.hypot(n.point[0] - goal[0], n.point[2] - goal[2]) > WALK.reach) return false;
     const r = nav.findPath(ctrl.position, n.point);
@@ -179,16 +181,15 @@ export async function walkClearing(scene, kit) {
     state.long = r.points.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - r.points[i - 1][0], q[2] - r.points[i - 1][2]) : 0), 0) > WALK.jog.path;
     state.face = face;
     state.speak = false;
-    markT.position[0] = n.point[0]; markT.position[1] = n.point[1]; markT.position[2] = n.point[2];
-    state.mark = MARK.seconds;
+    if (!quiet) { markT.position[0] = n.point[0]; markT.position[1] = n.point[1]; markT.position[2] = n.point[2]; state.mark = MARK.seconds; }
     return true;
   };
   const seatTop = (obj) => { const h = ph.raycast([obj.at[0], obj.at[1] + 2, obj.at[2]], [0, -1, 0], 3, { exclude: [ctrl], filter: notBound, triggers: false }); return [obj.at[0], h ? h.point[1] : obj.at[1] + 0.4, obj.at[2]]; };
   const taskFor = (obj) => {
     const live = MAP_PIECES.live || { trees: [], logs: [], rocks: [] };
-    if (obj.name === 'pine') { const tree = live.trees.find((t) => t.id === obj.entity); return tree && tree.state === 'standing' ? { tool: 'axe', hit: (from) => chopTree(scene, tree, clock, from), at: tree.position } : null; }
-    if (obj.name === 'fallen-log') { const log = live.logs.find((l) => l.id === obj.entity); return log && !log.broken ? { tool: 'axe', style: 'down', hit: (from) => hitFallenLog(scene, log, clock, from), at: log.position } : null; }
-    if (obj.name === 'ore-rock') { const rock = live.rocks.find((r) => r.id === obj.entity); return rock && !rock.broken ? { tool: 'pickaxe', style: obj.top - obj.at[1] > 0.75 ? 'high' : 'down', hit: (from) => hitRock(scene, rock, clock, from), at: rock.position } : null; }
+    if (obj.name === 'pine') { const tree = live.trees.find((t) => t.id === obj.entity); return tree && tree.state === 'standing' ? { tool: 'axe', style: 'side', tree, side: () => (Math.atan2(ctrl.position[0] - tree.position[0], ctrl.position[2] - tree.position[2]) * APPROACH.camera * 180) / Math.PI, alive: () => tree.state === 'standing', hit: (from) => chopTree(scene, tree, clock, from), at: tree.position } : null; }
+    if (obj.name === 'fallen-log') { const log = live.logs.find((l) => l.id === obj.entity); return log && !log.broken ? { tool: 'axe', style: 'down', alive: () => !log.broken, hit: (from) => hitFallenLog(scene, log, clock, from), at: log.position } : null; }
+    if (obj.name === 'ore-rock') { const rock = live.rocks.find((r) => r.id === obj.entity); return rock && !rock.broken ? { tool: 'pickaxe', style: obj.top - obj.at[1] > 0.75 ? 'high' : 'down', alive: () => !rock.broken, hit: (from) => hitRock(scene, rock, clock, from), at: rock.position } : null; }
     return { seat: seatTop(obj) };
   };
   const standSpot = (obj, stand, y) => {
@@ -201,38 +202,61 @@ export async function walkClearing(scene, kit) {
     }
     return null;
   };
+  let arriving = null;
+  const arrive = (ok) => { const r = arriving; arriving = null; r?.(ok); };
+  const go = async (spot, face, { near = false } = {}) => {
+    arrive(false);
+    let ok = walkTo(spot, face, true);
+    if (!ok && near) { await nav.whenReady(); ok = walkTo(spot, face, true); }
+    if (!ok) return false;
+    return new Promise((res) => { arriving = res; state.task = { arrive: true }; });
+  };
+  const worker = motion.worker = makeWorker(scene, { gear, go, here: () => ctrl.position });
+  motion.workOn = (entity) => { const t = scene.world.get(entity, 'transform'); worker.cancel(); arrive(false); clickHit({ entity, point: t.position.slice(), normal: [0, 1, 0] }); };
   const run = (task) => {
+    if (task.arrive) return arrive(true);
     if (task.seat) return motion.sit(task.seat);
-    gear.swing(task.tool, () => task.hit([ctrl.position[0] - task.at[0], 0, ctrl.position[2] - task.at[2]]), task.style, task.point);
+  };
+  const planFor = (obj, task) => (from) => {
+    const ahead = task.tree ? (() => { const d = Math.hypot(from[0] - obj.at[0], from[2] - obj.at[2]) || 1; return [obj.at[0] + (from[0] - obj.at[0]) / d * 2, from[1], obj.at[2] + (from[2] - obj.at[2]) / d * 2]; })() : null;
+    if (ahead) return strikePlan(scene, { entity: obj.entity, at: obj.at, from: ahead, kind: task.tool, style: task.style, ground: obj.at[1] });
+    const spot = standSpot(obj, obj.radius + WALK.radius + 0.1, from[1]);
+    if (!spot) return null;
+    const plan = strikePlan(scene, { entity: obj.entity, at: obj.at, from: spot, kind: task.tool, style: task.style, ground: spot[1] });
+    const n = plan && nav.nearest(plan.spot);
+    return n && Math.hypot(n.point[0] - plan.spot[0], n.point[2] - plan.spot[2]) < APPROACH.slack ? { spot: n.point, point: plan.point } : null;
   };
   const click = (x, y) => {
-    if (gear.busy) return;
     const hit = pickAt(x, y);
     if (!hit) return;
+    worker.cancel();
+    arrive(false);
+    if (gear.busy) { state.queued = hit; return; }
+    clickHit(hit);
+  };
+  const clickHit = (hit) => {
     state.task = null;
     if (motion.seated) { motion.stand(); state.wait = SEAT.rise; }
     let obj = thing(hit);
     if (obj) {
       const task = taskFor(obj), seat = !!task?.seat;
-      if (obj.name === 'fallen-log' && task) {
+      if (!task) return refuse(obj.at);
+      if (obj.name === 'fallen-log') {
         const log = (MAP_PIECES.live?.logs || []).find((l) => l.id === obj.entity), yaw = (log.yaw * Math.PI) / 180, ax = [Math.cos(yaw), -Math.sin(yaw)], half = log.params.length / 2 - 0.4;
         const u = Math.max(-half, Math.min(half, (ctrl.position[0] - obj.at[0]) * ax[0] + (ctrl.position[2] - obj.at[2]) * ax[1]));
         obj = { ...obj, at: [obj.at[0] + ax[0] * u, obj.at[1], obj.at[2] + ax[1] * u], radius: log.params.radius + 0.05 };
         task.at = obj.at;
       }
-      let spot = standSpot(obj, obj.radius + WALK.radius + (seat ? SEAT.gap : 0.1), hit.point[1]);
+      if (task.tool) {
+        if (!planFor(obj, task)(ctrl.position)) return refuse(obj.at);
+        return worker.start({ ...task, entity: obj.entity, plan: planFor(obj, task) });
+      }
+      let spot = standSpot(obj, obj.radius + WALK.radius + SEAT.gap, hit.point[1]);
       if (!spot) return refuse(obj.at);
-      if (seat) {
-        const away = Math.atan2(spot[0] - obj.at[0], spot[2] - obj.at[2]), want = motion.sitSpot(task.seat, away), n = nav.nearest(want);
-        if (n && Math.hypot(n.point[0] - want[0], n.point[2] - want[2]) < APPROACH.slack) spot = n.point;
-      }
-      if (task?.tool) {
-        const plan = strikePlan(scene, { entity: obj.entity, at: obj.at, from: spot, kind: task.tool, style: task.style, ground: spot[1] });
-        const n = plan && nav.nearest(plan.spot);
-        if (n && Math.hypot(n.point[0] - plan.spot[0], n.point[2] - plan.spot[2]) < APPROACH.slack) { spot = n.point; task.point = plan.point; }
-      }
-      const face = task?.point ? Math.atan2(task.point[0] - spot[0], task.point[2] - spot[2]) : Math.atan2(obj.at[0] - spot[0], obj.at[2] - spot[2]);
-      if (!walkTo(spot, seat ? face + Math.PI : face)) return refuse(obj.at);
+      const away = Math.atan2(spot[0] - obj.at[0], spot[2] - obj.at[2]), want = motion.sitSpot(task.seat, away), n = nav.nearest(want);
+      if (n && Math.hypot(n.point[0] - want[0], n.point[2] - want[2]) < APPROACH.slack) spot = n.point;
+      const face = Math.atan2(obj.at[0] - spot[0], obj.at[2] - spot[2]);
+      if (!walkTo(spot, face + Math.PI)) return refuse(obj.at);
       state.task = task;
       return;
     }
@@ -249,7 +273,14 @@ export async function walkClearing(scene, kit) {
     glowT.scale = obj.radius + 0.25;
   };
 
-  const steer = (dt) => { const n = Math.max(1, Math.ceil(dt / WALK.step - 1e-6)); for (let i = 0; i < n; i++) steerStep(dt / n); };
+  const steer = (dt) => {
+    const was = state.last || ctrl.position.slice(), n = Math.max(1, Math.ceil(dt / WALK.step - 1e-6));
+    const got = Math.hypot(ctrl.position[0] - was[0], ctrl.position[2] - was[2]) / dt;
+    state.last = ctrl.position.slice();
+    for (let i = 0; i < n; i++) steerStep(dt / n);
+    state.stuck = state.path && state.pushing && got < WALK.stall.speed ? (state.stuck || 0) + dt : 0;
+    if (state.stuck > WALK.stall.seconds) { state.path = null; state.stuck = 0; state.vx = 0; state.vz = 0; if (state.task?.arrive) { state.task = null; arrive(false); } }
+  };
   const steerStep = (dt) => {
     const p = ctrl.position;
     let wx = 0, wz = 0, slow = WALK.speed;
@@ -278,6 +309,7 @@ export async function walkClearing(scene, kit) {
     state.vz += (wz - state.vz) * k;
     state.vy = ctrl.grounded ? -1 : state.vy - WALK.gravity * dt;
     ctrl.move([state.vx * dt, state.vy * dt, state.vz * dt], dt);
+    state.pushing = Math.hypot(wx, wz) > 0.3;
     const sp = Math.hypot(state.vx, state.vz);
     state.went = (state.went || 0) + sp * dt;
     if (sp > 0.15) state.yaw += wrap(Math.atan2(state.vx, state.vz) - state.yaw) * damp(WALK.turn, dt);
@@ -333,6 +365,7 @@ export async function walkClearing(scene, kit) {
           if (tap) click(tap.x, tap.y); else click(inp.mouse.x, inp.mouse.y);
         } else if (inp.lastDevice !== 'touch') hover();
       }
+      if (state.queued && !gear.busy) { const h = state.queued; state.queued = null; clickHit(h); }
       const dr = motion.drift(); if (dr[0] || dr[2]) ctrl.move([dr[0], 0, dr[2]], dt);
       steer(dt);
       if (state.task && !state.path && Math.hypot(state.vx, state.vz) < 0.5 && (state.face == null || motion.ready(state.face))) { const t = state.task; state.task = null; run(t); }
