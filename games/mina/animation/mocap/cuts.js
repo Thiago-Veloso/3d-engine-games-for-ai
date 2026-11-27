@@ -1,0 +1,17 @@
+export const CUTS = [
+  { name: 'idle', file: '82_08', range: [0.5, 8.2], loop: [5, 7.6], fps: 15 },
+  { name: 'walk', file: '16_15', range: [0.4, 3.8], loop: [0.9, 1.35], stride: 1.1, drop: 0.01 },
+  { name: 'brisk', file: '07_12', range: [0.3, 2.15], loop: [0.8, 1.3], stride: 1.2, drop: 0.025 },
+  { name: 'jog', file: '35_22', range: [0.2, 1.38], loop: [0.55, 0.95], stride: 1.15, drop: 0.02, contactSpeed: 0.6 },
+  { name: 'start', file: '82_08', range: [8.3, 9.9], mode: 'inPlace', mirror: 'start.m' },
+  { name: 'stop', file: '16_33', range: [1.0, 2.35], mode: 'inPlace', mirror: 'stop.m' },
+  { name: 'turnL', file: '69_16', range: [0.12, 1.35], mode: 'turn' },
+  { name: 'turnR', file: '69_18', range: [1.05, 2.6], mode: 'turn' },
+  { name: 'sit', file: '75_19', range: [0.5, 1.75], center: true, toRest: true, amplify: { hips: 0.5, spine: 0.35, chest: 0.35, neck: 0.2, head: 0.2 } },
+  { name: 'seated', file: '75_19', range: [1.5, 2.2], center: true, loop: [0.4, 0.7], toRest: true, amplify: { hips: 0.5, spine: 0.35, chest: 0.35, neck: 0.2, head: 0.2 } },
+  { name: 'rise', file: '75_19', range: [2.1, 3.1], center: true, toRest: true, amplify: { hips: 0.5, spine: 0.35, chest: 0.35, neck: 0.2, head: 0.2 } },
+  { name: 'chop', file: '124_07', range: [2.3, 4.2], events: { impact: { at: 'low', after: 0.3 } } },
+  { name: 'mine', file: '79_01', range: [2.05, 3.6], amplify: { 'upperarm.L': 1.45, 'upperarm.R': 1.45, spine: 1.4, chest: 1.4 }, events: { impact: { at: 'low', after: 0.3 } } },
+  { name: 'draw', file: '79_86', range: [0.95, 2.35], events: { grab: { at: 'peak' } } },
+  { name: 'stow', file: '79_86', range: [0.95, 2.35], reverse: true, events: { release: { at: 'peak' } } },
+];

@@ -1,5 +1,6 @@
+import { mocapClip, mocapData } from './mocap/library.js';
+
 const RAD = Math.PI / 180;
-const qAxis = (ax, deg) => { const a = deg * RAD * 0.5, s = Math.sin(a); return [ax[0] * s, ax[1] * s, ax[2] * s, Math.cos(a)]; };
 const qMul = (a, b) => [
   a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
   a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -17,171 +18,130 @@ const qSlerp = (a, b, t) => {
   const q = a.map((v, i) => v * k[0] + c[i] * k[1]), l = Math.hypot(...q) || 1;
   return q.map((v) => v / l);
 };
-const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+const axisRot = (v, n, a) => { const c = Math.cos(a), s = Math.sin(a), d = dot(n, v), x = cross(n, v); return [v[0] * c + x[0] * s + n[0] * d * (1 - c), v[1] * c + x[1] * s + n[1] * d * (1 - c), v[2] * c + x[2] * s + n[2] * d * (1 - c)]; };
+const rotY = (v, a) => { const c = Math.cos(a), s = Math.sin(a); return [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]; };
+
+export function basisQuat(y, z) {
+  y = unit(y); z = unit(sub(z, scale(y, dot(z, y)))); const x = cross(y, z);
+  const m00 = x[0], m01 = y[0], m02 = z[0], m10 = x[1], m11 = y[1], m12 = z[1], m20 = x[2], m21 = y[2], m22 = z[2], t = m00 + m11 + m22;
+  let q;
+  if (t > 0) { const s = Math.sqrt(t + 1) * 2; q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4]; }
+  else if (m00 > m11 && m00 > m22) { const s = Math.sqrt(1 + m00 - m11 - m22) * 2; q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]; }
+  else if (m11 > m22) { const s = Math.sqrt(1 + m11 - m00 - m22) * 2; q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s]; }
+  else { const s = Math.sqrt(1 + m22 - m00 - m11) * 2; q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s]; }
+  return q;
+}
 
 export const STOW = {
-  axe: { joint: 'back', position: [0.07, -0.03, -0.035], rotation: qMul(qAxis(Z, 38), qAxis(Y, -90)), lift: 0.24 },
-  pickaxe: { side: 'left', joint: 'back', position: [-0.07, -0.04, -0.065], rotation: qMul(qAxis(Z, -38), qAxis(Y, 90)), lift: 0.26 },
-  sword: { joint: 'hips', position: [0.2, 0.06, -0.09], rotation: qMul(qAxis(Y, -14), qAxis(X, -122)) },
+  axe: { joint: 'back', position: [-0.12, 0.17, -0.035], down: [0.36, -0.93, 0.02], face: [0, 0, -1] },
+  pickaxe: { joint: 'back', position: [-0.075, 0.19, -0.005], down: [0.2, -0.98, -0.02], face: [0.98, 0.2, 0] },
+  sword: { joint: 'hips', position: [0.205, 0.07, -0.02], down: [0.12, -0.75, 0.65], face: [1, 0, 0] },
 };
 
-export const GRIP = { position: [0.0, 0.0, 0.0], rotation: qMul(qAxis(Z, -90), qAxis(X, 0)), blend: 0.14 };
+export const GRIP = { blend: 0.12 };
 
-export const LEFT_GRIP = { along: 0.2, pole: [0.5, -0.5, 0.3] };
+export const CARRY = { up: [0, 0.93, 0.36], face: [0, 0, 1], along: 0.36 };
 
-const k = (t, v) => [t, v];
-
-export const ACTION_CLIPS = {
-  carry: {
-    name: 'carry', duration: 1, loop: true, relative: true,
-    tracks: { 'upperarm.R': { rotation: [k(0, [-12, 0, -4]), k(1, [-12, 0, -4])] }, 'forearm.R': { rotation: [k(0, [-58, 0, 0]), k(1, [-58, 0, 0])] }, 'hand.R': { rotation: [k(0, [0, -80, -20]), k(1, [0, -80, -20])] } },
-  },
-  draw: {
-    name: 'draw', duration: 0.95, loop: false, relative: true,
-    events: [[0.42, 'grab']],
-    tracks: {
-      spine: { rotation: [k(0, [0, 0, 0]), k(0.3, [-4, -8, 0]), k(0.5, [-5, -10, 0]), k(0.95, [0, 0, 0])] },
-      neck: { rotation: [k(0, [0, 0, 0]), k(0.35, [0, -12, 0]), k(0.95, [0, 0, 0])] },
-      'upperarm.R': { rotation: [k(0, [0, 0, 0]), k(0.22, [-80, 0, -30]), k(0.42, [-158, 0, -18]), k(0.6, [-105, 0, -48]), k(0.95, [-12, 0, -4])] },
-      'forearm.R': { rotation: [k(0, [0, 0, 0]), k(0.22, [-60, 0, 0]), k(0.42, [-118, 0, 0]), k(0.6, [-95, 0, 0]), k(0.95, [-58, 0, 0])] },
-      'hand.R': { rotation: [k(0, [0, 0, 0]), k(0.42, [-20, -60, 10]), k(0.95, [0, -80, -20])] },
-    },
-  },
-  stow: {
-    name: 'stow', duration: 0.9, loop: false, relative: true,
-    events: [[0.48, 'release']],
-    tracks: {
-      spine: { rotation: [k(0, [0, 0, 0]), k(0.35, [-4, -8, 0]), k(0.55, [-5, -10, 0]), k(0.9, [0, 0, 0])] },
-      neck: { rotation: [k(0, [0, 0, 0]), k(0.4, [0, -12, 0]), k(0.9, [0, 0, 0])] },
-      'upperarm.R': { rotation: [k(0, [-12, 0, -4]), k(0.3, [-105, 0, -48]), k(0.48, [-158, 0, -18]), k(0.68, [-70, 0, -25]), k(0.9, [0, 0, 0])] },
-      'forearm.R': { rotation: [k(0, [-58, 0, 0]), k(0.3, [-95, 0, 0]), k(0.48, [-118, 0, 0]), k(0.68, [-50, 0, 0]), k(0.9, [0, 0, 0])] },
-      'hand.R': { rotation: [k(0, [0, -80, -20]), k(0.48, [-20, -60, 10]), k(0.9, [0, 0, 0])] },
-    },
-  },
-  chop: {
-    name: 'chop', duration: 1.05, loop: false, relative: true,
-    events: [[0.5, 'impact']],
-    tracks: {
-      spine: { rotation: [k(0, [4, 0, 0]), k(0.34, [-2, -32, -4]), k(0.5, [10, 22, 3]), k(0.6, [10, 24, 3]), k(1.05, [4, 0, 0])] },
-      chest: { rotation: [k(0, [0, 0, 0]), k(0.34, [-4, -18, -3]), k(0.5, [6, 12, 2]), k(0.6, [6, 13, 2]), k(1.05, [0, 0, 0])] },
-      head: { rotation: [k(0, [6, 0, 0]), k(0.34, [4, 30, 0]), k(0.5, [10, -24, 0]), k(0.62, [10, -26, 0]), k(1.05, [6, 0, 0])] },
-      'upperarm.R': { rotation: [k(0, [-30, 0, -8]), k(0.34, [-125, 0, -55]), k(0.47, [-80, 0, -5]), k(0.5, [-70, 0, 8]), k(0.62, [-68, 0, 10]), k(1.05, [-30, 0, -8])] },
-      'forearm.R': { rotation: [k(0, [-50, 0, 0]), k(0.34, [-115, 0, 0]), k(0.47, [-30, 0, 0]), k(0.5, [-16, 0, 0]), k(0.62, [-18, 0, 0]), k(1.05, [-50, 0, 0])] },
-      'hand.R': { rotation: [k(0, [0, -80, -20]), k(0.34, [0, -80, 20]), k(0.47, [0, -80, -55]), k(0.5, [0, -80, -70]), k(0.62, [0, -80, -68]), k(1.05, [0, -80, -20])] },
-    },
-  },
-  mine: {
-    name: 'mine', duration: 1.15, loop: false, relative: true,
-    events: [[0.58, 'impact']],
-    tracks: {
-      spine: { rotation: [k(0, [6, 0, 0]), k(0.4, [-14, -6, 0]), k(0.58, [18, 4, 0]), k(0.7, [19, 4, 0]), k(1.15, [6, 0, 0])] },
-      chest: { rotation: [k(0, [0, 0, 0]), k(0.4, [-8, -4, 0]), k(0.58, [12, 2, 0]), k(0.7, [12, 2, 0]), k(1.15, [0, 0, 0])] },
-      head: { rotation: [k(0, [8, 0, 0]), k(0.4, [-6, 0, 0]), k(0.58, [14, 0, 0]), k(1.15, [8, 0, 0])] },
-      'upperarm.R': { rotation: [k(0, [-35, 0, -6]), k(0.4, [-175, 0, -14]), k(0.55, [-82, 0, -4]), k(0.58, [-74, 0, -4]), k(0.7, [-74, 0, -4]), k(1.15, [-35, 0, -6])] },
-      'forearm.R': { rotation: [k(0, [-45, 0, 0]), k(0.4, [-80, 0, 0]), k(0.55, [-12, 0, 0]), k(0.58, [-8, 0, 0]), k(0.7, [-10, 0, 0]), k(1.15, [-45, 0, 0])] },
-      'hand.R': { rotation: [k(0, [0, -80, -20]), k(0.4, [0, -80, 25]), k(0.55, [0, -80, -50]), k(0.58, [0, -80, -60]), k(0.7, [0, -80, -58]), k(1.15, [0, -80, -20])] },
-    },
-  },
+export const STRIKE = {
+  chop: { clip: 'chop', plane: [0.25, 0.97, 0], cock: 30, lean: 0, aim: [0, -0.1, 1], width: 0.2 },
+  mine: { clip: 'mine', plane: [1, 0, 0], cock: -40, lean: 0, aim: [0, -0.65, 0.76], width: 0.2 },
+  mineHigh: { clip: 'mine', plane: [1, 0, 0], cock: -40, lean: -10, aim: [0, 0.05, 1], width: 0.22 },
 };
 
-const reachLeft = (clip, name) => {
-  const swap = { '[-158, 0, -18]': [-150, 0, 28], '[-80, 0, -30]': [-90, 0, 10], '[-70, 0, -25]': [-80, 0, 10], '[-105, 0, -48]': [-110, 0, 20] };
-  const tracks = JSON.parse(JSON.stringify(clip.tracks));
-  tracks['upperarm.R'].rotation = tracks['upperarm.R'].rotation.map(([t, v]) => [t, swap[JSON.stringify(v).replace(/,/g, ', ')] || v]);
-  tracks['forearm.R'].rotation = tracks['forearm.R'].rotation.map(([t, v]) => [t, v[0] === -118 ? [-128, 0, 0] : v]);
-  tracks.neck.rotation = tracks.neck.rotation.map(([t, v]) => [t, [v[0], -v[1], v[2]]]);
-  tracks.spine.rotation = tracks.spine.rotation.map(([t, v]) => [t, [v[0], -v[1], v[2]]]);
-  return { ...clip, name, tracks };
-};
-ACTION_CLIPS.drawLeft = reachLeft(ACTION_CLIPS.draw, 'drawLeft');
-ACTION_CLIPS.drawLeft.tracks['upperarm.R'].rotation = [k(0, [0, 0, 0]), k(0.22, [-90, 0, 10]), k(0.42, [-150, 0, 28]), k(0.56, [-178, 0, 2]), k(0.72, [-125, 0, -45]), k(0.95, [-12, 0, -4])];
-ACTION_CLIPS.drawLeft.tracks['forearm.R'].rotation = [k(0, [0, 0, 0]), k(0.22, [-60, 0, 0]), k(0.42, [-128, 0, 0]), k(0.56, [-75, 0, 0]), k(0.72, [-70, 0, 0]), k(0.95, [-58, 0, 0])];
-ACTION_CLIPS.stowLeft = reachLeft(ACTION_CLIPS.stow, 'stowLeft');
-ACTION_CLIPS.stowLeft.events = [[0.54, 'release']];
-ACTION_CLIPS.stowLeft.tracks['upperarm.R'].rotation = [k(0, [-12, 0, -4]), k(0.24, [-125, 0, -45]), k(0.4, [-178, 0, 2]), k(0.54, [-150, 0, 28]), k(0.72, [-80, 0, 10]), k(0.9, [0, 0, 0])];
-ACTION_CLIPS.stowLeft.tracks['forearm.R'].rotation = [k(0, [-58, 0, 0]), k(0.24, [-70, 0, 0]), k(0.4, [-75, 0, 0]), k(0.54, [-128, 0, 0]), k(0.72, [-50, 0, 0]), k(0.9, [0, 0, 0])];
-ACTION_CLIPS.mineHigh = {
-  ...ACTION_CLIPS.mine, name: 'mineHigh',
-  tracks: {
-    ...ACTION_CLIPS.mine.tracks,
-    spine: { rotation: [k(0, [6, 0, 0]), k(0.4, [-14, -6, 0]), k(0.58, [8, 3, 0]), k(0.7, [9, 3, 0]), k(1.15, [6, 0, 0])] },
-    'upperarm.R': { rotation: [k(0, [-35, 0, -6]), k(0.4, [-175, 0, -14]), k(0.55, [-104, 0, -4]), k(0.58, [-96, 0, -4]), k(0.7, [-96, 0, -4]), k(1.15, [-35, 0, -6])] },
-    'forearm.R': { rotation: [k(0, [-45, 0, 0]), k(0.4, [-80, 0, 0]), k(0.55, [-14, 0, 0]), k(0.58, [-10, 0, 0]), k(0.7, [-12, 0, 0]), k(1.15, [-45, 0, 0])] },
-    'hand.R': { rotation: [k(0, [0, -80, -20]), k(0.4, [0, -80, 25]), k(0.55, [0, -80, -62]), k(0.58, [0, -80, -74]), k(0.7, [0, -80, -72]), k(1.15, [0, -80, -20])] },
-  },
-};
+export function actionClips() {
+  return [mocapClip('chop'), mocapClip('mine'), mocapClip('draw'), mocapClip('stow')];
+}
 
 export async function gearUp(scene, id, motion) {
   const anim = scene.skeleton(id), world = scene.world;
-  anim.addClips(...Object.values(ACTION_CLIPS));
-  anim.layer('carry', { mask: ['upperarm.R'], weight: 0 });
-  anim.play('carry', { layer: 'carry', fade: 0 });
-  anim.layer('action', { mask: ['spine'] });
-  const add = async (kind) => scene.add(await scene.asset('gear', { kind }), { position: [0, -50, 0], static: false, collider: false });
-  const ids = { axe: await add('axe'), pickaxe: await add('pickaxe'), sword: await add('sheathed') };
-  const stow = (kind) => anim.attach(ids[kind], STOW[kind].joint, { position: STOW[kind].position, rotation: STOW[kind].rotation });
+  anim.addClips(...actionClips());
+  anim.layer('reach', { mask: ['spine'] });
+  anim.layer('strike', {});
+  const make = async (kind) => scene.add(await scene.asset('gear', { kind }), { position: [0, -50, 0], static: false, collider: false });
+  const ids = { axe: await make('axe'), pickaxe: await make('pickaxe'), sword: await make('sheathed') };
+  const stowRot = (kind) => basisQuat(STOW[kind].down, STOW[kind].face);
+  const stow = (kind) => anim.attach(ids[kind], STOW[kind].joint, { position: STOW[kind].position, rotation: stowRot(kind) });
   for (const kind of Object.keys(ids)) stow(kind);
-  const left = anim.ik('grip.L', { chain: ['upperarm.L', 'forearm.L', 'hand.L'], target: [0, 0, 0], pole: [0, 0, 0], keepEnd: false, weight: 0 });
-  const st = { held: null, busy: null, carry: 0, carryGoal: 0, slide: null, left: 0, leftGoal: 0 };
+  const st = { held: null, busy: null, two: 0, twoGoal: 0, slide: null, strike: null, lean: 0 };
 
-  const matrixOf = (eid) => { const t = world.get(eid, 'transform'); return { p: t.position.slice(), q: t.rotation.length === 4 ? t.rotation.slice() : [0, 0, 0, 1] }; };
-  const handFrame = () => { const M = anim.jointMatrix('tool.R'), s = Math.hypot(M[0], M[1], M[2]) || 1; return { p: [M[12], M[13], M[14]], q: quatOf(M, s) }; };
+  const frameOf = (eid) => { const t = world.get(eid, 'transform'); return { p: t.position.slice(), q: t.rotation.length === 4 ? t.rotation.slice() : [0, 0, 0, 1] }; };
+  const jointFrame = (name) => { const M = anim.jointMatrix(name), s = Math.hypot(M[0], M[1], M[2]) || 1; return { p: [M[12], M[13], M[14]], q: quatOf(M, s) }; };
+  const relTo = (joint, eid) => { const j = jointFrame(joint), w = frameOf(eid), iq = [-j.q[0], -j.q[1], -j.q[2], j.q[3]]; return { p: qRot(iq, sub(w.p, j.p)), q: qMul(iq, w.q) }; };
+  const carryPose = () => {
+    const R = jointFrame('tool.R'), yaw = (world.get(id, 'transform').rotation[1] || 0) * RAD, Y = unit(rotY(CARRY.up, yaw)), Z = rotY(CARRY.face, yaw);
+    return { p: sub(R.p, scale(Y, CARRY.along)), q: basisQuat(Y, Z), R };
+  };
   const toHand = (kind) => {
-    const h = handFrame(), w = matrixOf(ids[kind]), iq = [-h.q[0], -h.q[1], -h.q[2], h.q[3]];
-    const rel = { p: qRot(iq, [w.p[0] - h.p[0], w.p[1] - h.p[1], w.p[2] - h.p[2]]), q: qMul(iq, w.q) };
-    st.slide = { kind, from: rel, t: 0, to: { p: GRIP.position, q: GRIP.rotation }, joint: 'tool.R' };
+    const c = carryPose(), iq = [-c.R.q[0], -c.R.q[1], -c.R.q[2], c.R.q[3]];
+    st.slide = { kind, joint: 'tool.R', from: relTo('tool.R', ids[kind]), to: { p: qRot(iq, sub(c.p, c.R.p)), q: qMul(iq, c.q) }, t: 0 };
   };
-  const toBack = (kind) => {
-    const S = STOW[kind], M = anim.jointMatrix(S.joint), s = Math.hypot(M[0], M[1], M[2]) || 1, j = { p: [M[12], M[13], M[14]], q: quatOf(M, s) };
-    const w = matrixOf(ids[kind]), iq = [-j.q[0], -j.q[1], -j.q[2], j.q[3]];
-    st.slide = { kind, from: { p: qRot(iq, [w.p[0] - j.p[0], w.p[1] - j.p[1], w.p[2] - j.p[2]]), q: qMul(iq, w.q) }, t: 0, to: { p: S.position, q: S.rotation }, joint: S.joint };
-  };
-  const once = (clip, events = {}) => new Promise((resolve) => {
+  const toBack = (kind) => { const S = STOW[kind]; st.slide = { kind, joint: S.joint, from: relTo(S.joint, ids[kind]), to: { p: S.position, q: stowRot(kind) }, t: 0 }; };
+  const once = (layer, clip, events = {}) => new Promise((resolve) => {
     const offs = Object.entries(events).map(([name, fn]) => anim.on(name, (n, info) => { if (info.clip === clip) fn(); }));
-    anim.play(clip, { layer: 'action', inertialize: 0.25, restart: true, onEnd: () => { offs.forEach((o) => o()); anim.stop('action', 0.2); resolve(); } });
+    anim.play(clip, { layer, inertialize: 0.3, restart: true, onEnd: () => { offs.forEach((o) => o()); anim.stop(layer, 0.35); resolve(); } });
   });
   const draw = async (kind) => {
     if (st.held === kind) return;
     if (st.held) await put();
     st.busy = 'draw';
-    await once(STOW[kind].side === 'left' ? 'drawLeft' : 'draw', { grab: () => { toHand(kind); st.held = kind; st.carryGoal = 1; } });
+    await once('reach', 'draw', { grab: () => { toHand(kind); st.held = kind; } });
     st.busy = null;
   };
   const put = async () => {
     if (!st.held) return;
     const kind = st.held;
-    st.busy = 'stow'; st.carryGoal = 0; st.leftGoal = 0;
-    await once(STOW[kind].side === 'left' ? 'stowLeft' : 'stow', { release: () => { toBack(kind); st.held = null; } });
+    st.busy = 'stow';
+    await once('reach', 'stow', { release: () => { toBack(kind); st.held = null; } });
     st.busy = null;
   };
   const swing = async (kind, onImpact, style = kind === 'axe' ? 'side' : 'down') => {
     await draw(kind);
-    st.busy = kind; st.leftGoal = 1;
-    await once(style === 'side' ? 'chop' : style === 'high' ? 'mineHigh' : 'mine', { impact: () => onImpact?.() });
-    st.leftGoal = 0; st.busy = null;
+    const s = STRIKE[style === 'side' ? 'chop' : style === 'high' ? 'mineHigh' : 'mine'];
+    st.busy = kind; st.strike = s; st.twoGoal = 1; st.strikeT = 0; st.impactT = (mocapData(s.clip).events.find((e) => e[1] === 'impact') || [0.9])[0];
+    await once('strike', s.clip, { impact: () => onImpact?.() });
+    st.twoGoal = 0; st.busy = null;
   };
 
   scene.system((w, dt) => {
-    st.carry += (st.carryGoal * (st.busy && st.busy !== 'draw' && st.busy !== 'stow' ? 0 : 1) - st.carry) * (1 - Math.exp(-10 * dt));
-    anim.layer('carry', { weight: st.carry });
     motion.carry = st.held ? 1 : 0;
     motion.busy = !!st.busy || !!motion.seated;
-    st.left += (st.leftGoal - st.left) * (1 - Math.exp(-14 * dt));
+    st.two += (st.twoGoal - st.two) * (1 - Math.exp(-9 * dt));
+    if (st.strike) st.strikeT += dt;
+    st.lean += ((st.twoGoal && st.strike ? st.strike.lean : 0) - st.lean) * (1 - Math.exp(-6 * dt));
+    motion.spineBias = st.lean;
     if (st.slide) {
       const s = st.slide; s.t = Math.min(1, s.t + dt / GRIP.blend);
-      const e = smooth(s.t), p = s.from.p.map((v, i) => v + (s.to.p[i] - v) * e);
-      anim.attach(ids[s.kind], s.joint, { position: p, rotation: qSlerp(s.from.q, s.to.q, e) });
+      const e = smooth(s.t);
+      anim.attach(ids[s.kind], s.joint, { position: s.from.p.map((v, i) => v + (s.to.p[i] - v) * e), rotation: qSlerp(s.from.q, s.to.q, e) });
       if (s.t >= 1) st.slide = null;
     }
-    if (st.held && st.left > 0.01) {
-      const tool = matrixOf(ids[st.held]);
-      left.target = tool.p.map((v, i) => v + qRot(tool.q, [0, LEFT_GRIP.along, 0])[i]);
-      const sh = anim.jointPosition('upperarm.L'), yaw = (world.get(id, 'transform').rotation[1] || 0) * RAD, c = Math.cos(yaw), sn = Math.sin(yaw), P = LEFT_GRIP.pole;
-      left.pole = [sh[0] + c * P[0] + sn * P[2], sh[1] + P[1], sh[2] - sn * P[0] + c * P[2]];
+  }, 40);
+
+  scene.system(() => {
+    if (!st.held || st.slide) return;
+    const c = carryPose(), R = c.R, yaw = (world.get(id, 'transform').rotation[1] || 0) * RAD;
+    const carryY = qRot(c.q, [0, 1, 0]), carryZ = qRot(c.q, [0, 0, 1]);
+    let Y = carryY, Z = carryZ, along = CARRY.along;
+    const k = st.strike ? smooth(st.two) : 0;
+    if (k > 0.001) {
+      const L = anim.jointPosition('hold.L');
+      const sh = scale(add(anim.jointPosition('upperarm.L'), anim.jointPosition('upperarm.R')), 0.5), arms = unit(sub(scale(add(L, R.p), 0.5), sh));
+      const n = unit(rotY(st.strike.plane, yaw)), aim = unit(rotY(st.strike.aim, yaw)), a = Math.exp(-(((st.strikeT - st.impactT) / st.strike.width) ** 2));
+      const swingY = axisRot(arms, n, st.strike.cock * RAD), y = unit(add(scale(swingY, 1 - a * 0.85), scale(aim, a * 0.85))), z = unit(cross(n, y));
+      Y = unit(add(scale(carryY, 1 - k), scale(y, k))); Z = unit(add(scale(carryZ, 1 - k), scale(z, k))); along = CARRY.along * (1 - k);
     }
-    left.weight = st.left;
-  }, 60);
+    anim.detach(ids[st.held]);
+    const t = world.get(ids[st.held], 'transform'), p = sub(R.p, scale(Y, along));
+    t.position[0] = p[0]; t.position[1] = p[1]; t.position[2] = p[2];
+    t.rotation = basisQuat(Y, Z);
+  }, 55);
 
   return { ids, draw, put, swing, state: st, get held() { return st.held; }, get busy() { return st.busy; } };
 }
