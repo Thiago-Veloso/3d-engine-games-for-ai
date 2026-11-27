@@ -67,6 +67,8 @@ Endings are short cutscenes (text over images or staged camera shots).
 - **The cabin is in the same map**, large enough to walk into. The roof and front wall hide while the player is inside (cut-away view).
 
 ### Cabin progression (the spine of the meta game)
+Visual stages (2026-11-26): 0 ruined; 1 repaired; 2 + lean-to roof on the left side (facing the camera); 3 an L-shaped cabin whose inner corner is filled by the lean-to roof, closing a square footprint; 4 the most beautiful: loft with gable window, covered porch with bench, flowers, lanterns, stone path, herb bed, weather vane. Each stage must read as clearly different from the game camera.
+
 The game starts with a **damaged cabin**: broken walls and a collapsed roof. The player sleeps in a tent next to it.
 1. **Repair**: unlocks entering the cabin, the bed (character upgrades) and the chest (storage).
 2. **Expand**: unlocks the workbench under a lean-to roof outside (bag, belt, cart, dynamite).
