@@ -37,3 +37,12 @@ The person rejected the current animation (stiff, "trying not to fall", tools fa
 ## Animation status (2026-11-27, commit 7cb51d4)
 `motor animcheck --game mina --entity player` strict: 399 issues on the test stage (was 1010), 584 on the map (was 1159). Fixed: feet grounded in walk/jog/mine, stop clips, gear clear of body, two-hand grip, tool aimed at target. Still failing: sit (glide, thighs into stump; stump 0.44 m too high, lower seats to ~0.38), turn foot slide 8-12 cm, mine grip IK, 12/30 fps drift 24-37 cm at stops, spring snaps of hair/scarf/beard on the map, head hunched in walk. Chop: decision (person, 2026-11-27): keep the pine models; he first slashes the low branches (lowest tier disappears with needle particles), then steps in and chops the trunk standing.
 Next: Director watches every video frame by frame vs reference before showing the person.
+
+## Next briefs, one at a time, each must pass `motor animcheck` (2026-11-27)
+1. Pine trim: asset artist adds a `trimmed` param / separate lowest tier to the pine; technical artist makes falling plates + needle particles; animator animates the swipe then the standing trunk chop.
+2. Sit without gliding (hips settle onto the 0.38 m seats).
+3. Turn: foot slide when the requested angle differs from the clip.
+4. Pickaxe left-hand grip (two-hand IK).
+5. Frame-rate drift at stops (12/30 vs 60 fps).
+6. Spring snaps of hair/scarf/beard on the map; head hunch in walk.
+Questions logged in games/mina/tasks/013-player-character/questions.md. Seats lowered to 0.38 m (commit e6ddd19).
