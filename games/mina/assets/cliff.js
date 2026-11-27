@@ -52,7 +52,7 @@ async function mineMouth(kit, r, { seed, width, height, depth, opening: [ow, oh]
   const mass = sdf.union(...blocks, cap).subtract(sdf.union(...tunnel, mouth)).intersect(sdf.plane([0, -1, 0], 0.3));
   const deep = (p) => {
     if (Math.abs(p[0]) > ow * 0.8 || p[1] > oh + 0.35) return 1;
-    return Math.max(0.06, Math.min(1, Math.exp((p[2] + 0.2) / 1.5)));
+    return Math.max(0.05, Math.min(1, Math.exp((p[2] + 0.9) / 1.6)));
   };
   const darken = (m) => {
     const P = m.p, C = m.c;
@@ -98,14 +98,17 @@ async function mineMouth(kit, r, { seed, width, height, depth, opening: [ow, oh]
     { name: 'timber', mesh: timber.named('timber'), material: { name: 'mine timber', color: '#ffffff', roughness: 0.9 } },
     { name: 'track', mesh: track.named('track'), material: { name: 'mine track', color: '#ffffff', roughness: 0.75 } },
     { name: 'lantern', mesh: ironMesh.computeNormals({ flat: true }).named('lantern'), material: { name: 'lantern iron', color: '#ffffff', roughness: 0.6, metallic: 0.6 } },
-    { name: 'glow', mesh: glass.named('glow'), material: { name: 'lantern glow', color: '#ffd890', emissive: '#ffb860', emissiveStrength: 3, roughness: 0.3 } },
+    { name: 'glow', mesh: glass.named('glow'), material: { name: 'lantern glow', color: '#ffd890', emissive: '#ffb860', emissiveStrength: 7, roughness: 0.3 } },
     { name: 'dark', mesh: back.named('dark'), material: { name: 'mine dark', color: '#ffffff', roughness: 1, specular: 0 } },
   ];
   if (leaves) parts.push({ name: 'moss', mesh: leaves.named('moss'), material: LEAF_MATERIAL });
   const side = (width - ow) / 2 + 0.4;
   return {
     parts,
-    lights: [{ position: [hx, hy + h / 2, hz + 0.3], color: '#ffb46a', intensity: 7, range: 7, flicker: 0.12 }],
+    lights: [
+      { position: [hx, hy + h / 2, hz + 0.3], color: '#ffb46a', intensity: 14, range: 6, flicker: 0.12 },
+      { position: [0.1, oh - 0.5, 0.9], color: '#ffad5c', intensity: 16, range: 6.5, flicker: 0.06 },
+    ],
     collider: [
       { type: 'box', size: [side, height, depth], center: [-(ow / 2 + side / 2 - 0.1), 0, -depth / 2 + 0.2] },
       { type: 'box', size: [side, height, depth], center: [ow / 2 + side / 2 - 0.1, 0, -depth / 2 + 0.2] },

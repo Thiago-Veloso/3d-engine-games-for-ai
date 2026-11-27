@@ -10,7 +10,7 @@ const STEPS = [5.6, 4.4, 3.2, 2.0, 0.8, -0.4, -1.6, -2.8, -4.0, -5.2];
 export const MAP_PIECES = {
   mineable: [[[3.4, -1.0], 'none', 1], [[-3.6, -3.6], 'copper', 2], [[5.0, -4.6], 'copper', 4], [[-3.4, 3.2], 'none', 3]],
   logs: [[[4.6, 4.2], 25, 3, 3.6], [[-6.4, 0.2], 75, 5, 4.0], [[6.4, -7.2], 140, 7, 3.4]],
-  choppable: [[-5.6, 7.0, 6.5], [6.0, 8.0, 7], [-6.0, -6.0, 6], [8.2, -11.2, 7.5], [-10.4, -6.0, 6.8], [-9.8, 4.0, 6.2], [-4.2, 9.8, 6.6], [10.0, 1.0, 7]],
+  choppable: [[-5.6, 7.0, 6.5], [6.0, 8.0, 7], [-9.4, -1.8, 6], [8.2, -11.2, 7.5], [-10.4, -6.0, 6.8], [-9.8, 4.0, 6.2], [-4.2, 9.8, 6.6], [10.0, 1.0, 7]],
   posts: [[-1.2, 5.2, 0], [MAP.path(-6.4) + 1.4, -6.4, 200], [3.6, -8.0, 160], [-2.0, -8.0, 20]],
   yard: { fire: [0.9, -10.0], seats: [[-0.8, -8.8, 30, 'log'], [2.7, -9.3, 110, 'stump'], [0.3, -11.9, 80, 'stump']], woodstore: [4.3, -13.6, 0] },
   cabinStage: 0,
@@ -61,7 +61,7 @@ export async function map(scene, kit) {
   const rimRocks = [
     ['boulder', { seed: 41, size: 3.2 }, [-6.2, -16.2], 20], ['boulder', { seed: 43, size: 2.4 }, [6.4, -14.8], 80],
     ['slab', { seed: 46, standing: true, length: 1.6 }, [6.0, -12.6], 60], ['boulder', { seed: 44, size: 2.2 }, [-9.2, -13.6], 50],
-    ['boulder', { seed: 47, size: 2.4 }, [-8.8, -6.5], 40], ['boulder', { seed: 48, size: 2.0 }, [9.0, -2.5], 10],
+    ['boulder', { seed: 47, size: 2.4 }, [-10.4, -5.4], 40], ['boulder', { seed: 48, size: 2.0 }, [9.0, -2.5], 10],
     ['slab', { seed: 49, length: 2.2 }, [-9.5, 0.5], 70], ['slab', { seed: 50, standing: true, length: 2.0 }, [10.2, 4.5], 20],
     ['slab', { seed: 53, length: 1.6, moss: 0.4 }, [MAP.path(-4.4) + 1.9, -4.4], 15], ['slab', { seed: 54, length: 1.4, moss: 0.3 }, [MAP.path(0.4) - 2.0, 0.4], 70],
     ['pebbles', { seed: 55 }, [3.6, -12.8]], ['pebbles', { seed: 56 }, [MAP.path(-1) - 1.3, -1]], ['pebbles', { seed: 57 }, [2.5, 4.8]],
@@ -81,10 +81,10 @@ export async function map(scene, kit) {
   scene.add(await scene.asset('cliff', { seed: 3, depth: 7.5, width: 9.5, height: 4.6 }), { position: [mine.at[0], mouthY, mine.face + 0.3] });
   scene.ambientVolume({ center: [mine.at[0], mouthY + 1.4, mine.face - 3.4], size: [2.6, 3, 6], ambient: 0.05 });
   for (const [x, z, size, seed] of MAP_PIECES.mouthRocks) scene.add(await scene.asset('boulder', { seed, size, moss: 0.8 }), { position: [x, g.lowest(x, z, 0.5) - 0.08, z], rotation: [0, seed * 33, 0] });
-  await placeCabin(scene, { position: [cabin.at[0], g.lowest(cabin.at[0], cabin.at[1], 2) - 0.02, cabin.at[1]], stage: MAP_PIECES.cabinStage, groundAt: (x, z) => g.height(x, z) });
+  await placeCabin(scene, { position: [cabin.at[0], g.lowest(cabin.at[0], cabin.at[1], 2) - 0.02, cabin.at[1]], stage: Number((typeof location !== 'undefined' && new URLSearchParams(location.search).get('cabin')) ?? MAP_PIECES.cabinStage) || 0, groundAt: (x, z) => g.height(x, z) });
   const Y = MAP_PIECES.yard;
   scene.add(await scene.asset('fire-pit', { seed: 2, radius: 0.5 }), { position: [Y.fire[0], g.height(Y.fire[0], Y.fire[1]) - 0.02, Y.fire[1]] });
-  for (const [x, z, yaw, kind] of Y.seats) scene.add(await scene.asset(kind === 'log' ? 'log' : 'stump', kind === 'log' ? { seed: 77, radius: 0.24, length: 1.6, warm: true } : { seed: Math.round(x * 13), radius: 0.28, height: 0.48 }), { position: [x, g.lowest(x, z, 0.3) - 0.03, z], rotation: [0, yaw, 0] });
+  for (const [x, z, yaw, kind] of Y.seats) scene.add(await scene.asset(kind === 'log' ? 'log' : 'stump', kind === 'log' ? { seed: 77, radius: 0.22, length: 1.5, warm: true } : { seed: Math.round(x * 13), radius: 0.19, height: 0.44 }), { position: [x, g.lowest(x, z, 0.3) - 0.03, z], rotation: [0, yaw, 0] });
   scene.add(await scene.asset('woodstore', { stored: 14 }), { position: [Y.woodstore[0], g.lowest(Y.woodstore[0], Y.woodstore[1], 0.9) - 0.03, Y.woodstore[1]], rotation: [0, Y.woodstore[2], 0] });
   for (const [x, z, yaw] of MAP_PIECES.posts) scene.add(await scene.asset('lantern-post', { seed: Math.round(x * 10) }), { position: [x, g.lowest(x, z, 0.1) - 0.02, z], rotation: [0, yaw, 0] });
   const exitAtW = exitAt;

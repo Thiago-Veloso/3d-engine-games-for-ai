@@ -39,14 +39,16 @@ export function cabinFrame({ width = 5.2, depth = 4.4 } = {}) {
 
 export function cabinProps({ stage = 0, width = 5.2, depth = 4.4 } = {}) {
   const f = cabinFrame({ width, depth });
-  const out = [];
-  if (stage >= 2) out.push({ asset: 'workbench', params: { seed: 3 }, at: [-f.hx - R - 1.05, -0.55], yaw: 90 });
-  if (stage >= 3) out.push({ asset: 'anvil', params: { seed: 4 }, at: [-f.hx - R - 1.3, 1.25], yaw: 70 });
+  const zF = f.hz + R, out = [];
+  if (stage >= 2) out.push({ asset: 'workbench', params: { seed: 3 }, at: [0.9, zF + 1.7], yaw: 0 });
+  if (stage >= 3) out.push({ asset: 'anvil', params: { seed: 4 }, at: [2.35, zF + 1.75], yaw: 20 });
   if (stage >= 4) {
-    out.push({ asset: 'flowers', params: { seed: 61, kind: 'yellow', spread: 0.16 }, at: [f.window.x - 0.25, f.hz + R + 0.2], y: f.window.bottom - 0.12 });
-    out.push({ asset: 'flowers', params: { seed: 62, kind: 'white', spread: 0.16 }, at: [f.window.x + 0.25, f.hz + R + 0.2], y: f.window.bottom - 0.12 });
-    out.push({ asset: 'flowers', params: { seed: 63, kind: 'lavender', spread: 0.12 }, at: [f.hx + R + 0.45, f.door.z + 0.95], y: 0.2 });
-    out.push({ asset: 'flowers', params: { seed: 64, kind: 'blue', spread: 0.12 }, at: [f.hx + R + 0.4, f.door.z - 0.95], y: 0.2 });
+    const wz = f.hz + 2.3 + R + 0.2, wx = (-f.hx - 0.35) / 2;
+    out.push({ asset: 'flowers', params: { seed: 61, kind: 'yellow', spread: 0.14 }, at: [wx - 0.2, wz], y: cabinFrame().window.bottom - 0.12 });
+    out.push({ asset: 'flowers', params: { seed: 62, kind: 'white', spread: 0.14 }, at: [wx + 0.2, wz], y: cabinFrame().window.bottom - 0.12 });
+    out.push({ asset: 'flowers', params: { seed: 63, kind: 'lavender', spread: 0.12 }, at: [f.hx + R + 1.75, f.door.z + 1.5], y: 0.2 });
+    out.push({ asset: 'flowers', params: { seed: 64, kind: 'blue', spread: 0.12 }, at: [f.hx + R + 1.75, f.door.z - 1.5], y: 0.2 });
+    out.push({ asset: 'flowers', params: { seed: 65, kind: 'white', spread: 0.25 }, at: [-f.hx + 0.6, f.hz + 2.3 + R + 0.55], y: 0.2 });
   }
   return out;
 }
@@ -137,12 +139,15 @@ export async function build({ seed = 1, stage = 0, width = 5.2, depth = 4.4 } = 
   const purlinZ = (hz + R) * 0.5;
   const purlinY = f.roofAt(purlinZ) - R * 0.6;
   const roofX0 = -hx - R - GABLE_OUT, roofX1 = hx + R + GABLE_OUT;
+  const BREAK = 0.9, SAG = 0.95;
+  const sagK = (x) => Math.max(0, Math.min(1, (roofX1 - 0.25 - x) / (roofX1 - 0.25 - BREAK)));
   if (damaged) {
-    addLog('x', -0.35, roofX1, ridgeY, 0, { radius: R * 1.1 });
-    debris.push(beam([-0.3, ridgeY - 0.05, 0.02], [-2.15, f.floor + R, 0.75], R * 1.05, vary(LOG_GREY, 1.05)));
-    addLog('x', -1.25, roofX1, purlinY, -purlinZ);
-    addLog('x', 0.55, roofX1, purlinY, purlinZ);
-    debris.push(beam([0.5, purlinY, purlinZ], [-1.3, f.floor + 0.5, purlinZ + 0.25], R * 0.9, vary(LOG_GREY, 0.95)));
+    const grey = vary(LOG_GREY, 1.05);
+    debris.push(beam([roofX1, ridgeY, 0], [BREAK, ridgeY - SAG, 0], R * 1.1, grey));
+    debris.push(beam([BREAK - 0.05, ridgeY - SAG - 0.1, 0.08], [-2.1, f.floor + R, 0.8], R * 1.05, grey));
+    debris.push(beam([roofX1, purlinY, -purlinZ], [-1.25, purlinY - SAG * 0.55, -purlinZ], R, vary(LOG_GREY, 0.95)));
+    debris.push(beam([roofX1, purlinY, purlinZ], [1.3, purlinY - SAG * 0.45, purlinZ], R, vary(LOG_GREY, 0.95)));
+    debris.push(beam([1.2, purlinY - SAG * 0.5, purlinZ + 0.05], [-0.9, f.floor + R, purlinZ - 0.4], R * 0.9, vary(LOG_GREY, 0.9)));
   } else {
     addLog('x', roofX0, roofX1, ridgeY, 0, { radius: R * 1.1, fresh: fresh(true) });
     for (const s of [-1, 1]) addLog('x', roofX0 + 0.1, roofX1 - 0.1, purlinY, s * purlinZ, { fresh: fresh(s > 0) });
@@ -154,9 +159,12 @@ export async function build({ seed = 1, stage = 0, width = 5.2, depth = 4.4 } = 
   const eaveY = f.eaveY - EAVE_OUT * PITCH + DECK;
   const slopeLen = Math.hypot(runZ, f.roofAt(0) + DECK - eaveY) + 0.05;
   const along = (s, d) => [s * (runZ - d * Math.cos(slope)), eaveY + d * Math.sin(slope)];
-  const holeFront = (x, d) => damaged && x < 0.55 + N.noise2(d * 1.3, 3.1) * 0.6;
-  const holeBack = (x, d) => damaged && x < -1.0 + N.noise2(d * 1.1, 7.7) * 0.5;
-  const wasHole = (s, x, d) => (s > 0 ? x < 0.55 + N.noise2(d * 1.3, 3.1) * 0.6 : x < -1.0 + N.noise2(d * 1.1, 7.7) * 0.5);
+  const frontEdge = (x, d) => x < (d < 0.95 ? -0.05 : 1.35) + N.noise2(d * 1.3, 3.1) * 0.5;
+  const backEdge = (x, d) => x < -1.0 + N.noise2(d * 1.1, 7.7) * 0.5;
+  const holeFront = (x, d) => damaged && frontEdge(x, d);
+  const holeBack = (x, d) => damaged && backEdge(x, d);
+  const wasHole = (s, x, d) => (s > 0 ? frontEdge(x, d) : backEdge(x, d));
+  const drop = (x, d) => (damaged ? SAG * Math.pow(Math.max(0, d) / slopeLen, 1.4) * sagK(x) : 0);
   const chimney = { x: -1.1, z: -hz + 0.55, w: 0.92, d: 0.72 };
   const roofSides = stage >= 0 ? [1, -1] : [];
   for (const s of roofSides) {
@@ -164,11 +172,15 @@ export async function build({ seed = 1, stage = 0, width = 5.2, depth = 4.4 } = 
     for (let i = 0; i < boards; i++) {
       const x = roofX0 + (i + 0.5) * ((roofX1 - roofX0) / boards);
       const hole = s > 0 ? holeFront(x, slopeLen * 0.6) : holeBack(x, slopeLen * 0.6);
-      if (hole && !(damaged && s > 0 && x > -1.6 && x < -0.9 && i % 2 === 0)) continue;
+      if (hole && !(damaged && s > 0 && x > -0.2 && x < 1.0 && i % 2 === 0)) continue;
       const [z, y] = along(s, slopeLen / 2);
       const b = box(0.3, 0.045, slopeLen, plankTone(fresh(wasHole(s, x, slopeLen * 0.6))), 0.75);
       if (hole) {
-        debris.push(board([x, ridgeY - 0.1, 0.15], [x + r.range(-0.3, 0.3), f.floor + 0.9, 1.5], 0.28, 0.045, plankTone(false)));
+        debris.push(board([x, ridgeY - SAG * sagK(x) - 0.1, 0.15], [x + r.range(-0.4, 0.4), f.floor + 0.05, 1.7 + r.range(-0.3, 0.3)], 0.28, 0.045, plankTone(false)));
+      } else if (damaged) {
+        const [z0, y0] = along(s, 0.05), [z1, y1] = along(s, slopeLen - 0.05);
+        const off = 0.07 * Math.cos(slope);
+        roof.push(board([x, y0 - off, z0], [x, y1 - off - drop(x, slopeLen), z1], 0.3, 0.045, vary(plankTone(false), 0.75)));
       } else roof.push(b.rotate(s > 0 ? deg : -deg, 0, 0).translate(x, y - 0.07 * Math.cos(slope), z - s * 0.0));
     }
     const rows = Math.ceil(slopeLen / 0.33);
@@ -191,7 +203,8 @@ export async function build({ seed = 1, stage = 0, width = 5.2, depth = 4.4 } = 
         const isFresh = fresh(wasHole(s, cx, dd)) || (stage >= 1 && stage <= 3 && r.range(0, 1) < 0.05);
         const base = isFresh ? SHINGLE_FRESH : mix(SHINGLE_DARK, SHINGLE, r.range(0.3, 1));
         const sh = box(w * 0.94, th, len, base, r.range(0.88, 1.08));
-        roof.push(sh.rotate((s > 0 ? 1 : -1) * (deg - 5 + r.range(-1.5, 1.5)), r.range(-3, 3), r.range(-2.5, 2.5)).translate(cx, y + 0.025, z));
+        const bend = damaged ? (Math.atan2(drop(cx, dd + 0.25) - drop(cx, dd - 0.25), 0.5) * 180) / Math.PI : 0;
+        roof.push(sh.rotate((s > 0 ? 1 : -1) * (deg - 5 + bend + r.range(-1.5, 1.5)), r.range(-3, 3), r.range(-2.5, 2.5)).translate(cx, y + 0.025 - drop(cx, dd), z));
       }
     }
   }
@@ -199,10 +212,10 @@ export async function build({ seed = 1, stage = 0, width = 5.2, depth = 4.4 } = 
     const capBoards = Math.ceil((roofX1 - roofX0) / 0.5);
     for (let i = 0; i < capBoards; i++) {
       const x = roofX0 + (i + 0.5) * ((roofX1 - roofX0) / capBoards);
-      if (damaged && x < -0.2) continue;
+      if (damaged && x < BREAK + 0.2) continue;
       for (const s of [-1, 1]) {
         const c = mix(SHINGLE_DARK, SHINGLE, r.range(0.2, 0.7));
-        roof.push(box(0.5, 0.04, 0.26, c).translate(0, 0, s * 0.11).rotate(s * deg * 0.95, 0, 0).translate(x, f.roofAt(0) + DECK + 0.06, 0));
+        roof.push(box(0.5, 0.04, 0.26, c).translate(0, 0, s * 0.11).rotate(s * deg * 0.95, 0, 0).translate(x, f.roofAt(0) + DECK + 0.06 - drop(x, slopeLen), 0));
       }
     }
   }
@@ -319,13 +332,6 @@ export async function build({ seed = 1, stage = 0, width = 5.2, depth = 4.4 } = 
       timber.push(shutter(1, [0, 0, -24, -0.16]));
       debris.push(shutter(-1, [-88, 0, 12, 0]).translate(-0.4, -wy + 0.05, 0.9));
     } else timber.push(shutter(-1, [0, 0, 0, 0]), shutter(1, [0, 0, 0, 0]));
-    if (stage >= 4) {
-      const bx = half * 2 + 0.3;
-      timber.push(box(bx, 0.2, 0.26, PLANK, 1.0).translate(x, bottom - 0.2, hz + R + 0.2));
-      timber.push(box(0.05, 0.2, 0.05, PLANK_DARK).rotate(0, 0, 35).translate(x - bx / 2 + 0.1, bottom - 0.38, hz + R + 0.1));
-      timber.push(box(0.05, 0.2, 0.05, PLANK_DARK).rotate(0, 0, -35).translate(x + bx / 2 - 0.1, bottom - 0.38, hz + R + 0.1));
-      cloth.push(tint(kit.box(bx - 0.06, 0.02, 0.2), lin('#4a3324')).translate(x, bottom - 0.1, hz + R + 0.2));
-    }
   }
 
   if (damaged) {
@@ -334,61 +340,143 @@ export async function build({ seed = 1, stage = 0, width = 5.2, depth = 4.4 } = 
       debris.push(beam([x - dx, y, z - dz], [x + dx, y, z + dz], R * r.range(0.9, 1.05), vary(LOG_GREY, r.range(0.95, 1.15))));
     }
     debris.push(beam([-hx - 1.35, 0.05, 1.25], [-hx - R - 0.02, 1.55, 0.85], R, vary(LOG_GREY, 1.1)));
-    for (let i = 0; i < 16; i++) {
-      const inside = i < 6;
-      const x = inside ? r.range(-hx + 0.4, -0.2) : r.range(-3.6, -0.4);
+    for (let i = 0; i < 26; i++) {
+      const inside = i < 16;
+      const x = inside ? r.range(-hx + 0.4, 1.0) : r.range(-3.6, -0.4);
       const z = inside ? r.range(-0.5, hz - 0.4) : r.range(hz + 0.4, hz + 1.8);
       const y = inside ? fy + 0.02 : 0.03;
       debris.push(box(r.range(0.28, 0.4), 0.035, 0.42, mix(SHINGLE_DARK, SHINGLE, r.range(0.2, 1))).rotate(r.range(-12, 12), r.range(0, 180), r.range(-12, 12)).translate(x, y, z));
     }
   }
 
-  const leanTo = stage >= 2;
+  const zF = hz + R, WING = { xa: -hx, xb: -0.35, z1: hz + 2.3 };
   const posts = [];
-  if (leanTo) {
-    const x0 = -hx - R, out = 2.3, x1 = x0 - out;
-    const hi = f.eaveY - 0.12, lo = 2.25;
-    for (const z of [-1.7, 1.7]) {
-      timber.push(box(0.16, lo + 0.1, 0.16, mix(PLANK_DARK, PLANK, 0.6)).translate(x1 + 0.1, (lo + 0.1) / 2 - 0.1, z));
-      timber.push(box(0.08, 0.08, 0.9, PLANK_DARK).rotate(45, 0, 0).translate(x1 + 0.1, lo - 0.35, z - Math.sign(z) * 0.3));
-      posts.push(z);
+  const lights = [];
+  const orient = (m, tilt, yaw) => m.rotate(tilt, 0, 0).rotate(0, yaw, 0);
+  const postAt = (x, z, h) => { timber.push(box(0.17, h + 0.1, 0.17, mix(PLANK_DARK, PLANK, 0.6)).translate(x, (h + 0.1) / 2 - 0.1, z)); posts.push([x, z]); };
+  if (stage >= 3) {
+    const { xa, xb, z1 } = WING, xm = (xa + xb) / 2;
+    const wx = { x: xm, half: 0.36, bottom: zY(3) + R, top: zY(6) - R };
+    for (let k = 0; k <= 8; k++) {
+      const y = zY(k);
+      if (y > wx.bottom && y < wx.top) {
+        addLog('x', xa - EXT, wx.x - wx.half - 0.07, y, z1, { fresh: stage === 3 });
+        addLog('x', wx.x + wx.half + 0.07, xb + EXT, y, z1, { fresh: stage === 3 });
+      } else addLog('x', xa - EXT, xb + EXT, y, z1, { fresh: stage === 3 });
+      if (k <= 7) for (const x of [xa, xb]) addLog('z', hz + R, z1 + EXT, xY(k), x, { fresh: stage === 3 });
     }
-    timber.push(box(0.16, 0.18, 4.0, PLANK_DARK, 1.1).translate(x1 + 0.1, lo + 0.07, 0));
-    const run = Math.hypot(out + 0.3, hi - lo);
-    const ang = (Math.atan2(hi - lo, out + 0.3) * 180) / Math.PI;
-    for (let z = -2.05; z < 2.05; z += 0.3) {
+    const wEave = zY(8) + R, hw = (xb - xa) / 2 + R;
+    for (let k = 9; k < 16; k++) {
+      const y = zY(k);
+      const half = hw - (y + R * 0.6 - wEave) / PITCH;
+      if (half < 0.2) break;
+      addLog('x', xm - half, xm + half, y, z1, { fresh: stage === 3 });
+    }
+    const wy = (wx.bottom + wx.top) / 2, wh = wx.top - wx.bottom, fz = z1 + R * 0.55;
+    timber.push(box(0.09, wh + 0.12, 0.16, PLANK_DARK, 1.1).translate(wx.x - wx.half - 0.02, wy, fz), box(0.09, wh + 0.12, 0.16, PLANK_DARK, 1.1).translate(wx.x + wx.half + 0.02, wy, fz));
+    timber.push(box(wx.half * 2 + 0.24, 0.09, 0.16, PLANK_DARK, 1.1).translate(wx.x, wx.top + 0.02, fz), box(wx.half * 2 + 0.34, 0.08, 0.28, PLANK_DARK).translate(wx.x, wx.bottom - 0.02, fz + 0.06));
+    timber.push(box(0.05, wh, 0.05, PLANK_DARK, 1.2).translate(wx.x, wy, fz + 0.02), box(wx.half * 2, 0.05, 0.05, PLANK_DARK, 1.2).translate(wx.x, wy, fz + 0.02));
+    glass.push(kit.box(wx.half * 2, wh, 0.02).translate(wx.x, wy, fz - 0.01));
+    if (stage >= 4) {
+      for (const s of [-1, 1]) cloth.push(tint(kit.box(wx.half * 0.6, wh * 0.92, 0.02).translate(wx.x + s * wx.half * 0.62, wy, fz - 0.05), CLOTH));
+      timber.push(box(wx.half * 2 + 0.3, 0.2, 0.26, PLANK).translate(wx.x, wx.bottom - 0.2, z1 + R + 0.2));
+      cloth.push(tint(kit.box(wx.half * 2 + 0.24, 0.02, 0.2), lin('#4a3324')).translate(wx.x, wx.bottom - 0.1, z1 + R + 0.2));
+    }
+    const ridgeTop = wEave + hw * PITCH + DECK;
+    const back = hz - 0.9;
+    addLog('z', back, z1 + 0.45, ridgeTop - DECK - R * 0.4, xm, { radius: R, fresh: stage === 3 });
+    const sl = Math.atan(PITCH), sdeg = (sl * 180) / Math.PI;
+    const run = hw + EAVE_OUT * 0.8;
+    const eY = wEave - EAVE_OUT * 0.8 * PITCH + DECK;
+    const len = Math.hypot(run, ridgeTop - eY) + 0.05;
+    for (const t of [-1, 1]) {
+      const rows = Math.ceil(len / 0.33);
+      for (let row = 0; row < rows; row++) {
+        const d = Math.min(row * 0.33 + 0.25, len - 0.2);
+        let u = back - (row % 2 ? 0.18 : 0);
+        while (u < z1 + 0.5) {
+          const w = Math.min(r.range(0.36, 0.52), z1 + 0.5 - u);
+          const cu = u + w / 2;
+          u += w;
+          if (w < 0.12) continue;
+          const x = xm + t * (run - d * Math.cos(sl)), y = eY + d * Math.sin(sl);
+          const c = stage === 3 ? mix(SHINGLE_FRESH, SHINGLE, r.range(0.2, 0.6)) : mix(SHINGLE_DARK, SHINGLE, r.range(0.3, 1));
+          roof.push(orient(box(w * 0.94, 0.05, 0.5, c, r.range(0.9, 1.08)), sdeg - 5 + r.range(-1.5, 1.5), t * 90).translate(x, y + 0.025, cu));
+        }
+      }
+    }
+    for (let u = back; u < z1 + 0.45; u += 0.5) for (const t of [-1, 1]) roof.push(orient(box(0.5, 0.04, 0.26, mix(SHINGLE_DARK, SHINGLE, r.range(0.2, 0.7))).translate(0, 0, 0.11), sdeg * 0.95, t * 90).translate(xm, ridgeTop + 0.06, u + 0.25));
+  }
+  if (stage >= 2) {
+    const x0 = stage >= 3 ? WING.xb + R : -0.75, x1 = hx + R + 0.3, z1 = stage >= 3 ? WING.z1 + R : zF + 2.3;
+    const hi = 2.5, lo = 2.1, run = z1 - zF;
+    postAt(x1 - 0.12, z1 - 0.1, lo);
+    if (stage < 3) postAt(x0 + 0.12, z1 - 0.1, lo);
+    timber.push(box(x1 - x0 + 0.1, 0.16, 0.16, PLANK_DARK, 1.1).translate((x0 + x1) / 2, lo + 0.06, z1 - 0.1));
+    timber.push(box(x1 - x0, 0.12, 0.12, PLANK_DARK).translate((x0 + x1) / 2, hi - 0.04, zF + 0.06));
+    const tilt = (Math.atan2(hi - lo, run) * 180) / Math.PI;
+    for (let x = x0 + 0.15; x < x1 + 0.05; x += 0.31) {
       const c = mix(PLANK_DARK, PLANK, r.range(0.4, 1));
-      roof.push(box(0.29, 0.045, run + 0.2, mix(c, SHINGLE, 0.35)).rotate(0, 90, 0).rotate(0, 0, ang).translate((x0 + x1 - 0.3) / 2, (hi + lo) / 2 + 0.16, z + 0.15));
+      roof.push(orient(box(0.3, 0.045, run + 0.35, mix(c, SHINGLE, 0.3), r.range(0.85, 1.05)), tilt + r.range(-1, 1), 0).translate(x, (hi + lo) / 2 + 0.12, zF + run / 2 + 0.12));
     }
+    for (const x of [x0 + 0.2, (x0 + x1) / 2, x1 - 0.2]) timber.push(orient(box(0.08, 0.1, run + 0.25, PLANK_DARK), tilt, 0).translate(x, (hi + lo) / 2 + 0.04, zF + run / 2 + 0.05));
     if (stage >= 3) {
-      const board = box(0.04, 0.6, 1.3, PLANK, 0.9).translate(x0 - 0.02, 1.6, 0.4);
-      const tools = [
-        box(0.03, 0.42, 0.04, PLANK_DARK).translate(x0 - 0.06, 1.55, 0.0), tint(kit.box(0.04, 0.08, 0.16), IRON).translate(x0 - 0.06, 1.78, 0.0),
-        box(0.03, 0.45, 0.035, PLANK_DARK).translate(x0 - 0.06, 1.55, 0.4), tint(kit.box(0.04, 0.12, 0.08), IRON).translate(x0 - 0.06, 1.8, 0.43),
-        tint(kit.box(0.02, 0.5, 0.12), IRON).translate(x0 - 0.06, 1.55, 0.8),
-      ];
-      timber.push(board, ...tools.slice(0, 1), tools[2]);
-      iron.push(tools[1], tools[3], tools[4]);
+      const bx = 2.2;
+      timber.push(box(1.3, 0.6, 0.04, PLANK, 0.9).translate(bx, 1.6, zF + 0.02));
+      timber.push(box(0.04, 0.42, 0.03, PLANK_DARK).translate(bx - 0.4, 1.55, zF + 0.06), box(0.035, 0.45, 0.03, PLANK_DARK).translate(bx, 1.55, zF + 0.06));
+      iron.push(tint(kit.box(0.16, 0.08, 0.04), IRON).translate(bx - 0.4, 1.78, zF + 0.07), tint(kit.box(0.08, 0.12, 0.04), IRON).translate(bx + 0.03, 1.8, zF + 0.07), tint(kit.box(0.12, 0.5, 0.02), IRON).translate(bx + 0.4, 1.55, zF + 0.06));
+    }
+    if (stage >= 4) {
+      const lx = (x0 + x1) / 2, lz = z1 - 0.1;
+      iron.push(tint(kit.box(0.012, 0.25, 0.012), IRON).translate(lx, lo - 0.14, lz), tint(kit.box(0.17, 0.03, 0.17), IRON).translate(lx, lo - 0.55, lz), tint(kit.cylinder(0.13, 0.08, { radiusTop: 0.02, segments: 4 }).rotate(0, 45, 0), IRON).translate(lx, lo - 0.33, lz));
+      glow.push(kit.box(0.13, 0.19, 0.13).translate(lx, lo - 0.44, lz));
+      lights.push({ position: [lx, lo - 0.45, lz + 0.1], color: '#ffc27a', intensity: 4, range: 5, flicker: 0.08 });
     }
   }
-
-  const lights = [];
   if (stage >= 4) {
+    const px1 = fx + 1.6, pz0 = door.z - 1.35, pz1 = door.z + 1.35, deck = 0.3;
+    for (let z = pz0; z < pz1 - 0.05; z += 0.23) timber.push(box(px1 - fx, 0.05, 0.22, mix(PLANK_DARK, PLANK, r.range(0.5, 1))).translate((fx + px1) / 2, deck - 0.025, z + 0.115));
+    timber.push(box(px1 - fx, deck - 0.05, 0.1, PLANK_DARK).translate((fx + px1) / 2, (deck - 0.05) / 2, pz0 + 0.05), box(px1 - fx, deck - 0.05, 0.1, PLANK_DARK).translate((fx + px1) / 2, (deck - 0.05) / 2, pz1 - 0.05), box(0.1, deck - 0.05, pz1 - pz0, PLANK_DARK).translate(px1 - 0.05, (deck - 0.05) / 2, (pz0 + pz1) / 2));
+    const hi = 2.85, lo = 2.35;
+    for (const z of [pz0 + 0.1, pz1 - 0.1]) postAt(px1 - 0.1, z, lo);
+    timber.push(box(0.16, 0.16, pz1 - pz0 + 0.3, PLANK_DARK, 1.1).translate(px1 - 0.1, lo + 0.06, (pz0 + pz1) / 2));
+    const run = px1 - fx + 0.3, tilt = (Math.atan2(hi - lo, run) * 180) / Math.PI;
+    for (let z = pz0 - 0.15; z < pz1 + 0.15; z += 0.31) roof.push(orient(box(0.3, 0.045, run + 0.2, mix(mix(PLANK_DARK, PLANK, r.range(0.4, 1)), SHINGLE, 0.3)), tilt, 90).translate(fx + run / 2 - 0.05, (hi + lo) / 2 + 0.12, z + 0.15));
+    timber.push(box(0.36, 0.06, 1.0, PLANK, 1.05).translate(fx + 0.25, deck + 0.42, door.z + 0.98), ...[-0.35, 0.35].map((s) => box(0.3, 0.42, 0.06, PLANK_DARK).translate(fx + 0.25, deck + 0.21, door.z + 0.98 + s)));
     for (const z of [door.z - door.half - 0.35, door.z + door.half + 0.35]) {
       const lx = hx + R + 0.12, ly = door.top - 0.15;
       timber.push(box(0.22, 0.06, 0.06, PLANK_DARK).translate(lx, ly + 0.25, z));
       iron.push(tint(kit.box(0.17, 0.03, 0.17), IRON).translate(lx + 0.1, ly - 0.02, z), tint(kit.cylinder(0.13, 0.08, { radiusTop: 0.02, segments: 4 }).rotate(0, 45, 0), IRON).translate(lx + 0.1, ly + 0.2, z));
-      iron.push(tint(kit.box(0.012, 0.06, 0.012), IRON).translate(lx + 0.1, ly + 0.27, z));
       glow.push(kit.box(0.13, 0.19, 0.13).translate(lx + 0.1, ly + 0.095, z));
       lights.push({ position: [lx + 0.2, ly + 0.1, z], color: '#ffc27a', intensity: 3, range: 5, flicker: 0.08 });
     }
-    timber.push(box(0.7, 0.025, 1.0, CLOTH, 0.8).translate(fx + 0.85, 0.07, door.z + 0.1));
-    for (const [px, pz] of [[hx + R + 0.45, door.z + 0.95], [hx + R + 0.4, door.z - 0.95]]) {
+    timber.push(box(0.6, 0.025, 0.9, CLOTH, 0.8).translate(fx + 0.4, deck + 0.012, door.z));
+    for (let i = 0; i < 6; i++) {
+      const sx = px1 + 0.45 + i * 0.62 + r.range(-0.08, 0.08), sz = door.z + Math.sin(i * 0.9) * 0.25;
+      const c = stoneTone();
+      fp.push(kit.cylinder(r.range(0.24, 0.3), 0.08, { segments: 6 }).rotate(0, r.range(0, 60), 0).translate(sx, -0.03, sz).computeNormals({ flat: true }).colorize(() => [c[0], c[1], c[2], 0]));
+    }
+    for (const [px, pz] of [[hx + R + 1.75, door.z + 1.5], [hx + R + 1.75, door.z - 1.5]]) {
       const pot = kit.lathe([[0.001, 0], [0.12, 0], [0.16, 0.18], [0.175, 0.2], [0.15, 0.21], [0.001, 0.19]], { segments: 8 }).translate(px, 0, pz);
       cloth.push(pot.computeNormals({ flat: true }).colorize(() => [...CLAY, 0]));
     }
-    const bench = [box(1.3, 0.07, 0.34, PLANK, 1.05).translate(-1.7, 0.45, hz + R + 0.3), ...[-0.5, 0.5].map((s) => box(0.24, 0.42, 0.26, LOG_DARK, 1.0).translate(-1.7 + s, 0.21, hz + R + 0.3))];
-    timber.push(...bench);
+    const dz = 1.15, dx = 1.15, dw = 0.62;
+    const dyb = f.roofAt(dz) + DECK, dyt = dyb + 0.62;
+    timber.push(box(dw * 2, dyt - dyb + 0.1, 0.1, PLANK, 0.95).translate(dx, (dyb + dyt) / 2 - 0.05, dz));
+    for (const s of [-1, 1]) timber.push(box(0.1, dyt - dyb + 0.3, 1.1, PLANK, 0.9).translate(dx + s * dw, (dyb + dyt) / 2 + 0.05, dz - 0.5));
+    timber.push(box(0.5, 0.06, 0.08, PLANK_DARK).translate(dx, dyb + 0.12, dz + 0.06), box(0.5, 0.06, 0.08, PLANK_DARK).translate(dx, dyt - 0.08, dz + 0.06));
+    glass.push(kit.box(0.42, 0.36, 0.02).translate(dx, (dyb + dyt) / 2 + 0.02, dz + 0.04));
+    const dTilt = 40;
+    for (const t of [-1, 1]) for (let u = dz + 0.25; u > dz - 1.4; u -= 0.3) roof.push(orient(box(0.32, 0.05, 0.85, mix(SHINGLE_DARK, SHINGLE, r.range(0.3, 1))), dTilt, t * 90).translate(dx + t * (dw * 0.55), dyt + 0.28, u));
+    iron.push(tint(kit.box(0.03, 0.7, 0.03), IRON).translate(hx - 0.2, f.ridge + 0.4, 0), tint(kit.box(0.5, 0.025, 0.025), IRON).translate(hx - 0.2, f.ridge + 0.62, 0), tint(kit.extrude([[0, 0], [0.12, 0.1], [0.06, 0.1], [0.06, 0.2], [-0.12, 0.12], [-0.06, 0]], 0.012), IRON).translate(hx - 0.15, f.ridge + 0.64, -0.006));
+    const bedX = WING.xa + 0.9, bedZ = WING.z1 + R + 0.55;
+    timber.push(box(1.8, 0.22, 0.08, PLANK_DARK).translate(bedX + 0.5, 0.11, bedZ - 0.3), box(1.8, 0.22, 0.08, PLANK_DARK).translate(bedX + 0.5, 0.11, bedZ + 0.3), box(0.08, 0.22, 0.6, PLANK_DARK).translate(bedX - 0.4, 0.11, bedZ), box(0.08, 0.22, 0.6, PLANK_DARK).translate(bedX + 1.4, 0.11, bedZ));
+    cloth.push(tint(kit.box(1.72, 0.04, 0.52), lin('#3d2a1c')).translate(bedX + 0.5, 0.18, bedZ));
+    const greens = [lin('#4f8a2a'), lin('#6fa832'), lin('#3e7a34')];
+    for (let i = 0; i < 9; i++) {
+      const c = greens[i % 3];
+      cloth.push(kit.icosphere(1, 0).scale(r.range(0.1, 0.14), r.range(0.12, 0.2), r.range(0.1, 0.14)).translate(bedX - 0.25 + (i % 5) * 0.37 + r.range(-0.05, 0.05), 0.26, bedZ + (i < 5 ? -0.12 : 0.13)).computeNormals({ flat: true }).colorize(() => [c[0], c[1], c[2], 0]));
+    }
   }
 
   const shell = kit.Mesh.merge(...logs);
@@ -416,7 +504,14 @@ export async function build({ seed = 1, stage = 0, width = 5.2, depth = 4.4 } = 
     { type: 'box', size: [T, H, hz + R - door.z - door.half], center: [hx, 0, (hz + R + door.z + door.half) / 2] },
     { type: 'box', size: [T, H, door.half * 2], center: [hx, 0, door.z], name: 'cabin door' },
   ];
+  collider.push({ type: 'box', size: [0.55, 0.25, door.half * 2 + 0.5], center: [fx + 0.3, 0, door.z], name: 'porch step' });
   if (damaged) collider.push({ type: 'box', size: [2 * hx, 1.2, 2 * hz], center: [0, 0, 0], name: 'cabin rubble' });
-  for (const z of posts) collider.push({ type: 'box', size: [0.2, 2.3, 0.2], center: [-hx - R - 2.2, 0, z] });
+  for (const [x, z] of posts) collider.push({ type: 'box', size: [0.22, 2.3, 0.22], center: [x, 0, z] });
+  if (stage >= 3) {
+    const { xa, xb, z1 } = WING;
+    collider.push({ type: 'box', size: [xb - xa + 2 * R, H, T], center: [(xa + xb) / 2, 0, z1] });
+    for (const x of [xa, xb]) collider.push({ type: 'box', size: [T, H, z1 - hz], center: [x, 0, (z1 + hz) / 2] });
+  }
+  if (stage >= 4) collider.push({ type: 'box', size: [1.6, 0.3, 2.7], center: [hx + R + 0.8, 0, door.z], name: 'porch' });
   return { parts, collider, lights };
 }
