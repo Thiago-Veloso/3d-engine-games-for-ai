@@ -82,7 +82,52 @@ const RAW_JOINTS = [
   { name: 'belt', parent: 'hips', at: [-0.2, 0.7, 0.06] },
   { name: 'tool.R', parent: 'hand.R', at: [-0.322, 0.632, 0.045] },
   { name: 'hold.L', parent: 'hand.L', at: [0.322, 0.632, 0.045] },
+  { name: 'hair.top', parent: 'head', at: headPoint([-0.02, 1.665, -0.01]), tail: headPoint([0.17, 1.69, 0.01]) },
+  { name: 'hair.front', parent: 'head', at: headPoint([0.0, 1.6, 0.145]), tail: headPoint([0.075, 1.56, 0.168]) },
+  { name: 'hair.L', parent: 'head', at: headPoint([0.15, 1.565, 0.035]), tail: headPoint([0.225, 1.52, 0.055]) },
+  { name: 'hair.R', parent: 'head', at: headPoint([-0.16, 1.57, 0.04]), tail: headPoint([-0.222, 1.535, 0.06]) },
+  { name: 'beard.tip', parent: 'head', at: headPoint([0, 1.315, 0.1]), tail: headPoint([0, 1.27, 0.105]) },
+  { name: 'scarf.1', parent: 'neck', at: [-0.045, 1.17, 0.13] },
+  { name: 'scarf.2', parent: 'scarf.1', at: [-0.05, 1.1, 0.145], tail: [-0.055, 1.03, 0.155] },
+  { name: 'satchel', parent: 'hips', at: [0.245, 0.725, 0.035], tail: [0.245, 0.6, 0.035] },
 ];
+
+const SPRINGS = [
+  { part: 'hair', joint: 'hair.top', radius: 0.07 },
+  { part: 'hair', joint: 'hair.front', radius: 0.05 },
+  { part: 'hair', joint: 'hair.L', radius: 0.05 },
+  { part: 'hair', joint: 'hair.R', radius: 0.05 },
+  { part: 'head', joint: 'beard.tip', radius: 0.07, front: 0.03 },
+  { part: 'scarf', joint: 'scarf.1', radius: 0.06, to: 'scarf.2', front: 0.09 },
+  { part: 'scarf', joint: 'scarf.2', radius: 0.07, front: 0.1 },
+];
+
+function springWeights(m, skel) {
+  const J = PLAYER_JOINTS.reduce((o, j) => (o[j.name] = j, o), {}), part = new Array(m.vertexCount);
+  m.syncGroups();
+  for (let t = 0; t < m.triangleCount; t++) for (let k = 0; k < 3; k++) part[m.idx[t * 3 + k]] = m.groupOf(t);
+  for (const sp of SPRINGS) {
+    const j = J[sp.joint], a = j.at, b = sp.to ? J[sp.to].at : j.tail || J[sp.to].at, ji = skel.joint(sp.joint);
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+    for (let v = 0; v < m.vertexCount; v++) {
+      if (part[v] !== sp.part) continue;
+      const p = [m.p[v * 3], m.p[v * 3 + 1], m.p[v * 3 + 2]];
+      if (sp.front !== undefined && p[2] < sp.front) continue;
+      const ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]], t = (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / L2;
+      if (t < -0.15 || t > 1.4) continue;
+      const q = ap.map((c, i) => c - ab[i] * Math.min(1, Math.max(0, t))), d = Math.hypot(...q);
+      if (d > sp.radius) continue;
+      const w = Math.min(1, Math.max(0, (t + 0.15) / 0.65)) * Math.min(1, (sp.radius - d) / (sp.radius * 0.4));
+      if (w <= 0.01) continue;
+      const js = Array.from({ length: 4 }, (_, k) => m.x.joints[v * 4 + k]), ws = Array.from({ length: 4 }, (_, k) => m.x.weights[v * 4 + k] * (1 - w));
+      let slot = js.indexOf(ji);
+      if (slot < 0) { slot = ws.indexOf(Math.min(...ws)); for (let k = 0; k < 4; k++) if (k !== slot) ws[k] += ws[slot] / 3; ws[slot] = 0; js[slot] = ji; }
+      ws[slot] += w;
+      m.setAttribute(v, 'joints', js).setAttribute(v, 'weights', ws);
+    }
+  }
+  return m;
+}
 
 export const PLAYER_JOINTS = RAW_JOINTS.map((j) => ({ ...j, at: fitPoint(j.at), ...(j.tail ? { tail: fitPoint(j.tail) } : {}) }));
 
@@ -100,11 +145,11 @@ function side(s, k) {
   ];
 }
 
-const ATTACH = ['root', 'helmet', 'back', 'belt', 'tool.R', 'hold.L'];
+const ATTACH = ['root', 'helmet', 'back', 'belt', 'tool.R', 'hold.L', 'hair.top', 'hair.front', 'hair.L', 'hair.R', 'beard.tip', 'scarf.1', 'scarf.2', 'satchel'];
 
 export const PLAYER_POSES = {
   rest: {},
-  swing: { 'upperarm.R': [-150, 0, 10], 'forearm.R': [-30, 0, 0], 'upperarm.L': [-120, 0, -10], 'forearm.L': [-40, 0, 0], spine: [-10, 0, 0], chest: [-8, 0, 0], head: [10, 0, 0] },
+  swing: { 'upperarm.R': [-150, 0, 10], 'forearm.R': [-30, 0, 0], 'upperarm.L': [-120, 0, -10], 'forearm.L': [-40, 0, 0], spine: [-10, 0, 0], chest: [-8, 0, 0], head: [10, 0, 0], 'hair.top': [0, 0, 25], 'hair.front': [20, 0, 0], 'hair.L': [0, 0, -25], 'hair.R': [0, 0, 25], 'beard.tip': [20, 0, 0], 'scarf.1': [-25, 0, 10], 'scarf.2': [-30, 0, 0], satchel: [0, 0, 30] },
   raise: { 'upperarm.L': [0, 0, 150], 'upperarm.R': [0, 0, -150], 'forearm.L': [0, 0, 20], 'forearm.R': [0, 0, -20] },
   stride: { 'thigh.L': [-38, 0, 0], 'shin.L': [20, 0, 0], 'thigh.R': [30, 0, 0], 'shin.R': [45, 0, 0], 'foot.R': [-20, 0, 0], 'upperarm.L': [35, 0, 0], 'upperarm.R': [-35, 0, 0], 'forearm.R': [-30, 0, 0] },
   crouch: { hips: [0, 0, 0], 'thigh.L': [-80, 0, -8], 'shin.L': [95, 0, 0], 'foot.L': [-15, 0, 0], 'thigh.R': [-80, 0, 8], 'shin.R': [95, 0, 0], 'foot.R': [-15, 0, 0], spine: [20, 0, 0], 'upperarm.L': [-60, 0, 10], 'upperarm.R': [-60, 0, -10], 'forearm.L': [-50, 0, 0], 'forearm.R': [-50, 0, 0], drop: 0.27 },
@@ -174,12 +219,12 @@ export async function build({ seed = 3, helmet = 0, look = 'color', facets = tru
   for (const m of meshes.slice(0, 4)) m.deform(headPoint);
   for (const m of meshes) m.deform(fitPoint);
   const skeleton = kit.skeleton(PLAYER_JOINTS);
-  const satchel = kit.bindJoint(meshes.pop(), skeleton, 'hips');
+  const satchel = kit.bindJoint(meshes.pop(), skeleton, 'satchel');
   const [main, belt] = await Promise.all([
     kit.skinWeights(kit.Mesh.merge(...meshes), skeleton, { voxel: 0.007, exclude: ATTACH }),
     kit.skinWeights(strap(kit, C).named('strap').deform(fitPoint), skeleton, { voxel: 0.007, only: ['hips', 'spine', 'chest'] }),
   ]);
-  const body = kit.Mesh.merge(main, belt, satchel);
+  const body = kit.Mesh.merge(springWeights(main, skeleton), belt, satchel);
   if (look === 'grey') body.paintFaces(() => '#b8b4ac');
   else if (jitter) body.jitterColors({ amount: jitter, hue: 0.004, saturation: 0.02, seed });
   const parts = [{ name: 'body', mesh: body, material: { name: 'player', color: '#ffffff', roughness: 0.85, lod: false } }];
