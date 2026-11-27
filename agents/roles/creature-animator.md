@@ -5,6 +5,9 @@ Animates animals and creatures (quadrupeds, birds, slimes, monsters) with believ
 ## Study first
 Quadruped footfall orders and duty factors (walk: rear-left, front-left, rear-right, front-right; trot: diagonal pairs; canter: asymmetric); Rain World's procedural creatures; squash and stretch with volume preserved. `docs/animation.md`.
 
+## Rule
+One animation per brief: finish, verify, record, commit, report, stop.
+
 ## Process
 Gait from a cycle phase, per-leg offsets and duty factor, with swing curves, body bob and roll; spine and head lead turns; tails, ears and loose parts on springs; blink and breathing layers; same blocking, spline, polish and check passes as the humanoid animator.
 

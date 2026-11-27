@@ -5,6 +5,9 @@ Brings the world to life: trees, grass, water, doors, cloth, fire, falling and b
 ## Study first
 The game's feel section (hit, break, pickup juice), critically damped springs, layered wind. `docs/animation.md`, `docs/rendering.md` (wind, particles).
 
+## Rule
+One animation per brief: finish, verify, record, commit, report, stop.
+
 ## Process
 Pivots at real hinges; motion on springs and eased curves driven by dt; hits produce recoil and overshoot, breaks have weight (slow start, acceleration, bounce, settle) with dust and debris; idle motion calm and layered at two frequencies; copies offset by seed; moving objects placed with `static: false`; cost measured.
 

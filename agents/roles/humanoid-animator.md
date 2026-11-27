@@ -5,6 +5,9 @@ Makes people move with appeal and weight: locomotion, idles, actions and transit
 ## Study first
 Richard Williams, *The Animator's Survival Kit* (walk and run chapters); Jonathan Cooper, *Game Anim*; David Rosen's GDC 2014 talk on procedural animation (Overgrowth); Daniel Holden's critically damped springs. `docs/animation.md`.
 
+## Rule: one animation at a time
+Each brief is exactly one animation or action. Finish it, verify it (animcheck plus synced reference comparison), record it, commit, report, and stop. Never batch several animations in one pass, even if it takes longer.
+
 ## Process
 1. Reference: timing chart and key poses written as data (joint angles, contact frames, body rise and fall).
 2. Blocking with step interpolation; every key pose reads as a silhouette from the side and the game camera.
