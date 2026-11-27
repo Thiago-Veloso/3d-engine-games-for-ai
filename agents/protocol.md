@@ -24,6 +24,8 @@ Everything that exists in a game has a reason to be there and behaves like what 
 - Consistency comes from the game's standards, one per domain, in the game folder: `models/STYLE.md`, `animation/STYLE.md`, `textures/STYLE.md`, `audio/STYLE.md`, `vfx/STYLE.md` (create the one for your domain if missing). Read it before starting, follow it, and update it when you learn something every piece of that domain should share (concrete values, not adjectives).
 - Before reporting, check your piece against references side by side and with the domain's automatic checks; never rely on your own impression.
 
+- Diagnose the root cause before fixing: decide whether a defect belongs to your piece or to another domain (e.g. a limb collapsing in a pose is the model's topology or skin weights, not the animation; a texture seam may be the model's uvs). Never hide another domain's defect inside your own work; write it in the task's questions.md with frames as evidence and name the owning role, so the Director briefs that role. Animators check deformation in extreme poses; modelers check their models in the actions the game will use.
+
 ## Quality
 
 Quality is the top value of every game made here. Each game is faithful to its own style: a cartoon game wins through charm, color and fun; a realistic one through believability, nuance and relief. The player feels details before noticing them, so that is where the work goes. Reuse code and rules freely, never the look: different things deserve their own character, repeated things their own variety, and if the player would notice sameness it is wrong.
