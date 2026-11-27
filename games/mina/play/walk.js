@@ -41,6 +41,8 @@ export const FLOORS = ['clearing-ground', 'stepping-stone'];
 
 export const INTERACTIVE = { pine: 0.75, 'ore-rock': 0.85, 'fallen-log': 0, stump: 0.3, log: 0.3 };
 
+export const APPROACH = { tries: 8, slack: 0.35, camera: 0.35 };
+
 export const SEAT = { gap: 0.12, rise: 0.55, near: 0.8 };
 
 export const REFUSALS = ['Nem doido eu subo ali.', 'Por ali não dá.', 'Melhor não.', 'Hmm, não tem caminho.', 'Daqui não passo.'];
@@ -122,6 +124,7 @@ export async function walkClearing(scene, kit) {
   const nav = scene.navmesh({ name: 'walker', agent: { radius: WALK.radius + WALK.clearance, height: WALK.height, maxSlope: WALK.maxSlope, stepHeight: WALK.stepHeight }, bounds: { min: [-17, -3, -19], max: [18, 8, 16] }, areaOf: floorOf });
   carveLow(scene, nav);
   const state = { vx: 0, vz: 0, vy: 0, yaw: (WALK.spawn.yaw * Math.PI) / 180, face: null, path: null, at: 0, look: null, mark: -1, bubble: -1, line: 0, story: 0, speak: false, hover: null, ready: false };
+  motion.walker = state;
   nav.whenReady().then(() => { state.ready = true; });
   const bubble = bubbleView();
   const tr = scene.world.get(id, 'transform'), markT = scene.world.get(markId, 'transform'), glowT = scene.world.get(glowId, 'transform');
@@ -140,7 +143,7 @@ export async function walkClearing(scene, kit) {
     if (name === 'log' && !MAP_PIECES.yard.seats.some(([x, z]) => Math.hypot(x - t.position[0], z - t.position[2]) < SEAT.near)) return null;
     const b = model.asset.bounds, s = typeof t.scale === 'number' ? t.scale : 1;
     const radius = INTERACTIVE[name] || (b ? Math.min(2.2, 0.5 * Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) * s) : 1);
-    return { entity: hit.entity, name, at: t.position, radius };
+    return { entity: hit.entity, name, at: t.position, radius, top: b ? t.position[1] + b.max[1] * s : t.position[1] + 1 };
   };
   const say = (lines, counter) => {
     if (!bubble) return;
@@ -184,8 +187,18 @@ export async function walkClearing(scene, kit) {
     const live = MAP_PIECES.live || { trees: [], logs: [], rocks: [] };
     if (obj.name === 'pine') { const tree = live.trees.find((t) => t.id === obj.entity); return tree && tree.state === 'standing' ? { tool: 'axe', hit: (from) => chopTree(scene, tree, clock, from), at: tree.position } : null; }
     if (obj.name === 'fallen-log') { const log = live.logs.find((l) => l.id === obj.entity); return log && !log.broken ? { tool: 'axe', style: 'down', hit: (from) => hitFallenLog(scene, log, clock, from), at: log.position } : null; }
-    if (obj.name === 'ore-rock') { const rock = live.rocks.find((r) => r.id === obj.entity); return rock && !rock.broken ? { tool: 'pickaxe', hit: (from) => hitRock(scene, rock, clock, from), at: rock.position } : null; }
+    if (obj.name === 'ore-rock') { const rock = live.rocks.find((r) => r.id === obj.entity); return rock && !rock.broken ? { tool: 'pickaxe', style: obj.top - obj.at[1] > 0.75 ? 'high' : 'down', hit: (from) => hitRock(scene, rock, clock, from), at: rock.position } : null; }
     return { seat: seatTop(obj) };
+  };
+  const standSpot = (obj, stand, y) => {
+    const toward = Math.atan2(ctrl.position[0] - obj.at[0], ctrl.position[2] - obj.at[2]), base = obj.name === 'pine' ? toward * APPROACH.camera : toward;
+    for (let i = 0; i < 2 * APPROACH.tries; i++) {
+      const a = base + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * (Math.PI / APPROACH.tries);
+      const goal = [obj.at[0] + Math.sin(a) * stand, y, obj.at[2] + Math.cos(a) * stand], n = nav.nearest(goal);
+      if (!n || Math.hypot(n.point[0] - goal[0], n.point[2] - goal[2]) > APPROACH.slack) continue;
+      if (nav.findPath(ctrl.position, n.point).status === 'complete') return n.point;
+    }
+    return null;
   };
   const run = (task) => {
     if (task.seat) return motion.sit(task.seat);
@@ -197,14 +210,17 @@ export async function walkClearing(scene, kit) {
     if (!hit) return;
     state.task = null;
     if (motion.seated) { motion.stand(); state.wait = SEAT.rise; }
-    const obj = thing(hit);
+    let obj = thing(hit);
     if (obj) {
-      const dx = ctrl.position[0] - obj.at[0], dz = ctrl.position[2] - obj.at[2], d = Math.hypot(dx, dz) || 1;
       const task = taskFor(obj), seat = !!task?.seat;
-      const stand = obj.radius + WALK.radius + (seat ? SEAT.gap : 0.25);
-      const goal = [obj.at[0] + (dx / d) * stand, hit.point[1], obj.at[2] + (dz / d) * stand];
-      const n = nav.nearest(goal);
-      const spot = n ? n.point : goal;
+      if (obj.name === 'fallen-log' && task) {
+        const log = (MAP_PIECES.live?.logs || []).find((l) => l.id === obj.entity), yaw = (log.yaw * Math.PI) / 180, ax = [Math.cos(yaw), -Math.sin(yaw)], half = log.params.length / 2 - 0.4;
+        const u = Math.max(-half, Math.min(half, (ctrl.position[0] - obj.at[0]) * ax[0] + (ctrl.position[2] - obj.at[2]) * ax[1]));
+        obj = { ...obj, at: [obj.at[0] + ax[0] * u, obj.at[1], obj.at[2] + ax[1] * u], radius: log.params.radius + 0.05 };
+        task.at = obj.at;
+      }
+      const spot = standSpot(obj, obj.radius + WALK.radius + (seat ? SEAT.gap : 0.1), hit.point[1]);
+      if (!spot) return refuse(obj.at);
       const face = Math.atan2(obj.at[0] - spot[0], obj.at[2] - spot[2]);
       if (!walkTo(spot, seat ? face + Math.PI : face)) return refuse(obj.at);
       state.task = task;
@@ -246,7 +262,7 @@ export async function walkClearing(scene, kit) {
       }
     }
     const moving = wx || wz;
-    const k = damp(moving ? WALK.accelerate : WALK.accelerate * 1.6, dt);
+    const k = damp(moving ? WALK.accelerate : WALK.accelerate * (state.task ? 4 : 1.6), dt);
     state.vx += (wx - state.vx) * k;
     state.vz += (wz - state.vz) * k;
     state.vy = ctrl.grounded ? -1 : state.vy - WALK.gravity * dt;
@@ -254,7 +270,7 @@ export async function walkClearing(scene, kit) {
     const sp = Math.hypot(state.vx, state.vz);
     state.went = (state.went || 0) + sp * dt;
     if (sp > 0.15) state.yaw += wrap(Math.atan2(state.vx, state.vz) - state.yaw) * damp(WALK.turn, dt);
-    else if (state.face != null) state.yaw += wrap(state.face - state.yaw) * damp(WALK.turn * 0.7, dt);
+    else if (state.face != null) state.yaw += wrap(state.face - state.yaw) * damp(WALK.turn * (state.task ? 1.4 : 0.7), dt);
   };
 
   const spring = (i, goal, rate, dt) => {
@@ -307,7 +323,7 @@ export async function walkClearing(scene, kit) {
         } else if (inp.lastDevice !== 'touch') hover();
       }
       steer(dt);
-      if (state.task && !state.path && Math.hypot(state.vx, state.vz) < 0.1 && (state.face == null || Math.abs(wrap(state.face - state.yaw)) < 0.45)) { const t = state.task; state.task = null; run(t); }
+      if (state.task && !state.path && Math.hypot(state.vx, state.vz) < 0.5 && (state.face == null || Math.abs(wrap(state.face - state.yaw)) < 0.6)) { const t = state.task; state.task = null; run(t); }
       tr.position[0] = ctrl.position[0]; tr.position[1] = ctrl.position[1]; tr.position[2] = ctrl.position[2];
       tr.rotation[1] = (state.yaw * 180) / Math.PI;
       place(dt);

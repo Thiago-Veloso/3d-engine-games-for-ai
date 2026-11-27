@@ -95,7 +95,22 @@ const reachLeft = (clip, name) => {
   return { ...clip, name, tracks };
 };
 ACTION_CLIPS.drawLeft = reachLeft(ACTION_CLIPS.draw, 'drawLeft');
+ACTION_CLIPS.drawLeft.tracks['upperarm.R'].rotation = [k(0, [0, 0, 0]), k(0.22, [-90, 0, 10]), k(0.42, [-150, 0, 28]), k(0.56, [-178, 0, 2]), k(0.72, [-125, 0, -45]), k(0.95, [-12, 0, -4])];
+ACTION_CLIPS.drawLeft.tracks['forearm.R'].rotation = [k(0, [0, 0, 0]), k(0.22, [-60, 0, 0]), k(0.42, [-128, 0, 0]), k(0.56, [-75, 0, 0]), k(0.72, [-70, 0, 0]), k(0.95, [-58, 0, 0])];
 ACTION_CLIPS.stowLeft = reachLeft(ACTION_CLIPS.stow, 'stowLeft');
+ACTION_CLIPS.stowLeft.events = [[0.54, 'release']];
+ACTION_CLIPS.stowLeft.tracks['upperarm.R'].rotation = [k(0, [-12, 0, -4]), k(0.24, [-125, 0, -45]), k(0.4, [-178, 0, 2]), k(0.54, [-150, 0, 28]), k(0.72, [-80, 0, 10]), k(0.9, [0, 0, 0])];
+ACTION_CLIPS.stowLeft.tracks['forearm.R'].rotation = [k(0, [-58, 0, 0]), k(0.24, [-70, 0, 0]), k(0.4, [-75, 0, 0]), k(0.54, [-128, 0, 0]), k(0.72, [-50, 0, 0]), k(0.9, [0, 0, 0])];
+ACTION_CLIPS.mineHigh = {
+  ...ACTION_CLIPS.mine, name: 'mineHigh',
+  tracks: {
+    ...ACTION_CLIPS.mine.tracks,
+    spine: { rotation: [k(0, [6, 0, 0]), k(0.4, [-14, -6, 0]), k(0.58, [8, 3, 0]), k(0.7, [9, 3, 0]), k(1.15, [6, 0, 0])] },
+    'upperarm.R': { rotation: [k(0, [-35, 0, -6]), k(0.4, [-175, 0, -14]), k(0.55, [-104, 0, -4]), k(0.58, [-96, 0, -4]), k(0.7, [-96, 0, -4]), k(1.15, [-35, 0, -6])] },
+    'forearm.R': { rotation: [k(0, [-45, 0, 0]), k(0.4, [-80, 0, 0]), k(0.55, [-14, 0, 0]), k(0.58, [-10, 0, 0]), k(0.7, [-12, 0, 0]), k(1.15, [-45, 0, 0])] },
+    'hand.R': { rotation: [k(0, [0, -80, -20]), k(0.4, [0, -80, 25]), k(0.55, [0, -80, -62]), k(0.58, [0, -80, -74]), k(0.7, [0, -80, -72]), k(1.15, [0, -80, -20])] },
+  },
+};
 
 export async function gearUp(scene, id, motion) {
   const anim = scene.skeleton(id), world = scene.world;
@@ -143,7 +158,7 @@ export async function gearUp(scene, id, motion) {
   const swing = async (kind, onImpact, style = kind === 'axe' ? 'side' : 'down') => {
     await draw(kind);
     st.busy = kind; st.leftGoal = 1;
-    await once(style === 'side' ? 'chop' : 'mine', { impact: () => onImpact?.() });
+    await once(style === 'side' ? 'chop' : style === 'high' ? 'mineHigh' : 'mine', { impact: () => onImpact?.() });
     st.leftGoal = 0; st.busy = null;
   };
 
