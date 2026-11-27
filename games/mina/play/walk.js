@@ -1,9 +1,15 @@
 import { defineControls } from '../systems/controls.js';
 import { MAP } from '../world/clearing.js';
 import { animatePlayer } from '../animation/player-motion.js';
+import { gearUp } from '../animation/player-actions.js';
+import { MAP_PIECES } from '../stages/map.js';
+import { chopTree } from './chopping.js';
+import { hitRock } from './mining.js';
+import { hitFallenLog } from './fallen-logs.js';
 
 export const WALK = {
   speed: 1.9,
+  jog: { speed: 3.3, path: 7, after: 1.2, until: 2.8 },
   accelerate: 4,
   brake: 2.2,
   turn: 7,
@@ -33,7 +39,9 @@ export const FOLLOW = {
 
 export const FLOORS = ['clearing-ground', 'stepping-stone'];
 
-export const INTERACTIVE = { pine: 0.75, 'ore-rock': 0.85, 'fallen-log': 0 };
+export const INTERACTIVE = { pine: 0.75, 'ore-rock': 0.85, 'fallen-log': 0, stump: 0.3, log: 0.3 };
+
+export const SEAT = { gap: 0.12, rise: 0.55, near: 0.8 };
 
 export const REFUSALS = ['Nem doido eu subo ali.', 'Por ali não dá.', 'Melhor não.', 'Hmm, não tem caminho.', 'Daqui não passo.'];
 
@@ -103,7 +111,10 @@ export async function walkClearing(scene, kit) {
   const markId = scene.add(await scene.build(ring('click marker', '#f6ecd2', 0.6)), { position: [0, -50, 0], scale: 0.001, static: false, collider: false });
   const glowId = scene.add(await scene.build(ring('hover ring', '#ffe3a1', 1.2)), { position: [0, -50, 0], scale: 0.001, static: false, collider: false });
   const ctrl = ph.character({ position: [sx, ground + 0.05, sz], radius: WALK.radius, height: WALK.height, stepHeight: WALK.stepHeight, snap: WALK.stepHeight, maxSlope: WALK.maxSlope });
-  animatePlayer(scene, id, { ctrl });
+  const motion = animatePlayer(scene, id, { ctrl });
+  const gear = motion.gear = await gearUp(scene, id, motion);
+  let clock = 0;
+  scene.system((w, dt, time) => { clock = time; });
   const floorOf = (c) => {
     if (c.entity == null) return c.name === 'walk bound' ? false : null;
     return FLOORS.includes(scene.world.get(c.entity, 'model')?.asset?.name) ? null : false;
@@ -126,6 +137,7 @@ export async function walkClearing(scene, kit) {
     const model = scene.world.get(hit.entity, 'model'), name = model?.asset?.name;
     if (!(name in INTERACTIVE)) return null;
     const t = scene.world.get(hit.entity, 'transform');
+    if (name === 'log' && !MAP_PIECES.yard.seats.some(([x, z]) => Math.hypot(x - t.position[0], z - t.position[2]) < SEAT.near)) return null;
     const b = model.asset.bounds, s = typeof t.scale === 'number' ? t.scale : 1;
     const radius = INTERACTIVE[name] || (b ? Math.min(2.2, 0.5 * Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) * s) : 1);
     return { entity: hit.entity, name, at: t.position, radius };
@@ -159,23 +171,43 @@ export async function walkClearing(scene, kit) {
     if (r.status !== 'complete' || r.points.length < 1) return false;
     state.path = r.points;
     state.at = 0;
+    state.went = 0;
+    state.long = r.points.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - r.points[i - 1][0], q[2] - r.points[i - 1][2]) : 0), 0) > WALK.jog.path;
     state.face = face;
     state.speak = false;
     markT.position[0] = n.point[0]; markT.position[1] = n.point[1]; markT.position[2] = n.point[2];
     state.mark = MARK.seconds;
     return true;
   };
+  const seatTop = (obj) => { const h = ph.raycast([obj.at[0], obj.at[1] + 2, obj.at[2]], [0, -1, 0], 3, { exclude: [ctrl], filter: notBound, triggers: false }); return [obj.at[0], h ? h.point[1] : obj.at[1] + 0.4, obj.at[2]]; };
+  const taskFor = (obj) => {
+    const live = MAP_PIECES.live || { trees: [], logs: [], rocks: [] };
+    if (obj.name === 'pine') { const tree = live.trees.find((t) => t.id === obj.entity); return tree && tree.state === 'standing' ? { tool: 'axe', hit: (from) => chopTree(scene, tree, clock, from), at: tree.position } : null; }
+    if (obj.name === 'fallen-log') { const log = live.logs.find((l) => l.id === obj.entity); return log && !log.broken ? { tool: 'axe', style: 'down', hit: (from) => hitFallenLog(scene, log, clock, from), at: log.position } : null; }
+    if (obj.name === 'ore-rock') { const rock = live.rocks.find((r) => r.id === obj.entity); return rock && !rock.broken ? { tool: 'pickaxe', hit: (from) => hitRock(scene, rock, clock, from), at: rock.position } : null; }
+    return { seat: seatTop(obj) };
+  };
+  const run = (task) => {
+    if (task.seat) return motion.sit(task.seat);
+    gear.swing(task.tool, () => task.hit([ctrl.position[0] - task.at[0], 0, ctrl.position[2] - task.at[2]]), task.style);
+  };
   const click = (x, y) => {
+    if (gear.busy) return;
     const hit = pickAt(x, y);
     if (!hit) return;
+    state.task = null;
+    if (motion.seated) { motion.stand(); state.wait = SEAT.rise; }
     const obj = thing(hit);
     if (obj) {
       const dx = ctrl.position[0] - obj.at[0], dz = ctrl.position[2] - obj.at[2], d = Math.hypot(dx, dz) || 1;
-      const stand = obj.radius + WALK.radius + 0.25;
+      const task = taskFor(obj), seat = !!task?.seat;
+      const stand = obj.radius + WALK.radius + (seat ? SEAT.gap : 0.25);
       const goal = [obj.at[0] + (dx / d) * stand, hit.point[1], obj.at[2] + (dz / d) * stand];
       const n = nav.nearest(goal);
       const spot = n ? n.point : goal;
-      if (!walkTo(spot, Math.atan2(obj.at[0] - spot[0], obj.at[2] - spot[2]))) refuse(obj.at);
+      const face = Math.atan2(obj.at[0] - spot[0], obj.at[2] - spot[2]);
+      if (!walkTo(spot, seat ? face + Math.PI : face)) return refuse(obj.at);
+      state.task = task;
       return;
     }
     if (isExit(hit.point)) return leave(hit.point);
@@ -194,19 +226,21 @@ export async function walkClearing(scene, kit) {
   const steer = (dt) => {
     const p = ctrl.position;
     let wx = 0, wz = 0, slow = WALK.speed;
+    if (state.wait > 0) state.wait -= dt;
     if (WALK.keys) {
       const [ix, iy] = input.vector('move');
       if (ix || iy) { state.path = null; wx = ix * WALK.speed; wz = -iy * WALK.speed; }
     }
-    if (state.path) {
+    if (state.path && !(state.wait > 0)) {
       const pts = state.path;
       while (state.at < pts.length - 1 && Math.hypot(pts[state.at][0] - p[0], pts[state.at][2] - p[2]) < WALK.corner) state.at++;
       const c = pts[state.at];
       let left = Math.hypot(c[0] - p[0], c[2] - p[2]);
       for (let i = state.at; i < pts.length - 1; i++) left += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][2] - pts[i][2]);
-      if (left < WALK.arrive) { state.path = null; if (state.speak) { state.speak = false; say(STORY, 'story'); } }
+      if (left < WALK.arrive || (state.task && left < 0.3 && Math.hypot(state.vx, state.vz) < 0.35)) { state.path = null; if (state.speak) { state.speak = false; say(STORY, 'story'); } }
       else {
-        slow = Math.min(WALK.speed, Math.sqrt(2 * WALK.brake * left));
+        const cap = state.long && state.went > WALK.jog.after && left > WALK.jog.until ? WALK.jog.speed : WALK.speed;
+        slow = Math.min(cap, Math.sqrt(2 * WALK.brake * left));
         const d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
         wx = ((c[0] - p[0]) / d) * slow; wz = ((c[2] - p[2]) / d) * slow;
       }
@@ -218,6 +252,7 @@ export async function walkClearing(scene, kit) {
     state.vy = ctrl.grounded ? -1 : state.vy - WALK.gravity * dt;
     ctrl.move([state.vx * dt, state.vy * dt, state.vz * dt], dt);
     const sp = Math.hypot(state.vx, state.vz);
+    state.went = (state.went || 0) + sp * dt;
     if (sp > 0.15) state.yaw += wrap(Math.atan2(state.vx, state.vz) - state.yaw) * damp(WALK.turn, dt);
     else if (state.face != null) state.yaw += wrap(state.face - state.yaw) * damp(WALK.turn * 0.7, dt);
   };
@@ -272,6 +307,7 @@ export async function walkClearing(scene, kit) {
         } else if (inp.lastDevice !== 'touch') hover();
       }
       steer(dt);
+      if (state.task && !state.path && Math.hypot(state.vx, state.vz) < 0.1 && (state.face == null || Math.abs(wrap(state.face - state.yaw)) < 0.45)) { const t = state.task; state.task = null; run(t); }
       tr.position[0] = ctrl.position[0]; tr.position[1] = ctrl.position[1]; tr.position[2] = ctrl.position[2];
       tr.rotation[1] = (state.yaw * 180) / Math.PI;
       place(dt);

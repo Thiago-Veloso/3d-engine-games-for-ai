@@ -1,33 +1,41 @@
 const RAD = Math.PI / 180;
 
 export const GAIT = {
-  topSpeed: 2.7,
-  stance: [0.2, 0.46],
-  duty: [0.64, 0.47],
+  speeds: [0.5, 1.9, 3.3],
+  stance: [0.22, 0.44, 0.56],
+  duty: [0.66, 0.58, 0.38],
   land: 0.44,
   slowCycle: 0.62,
-  width: [0.185, 0.15],
-  lift: [0.035, 0.07],
-  strike: [6, 14],
-  swingToe: [6, 16],
-  crouch: [0.012, 0.03],
+  stand: 0.15,
+  width: [0.1, 0.078, 0.07],
+  lift: [0.03, 0.055, 0.1],
+  strike: [5, 12, 8],
+  swingToe: [5, 12, 22],
+  heelLift: [15, 30, 42],
+  crouch: [0.01, 0.02, 0.045],
   reach: 0.972,
   settle: 0.07,
   settleYaw: 32,
   moving: 0.08,
-  hipYaw: 16,
+  hipYaw: [14, 18, 14],
   chestTwist: 1.25,
-  armSwing: 100,
-  armBend: [10, 26],
-  armOut: 5,
-  waddle: [3.5, 2.2],
-  sway: [0.016, 0.006],
-  lean: 5,
+  armSwing: [60, 95, 125],
+  armBend: [12, 20, 78],
+  armOut: [4, 6, 9],
+  armAhead: [1, 3, 8],
+  waddle: [4, 3.2, 2],
+  sway: [0.022, 0.016, 0.008],
+  lean: [1, 3, 9],
   accelLean: 0.9,
   turnLean: 0.85,
   turnLook: 0.12,
-  bounce: 0.014,
+  bounce: [0, 0.006, 0.03],
+  landDip: [0.05, 0.18, 0.35],
+  knee: 4,
+  substeps: 240,
 };
+
+export const SIT = { feet: 0.3, time: 0.75, pelvis: 0.075, lean: 10, dip: 14, thighArm: [-38, 0, 4], thighFore: -42 };
 
 export const IDLE = { gap: [6, 10], fade: 0.35 };
 
@@ -158,6 +166,7 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
 
   const tr = () => world.get(id, 'transform');
   const st = {
+    seat: false, seatAt: null, sitW: 0, shift: [0, 0, 0],
     pos: null, yaw: 0, vel: [0, 0, 0], speed: 0, yawRate: 0, accel: 0, phase: 0, frozen: true, loco: 0,
     drop: 0, dropV: 0, lean: 0, leanV: 0, roll: 0, rollV: 0, sway: 0, swayV: 0, turn: 0, arms: { L: [0, 0, 0, 0], R: [0, 0, 0, 0] },
     gestureIn: 1.6, gesture: null, gestureT: 0, last: null, random: rng(seed), bounce: 0,
@@ -175,17 +184,17 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
   const toModel = (p) => { const d = sub(p, st.pos), c = Math.cos(-st.yaw), s = Math.sin(-st.yaw); return [c * d[0] + s * d[2], d[1], -s * d[0] + c * d[2]]; };
   const dirToModel = (v) => { const c = Math.cos(-st.yaw), s = Math.sin(-st.yaw); return [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]; };
   const rotY = (v, a) => { const c = Math.cos(a), s = Math.sin(a); return [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]; };
-  const speedK = () => sat(st.speed / GAIT.topSpeed);
-  const width = () => range(GAIT.width, sat(st.loco));
-  const home = (leg, yaw) => add(st.pos, rotY([leg.k * width(), 0, 0], yaw));
+  const at = (list) => { const S = GAIT.speeds, v = Math.min(S[2], Math.max(S[0], st.speed)), i = v > S[1] ? 1 : 0; return mix(list[i], list[i + 1], (v - S[i]) / (S[i + 1] - S[i])); };
+  const width = () => mix(GAIT.stand, at(GAIT.width), sat(st.loco));
+  const home = (leg, yaw) => add(add(st.pos, st.shift), rotY([leg.k * width(), 0, 0], yaw));
 
   const plantAt = (leg, p, yaw) => {
     const g = ground(p[0], p[2], st.pos[1]);
     leg.plant = [p[0], g.y, p[2]]; leg.normal = g.n; leg.yaw = yaw; leg.swing = false; leg.stanceT = 0;
   };
   const cycle = () => {
-    const v = Math.max(st.speed, 0.35), k = speedK();
-    const stance = range(GAIT.stance, k), duty = range(GAIT.duty, k);
+    const v = Math.max(st.speed, 0.35);
+    const stance = at(GAIT.stance), duty = at(GAIT.duty);
     const T = Math.min(GAIT.slowCycle, stance / (v * duty));
     return { T, duty, stance };
   };
@@ -202,8 +211,8 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
   const target = (leg, c) => {
     const left = (1 - leg.p) * leg.dur, yaw = st.yaw + Math.max(-1.2, Math.min(1.2, st.yawRate * left));
     const ahead = left + c.duty * c.T * GAIT.land;
-    const at = add(add(st.pos, [st.vel[0] * ahead, 0, st.vel[2] * ahead]), rotY([leg.k * width(), 0, 0], yaw));
-    return { at, yaw };
+    const spot = add(add(add(st.pos, st.shift), [st.vel[0] * ahead, 0, st.vel[2] * ahead]), rotY([leg.k * width(), 0, 0], yaw));
+    return { at: spot, yaw };
   };
 
   const stepGait = (dt) => {
@@ -232,7 +241,7 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
       leg.to = t.at; leg.toYaw = t.yaw;
       const g = ground(t.at[0], t.at[2], st.pos[1]);
       leg.to[1] = g.y; leg.toNormal = g.n;
-      if (leg.p >= 1) { leg.plant = leg.to.slice(); leg.normal = leg.toNormal; leg.yaw = leg.toYaw; leg.swing = false; leg.stanceT = 0; }
+      if (leg.p >= 1) { leg.plant = leg.to.slice(); leg.normal = leg.toNormal; leg.yaw = leg.toYaw; leg.swing = false; leg.stanceT = 0; if (st.speed > GAIT.moving) st.dropV += at(GAIT.landDip); }
     }
   };
 
@@ -255,7 +264,7 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
     const qKnee = qAxis(X, beta / RAD);
     const v = add(leg.u1, qRot(qKnee, leg.u2));
     const e1 = unit(v), e2 = unit(sub(Z, scale(e1, dot(Z, e1))));
-    const f1 = unit(d), fwd = qRot(qFoot, Z), knee = rotY(unit([fwd[0], 0, fwd[2]]), leg.k * 8 * RAD);
+    const f1 = unit(d), fwd = qRot(qFoot, Z), knee = rotY(unit([fwd[0], 0, fwd[2]]), leg.k * GAIT.knee * RAD);
     const f2 = unit(sub(knee, scale(f1, dot(knee, f1))));
     const qT = qBasis(e1, e2, f1, f2);
     const set = (j, q) => { const o = j * 10; pose[o + 3] = q[0]; pose[o + 4] = q[1]; pose[o + 5] = q[2]; pose[o + 6] = q[3]; };
@@ -268,12 +277,14 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
   const getQ = (pose, j) => { const o = j * 10; return [pose[o + 3], pose[o + 4], pose[o + 5], pose[o + 6]]; };
   const setQ = (pose, j, q) => { const o = j * 10; pose[o + 3] = q[0]; pose[o + 4] = q[1]; pose[o + 5] = q[2]; pose[o + 6] = q[3]; };
   const turn = (pose, j, ...rots) => { let q = getQ(pose, j); for (const [ax, deg] of rots) if (deg) q = qMul(q, qAxis(ax, deg)); setQ(pose, j, q); };
-  const spring = (v, k, goal, rate, zeta, dt) => {
-    const e = goal - st[v]; st[k] += (rate * rate * e - 2 * zeta * rate * st[k]) * dt; st[v] += st[k] * dt;
+  const osc = (o, x, v, goal, stiff, damping, dt) => {
+    const n = Math.min(64, Math.max(1, Math.ceil(dt * GAIT.substeps))), h = dt / n;
+    for (let i = 0; i < n; i++) { o[v] += (stiff * (goal - o[x]) - damping * o[v]) * h; o[x] += o[v] * h; }
   };
+  const spring = (v, k, goal, rate, zeta, dt) => osc(st, v, k, goal, rate * rate, 2 * zeta * rate, dt);
 
   const gestures = (dt) => {
-    const idle = st.loco < 0.04 && st.frozen;
+    const idle = st.loco < 0.04 && st.frozen && !anim.motion?.busy;
     if (st.gesture) {
       st.gestureT += dt;
       if (!idle && !st.gesture.leaving) { st.gesture.leaving = true; anim.stop('gesture', 0.25); }
@@ -324,42 +335,49 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
       stepGait(dt);
       gestures(dt);
     }
-    const k = speedK(), w = st.loco;
+    const w = st.loco;
     const hipsYaw = (() => {
       const f = legs.map((l) => { const at = l.ankle ? toModel(l.ankle) : toModel(l.plant); return at[2]; });
-      return -GAIT.hipYaw * (f[0] - f[1]);
+      return -at(GAIT.hipYaw) * (f[0] - f[1]);
     })();
     const planted = legs.map((l) => (l.swing ? 0 : 1));
     if (dt > 0) {
-      spring('lean', 'leanV', GAIT.lean * k + Math.max(-4, Math.min(5, st.accel * GAIT.accelLean)), 11, 0.55, dt);
-      spring('roll', 'rollV', range(GAIT.waddle, k) * (planted[0] - planted[1]) * w, 16, 0.6, dt);
-      spring('sway', 'swayV', range(GAIT.sway, k) * (planted[0] - planted[1]) * w, 14, 0.7, dt);
+      spring('lean', 'leanV', at(GAIT.lean) + Math.max(-4, Math.min(5, st.accel * GAIT.accelLean)), 11, 0.55, dt);
+      spring('roll', 'rollV', at(GAIT.waddle) * (planted[0] - planted[1]) * w, 16, 0.6, dt);
+      spring('sway', 'swayV', at(GAIT.sway) * (planted[0] - planted[1]) * w, 14, 0.7, dt);
       st.turn += (Math.max(-10, Math.min(10, -GAIT.turnLean * st.speed * st.yawRate / RAD * 0.03)) - st.turn) * damp(8, dt);
       st.bounce += ((legs.every((l) => l.swing) ? 1 : 0) - st.bounce) * damp(20, dt);
     }
 
     turn(pose, hipsJ, [Y, hipsYaw * w], [Z, st.roll + st.turn * 0.6]);
-    turn(pose, spineJ, [X, st.lean * 0.55], [Y, -hipsYaw * GAIT.chestTwist * 0.6 * w], [Z, -st.roll * 0.6 + st.turn * 0.25]);
+    if (dt > 0) {
+      if (st.seat ? st.frozen : true) st.sitW += ((st.seat ? 1 : 0) - st.sitW) * Math.min(1, dt / SIT.time * 2.2);
+      if (!st.seat && st.sitW < 0.05) st.shift = [0, 0, 0];
+    }
+    const sw = smooth(st.sitW), sitLean = st.seat || st.sitW > 0.01 ? SIT.lean * sw + SIT.dip * Math.sin(Math.PI * sw) : 0;
+    turn(pose, spineJ, [X, st.lean * 0.55 + sitLean], [Y, -hipsYaw * GAIT.chestTwist * 0.6 * w], [Z, -st.roll * 0.6 + st.turn * 0.25]);
     turn(pose, chestJ, [X, st.lean * 0.45], [Y, -hipsYaw * GAIT.chestTwist * 0.6 * w]);
     turn(pose, neckJ, [Y, Math.max(-18, Math.min(18, st.yawRate / RAD * GAIT.turnLook * w * 0.5))], [X, -st.lean * 0.35]);
     turn(pose, headJ, [Y, Math.max(-14, Math.min(14, st.yawRate / RAD * GAIT.turnLook * w * 0.5))], [X, -st.lean * 0.45], [Z, -(st.roll * 0.4 + st.turn * 0.7)]);
 
     const forward = legs.map((l) => { const at = l.ankle ? toModel(l.ankle) : toModel(l.plant); return at[2]; });
     for (const [s, kk, other] of [['L', 1, 1], ['R', -1, 0]]) {
-      const A = st.arms[s], goal = -GAIT.armSwing * forward[other] * w, fwd = Math.max(0, -goal);
+      const hold = s === 'R' ? 1 - 0.8 * (anim.motion?.carry || 0) : 1, A = st.arms[s], goal = (-at(GAIT.armSwing) * forward[other] - at(GAIT.armAhead)) * w * hold, fwd = Math.max(0, -goal);
       if (dt > 0) {
-        A[1] += (170 * (goal - A[0]) - 2 * 0.45 * 13 * A[1]) * dt; A[0] += A[1] * dt;
-        const bend = -(range(GAIT.armBend, k) * w + fwd * 0.45);
-        A[3] += (110 * (bend - A[2]) - 2 * 0.5 * 10.5 * A[3]) * dt; A[2] += A[3] * dt;
+        osc(A, 0, 1, goal, 170, 2 * 0.45 * 13, dt);
+        const bend = -(at(GAIT.armBend) * w * hold + fwd * 0.45);
+        osc(A, 2, 3, bend, 110, 2 * 0.5 * 10.5, dt);
       }
-      turn(pose, arm[s].up, [X, A[0]], [Z, kk * GAIT.armOut * w]);
+      turn(pose, arm[s].up, [X, A[0]], [Z, kk * at(GAIT.armOut) * w]);
       turn(pose, arm[s].fore, [X, A[2]]);
+      if (sw > 0) { turn(pose, arm[s].up, [X, SIT.thighArm[0] * sw], [Z, kk * SIT.thighArm[2] * sw]); turn(pose, arm[s].fore, [X, SIT.thighFore * sw]); }
     }
 
     const ho = hipsJ * 10;
-    const crouch = range(GAIT.crouch, k) * w;
+    const crouch = at(GAIT.crouch) * w;
     pose[ho] += st.sway; pose[ho + 1] -= crouch;
-    pose[ho + 1] += GAIT.bounce * k * st.bounce;
+    pose[ho + 1] += at(GAIT.bounce) * st.bounce;
+    if (sw > 0 && st.seatAt) { const m = toModel(st.seatAt); pose[ho + 1] += (m[1] + SIT.pelvis - restT('hips')[1]) * sw; pose[ho] += m[0] * sw; pose[ho + 2] += (m[2] + 0.02) * sw; }
     const Rroot = getQ(pose, rootJ), Rh = qMul(Rroot, getQ(pose, hipsJ));
     const rootPos = [pose[rootJ * 10], pose[rootJ * 10 + 1], pose[rootJ * 10 + 2]];
     const hipsLocal = [pose[ho], pose[ho + 1], pose[ho + 2]];
@@ -371,23 +389,23 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
         const hips = add(rootPos, qRot(Rroot, hipsLocal));
         const H = add(hips, qRot(Rh, leg.hip));
         const along = toModel(leg.plant)[2] - H[2];
-        let lift = st.speed > GAIT.moving ? smooth(sat((-along - 0.1) / 0.2)) * 32 * k : 0;
-        let at = plantedAnkle(leg, Math.max(pitch, lift));
+        let lift = st.speed > GAIT.moving ? smooth(sat((-along - 0.1) / 0.2)) * at(GAIT.heelLift) : 0;
+        let ank = plantedAnkle(leg, Math.max(pitch, lift));
         const reach = leg.reach * GAIT.reach;
-        if (len(sub(at.at, sub(H, [0, st.drop, 0]))) > reach) {
+        if (len(sub(ank.at, sub(H, [0, st.drop, 0]))) > reach) {
           let lo = Math.max(pitch, lift), hi = 50;
           for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; const c = plantedAnkle(leg, m); if (len(sub(c.at, sub(H, [0, st.drop, 0]))) > reach) lo = m; else hi = m; }
-          lift = hi; at = plantedAnkle(leg, hi);
+          lift = hi; ank = plantedAnkle(leg, hi);
         }
         const p = pitch < 0 ? pitch : Math.max(pitch, lift);
         leg.pitch = p;
-        return { ankle: at.at, q: at.q, toe: p > 0 ? -p * 0.9 : 0 };
+        return { ankle: ank.at, q: ank.q, toe: p > 0 ? -p * 0.9 : 0 };
       }
       const e = smooth(smooth(leg.p)), from = toModel(leg.from);
-      const to = plantedAnkle({ ...leg, plant: leg.to, normal: leg.toNormal, yaw: leg.toYaw }, -range(GAIT.strike, k) * (st.speed > GAIT.moving ? 1 : 0.3));
-      const arc = range(GAIT.lift, k) * Math.sin(Math.PI * Math.pow(leg.p, 0.8)) * (st.speed > GAIT.moving ? 1 : 0.6);
+      const to = plantedAnkle({ ...leg, plant: leg.to, normal: leg.toNormal, yaw: leg.toYaw }, -at(GAIT.strike) * (st.speed > GAIT.moving ? 1 : 0.3));
+      const arc = at(GAIT.lift) * Math.sin(Math.PI * Math.pow(leg.p, 0.8)) * (st.speed > GAIT.moving ? 1 : 0.6);
       const ankle = add(add(scale(from, 1 - e), scale(to.at, e)), [0, arc, 0]);
-      const strike = -range(GAIT.strike, k) * (st.speed > GAIT.moving ? 1 : 0.3), mid = range(GAIT.swingToe, k) * (st.speed > GAIT.moving ? 1 : 0.4);
+      const strike = -at(GAIT.strike) * (st.speed > GAIT.moving ? 1 : 0.3), mid = at(GAIT.swingToe) * (st.speed > GAIT.moving ? 1 : 0.4);
       const pitch = leg.p < 0.4 ? mix(leg.fromPitch, mid, smooth(leg.p / 0.4)) : mix(mid, strike, smooth((leg.p - 0.4) / 0.5));
       leg.pitch = pitch;
       const yawRel = wrap(mix(leg.fromYaw, leg.fromYaw + wrap(leg.toYaw - leg.fromYaw), e) - st.yaw);
@@ -405,7 +423,7 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
     });
     need = Math.max(0, Math.min(0.32, need));
     if (dt > 0) {
-      st.dropV += (420 * (need - st.drop) - 2 * 0.62 * 20.5 * st.dropV) * dt; st.drop += st.dropV * dt;
+      osc(st, 'drop', 'dropV', need, 420, 2 * 0.62 * 20.5, dt);
     }
     st.drop = Math.max(st.drop, need - 0.006);
     pose[ho + 1] -= st.drop;
@@ -417,7 +435,12 @@ export function animatePlayer(scene, id, { ctrl = null, seed = 11 } = {}) {
     });
   };
 
-  anim.motion = { state: st, legs, play, GAIT };
+  const sit = (seatTop) => {
+    const dx = st.pos[0] - seatTop[0], dz = st.pos[2] - seatTop[2], d = Math.hypot(dx, dz) || 1;
+    st.seat = true; st.seatAt = seatTop; st.shift = [seatTop[0] + (dx / d) * SIT.feet - st.pos[0], 0, seatTop[2] + (dz / d) * SIT.feet - st.pos[2]];
+  };
+  const stand = () => { st.seat = false; };
+  anim.motion = { state: st, legs, play, GAIT, sit, stand, get seated() { return st.seat || st.sitW > 0.02; } };
   return anim.motion;
 }
 
