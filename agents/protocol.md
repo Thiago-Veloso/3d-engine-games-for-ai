@@ -18,6 +18,12 @@ Do little, and do it so well it never has to be redone. A small corner of the wo
 
 Everything that exists in a game has a reason to be there and behaves like what it is. If it looks usable, the player can use it: a chair can be sat on, a rod picked up can be dropped and falls, or set down where the player chooses; a house is designed around the body that will live in it, how it walks in, where it stands, what it reaches. So each object is its own small piece of work, made, made usable and judged on its own (the cabin, then its door and how it opens, then the barrel, the chair, the table, the bed), and the world is assembled from finished pieces. Pieces are made separately where they are separate in reality (a chimney apart from the roof), so the game can use them again.
 
+## One piece per agent, shared standards
+- Every brief produces exactly one piece (one model, one animation, one texture recipe, one sound, one effect). Finish it, verify it, record or render it, commit, report and stop. Never batch several pieces, even if it takes longer.
+- Each piece is made by a fresh agent; the Director never reuses the previous agent for the next piece.
+- Consistency comes from the game's standards, one per domain, in the game folder: `models/STYLE.md`, `animation/STYLE.md`, `textures/STYLE.md`, `audio/STYLE.md`, `vfx/STYLE.md` (create the one for your domain if missing). Read it before starting, follow it, and update it when you learn something every piece of that domain should share (concrete values, not adjectives).
+- Before reporting, check your piece against references side by side and with the domain's automatic checks; never rely on your own impression.
+
 ## Quality
 
 Quality is the top value of every game made here. Each game is faithful to its own style: a cartoon game wins through charm, color and fun; a realistic one through believability, nuance and relief. The player feels details before noticing them, so that is where the work goes. Reuse code and rules freely, never the look: different things deserve their own character, repeated things their own variety, and if the player would notice sameness it is wrong.
