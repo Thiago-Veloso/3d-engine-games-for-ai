@@ -1,5 +1,5 @@
 export const CUTS = [
-  { name: 'idle', file: '82_08', range: [0.5, 8.2], loop: [5, 7.6], fps: 15 },
+  { name: 'idle', file: '82_08', range: [0.15, 8.25], loop: [6.8, 8.1], smooth: 0.09, smoothAll: true, armsMinX: 0.29 },
   { name: 'walk', file: '16_15', range: [0.4, 3.8], loop: [0.9, 1.35], drop: 0.01 },
   { name: 'brisk', file: '07_12', range: [0.3, 2.15], loop: [0.8, 1.3], drop: 0.025 },
   { name: 'jog', file: '35_22', range: [0.2, 1.38], loop: [0.55, 0.95], drop: 0.02, contactSpeed: 0.6 },

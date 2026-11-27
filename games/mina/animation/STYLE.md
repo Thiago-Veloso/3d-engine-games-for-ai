@@ -20,6 +20,13 @@ Every animator working on the player follows this, so all motion matches. One an
 - Start/stop: stop clips chosen by matching the planted foot (`stopPlans`), entry within 0.7 s of the clip, scale 0.6 to 1.7.
 - Turn in place over `LOCO.turnAt` 22 degrees (5 with a task), `turnL`/`turnR` clips, body yaw follows the clip's yaw curve.
 
+## Idle
+- Base: `idle` loop baked from CMU 82_08 (the only real stand-still capture we have), 7.45 s, 30 fps, frames 36 to 930: the real weight shift (hips about 4 cm sideways) and one real glance (head about 55 degrees left, held, back) inside the loop. Cut options `smooth: 0.09, smoothAll: true` (every joint and the hips position smoothed, sigma 0.09 s: the source has a 10 degree pelvis twitch in 0.15 s that reads as a hand pop) and `armsMinX: 0.29` (hands kept 0.29 m out from the hips instead of the default 0.32, which kept the arms 20 degrees off the capture; still clear of the body and the sword).
+- Entering idle starts the loop at one of `IDLE.phases` 7 phases chosen from the stand position (deterministic, no state), so the glance never comes at the same moment after every stop.
+- Breathing: additive layer `breath` with the code clip `breathClip()` (`BREATH` in player-motion.js): three breaths 4.2, 3.9, 4.7 s (about 14 a minute, never in step with the 7.45 s loop), inhale 38% of the breath, exhale 50%, then a pause; chest -1.3 degrees (lifts), spine -0.45, neck +1.25 (the head stays level), shoulders +-1.4 up, upper arms -+0.9 so the hands barely move; depths 1, 0.75, 1.15. Weight 1 only while idle with nothing held or busy, eased at `BREATH.rate` 1.2/s.
+- Feet stay planted the whole loop (contacts cover it); never add a step to idle.
+- Gestures come from real capture only; other CMU stand trials here (40_10 checks a watch, 62_07 looks down at work, 86_09 hands up) do not fit the character.
+
 ## Transitions
 - Inertialize: locomotion 0.3 s, to idle 0.4 to 0.5 s, sit 0.3 s, seated 0.25 s, rise 0.2 s, strike layer 0.3 s in, 0.35 s out.
 - Never fade a pose that moves the feet without a step; feet stay pinned by `plantFeet` on clip contacts.

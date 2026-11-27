@@ -147,11 +147,11 @@ const FEET = { minSep: 0.21, length: 0.3 };
 
 function clearArms(r, cut) {
   if (cut.arms === false) return;
-  const H = r.global.hips, Hi = qInv(H), hp = r.hips, fwd = qRot(H, [0, 0, 1]);
+  const H = r.global.hips, Hi = qInv(H), hp = r.hips, fwd = qRot(H, [0, 0, 1]), minX = cut.armsMinX ?? ARMS.minX;
   for (const s of ['L', 'R']) {
     const o = s === 'L' ? 1 : -1, U = r.world(`upperarm.${s}`), hand = r.world(`hand.${s}`), l = qRot(Hi, [hand[0] - hp[0], hand[1] - hp[1], hand[2] - hp[2]]);
-    if (l[1] < ARMS.band[0] || l[1] > ARMS.band[1] || o * l[0] >= ARMS.minX) continue;
-    const drop = Math.max(0.15, Math.hypot(hand[0] - U[0], hand[1] - U[1], hand[2] - U[2])), ang = o * Math.min(0.6, (ARMS.minX - o * l[0]) / drop);
+    if (l[1] < ARMS.band[0] || l[1] > ARMS.band[1] || o * l[0] >= minX) continue;
+    const drop = Math.max(0.15, Math.hypot(hand[0] - U[0], hand[1] - U[1], hand[2] - U[2])), ang = o * Math.min(0.6, (minX - o * l[0]) / drop);
     const R = [fwd[0] * Math.sin(ang / 2), fwd[1] * Math.sin(ang / 2), fwd[2] * Math.sin(ang / 2), Math.cos(ang / 2)];
     for (const n of [`upperarm.${s}`, `forearm.${s}`, `hand.${s}`]) r.global[n] = qMul(R, r.global[n]);
     r.local[`upperarm.${s}`] = qMul(qInv(r.global[`shoulder.${s}`]), r.global[`upperarm.${s}`]);
@@ -285,7 +285,7 @@ function bake(cut) {
   for (const n of JOINTS) for (let i = 1; i < keys; i++) { const a = rot[n][i - 1], b = rot[n][i]; if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0) rot[n][i] = b.map((v) => -v); }
   const sig = (cut.smooth ?? SMOOTH.sigma) * fps;
   if (sig > 0.2) for (const n of JOINTS) {
-    if (SMOOTH.keep.some((k) => n.startsWith(k))) continue;
+    if (!cut.smoothAll && SMOOTH.keep.some((k) => n.startsWith(k))) continue;
     const q = rot[n], r = Math.ceil(sig * 2.5), out = [];
     for (let i = 0; i < keys; i++) {
       const acc = [0, 0, 0, 0];
@@ -299,6 +299,15 @@ function bake(cut) {
     }
     if (cut.loop) out[keys - 1] = out[0].slice();
     rot[n] = out;
+  }
+  if (cut.smoothAll && sig > 0.2) {
+    const r = Math.ceil(sig * 2.5), P = keys - 1, src = pos.map((p) => p.slice());
+    for (let i = 0; i < keys; i++) {
+      const acc = [0, 0, 0]; let tw = 0;
+      for (let j = -r; j <= r; j++) { const k = cut.loop ? (((i + j) % P) + P) % P : Math.min(P, Math.max(0, i + j)), w = Math.exp(-(j * j) / (2 * sig * sig)); for (let c = 0; c < 3; c++) acc[c] += src[k][c] * w; tw += w; }
+      pos[i] = acc.map((v) => v / tw);
+    }
+    if (cut.loop) pos[P] = pos[0].slice();
   }
 
   const contacts = {};

@@ -90,7 +90,7 @@ const spec = {
     m.worker?.cancel();
     Object.assign(w, { path: null, at: 0, wait: 0, task: null, face: null, vx: 0, vz: 0, went: 0, long: false });
     w.yaw = (ctx.engine.world.get(ctx.id, 'transform').rotation[1] || 0) * Math.PI / 180;
-    Object.assign(m.state, { mode: 'idle', t: 0, seat: null, turn: null, sitW: 0, legsW: 0, hangW: 0, dangle: false, feetAt: null, drift: [0, 0, 0], taken: null, shift: [0, 0, 0], shiftGoal: [0, 0, 0], seatDrop: 0, hold: false, cycle: null, lean: 0, roll: 0 });
+    Object.assign(m.state, { mode: 'idle', t: 0, seat: null, turn: null, sitW: 0, legsW: 0, hangW: 0, dangle: false, feetAt: null, drift: [0, 0, 0], taken: null, shift: [0, 0, 0], shiftGoal: [0, 0, 0], seatDrop: 0, hold: false, cycle: null, lean: 0, roll: 0, idles: 0 });
     Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0, lastY: null, frame: null, point: null, strikeT: 0, run: (g.state.run || 0) + 1 });
     for (const [k, id] of Object.entries(g.ids)) ctx.anim.attach(id, STOW[k].joint, { position: STOW[k].position, rotation: basisQuat(STOW[k].down, STOW[k].face) });
     ctx.anim.play('idle', { fade: 0, restart: true });
@@ -115,6 +115,12 @@ const spec = {
     ];
   },
   actions: {
+    idle: {
+      stages: ['test', 'map'],
+      seconds: 20,
+      start() { return {}; },
+      reference: { clips: ['idle'] },
+    },
     walk: {
       stages: ['test', 'map'],
       start(ctx) { const d = goTo(ctx, targets(ctx).walkTo); return { seconds: Math.min(12, 2.5 + d / 1.2) }; },

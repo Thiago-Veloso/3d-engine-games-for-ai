@@ -38,6 +38,20 @@ export const SPRINGS = {
   satchel: { chains: [['satchel']], frequency: 1.9, damping: 0.7, gravity: 3, limit: 32, colliders: [{ joint: 'thigh.L', radius: 0.085, offset: [0, -0.1, 0] }, { joint: 'hips', radius: 0.17, offset: [0, 0.02, 0] }] },
 };
 
+export const BREATH = { breaths: [[4.2, 1], [3.9, 0.75], [4.7, 1.15]], inhale: 0.38, exhale: 0.5, chest: -1.3, spine: -0.45, neck: 1.25, shoulder: 1.4, upperarm: -0.9, rate: 1.2 };
+
+export const IDLE = { phases: 7, step: 3 };
+
+export function breathClip() {
+  const B = BREATH, keys = { chest: [], spine: [], neck: [], 'shoulder.L': [], 'shoulder.R': [], 'upperarm.L': [], 'upperarm.R': [] };
+  const pose = (d) => ({ chest: [0, B.chest * d, 0], spine: [0, B.spine * d, 0], neck: [0, B.neck * d, 0], 'shoulder.L': [0, 0, B.shoulder * d], 'shoulder.R': [0, 0, -B.shoulder * d], 'upperarm.L': [0, 0, B.upperarm * d], 'upperarm.R': [0, 0, -B.upperarm * d] });
+  let t = 0;
+  const put = (at, d) => { const p = pose(d); for (const j of Object.keys(keys)) keys[j].push([+at.toFixed(4), p[j], 'inOut']); };
+  for (const [T, depth] of B.breaths) { put(t, 0); put(t + T * B.inhale, depth); put(t + T * (B.inhale + B.exhale), 0); t += T; }
+  put(t, 0);
+  return { name: 'breathe', duration: t, loop: true, interpolation: 'linear', tracks: Object.fromEntries(Object.entries(keys).map(([j, k]) => [j, { rotation: k }])) };
+}
+
 export const LEGS = [['thigh.L', 'shin.L', 'foot.L'], ['thigh.R', 'shin.R', 'foot.R']];
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -69,6 +83,8 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   anim.play('idle', { inertialize: 1e-3, restart: true });
   anim.ground('ground', { legs: LEGS, pelvis: 'hips', maxDrop: 0.25, smooth: 0.06 });
   const lock = plantFeet(anim, { legs: LEGS });
+  anim.layer('breath', { additive: true, weight: 0 });
+  anim.play(breathClip(), { layer: 'breath', fade: 0 });
   for (const [name, g] of Object.entries(SPRINGS)) if ((g.joints || g.chains.flat()).every((j) => skel.index.has(j))) anim.spring(name, g);
   const hands = ['L', 'R'].map((s) => anim.ik(`knee.${s}`, { chain: [`upperarm.${s}`, `forearm.${s}`, `hand.${s}`], target: [0, 0, 0], pole: [0, 0, 0], weight: 0 }));
   const seatLegs = LEGS.map(([a, b, c]) => anim.ik(`seat.${c.slice(-1)}`, { chain: [a, b, c], target: [0, 0, 0], pole: [0, 0, 0], weight: 0 }));
@@ -99,7 +115,8 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     mode: 'idle', t: 0, pos: null, yaw: 0, vis: 0, speed: 0, rawSpeed: 0, accel: 0, yawRate: 0, lean: 0, roll: 0,
     turn: null, seat: null, sitW: 0, drift: [0, 0, 0], legsW: 0, hangW: 0, dangle: false, feetAt: null, shift: [0, 0, 0], shiftGoal: [0, 0, 0], busy: false,
   };
-  const go = (mode, clip, opts = {}) => { if (mode !== 'turn') st.turn = null; st.mode = mode; st.t = 0; if (clip) anim.play(clip, { inertialize: LOCO.inertialize, restart: true, ...opts }); };
+  const idleTime = () => { st.idles = (st.idles || 0) + 1; return ((st.idles * IDLE.step) % IDLE.phases) / IDLE.phases * mocapData('idle').duration; };
+  const go = (mode, clip, opts = {}) => { if (mode !== 'turn') st.turn = null; st.mode = mode; st.t = 0; if (clip) anim.play(clip, { inertialize: LOCO.inertialize, restart: true, ...(clip === 'idle' ? { time: idleTime() } : {}), ...opts }); };
   const moveBlend = (phase = null) => {
     anim.params.speed = st.speed;
     st.cycle = anim.blend(LOCO.gaits, { param: 'speed', inertialize: LOCO.inertialize }); st.prevPhase = null;
@@ -252,6 +269,8 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     st.legsW += (legsGoal - st.legsW) * (legsGoal ? 1 : damp(1 / SIT.legsOut * 3, dt));
     st.hangW = st.dangle ? (st.mode === 'seated' ? sat(st.hangW + dt / SIT.settle) : st.mode === 'rise' ? Math.max(0, 1 - st.t / (SIT.land / SIT.rise)) : 0) : 0;
     if (!seatedish) st.feetAt = null;
+    const breath = anim.layers.breath, calm = st.mode === 'idle' && !busy && !anim.motion?.gear?.busy && !anim.motion?.gear?.state?.held ? 1 : 0;
+    breath.weight += (calm - breath.weight) * damp(BREATH.rate, dt);
     const target = st.mode === 'move' ? LOCO.lean * Math.max(-3, Math.min(4, st.accel)) : 0;
     st.lean += (target - st.lean) * damp(5, dt);
     st.roll += (Math.max(-8, Math.min(8, -st.yawRate / RAD * st.speed * LOCO.turnLean)) - st.roll) * damp(6, dt);
