@@ -70,7 +70,7 @@ export const PLAY_SPOTS = { pine: [-3.2, 3.4], rock: [3.2, 3.4], stump: [0, -3.2
 
 export async function mocapPlay(scene, kit, query) {
   const { animatePlayer } = await import('../animation/player-motion.js');
-  const { gearUp } = await import('../animation/player-actions.js');
+  const { gearUp, strikePlan } = await import('../animation/player-actions.js');
   scene.controller('none');
   lightClearing(scene);
   const ground = await scene.build((p, k) => ({ mesh: k.plane(60, 60, { segX: 4, segZ: 4 }), material: { name: 'play floor', color: '#6f9a45', roughness: 0.95 } }));
@@ -80,53 +80,67 @@ export async function mocapPlay(scene, kit, query) {
   for (const [key, name, params] of [['pine', 'pine', { seed: 12, height: 4.2, width: 0.55 }], ['rock', 'ore-rock', { seed: 2, ore: 'copper', size: 0.8 }], ['tall', 'ore-rock', { seed: 4, size: 1.3 }]]) {
     const a = await scene.asset(name, params), b = a.bounds;
     R[key] = key === 'pine' ? 0.75 : Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2;
-    scene.add(a, { position: [S[key][0], 0, S[key][1]] });
+    R[key + 'Id'] = scene.add(a, { position: [S[key][0], 0, S[key][1]] });
   }
   const stump = await scene.asset('stump', { seed: 5, radius: 0.19, height: 0.44 });
   scene.add(stump, { position: [S.stump[0], 0, S.stump[1]] });
   const id = scene.add(await scene.asset('player', {}), { position: [0, 0, 0], rotation: [0, 0, 0], static: false, collider: false });
   const motion = animatePlayer(scene, id, {});
   const gear = motion.gear = await gearUp(scene, id, motion);
+  const { WALK } = await import('../play/walk.js');
   const w = motion.walker = { path: null, at: 0, wait: 0, face: null, task: null, vx: 0, vz: 0, yaw: 0 };
   const tr = scene.world.get(id, 'transform');
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   const damp = (r, dt) => 1 - Math.exp(-r * dt);
-  scene.system((world, dt) => {
-    if (dt <= 0) return;
+  const steer = (dt) => {
     let wx = 0, wz = 0;
     if (w.wait > 0) w.wait -= dt;
     else if (w.path) {
       const p = tr.position;
-      while (w.at < w.path.length - 1 && Math.hypot(w.path[w.at][0] - p[0], w.path[w.at][2] - p[2]) < 0.45) w.at++;
+      while (w.at < w.path.length - 1 && Math.hypot(w.path[w.at][0] - p[0], w.path[w.at][2] - p[2]) < WALK.corner) w.at++;
       const c = w.path[w.at];
       let left = Math.hypot(c[0] - p[0], c[2] - p[2]);
       for (let i = w.at; i < w.path.length - 1; i++) left += Math.hypot(w.path[i + 1][0] - w.path[i][0], w.path[i + 1][2] - w.path[i][2]);
-      if (left < 0.06) w.path = null;
-      else { const v = Math.min(w.long && w.went > 1.2 && left > 2.8 ? 3.3 : 1.9, Math.sqrt(2 * 2.2 * left)), d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1; wx = (c[0] - p[0]) / d * v; wz = (c[2] - p[2]) / d * v; }
+      if (left < WALK.arrive || (w.task && left < 0.3 && Math.hypot(w.vx, w.vz) < 0.35)) w.path = null;
+      else {
+        const cap = w.long && w.went > WALK.jog.after && left > WALK.jog.until ? WALK.jog.speed : WALK.speed, v = Math.min(cap, Math.sqrt(2 * WALK.brake * left)), d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
+        wx = (c[0] - p[0]) / d * v; wz = (c[2] - p[2]) / d * v;
+      }
     }
-    const k = damp(wx || wz ? 4 : 6, dt);
+    const k = damp(wx || wz ? WALK.accelerate : WALK.accelerate * (w.task ? 4 : 1.6), dt);
     w.vx += (wx - w.vx) * k; w.vz += (wz - w.vz) * k;
     tr.position[0] += w.vx * dt; tr.position[2] += w.vz * dt;
     const sp = Math.hypot(w.vx, w.vz);
     w.went = (w.went || 0) + sp * dt;
-    if (sp > 0.15) w.yaw += wrap(Math.atan2(w.vx, w.vz) - w.yaw) * damp(7, dt);
-    else if (w.face != null) w.yaw += wrap(w.face - w.yaw) * damp(7 * 1.4, dt);
+    if (sp > 0.15) w.yaw += wrap(Math.atan2(w.vx, w.vz) - w.yaw) * damp(WALK.turn, dt);
+    else if (w.face != null) w.yaw += wrap(w.face - w.yaw) * damp(WALK.turn * (w.task ? 1.4 : 0.7), dt);
+  };
+  scene.system((world, dt) => {
+    if (dt <= 0) return;
+    const dr = motion.drift(); tr.position[0] += dr[0]; tr.position[2] += dr[2];
+    const n = Math.max(1, Math.ceil(dt / WALK.step - 1e-6));
+    for (let i = 0; i < n; i++) steer(dt / n);
     tr.rotation[1] = w.yaw * 180 / Math.PI;
-    if (w.task && !w.path && sp < 0.5 && (w.face == null || Math.abs(wrap(w.face - w.yaw)) < 0.6)) {
+    if (w.task && !w.path && Math.hypot(w.vx, w.vz) < 0.5 && (w.face == null || motion.ready(w.face))) {
       const t = w.task; w.task = null;
-      if (t.seat) motion.sit(t.seat); else gear.swing(t.tool, null, t.style);
+      if (t.seat) motion.sit(t.seat); else gear.swing(t.tool, null, t.style, t.point);
     }
   }, 10);
   const go = (to, opts = {}) => { const p = tr.position; w.path = [[p[0], 0, p[2]], ...(opts.via || []).map((q) => [q[0], 0, q[1]]), [to[0], 0, to[1]]]; w.at = 1; w.went = 0; w.long = !!opts.long; w.face = opts.face ?? null; w.task = opts.task || null; };
   const toward = (from, at) => Math.atan2(at[0] - from[0], at[1] - from[1]);
+  const strikeAt = (key, tool, style) => {
+    const at = [S[key][0], 0, S[key][1]], plan = strikePlan(scene, { entity: R[key + 'Id'], at, from: [0, 0, 0], kind: tool, style });
+    w.point = plan.point;
+    go([plan.spot[0], plan.spot[2]], { face: plan.face, task: { tool, style, point: plan.point } });
+  };
   const approach = (spot, r, from) => { const d = [from[0] - spot[0], from[1] - spot[1]], l = Math.hypot(...d); return [spot[0] + d[0] / l * r, spot[1] + d[1] / l * r]; };
   const script = {
     walk: [[0.5, () => go([0, 9], { long: true })], [6.5, () => go([0, 2.5])]],
     turn: [[0.5, () => go([-1.5, -1.0])], [3.2, () => go([1.5, 0.8])], [6.0, () => { w.face = Math.PI / 2; }], [8.0, () => { w.face = -Math.PI * 0.8; }]],
-    chop: [[0.5, () => { const s = approach(S.pine, R.pine + 0.4, [0, 0]); go(s, { face: toward(s, S.pine), task: { tool: 'axe', style: 'side' } }); }], [6.5, () => { w.task = { tool: 'axe', style: 'side' }; }]],
-    mine: [[0.5, () => { const s = approach(S.rock, R.rock + 0.4, [0, 0]); go(s, { face: toward(s, S.rock), task: { tool: 'pickaxe', style: 'down' } }); }], [6.2, () => { w.task = { tool: 'pickaxe', style: 'down' }; }]],
-    high: [[0.5, () => { const s = approach(S.tall, R.tall + 0.4, [0, 0]); go(s, { face: toward(s, S.tall), task: { tool: 'pickaxe', style: 'high' } }); }], [6.2, () => { w.task = { tool: 'pickaxe', style: 'high' }; }]],
-    sit: [[0.5, () => { const s = approach(S.stump, 0.3 + 0.3 + 0.12, [0, 0]); go(s, { face: toward(S.stump, s), task: { seat: [S.stump[0], 0.44, S.stump[1]] } }); }], [6.5, () => { motion.stand(); w.wait = 0.55; go([1.2, -1.6]); }]],
+    chop: [[0.5, () => strikeAt('pine', 'axe', 'side')], [6.5, () => { w.task = { tool: 'axe', style: 'side', point: w.point }; }]],
+    mine: [[0.5, () => strikeAt('rock', 'pickaxe', 'down')], [6.2, () => { w.task = { tool: 'pickaxe', style: 'down', point: w.point }; }]],
+    high: [[0.5, () => strikeAt('tall', 'pickaxe', 'high')], [6.2, () => { w.task = { tool: 'pickaxe', style: 'high', point: w.point }; }]],
+    sit: [[0.5, () => { const seat = [S.stump[0], 0.44, S.stump[1]], away = toward(S.stump, [0, 0]), s = motion.sitSpot(seat, away); go([s[0], s[2]], { face: away, task: { seat } }); }], [6.5, () => { motion.stand(); w.wait = 0.55; go([1.2, -1.6]); }]],
   }[query.get('script') || 'walk'] || [];
   let clock = 0;
   scene.system((world, dt) => { clock += dt; while (script.length && clock >= script[0][0]) script.shift()[1](); }, 5);

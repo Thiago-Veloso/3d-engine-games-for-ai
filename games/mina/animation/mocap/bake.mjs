@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseBVH, bvhFrame } from './bvh.js';
 import { CMU_MAP, targetRig, sourceRig, retargetFrame, headingOf, qSlerp, qInv } from './retarget.js';
-import { qMul } from './bvh.js';
+import { qMul, qRot } from './bvh.js';
 import { PLAYER_JOINTS } from '../../assets/player.js';
 import { CUTS } from './cuts.js';
 
@@ -23,6 +23,11 @@ const gauss = (arr, sigma) => {
   const r = Math.ceil(sigma * 3), w = [];
   for (let i = -r; i <= r; i++) w.push(Math.exp(-(i * i) / (2 * sigma * sigma)));
   return arr.map((_, i) => { let s = 0, n = 0; for (let j = -r; j <= r; j++) { const k = Math.min(arr.length - 1, Math.max(0, i + j)); s += arr[k] * w[j + r]; n += w[j + r]; } return s / n; });
+};
+const gaussOdd = (arr, sigma) => {
+  const r = Math.ceil(sigma * 3), n = arr.length, at = (k) => (k < 0 ? 2 * arr[0] - arr[Math.min(n - 1, -k)] : k >= n ? 2 * arr[n - 1] - arr[Math.max(0, 2 * (n - 1) - k)] : arr[k]);
+  const w = []; for (let i = -r; i <= r; i++) w.push(Math.exp(-(i * i) / (2 * sigma * sigma)));
+  return arr.map((_, i) => { let s = 0, t = 0; for (let j = -r; j <= r; j++) { s += at(i + j) * w[j + r]; t += w[j + r]; } return s / t; });
 };
 const unwrap = (a) => { const o = [a[0]]; for (let i = 1; i < a.length; i++) o.push(o[i - 1] + wrap(a[i] - a[i - 1])); return o; };
 
@@ -51,6 +56,145 @@ function findCycle(bvh, src, k, fa, fb, [lo, hi]) {
   return best;
 }
 
+const SOLE = [
+  [[0.094, -0.005, -0.046], { foot: 1 }], [[0.22, -0.004, -0.109], { foot: 1 }],
+  [[0.126, 0.023, 0.018], { foot: 1 }], [[0.253, 0.023, -0.04], { foot: 1 }],
+  [[0.231, -0.004, 0.194], { toe: 0.9, foot: 0.1 }], [[0.333, -0.003, 0.142], { toe: 0.85, foot: 0.15 }],
+];
+const ARMS = { minX: 0.32, band: [-0.3, 0.22], fit: 0.6 };
+const rotYv = (v, a) => qRot([0, Math.sin(a / 2), 0, Math.cos(a / 2)], v);
+
+function solePoint(r, s, every = false) {
+  const o = s === 'L' ? 1 : -1;
+  const all = SOLE.map(([p, w]) => {
+    const v = [0, 0, 0];
+    for (const [j, k] of Object.entries(w)) {
+      const n = `${j}.${s}`, rest = tgt.byName.get(n).at, d = qRot(r.global[n], [p[0] * o - rest[0], p[1] - rest[1], p[2] - rest[2]]), P = r.world(n);
+      for (let c = 0; c < 3; c++) v[c] += (P[c] + d[c]) * k;
+    }
+    return v;
+  });
+  if (every) return all;
+  return all.reduce((b, v) => (v[1] < b[1] ? v : b));
+}
+const soleLow = (r, s) => solePoint(r, s)[1];
+
+function soleFloor(frames, dt, cut) {
+  if (cut.floor !== undefined) return cut.floor;
+  const lows = [];
+  for (const s of ['L', 'R']) {
+    const h = frames.map((r) => soleLow(r, s)), lo = Math.min(...h);
+    h.forEach((v) => { if (v < lo + 0.025) lows.push(v); });
+  }
+  lows.sort((a, b) => a - b);
+  return lows[Math.floor(lows.length / 2)];
+}
+
+function worldFoot(r, s, heading, i) { return rotYv(r.world(`foot.${s}`), heading[i]); }
+
+function plantedFrames(frames, heading, dt, cut) {
+  const out = {}, N = frames.length, win = Math.max(1, Math.round(0.03 / dt));
+  for (const s of ['L', 'R']) {
+    const h = frames.map((r) => soleLow(r, s)), P = frames.map((r, i) => solePoint(r, s, true).map((v) => rotYv(v, heading[i])));
+    const sp = P.map((pts, i) => { const a = P[Math.max(0, i - win)], b = P[Math.min(N - 1, i + win)], n = Math.min(N - 1, i + win) - Math.max(0, i - win); let m = Infinity; pts.forEach((v, k) => { if (v[1] < h[i] + 0.015) m = Math.min(m, Math.hypot(b[k][0] - a[k][0], b[k][2] - a[k][2])); }); return m / Math.max(1e-6, n * dt); });
+    const lo = h.slice().sort((a, b) => a - b)[Math.floor(h.length * 0.2)];
+    let on = h.map((v, i) => v < lo + (cut.contactHeight ?? 0.05) && sp[i] < (cut.contactSpeed ?? 0.25));
+    if (process.env.DEBUG === cut.name) console.log(s, h.filter((_, i) => i % 6 === 0).map((v) => (v * 100).toFixed(0)).join(' '), '\n ', sp.filter((_, i) => i % 6 === 0).map((v) => v.toFixed(2)).join(' '));
+    const minF = Math.round(0.08 / dt);
+    for (let pass = 0; pass < 2; pass++) {
+      let i = 0;
+      while (i < N) { let j = i; while (j + 1 < N && on[j + 1] === on[i]) j++; const len = j - i + 1; if (len < minF && i > 0 && j < N - 1) for (let k = i; k <= j; k++) on[k] = !on[k]; i = j + 1; }
+    }
+    if (cut.loop) on[N - 1] = on[0];
+    out[s] = on;
+  }
+  return out;
+}
+
+function pinAnkles(frames, heading, planted, i, dt, cut) {
+  const N = frames.length, P = cut.loop ? N - 1 : N, ramp = Math.max(1, Math.round(0.07 / dt)), res = {};
+  const lap = cut.loop ? [frames[N - 1].hips[0] - frames[0].hips[0], 0, frames[N - 1].hips[2] - frames[0].hips[2]] : [0, 0, 0];
+  const ix = (k) => (cut.loop ? ((k % P) + P) % P : Math.min(N - 1, Math.max(0, k)));
+  const inside = (k) => cut.loop || (k >= 0 && k < N);
+  for (const s of ['L', 'R']) {
+    const on = (k) => inside(k) && planted[s][ix(k)], A = frames[i].world(`foot.${s}`), low = soleLow(frames[i], s);
+    const where = (k) => { const n = Math.floor(k / P), p = worldFoot(frames[ix(k)], s, heading, ix(k)); return cut.loop ? [p[0] + lap[0] * n, 0, p[2] + lap[2] * n] : p; };
+    let w = 0, pin = null, near = null;
+    if (on(i)) near = i; else for (let d = 1; d <= ramp; d++) { if (on(i - d)) { near = i - d; break; } if (on(i + d)) { near = i + d; break; } }
+    if (near !== null) {
+      let a = near, b = near;
+      while (on(a - 1) && near - a < P) a--;
+      while (on(b + 1) && b - near < P) b++;
+      let sx = 0, sz = 0;
+      for (let k = a; k <= b; k++) { const p = where(k); sx += p[0]; sz += p[2]; }
+      pin = [sx / (b - a + 1), 0, sz / (b - a + 1)];
+      w = on(i) ? 1 : 1 - Math.abs(i - near) / (ramp + 1);
+      w = w * w * (3 - 2 * w);
+    }
+    const y = A[1] - (on(i) ? low : Math.min(0, low) * (1 - w) + low * w);
+    let x = A[0], z = A[2];
+    if (pin) { const p = rotYv(pin, -heading[i]); x += (p[0] - x) * w; z += (p[2] - z) * w; }
+    res[s] = [x, y, z];
+  }
+  if (res.L && res.R) {
+    const H = frames[i].global.hips, side = qRot(H, [1, 0, 0]), fwd = qRot(H, [0, 0, 1]), d = [res.L[0] - res.R[0], 0, res.L[2] - res.R[2]];
+    const lat = d[0] * side[0] + d[2] * side[2], lon = Math.abs(d[0] * fwd[0] + d[2] * fwd[2]), need = FEET.minSep * Math.max(0, Math.min(1, (FEET.length - lon) / 0.08)) - lat;
+    if (need > 0) for (const [s, k] of [['L', 0.5], ['R', -0.5]]) { res[s][0] += side[0] * need * k; res[s][2] += side[2] * need * k; }
+  }
+  return res;
+}
+const FEET = { minSep: 0.21, length: 0.3 };
+
+function clearArms(r, cut) {
+  if (cut.arms === false) return;
+  const H = r.global.hips, Hi = qInv(H), hp = r.hips, fwd = qRot(H, [0, 0, 1]);
+  for (const s of ['L', 'R']) {
+    const o = s === 'L' ? 1 : -1, U = r.world(`upperarm.${s}`), hand = r.world(`hand.${s}`), l = qRot(Hi, [hand[0] - hp[0], hand[1] - hp[1], hand[2] - hp[2]]);
+    if (l[1] < ARMS.band[0] || l[1] > ARMS.band[1] || o * l[0] >= ARMS.minX) continue;
+    const drop = Math.max(0.15, Math.hypot(hand[0] - U[0], hand[1] - U[1], hand[2] - U[2])), ang = o * Math.min(0.6, (ARMS.minX - o * l[0]) / drop);
+    const R = [fwd[0] * Math.sin(ang / 2), fwd[1] * Math.sin(ang / 2), fwd[2] * Math.sin(ang / 2), Math.cos(ang / 2)];
+    for (const n of [`upperarm.${s}`, `forearm.${s}`, `hand.${s}`]) r.global[n] = qMul(R, r.global[n]);
+    r.local[`upperarm.${s}`] = qMul(qInv(r.global[`shoulder.${s}`]), r.global[`upperarm.${s}`]);
+  }
+}
+
+const LEG = { reach: 0.975, stand: 0.95 };
+const SMOOTH = { sigma: 0.03, keep: ['hips', 'thigh', 'shin', 'foot'] };
+function kneeRoom(r, pins, reach = LEG.reach) {
+  let need = 0;
+  for (const s of ['L', 'R']) {
+    const H = r.world(`thigh.${s}`), A = pins[s] || r.world(`foot.${s}`), L = (len3(tgt.local(`shin.${s}`)) + len3(tgt.local(`foot.${s}`))) * reach;
+    const hz = Math.hypot(A[0] - H[0], A[2] - H[2]);
+    if (hz >= L) { need = Math.max(need, H[1] - A[1]); continue; }
+    need = Math.max(need, H[1] - A[1] - Math.sqrt(L * L - hz * hz));
+  }
+  return Math.max(0, need);
+}
+const len3 = (a) => Math.hypot(a[0], a[1], a[2]);
+const cyc = (a, r, sigma) => { const P = a.length - 1, ext = [...a.slice(P - 3 * r, P), ...a.slice(0, P), ...a.slice(0, 3 * r + 1)], o = gauss(dilate(ext, r), sigma).slice(3 * r, 3 * r + P); return [...o, o[0]]; };
+const dilate = (a, r) => a.map((_, i) => Math.max(...a.slice(Math.max(0, i - r), i + r + 1)));
+
+function footPitch(frames, heading, dt, cut, prev = null) {
+  if (cut.pitch === false) return null;
+  const on = plantedFrames(frames, heading, dt, cut), out = {};
+  const mid = (...v) => [0, 1, 2].map((c) => v.reduce((t, p) => t + p[c], 0) / v.length);
+  for (const s of ['L', 'R']) {
+    const pa = [], ra = [];
+    frames.forEach((r, i) => {
+      if (!on[s][i]) return;
+      const P = solePoint(r, s, true), heel = mid(P[0], P[1]), ball = mid(P[4], P[5]), inner = mid(P[0], P[2]), outer = mid(P[1], P[3]);
+      pa.push(Math.atan2(ball[1] - heel[1], Math.hypot(ball[0] - heel[0], ball[2] - heel[2])));
+      ra.push(Math.atan2(inner[1] - outer[1], Math.hypot(inner[0] - outer[0], inner[2] - outer[2])));
+    });
+    const med = (a) => (a.length ? a.sort((x, y) => x - y)[Math.floor(a.length / 2)] : 0);
+    const p = med(pa), q = med(ra) * (s === 'L' ? 1 : -1);
+    const fix = qMul([Math.sin(p / 2), 0, 0, Math.cos(p / 2)], [0, 0, Math.sin(q / 2), Math.cos(q / 2)]);
+    out[s] = prev?.[s] ? qMul(prev[s], fix) : fix;
+    if (process.env.DEBUG3) console.log(cut.name, s, 'pitch', (p * 57.3).toFixed(1), 'roll', (q * 57.3).toFixed(1));
+  }
+  return out;
+}
+
 function bake(cut) {
   const { bvh, src } = load(cut.file), dt = bvh.frameTime, k = tgt.legLength / src.legLength;
   let fa = Math.max(1, Math.round(cut.range[0] / dt)), fb = Math.min(bvh.frames - 1, Math.round(cut.range[1] / dt));
@@ -64,22 +208,61 @@ function bake(cut) {
     const still = Math.hypot(d[0], d[1]) * k < 0.2, avg = rawHead.reduce((a, v) => a + v, 0) / N;
     heading = idx.map(() => (still ? avg : Math.atan2(d[0], d[1])));
   } else if (cut.mode === 'turn') heading = gauss(rawHead, (cut.smooth ?? 0.15) / dt);
+  else if (cut.heading === 'travel') { const h0 = Math.atan2(hp[N - 1][0] - hp[0][0], hp[N - 1][2] - hp[0][2]); heading = idx.map(() => h0); }
   else { const h0 = rawHead.slice(0, Math.round(0.15 / dt)).reduce((s, v) => s + v, 0) / Math.round(0.15 / dt); heading = idx.map(() => h0); }
   const face = ((cut.face || 0) * Math.PI) / 180;
   heading = heading.map((h) => h + face);
-  const frames = idx.map((f, i) => retargetFrame(bvh, src, tgt, f, { heading: heading[i], origin, k, stride: cut.stride || 1, drop: cut.drop || 0 }));
+  let opts = (i, extra = {}) => ({ heading: heading[i], origin, k, stride: cut.stride || 1, drop: cut.drop || 0, ...extra });
+  let frames = idx.map((f, i) => retargetFrame(bvh, src, tgt, f, opts(i)));
+  const slope = cut.loop ? frames[N - 1].hips[1] - frames[0].hips[1] : 0, tilt = (i) => slope * (i / (N - 1));
+  const opts0 = opts;
+  opts = (i, extra = {}) => { const o = opts0(i, extra); o.drop += tilt(i); return o; };
+  frames = idx.map((f, i) => retargetFrame(bvh, src, tgt, f, opts(i)));
+  let pitch = null;
+  { const o1 = opts; opts = (i, extra = {}) => o1(i, { pitch, ...extra }); }
+  for (let it = 0; it < 6; it++) { pitch = footPitch(frames, heading, dt, cut, pitch); frames = idx.map((f, i) => retargetFrame(bvh, src, tgt, f, opts(i))); }
+  const lift = soleFloor(frames, dt, cut);
+  frames = idx.map((f, i) => retargetFrame(bvh, src, tgt, f, opts(i, { drop: (cut.drop || 0) + lift })));
+  const planted0 = plantedFrames(frames, heading, dt, cut);
+  if (cut.pin !== false) {
+    const pins = idx.map((f, i) => pinAnkles(frames, heading, planted0, i, dt, cut));
+    const room = frames.map((r, i) => kneeRoom(r, pins[i], cut.knee ?? (cut.loop && cut.name !== 'idle' ? LEG.reach : LEG.stand))), sink = cut.loop ? cyc(room, Math.round(0.08 / dt), 0.04 / dt) : gauss(dilate(room, Math.round(0.08 / dt)), 0.04 / dt);
+    if (process.env.DEBUG2 === cut.name) console.log('slope', slope, 'lift', lift, 'sink', sink.filter((_, i) => i % 8 === 0).map((v) => (v * 100).toFixed(1)).join(' '));
+    frames = idx.map((f, i) => retargetFrame(bvh, src, tgt, f, opts(i, { drop: (cut.drop || 0) + lift + sink[i], ankles: pins[i] })));
+  }
+  for (const r of frames) clearArms(r, cut);
+  if (process.env.DEBUG4 === cut.name) for (const s of ['L', 'R']) console.log(s, solePoint(frames[10], s, true).map((v) => (v[1] * 100).toFixed(1)).join(' '), 'ankle', frames[10].world(`foot.${s}`).map((v) => v.toFixed(3)).join(','), 'toe', frames[10].world(`toe.${s}`).map((v) => v.toFixed(3)).join(','));
+  if (process.env.DEBUG2 === cut.name) for (const s of ['L', 'R']) console.log(s, frames.map((r, i) => (planted0[s][i] ? '*' : ' ') + (soleLow(r, s) * 100).toFixed(0) + '/' + (r.world(`foot.${s}`)[1] * 100).toFixed(0) + '/' + (r.hips[1] * 100).toFixed(0)).filter((_, i) => i % 8 === 0).join(' '));
   const hx = frames.map((r) => r.hips[0]), hz = frames.map((r) => r.hips[2]);
   let rootX, rootZ;
   if (cut.loop) { rootX = hx.map(() => 0); rootZ = hz.map((_, i) => (hz[N - 1] - hz[0]) * (i / (N - 1))); }
-  else if (cut.mode === 'inPlace' || cut.mode === 'turn') { const s = (cut.rootSmooth ?? 0.3) / dt; rootX = gauss(hx, s).map((v, i, a) => v - a[0]); rootZ = gauss(hz, s).map((v, i, a) => v - a[0]); }
+  else if (cut.mode === 'inPlace' || cut.mode === 'turn') { const s = (cut.rootSmooth ?? 0.3) / dt; rootX = gaussOdd(hx, s).map((v, i, a) => v - a[0]); rootZ = gaussOdd(hz, s).map((v, i, a) => v - a[0]); }
   else { rootX = hx.map(() => 0); rootZ = hz.map(() => 0); }
   if (cut.center) { const cx = hx[0], cz = hz[0]; rootX = rootX.map((v) => v + cx); rootZ = rootZ.map((v) => v + cz); }
-  const hips = frames.map((r, i) => [r.hips[0] - rootX[i], r.hips[1], r.hips[2] - rootZ[i]]);
+  let hips = frames.map((r, i) => [r.hips[0] - rootX[i], r.hips[1], r.hips[2] - rootZ[i]]);
+  if (cut.mode === 'turn') {
+    const W = frames.map((r, i) => rotYv([r.hips[0], 0, r.hips[2]], heading[i] - heading[0])), s2 = (cut.rootSmooth ?? 0.3) / dt;
+    rootX = gaussOdd(W.map((w) => w[0]), s2).map((v, i, a) => v - a[0]); rootZ = gaussOdd(W.map((w) => w[2]), s2).map((v, i, a) => v - a[0]);
+    hips = frames.map((r, i) => { const d = rotYv([W[i][0] - rootX[i], 0, W[i][2] - rootZ[i]], -(heading[i] - heading[0])); return [d[0], r.hips[1], d[2]]; });
+  }
   if (cut.loop) { const dy = hips[N - 1][1] - hips[0][1], dx = hips[N - 1][0] - hips[0][0]; for (let i = 0; i < N; i++) { const u = i / (N - 1); hips[i][1] -= dy * u; hips[i][0] -= dx * u; } }
 
+  if (cut.loop) for (const n of JOINTS) {
+    const r = qMul(frames[N - 1].local[n], qInv(frames[0].local[n]));
+    if (r[3] < 0) r.forEach((v, k) => { r[k] = -v; });
+    for (let i = 0; i < N; i++) frames[i].local[n] = qMul(qSlerp([0, 0, 0, 1], qInv(r), i / (N - 1)), frames[i].local[n]);
+  }
   const rate = cut.rate || 1, fps = cut.fps || 30, srcDur = (N - 1) * dt, duration = srcDur / rate, keys = Math.max(2, Math.round(duration * fps) + 1);
   const times = Array.from({ length: keys }, (_, i) => (i / (keys - 1)) * duration);
-  const at = (t) => { const x = (cut.reverse ? srcDur - t * rate : t * rate) / dt, i = Math.min(N - 2, Math.floor(x)); return [i, Math.min(1, Math.max(0, x - i))]; };
+  const off = cut.loop ? Math.max(0, planted0.L.findIndex((v, i) => v && !planted0.L[(i - 1 + N - 1) % (N - 1)])) : 0, lap = [rootX[N - 1] - rootX[0], rootZ[N - 1] - rootZ[0]];
+  let wrapped = 0;
+  const at = (t) => {
+    let x = (cut.reverse ? srcDur - t * rate : t * rate) / dt + off;
+    wrapped = 0;
+    if (off && x >= N - 1) { x -= N - 1; wrapped = 1; }
+    const i = Math.min(N - 2, Math.floor(x)); return [i, Math.min(1, Math.max(0, x - i))];
+  };
+  const base = cut.loop ? [rootX[off], rootZ[off]] : [0, 0];
   const rot = {}, pos = [], travel = [], yaw = [];
   for (const n of JOINTS) rot[n] = [];
   const ankles = { L: [], R: [] };
@@ -87,7 +270,7 @@ function bake(cut) {
     const [i, u] = at(t), A = frames[i], B = frames[i + 1];
     for (const n of JOINTS) rot[n].push(qSlerp(A.local[n], B.local[n], u));
     pos.push(hips[i].map((v, c) => v + (hips[i + 1][c] - v) * u));
-    travel.push([rootX[i] + (rootX[i + 1] - rootX[i]) * u, rootZ[i] + (rootZ[i + 1] - rootZ[i]) * u]);
+    travel.push([rootX[i] + (rootX[i + 1] - rootX[i]) * u + lap[0] * wrapped - base[0], rootZ[i] + (rootZ[i + 1] - rootZ[i]) * u + lap[1] * wrapped - base[1]]);
     yaw.push(((heading[i] + (heading[i + 1] - heading[i]) * u - heading[0]) * 180) / Math.PI);
     for (const s of ['L', 'R']) { const a = A.world(`foot.${s}`), b = B.world(`foot.${s}`); ankles[s].push(a.map((v, c) => v + (b[c] - v) * u)); }
   }
@@ -100,15 +283,27 @@ function bake(cut) {
     rot[n] = rot[n].map((q) => { let d = qMul(qInv(q0), q); if (d[3] < 0) d = d.map((v) => -v); const a = Math.acos(Math.min(1, d[3])), s = Math.sin(a); if (s < 1e-6) return q; const b = a * f, k = Math.sin(b) / s; return qMul(q0, [d[0] * k, d[1] * k, d[2] * k, Math.cos(b)]); });
   }
   for (const n of JOINTS) for (let i = 1; i < keys; i++) { const a = rot[n][i - 1], b = rot[n][i]; if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0) rot[n][i] = b.map((v) => -v); }
+  const sig = (cut.smooth ?? SMOOTH.sigma) * fps;
+  if (sig > 0.2) for (const n of JOINTS) {
+    if (SMOOTH.keep.some((k) => n.startsWith(k))) continue;
+    const q = rot[n], r = Math.ceil(sig * 2.5), out = [];
+    for (let i = 0; i < keys; i++) {
+      const acc = [0, 0, 0, 0];
+      for (let j = -r; j <= r; j++) {
+        let k = i + j;
+        if (cut.loop) k = ((k % (keys - 1)) + (keys - 1)) % (keys - 1); else k = Math.min(keys - 1, Math.max(0, k));
+        const w = Math.exp(-(j * j) / (2 * sig * sig)), b = q[k], d = q[i][0] * b[0] + q[i][1] * b[1] + q[i][2] * b[2] + q[i][3] * b[3] < 0 ? -1 : 1;
+        for (let c = 0; c < 4; c++) acc[c] += b[c] * w * d;
+      }
+      const l = Math.hypot(...acc) || 1; out.push(acc.map((v) => v / l));
+    }
+    if (cut.loop) out[keys - 1] = out[0].slice();
+    rot[n] = out;
+  }
 
   const contacts = {};
   for (const s of ['L', 'R']) {
-    const w = ankles[s];
-    const low = Math.min(...w.map((a) => a[1]));
-    const planted = w.map((a, i) => {
-      const j = Math.min(keys - 1, i + 1), h = Math.max(0, i - 1), sp = Math.hypot(w[j][0] - w[h][0], w[j][2] - w[h][2]) / Math.max(1e-6, times[j] - times[h]);
-      return a[1] < low + (cut.contactHeight ?? 0.03) && sp < (cut.contactSpeed ?? 0.35);
-    });
+    const planted = times.map((t) => { const [i, u] = at(t); return planted0[s][u < 0.5 ? i : i + 1]; });
     const list = [];
     let start = null;
     for (let i = 0; i < keys; i++) { if (planted[i] && start === null) start = times[i]; if (!planted[i] && start !== null) { if (times[i] - start > 0.06) list.push([start, times[i]]); start = null; } }
@@ -128,7 +323,7 @@ function bake(cut) {
   }
 
   const speed = cut.loop ? Math.hypot(rootX[N - 1] - rootX[0], rootZ[N - 1] - rootZ[0]) / duration : 0;
-  return { name: cut.name, source: cut.file, frames: [fa, fb], rate, reverse: !!cut.reverse, heading0: heading[0], origin, k, duration: +duration.toFixed(4), loop: !!cut.loop, fps, keys, speed: +speed.toFixed(3), joints: JOINTS, rot, pos, travel, yaw, contacts, events };
+  return { name: cut.name, source: cut.file, frames: [fa, fb], phase: +(off / (N - 1)).toFixed(5), rate, reverse: !!cut.reverse, heading0: heading[0], origin, k, duration: +duration.toFixed(4), loop: !!cut.loop, fps, keys, speed: +speed.toFixed(3), joints: JOINTS, rot, pos, travel, yaw, contacts, events };
 }
 
 function mirror(c, name) {
@@ -156,7 +351,7 @@ for (const cut of CUTS) {
   if (cut.mirror) list.push(mirror(c, cut.mirror));
   for (const m of list) {
     out[m.name] = {
-      source: m.source, frames: m.frames, rate: m.rate, reverse: m.reverse, heading0: +m.heading0.toFixed(5), origin: m.origin.map((v) => +v.toFixed(4)), k: +m.k.toFixed(6), mirrored: m !== c, duration: m.duration, loop: m.loop, keys: m.keys, speed: m.speed, joints: m.joints,
+      source: m.source, frames: m.frames, phase: m.phase, rate: m.rate, reverse: m.reverse, heading0: +m.heading0.toFixed(5), origin: m.origin.map((v) => +v.toFixed(4)), k: +m.k.toFixed(6), mirrored: m !== c, duration: m.duration, loop: m.loop, keys: m.keys, speed: m.speed, joints: m.joints,
       rot: enc(m.joints.flatMap((n) => m.rot[n].flat()), 32767), pos: enc(m.pos.flat(), 4000), travel: enc(m.travel.flat(), 4000), yaw: enc(m.yaw, 100),
       contacts: m.contacts, events: m.events,
     };

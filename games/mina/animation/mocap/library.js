@@ -38,3 +38,34 @@ export function mocapSample(name, key, t) {
 }
 
 export const MOCAP_NAMES = Object.keys(MOCAP_CLIPS);
+
+const feetCache = new Map();
+const qm = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const qv = (q, v) => { const [x, y, z, w] = q, tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]); return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)]; };
+
+const poseCache = new Map();
+export function mocapJoints(name, joints) {
+  if (poseCache.has(name)) return poseCache.get(name);
+  const d = mocapData(name), out = [];
+  for (let i = 0; i < d.keys; i++) {
+    const P = {}, G = {};
+    for (const j of joints) {
+      const q = d.quats[j.name] ? d.quats[j.name][i] : [0, 0, 0, 1];
+      if (!j.parent) { G[j.name] = q; P[j.name] = [0, 0, 0]; continue; }
+      const par = joints.find((x) => x.name === j.parent);
+      G[j.name] = qm(G[j.parent], q);
+      if (j.name === 'hips') P[j.name] = d.hips[i].slice();
+      else { const o = qv(G[j.parent], [j.at[0] - par.at[0], j.at[1] - par.at[1], j.at[2] - par.at[2]]); P[j.name] = [P[j.parent][0] + o[0], P[j.parent][1] + o[1], P[j.parent][2] + o[2]]; }
+    }
+    out.push(P);
+  }
+  poseCache.set(name, out);
+  return out;
+}
+
+export function mocapFeet(name, joints) {
+  if (feetCache.has(name)) return feetCache.get(name);
+  const out = mocapJoints(name, joints).map((P) => [P['foot.L'], P['foot.R']]);
+  feetCache.set(name, out);
+  return out;
+}

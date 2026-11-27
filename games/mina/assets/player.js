@@ -102,6 +102,28 @@ const SPRINGS = [
   { part: 'scarf', joint: 'scarf.2', radius: 0.07, front: 0.1 },
 ];
 
+export const SOLE_RIGID = { from: 0.095, to: 0.06 };
+
+function soleWeights(m, skel) {
+  for (let v = 0; v < m.vertexCount; v++) {
+    const x = m.p[v * 3], y = m.p[v * 3 + 1];
+    if (y > SOLE_RIGID.from || Math.abs(x) < 0.04) continue;
+    const s = x > 0 ? 'L' : 'R', shin = skel.joint(`shin.${s}`), foot = skel.joint(`foot.${s}`), t = Math.min(1, (SOLE_RIGID.from - y) / (SOLE_RIGID.from - SOLE_RIGID.to)), f = t * t * (3 - 2 * t);
+    const js = Array.from({ length: 4 }, (_, k) => m.x.joints[v * 4 + k]), ws = Array.from({ length: 4 }, (_, k) => m.x.weights[v * 4 + k]);
+    const a = js.indexOf(shin);
+    if (a < 0 || !ws[a]) continue;
+    const moved = ws[a] * f;
+    ws[a] -= moved;
+    let b = js.indexOf(foot);
+    if (b < 0) { b = ws.indexOf(Math.min(...ws)); js[b] = foot; ws[b] = 0; }
+    ws[b] += moved;
+    const sum = ws.reduce((x, y) => x + y, 0) || 1;
+    for (let k = 0; k < 4; k++) ws[k] /= sum;
+    m.setAttribute(v, 'joints', js).setAttribute(v, 'weights', ws);
+  }
+  return m;
+}
+
 function springWeights(m, skel) {
   const J = PLAYER_JOINTS.reduce((o, j) => (o[j.name] = j, o), {}), part = new Array(m.vertexCount);
   m.syncGroups();
@@ -224,7 +246,7 @@ export async function build({ seed = 3, helmet = 0, look = 'color', facets = tru
     kit.skinWeights(kit.Mesh.merge(...meshes), skeleton, { voxel: 0.007, exclude: ATTACH }),
     kit.skinWeights(strap(kit, C).named('strap').deform(fitPoint), skeleton, { voxel: 0.007, only: ['hips', 'spine', 'chest'] }),
   ]);
-  const body = kit.Mesh.merge(springWeights(main, skeleton), belt, satchel);
+  const body = kit.Mesh.merge(soleWeights(springWeights(main, skeleton), skeleton), belt, satchel);
   if (look === 'grey') body.paintFaces(() => '#b8b4ac');
   else if (jitter) body.jitterColors({ amount: jitter, hue: 0.004, saturation: 0.02, seed });
   const parts = [{ name: 'body', mesh: body, material: { name: 'player', color: '#ffffff', roughness: 0.85, lod: false } }];

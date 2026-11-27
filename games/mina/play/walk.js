@@ -1,7 +1,7 @@
 import { defineControls } from '../systems/controls.js';
 import { MAP } from '../world/clearing.js';
 import { animatePlayer } from '../animation/player-motion.js';
-import { gearUp } from '../animation/player-actions.js';
+import { gearUp, strikePlan } from '../animation/player-actions.js';
 import { MAP_PIECES } from '../stages/map.js';
 import { chopTree } from './chopping.js';
 import { hitRock } from './mining.js';
@@ -13,6 +13,7 @@ export const WALK = {
   accelerate: 9,
   brake: 5,
   turn: 12,
+  step: 1 / 120,
   gravity: 20,
   radius: 0.3,
   height: 1.7,
@@ -202,7 +203,7 @@ export async function walkClearing(scene, kit) {
   };
   const run = (task) => {
     if (task.seat) return motion.sit(task.seat);
-    gear.swing(task.tool, () => task.hit([ctrl.position[0] - task.at[0], 0, ctrl.position[2] - task.at[2]]), task.style);
+    gear.swing(task.tool, () => task.hit([ctrl.position[0] - task.at[0], 0, ctrl.position[2] - task.at[2]]), task.style, task.point);
   };
   const click = (x, y) => {
     if (gear.busy) return;
@@ -219,9 +220,18 @@ export async function walkClearing(scene, kit) {
         obj = { ...obj, at: [obj.at[0] + ax[0] * u, obj.at[1], obj.at[2] + ax[1] * u], radius: log.params.radius + 0.05 };
         task.at = obj.at;
       }
-      const spot = standSpot(obj, obj.radius + WALK.radius + (seat ? SEAT.gap : 0.1), hit.point[1]);
+      let spot = standSpot(obj, obj.radius + WALK.radius + (seat ? SEAT.gap : 0.1), hit.point[1]);
       if (!spot) return refuse(obj.at);
-      const face = Math.atan2(obj.at[0] - spot[0], obj.at[2] - spot[2]);
+      if (seat) {
+        const away = Math.atan2(spot[0] - obj.at[0], spot[2] - obj.at[2]), want = motion.sitSpot(task.seat, away), n = nav.nearest(want);
+        if (n && Math.hypot(n.point[0] - want[0], n.point[2] - want[2]) < APPROACH.slack) spot = n.point;
+      }
+      if (task?.tool) {
+        const plan = strikePlan(scene, { entity: obj.entity, at: obj.at, from: spot, kind: task.tool, style: task.style, ground: spot[1] });
+        const n = plan && nav.nearest(plan.spot);
+        if (n && Math.hypot(n.point[0] - plan.spot[0], n.point[2] - plan.spot[2]) < APPROACH.slack) { spot = n.point; task.point = plan.point; }
+      }
+      const face = task?.point ? Math.atan2(task.point[0] - spot[0], task.point[2] - spot[2]) : Math.atan2(obj.at[0] - spot[0], obj.at[2] - spot[2]);
       if (!walkTo(spot, seat ? face + Math.PI : face)) return refuse(obj.at);
       state.task = task;
       return;
@@ -239,7 +249,8 @@ export async function walkClearing(scene, kit) {
     glowT.scale = obj.radius + 0.25;
   };
 
-  const steer = (dt) => {
+  const steer = (dt) => { const n = Math.max(1, Math.ceil(dt / WALK.step - 1e-6)); for (let i = 0; i < n; i++) steerStep(dt / n); };
+  const steerStep = (dt) => {
     const p = ctrl.position;
     let wx = 0, wz = 0, slow = WALK.speed;
     if (state.wait > 0) state.wait -= dt;
@@ -322,8 +333,9 @@ export async function walkClearing(scene, kit) {
           if (tap) click(tap.x, tap.y); else click(inp.mouse.x, inp.mouse.y);
         } else if (inp.lastDevice !== 'touch') hover();
       }
+      const dr = motion.drift(); if (dr[0] || dr[2]) ctrl.move([dr[0], 0, dr[2]], dt);
       steer(dt);
-      if (state.task && !state.path && Math.hypot(state.vx, state.vz) < 0.5 && (state.face == null || Math.abs(wrap(state.face - state.yaw)) < 0.6)) { const t = state.task; state.task = null; run(t); }
+      if (state.task && !state.path && Math.hypot(state.vx, state.vz) < 0.5 && (state.face == null || motion.ready(state.face))) { const t = state.task; state.task = null; run(t); }
       tr.position[0] = ctrl.position[0]; tr.position[1] = ctrl.position[1]; tr.position[2] = ctrl.position[2];
       tr.rotation[1] = (state.yaw * 180) / Math.PI;
       place(dt);

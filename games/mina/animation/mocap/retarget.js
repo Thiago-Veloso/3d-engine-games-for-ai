@@ -87,7 +87,7 @@ export function sourceRig(bvh) {
   return { restDir, legLength };
 }
 
-export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0], k, stride = 1, drop = 0 }) {
+export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0], k, stride = 1, drop = 0, ankles = null, pitch = null }) {
   const { world } = bvhFrame(bvh, f);
   const H = qY(-heading), Hp = (p) => qRot(H, sub(p, origin));
   const G = {};
@@ -112,15 +112,15 @@ export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0
   for (const s of ['L', 'R']) {
     const side = s === 'L' ? 'Left' : 'Right';
     const Hh = posOf(`thigh.${s}`), K0 = posOf(`shin.${s}`), A0 = posOf(`foot.${s}`);
-    const rel = scale(sub(S(`${side}Foot`), S(`${side}UpLeg`)), k), want = add(Hh, [rel[0], rel[1], rel[2] * stride]);
+    const rel = scale(sub(S(`${side}Foot`), S(`${side}UpLeg`)), k), want = ankles?.[s] || add(Hh, [rel[0], rel[1], rel[2] * stride]);
     const l1 = len(tgt.local(`shin.${s}`)), l2 = len(tgt.local(`foot.${s}`));
     let d = sub(want, Hh), dist = len(d);
     const reach = (l1 + l2) * 0.9995;
     if (dist > reach) { d = scale(d, reach / dist); dist = reach; }
-    const axis = unit(d), pole = sub(K0, Hh), side_ = unit(sub(pole, scale(axis, dot(pole, axis))));
+    const axis = unit(d), pole = add(scale(unit(sub(K0, Hh)), 0.3), qRot(G[`thigh.${s}`], [0, 0, 1])), side_ = unit(sub(pole, scale(axis, dot(pole, axis))));
     const a = (l1 * l1 + dist * dist - l2 * l2) / (2 * dist), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
     const K = add(Hh, add(scale(axis, a), scale(side_, h))), A = add(Hh, d);
-    const footG = G[`foot.${s}`], toeG = G[`toe.${s}`];
+    const fix = pitch?.[s] || [0, 0, 0, 1], footG = qMul(G[`foot.${s}`], fix), toeG = qMul(G[`toe.${s}`], fix);
     G[`thigh.${s}`] = qMul(qFromTo(sub(K0, Hh), sub(K, Hh)), G[`thigh.${s}`]);
     const curShin = qRot(G[`shin.${s}`], tgt.local(`foot.${s}`));
     G[`shin.${s}`] = qMul(qFromTo(curShin, sub(A, K)), G[`shin.${s}`]);

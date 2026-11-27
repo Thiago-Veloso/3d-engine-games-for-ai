@@ -1,0 +1,197 @@
+const M = {};
+const load = async () => {
+  if (M.lib) return M;
+  M.lib = await import('./animation/mocap/library.js');
+  M.bvh = await import('./animation/mocap/bvh.js');
+  M.rt = await import('./animation/mocap/retarget.js');
+  M.actions = await import('./animation/player-actions.js');
+  M.play = await import('./stages/mocap.js');
+  M.map = await import('./stages/map.js');
+  M.walk = await import('./play/walk.js');
+  return M;
+};
+const sources = new Map();
+const mirror = (n) => n.replace(/\.L$/, '.X').replace(/\.R$/, '.L').replace(/\.X$/, '.R');
+
+const parts = (ctx) => { const m = ctx.anim.motion; return { m, w: m.walker, g: m.gear }; };
+const spotAround = (at, r, from) => { const d = [from[0] - at[0], from[2] - at[2]], l = Math.hypot(d[0], d[1]) || 1; return [at[0] + d[0] / l * r, at[1], at[2] + d[1] / l * r]; };
+const heading = (from, to) => Math.atan2(to[0] - from[0], to[2] - from[2]);
+
+function standSpot(ctx, T) {
+  const p = ctx.position(), base = Math.atan2(p[0] - T.at[0], p[2] - T.at[2]);
+  if (ctx.stage !== 'map') return spotAround(T.at, T.stand, p);
+  const nav = ctx.engine.navmeshes[0];
+  for (let i = 0; i < 16; i++) {
+    const a = base + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * (Math.PI / 8), goal = [T.at[0] + Math.sin(a) * T.stand, T.at[1], T.at[2] + Math.cos(a) * T.stand], n = nav.nearest(goal);
+    if (n && Math.hypot(n.point[0] - goal[0], n.point[2] - goal[2]) < 0.35 && nav.findPath(p, n.point).status === 'complete') return n.point;
+  }
+  throw new Error(`no reachable spot around ${T.at.map((v) => v.toFixed(1))}`);
+}
+
+function goTo(ctx, to, { face = null, task = null, long = false } = {}) {
+  const { w } = parts(ctx), p = ctx.position();
+  if (ctx.stage === 'map') {
+    const nav = ctx.engine.navmeshes[0], n = nav.nearest(to), r = nav.findPath(p, n ? n.point : to);
+    if (r.status !== 'complete') throw new Error(`no path to ${to.map((v) => v.toFixed(1))}`);
+    Object.assign(w, { path: r.points, at: 0, went: 0, long, face, task: task && !task.seat ? { ...task, hit: () => {} } : task, speak: false });
+    return r.points.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - r.points[i - 1][0], q[2] - r.points[i - 1][2]) : 0), 0);
+  }
+  Object.assign(w, { path: [[p[0], 0, p[2]], [to[0], 0, to[2]]], at: 1, went: 0, long, face, task });
+  return Math.hypot(to[0] - p[0], to[2] - p[2]);
+}
+
+function targets(ctx) {
+  const { play, map, walk } = M;
+  if (ctx.stage === 'map') {
+    const p = ctx.position(), live = map.MAP_PIECES.live;
+    const near = (list) => list.slice().sort((a, b) => Math.hypot(a.position[0] - p[0], a.position[2] - p[2]) - Math.hypot(b.position[0] - p[0], b.position[2] - p[2]));
+    const tree = near(live.trees.filter((t) => t.state === 'standing')), rock = near(live.rocks.filter((r) => !r.broken));
+    const [sx, , sz] = [2.7, 0, -9.3], hit = ctx.engine.physics.raycast([sx, 30, sz], [0, -1, 0], 60, { triggers: false });
+    return {
+      pine: tree.map((t) => ({ entity: t.id, at: t.position, stand: walk.INTERACTIVE.pine + walk.WALK.radius + 0.1, aim: 1.0 })),
+      rock: rock.map((r) => ({ entity: r.id, at: r.position, stand: walk.INTERACTIVE['ore-rock'] + walk.WALK.radius + 0.1, aim: 0.3 })),
+      seat: { entity: ctx.nearest('stump', (id, t) => Math.hypot(t.position[0] - sx, t.position[2] - sz) < 0.3)?.id, at: [sx, hit ? hit.point[1] : 0.44, sz], stand: 0.19 + walk.WALK.radius + walk.SEAT.gap },
+      walkTo: [p[0] + 3.5, p[1], p[2] + 4.5], jogTo: [p[0] + 1.5, p[1], p[2] + 11],
+    };
+  }
+  const S = play.PLAY_SPOTS, ent = (name, at) => ctx.nearest(name, (id, t) => Math.hypot(t.position[0] - at[0], t.position[2] - at[1]) < 0.2);
+  const rock = ent('ore-rock', S.rock), b = rock?.asset.bounds;
+  return {
+    pine: { entity: ent('pine', S.pine)?.id, at: [S.pine[0], 0, S.pine[1]], stand: 0.75 + 0.4, aim: 1.0 },
+    rock: { entity: rock?.id, at: [S.rock[0], 0, S.rock[1]], stand: (b ? Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2 : 0.4) + 0.4, aim: 0.3 },
+    seat: { entity: ent('stump', S.stump)?.id, at: [S.stump[0], 0.44, S.stump[1]], stand: 0.72 },
+    walkTo: [0, 0, 6], jogTo: [0, 0, 14],
+  };
+}
+
+function strike(kind, tool, style) {
+  return {
+    stages: ['test', 'map'],
+    seconds: 8,
+    start(ctx) {
+      let T = null, spot = null, plan = null;
+      for (const c of [].concat(targets(ctx)[kind])) {
+        try {
+          const near = standSpot(ctx, c), g = ctx.groundAt(near[0], near[2], near[1] + 1) ?? 0;
+          plan = M.actions.strikePlan(ctx.scene, { entity: c.entity, at: c.at, from: near, kind: tool, style, ground: g });
+          if (!plan) continue;
+          spot = ctx.stage === 'map' ? reachable(ctx, plan.spot) : plan.spot;
+          if (spot) { T = c; break; }
+        } catch (err) { spot = null; }
+      }
+      if (!T) throw new Error(`no reachable ${kind}`);
+      const face = heading(spot, plan.point);
+      const d = goTo(ctx, spot, { face, task: { tool, style, at: T.at, point: plan.point } });
+      return { seconds: Math.min(14, 6.5 + d / 1.6), target: { entity: T.entity, point: plan.point } };
+    },
+    reference: { clips: [kind === 'pine' ? 'chop' : 'mine'] },
+  };
+}
+
+function reachable(ctx, p) {
+  const nav = ctx.engine.navmeshes[0], n = nav.nearest(p);
+  if (!n || Math.hypot(n.point[0] - p[0], n.point[2] - p[2]) > 0.35 || nav.findPath(ctx.position(), n.point).status !== 'complete') return null;
+  return n.point;
+}
+
+const spec = {
+  entity: 'player',
+  stages: { test: 'mocap=play&script=none', map: '' },
+  ignore: ['clearing-ground', 'stepping-stone', 'grass-clump', 'fern', 'flowers', 'ground-cover', 'twig', 'pebbles'],
+  async prepare(ctx) {
+    await load();
+    if (ctx.stage === 'map') { const t0 = performance.now(); while (!parts(ctx).w.ready && performance.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 100)); }
+    const names = new Set(Object.values(spec.actions).flatMap((a) => a.reference?.clips || []));
+    for (const n of names) {
+      const d = M.lib.mocapData(n);
+      if (!sources.has(d.source)) sources.set(d.source, M.bvh.parseBVH(await (await fetch(`/games/mina/media/mocap/${d.source}.bvh`)).text()));
+    }
+  },
+  async reset(ctx) {
+    const { m, w, g } = parts(ctx), { STOW, basisQuat } = M.actions;
+    Object.assign(w, { path: null, at: 0, wait: 0, task: null, face: null, vx: 0, vz: 0, went: 0, long: false });
+    w.yaw = (ctx.engine.world.get(ctx.id, 'transform').rotation[1] || 0) * Math.PI / 180;
+    Object.assign(m.state, { mode: 'idle', t: 0, seat: null, turn: null, sitW: 0, legsW: 0, hangW: 0, dangle: false, feetAt: null, drift: [0, 0, 0], taken: null, shift: [0, 0, 0], shiftGoal: [0, 0, 0], seatDrop: 0, hold: false, cycle: null, lean: 0, roll: 0 });
+    Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0 });
+    for (const [k, id] of Object.entries(g.ids)) ctx.anim.attach(id, STOW[k].joint, { position: STOW[k].position, rotation: basisQuat(STOW[k].down, STOW[k].face) });
+    ctx.anim.play('idle', { fade: 0, restart: true });
+    for (const L of ['reach', 'strike']) ctx.anim.stop(L, 0);
+    await ctx.step(0.4);
+  },
+  mode(ctx) {
+    const { m, g } = parts(ctx), mode = m.state.mode;
+    if (mode === 'seated') return 'sit';
+    if (mode === 'sit' || mode === 'rise') return 'transition';
+    if (g.busy === 'axe' || g.busy === 'pickaxe') return 'act';
+    if (g.busy) return 'transition';
+    return 'move';
+  },
+  tools(ctx) {
+    const { g } = parts(ctx), st = g.state;
+    const grip = () => (st.two > 0.95 ? ['tool.R', 'hold.L'] : ['tool.R']);
+    return [
+      { name: 'axe', entity: g.ids.axe, handle: [[0, -0.09, 0], [0, 0.45, 0]], head: [0, 0.5, 0.1], edge: [0, 0, 1], hands: ['hand.R', 'hand.L'], grip, held: () => st.held === 'axe' && !st.slide },
+      { name: 'pickaxe', entity: g.ids.pickaxe, handle: [[0, -0.09, 0], [0, 0.5, 0]], head: [0, 0.56, 0], edge: [0, 0, 1], symmetric: true, hands: ['hand.R', 'hand.L'], grip, held: () => st.held === 'pickaxe' && !st.slide },
+      { name: 'sword', entity: g.ids.sword, hands: [], held: () => false },
+    ];
+  },
+  actions: {
+    walk: {
+      stages: ['test', 'map'],
+      start(ctx) { const d = goTo(ctx, targets(ctx).walkTo); return { seconds: Math.min(12, 2.5 + d / 1.2) }; },
+      reference: { clips: ['walk', 'brisk'] },
+    },
+    jog: {
+      stages: ['test', 'map'],
+      start(ctx) { const d = goTo(ctx, targets(ctx).jogTo, { long: true }); return { seconds: Math.min(12, 2.5 + d / 2.4) }; },
+      reference: { clips: ['jog'] },
+    },
+    turn: {
+      stages: ['test', 'map'],
+      seconds: 7,
+      async start(ctx) {
+        const { w } = parts(ctx), yaw = w.yaw;
+        w.face = yaw + Math.PI * 0.5;
+        ctx.at(2.2, () => { w.face = yaw - Math.PI * 0.75; });
+        ctx.at(4.6, () => { const p = ctx.position(); goTo(ctx, [p[0] - Math.sin(yaw) * 2.2, p[1], p[2] - Math.cos(yaw) * 2.2]); });
+        return {};
+      },
+      reference: { clips: ['turnL', 'turnR'] },
+    },
+    sit: {
+      stages: ['test', 'map'],
+      start(ctx) {
+        const T = targets(ctx).seat, near = standSpot(ctx, T), away = heading(T.at, near), want = ctx.anim.motion.sitSpot(T.at, away);
+        const spot = ctx.stage === 'map' ? reachable(ctx, want) || near : want, d = goTo(ctx, spot, { face: away, task: { seat: T.at } });
+        const { m, w } = parts(ctx), wait = 4.5 + d / 1.6;
+        ctx.at(wait, () => { m.stand(); w.wait = 0.55; goTo(ctx, spotAround(T.at, T.stand + 1.4, ctx.position())); });
+        return { seconds: wait + 3.2, seat: T.at, target: { entity: T.entity, point: T.at } };
+      },
+      reference: { clips: ['sit', 'seated', 'rise'] },
+    },
+    chop: strike('pine', 'axe', 'side'),
+    mine: strike('rock', 'pickaxe', 'down'),
+    draw: {
+      stages: ['test', 'map'],
+      seconds: 5,
+      start(ctx) { const { g } = parts(ctx); g.draw('axe').then(() => ctx.at(ctx.time + 0.8, () => g.put())); return {}; },
+      reference: { clips: ['draw', 'stow'] },
+    },
+  },
+};
+
+for (const a of Object.values(spec.actions)) if (a.reference) a.reference.joints = (clip, phase) => {
+  const d = M.lib.mocapData(clip), bvh = sources.get(d.source);
+  if (!bvh) return null;
+  const u = ((d.reverse ? 1 - phase : phase) + (d.phase || 0)) % 1, f = Math.min(bvh.frames - 1, Math.max(0, Math.round(d.frames[0] + u * (d.frames[1] - d.frames[0]))));
+  const { world } = M.bvh.bvhFrame(bvh, f), out = {};
+  for (const [name, [src]] of Object.entries(M.rt.CMU_MAP)) {
+    const from = d.mirrored ? M.rt.CMU_MAP[mirror(name)]?.[0] : src, k = bvh.index.get(from);
+    if (k === undefined) continue;
+    const p = world[k].p;
+    out[name] = d.mirrored ? [-p[0], p[1], p[2]] : p.slice();
+  }
+  return out;
+};
+
+export default spec;
