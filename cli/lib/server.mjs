@@ -1,4 +1,6 @@
 import http from 'node:http';
+import https from 'node:https';
+import fsTls from 'node:fs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { saveUpload } from './rec.mjs';
@@ -17,7 +19,8 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null, r
     /^\/index\.html$/, /^\/engine\/.+\.js$/, /^\/tools\/.+\.js$/,
     new RegExp(`^/games/${publicGame}/((?!tasks/|memory/)[\\w/-]+\\.js|media/.+)$`),
   ];
-  const server = http.createServer((req, res) => {
+  const tls = process.env.MOTOR_TLS_KEY && process.env.MOTOR_TLS_CERT ? { key: fsTls.readFileSync(process.env.MOTOR_TLS_KEY), cert: fsTls.readFileSync(process.env.MOTOR_TLS_CERT) } : null;
+  const server = (tls ? https.createServer.bind(https, tls) : http.createServer)((req, res) => {
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end('bad url'); return; }
     if (onRequest) onRequest(p);
@@ -51,7 +54,7 @@ export function startServer(root, port = 0, { quiet = true, publicGame = null, r
       if (!quiet) console.log(req.method, p);
     });
   });
-  return new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', () => {
+  return new Promise((resolve, reject) => server.once('error', reject).listen(port, process.env.MOTOR_HOST || '127.0.0.1', () => {
     const actual = server.address().port;
     resolve({ server, port: actual, url: `http://127.0.0.1:${actual}` });
   }));
