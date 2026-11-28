@@ -49,17 +49,18 @@ export const LOCO = {
   stopScale: [0.65, 1.5],
 };
 
-export const TURN = { rate: 1.4, big: 110, small: 1.2, smallPow: 0.4, clips: { L: 'turnL', R: 'turnR' }, enter: 0.45, out: 0.6, seatShift: 0.3, pole: 0.3, clear: 0.12, heel: 0.6, hipsLag: 34, hipsSoft: 6, kneeFollow: 0.6, spineShare: 0.6, ramp: 0.2, release: 0.15 };
+export const TURN = { time: [[0, 0.42], [90, 0.56], [180, 0.86]], fast: 2.8, big: 110, clips: { L: ['turnL', 'turn180L'], R: ['turnR', 'turn180R'] }, step: 0.07, liftPow: 1.6, go: 0.04, ease: 0.12, push: 2, snap: 0.06, align: 0.25, alignMax: 0.12, stay: { turn180L: 1, turn180R: 1 }, early: 1, pivot: 34, land: 34, swing: 36, pivotEnd: 16, pivotRate: 120, heelUp: 12, heelSpeed: 0.25, pivotBy: 0.6, heelEnd: 0.2, heelSmooth: 0.06, enter: 0.3, out: 0.6, seatShift: 0.3, pole: 0.3, clear: 0.18, heel: 0.6, hipsLag: 34, hipsSoft: 6, kneeFollow: 0.6, spineShare: 0.6, ramp: 0.2, release: 0.15 };
 
 export const SIT = { front: 0.1, toe: 0.13, sword: [0.9, -0.42, -0.1], swordRate: 6, flesh: 0.1, knee: 1, heel: 0.09, gap: 0.03, stance: 0.1, probe: [0.01, 0.04, 0.08], armOut: 10, armRate: 3, enter: 0.45, settle: 0.4, rise: 0.3, idle: 0.45, clear: 0.12 };
 
 const JOINT = Object.fromEntries(PLAYER_JOINTS.map((j) => [j.name, j.at]));
+const LEG_REACH = 0.97 * (Math.hypot(...['x', 'y', 'z'].map((_, i) => JOINT['shin.L'][i] - JOINT['thigh.L'][i])) + Math.hypot(...['x', 'y', 'z'].map((_, i) => JOINT['foot.L'][i] - JOINT['shin.L'][i])));
 export const SIT_BODY = { pelvis: JOINT.hips[1] - JOINT['thigh.L'][1] + SIT.flesh, thigh: Math.hypot(...JOINT['shin.L'].map((v, i) => v - JOINT['thigh.L'][i])) };
 
 export const SPRINGS = {
   hair: { chains: [['hair.top'], ['hair.front'], ['hair.L'], ['hair.R']], frequency: 3.4, damping: 0.85, gravity: 0.6, limit: 24 },
   beard: { chains: [['beard.tip']], frequency: 3.8, damping: 0.85, gravity: 0.5, limit: 18 },
-  scarf: { joints: ['scarf.1', 'scarf.2'], frequency: 2.2, damping: 0.75, gravity: 4, limit: 45, colliders: [{ joint: 'chest', radius: 0.17, offset: [0, 0.04, 0.02] }] },
+  scarf: { joints: ['scarf.1', 'scarf.2'], frequency: 3.8, damping: 0.95, gravity: 4, limit: 60, colliders: [{ joint: 'chest', radius: 0.17, offset: [0, 0.04, 0.02] }] },
   satchel: { chains: [['satchel']], frequency: 1.9, damping: 0.7, gravity: 3, limit: 32, colliders: [{ joint: 'thigh.L', radius: 0.085, offset: [0, -0.1, 0] }, { joint: 'hips', radius: 0.17, offset: [0, 0.02, 0] }] },
 };
 
@@ -95,7 +96,7 @@ const rotY = (v, a) => { const c = Math.cos(a), s = Math.sin(a); return [c * v[0
 
 export function playerClips() {
   const list = LOCO.gaits.map(([name, speed]) => mocapClip(name, { rate: speed / mocapData(name).speed }));
-  for (const n of ['idle', 'stop', 'stop.m', 'stopRun', 'stopRun.m', 'turnL', 'turnR', 'sit', 'seated', 'rise']) list.push(mocapClip(n));
+  for (const n of ['idle', 'stop', 'stop.m', 'stopRun', 'stopRun.m', 'turnL', 'turnR', 'turn180L', 'turn180R', 'sit', 'seated', 'rise']) list.push(mocapClip(n));
   return list;
 }
 
@@ -135,13 +136,15 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   LEGS.forEach(([a, b, c], i) => { seatLegs[i].ik = anim.ik(`seat.${c.slice(-1)}`, { chain: [a, b, c], target: [0, 0, 0], pole: [0, 0, 0], weight: 0 }); });
   const turnLegs = LEGS.map(([a, b, c]) => ({ foot: c, knee: b, hip: a, ik: null }));
   anim.goal('turnFeet', { type: 'turnFeet', weight: 1, solve(a) {
-    const O = st.turnOut, T = st.mode === 'turn' ? st.turn : O ? O.T : null, ct = T ? (T === O?.T ? mocapData(T.clip).duration : turnTime(T)) : null, wt = ct === null ? 0 : T === O?.T ? smooth(O.left / TURN.ramp) : T.chain ? 1 : Math.max(T.w0 || 0, smooth(ct / T.rate / TURN.ramp));
+    const O = st.turnOut, T = st.mode === 'turn' ? st.turn : O ? O.T : null, ct = T ? (T === O?.T ? mocapData(T.clip).duration : turnTime(T)) : null, wt = ct === null ? 0 : T === O?.T ? smooth(O.left / TURN.ramp) : T.chain ? 1 : Math.max(T.w0 || 0, smooth(st.t / TURN.ramp));
     const out = [];
     for (const L of turnLegs) {
       L.ik.weight = wt;
       if (ct === null) continue;
       const g = turnFoot(T, L.foot, ct), tgt = turnTarget(T, L.foot, ct, g), toe = turnTarget(T, L.foot, ct, g, `toe.${L.foot.slice(-1)}`), A = a.jointPosition(L.foot), K = a.jointPosition(L.knee), H = a.jointPosition(L.hip);
-      tgt[1] = T === O?.T && Number.isFinite(O.y?.[L.foot]) ? O.y[L.foot] : A[1];
+      tgt[1] = T === O?.T && Number.isFinite(O.y?.[L.foot]) ? O.y[L.foot] : turnFloor(tgt) + tgt[1] + stepLift(T, L.foot, ct);
+      const hu = T === O?.T ? 0 : heelUp(T, L.foot, ct);
+      if (hu) { const bx = toe[0] - tgt[0], bz = toe[2] - tgt[2], bl = Math.hypot(bx, bz) || 1, k = 1 - Math.cos(hu); tgt[0] += bx * k; tgt[2] += bz * k; tgt[1] += bl * Math.sin(hu); }
       const Mh = a.jointMatrix('hips'), fy = turnYaw(T, L.foot, ct) - toeBias[L.foot], hy = Math.atan2(Mh[8], Mh[10]), ky = hy + wrap(fy - hy) * TURN.kneeFollow, kd = [Math.sin(ky), 0, Math.cos(ky)];
       out.push({ L, tgt, seg: footSeg(tgt, toe), swing: T === O?.T ? 0 : swingArc(T, L.foot, ct) });
       L.ik.target = tgt;
@@ -151,7 +154,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
       const [l, r] = out, d = segGap(l.seg[0], l.seg[1], r.seg[0], r.seg[1]);
       if (d.gap < TURN.clear && (l.swing || r.swing)) {
         const need = TURN.clear - d.gap, sum = l.swing + r.swing;
-        for (const [x, s2] of [[l, l.swing / sum], [r, -r.swing / sum]]) { const k = need * s2 * Math.max(l.swing, r.swing); x.tgt[0] += d.n[0] * k; x.tgt[2] += d.n[1] * k; }
+        for (const [x, s2] of [[l, l.swing / sum], [r, -r.swing / sum]]) { const k = need * s2 * Math.min(1, TURN.push * Math.max(l.swing, r.swing)); x.tgt[0] += d.n[0] * k; x.tgt[2] += d.n[1] * k; }
       }
     }
   } });
@@ -175,6 +178,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     st.cycle = anim.blend(LOCO.gaits, { param: 'speed', inertialize: LOCO.startBlend }); st.plan = null; st.planned = false;
     st.cycle.speed = 0;
     if (phase !== null) st.cycle.phase = phase;
+    if (st.mode === 'turn') leaveTurn();
     st.mode = 'move'; st.t = 0; st.turn = null;
   };
   const firstStep = () => {
@@ -278,11 +282,17 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     const at = (n) => J.map((P, i) => { const v = rotY(P[n], d.yaw[i] * RAD); return [d.travel[i][0] + v[0], v[1], d.travel[i][1] + v[2]]; });
     for (const f of ['foot.L', 'foot.R']) {
       feet[f] = at(f); feet[`toe.${f.slice(-1)}`] = at(`toe.${f.slice(-1)}`);
-      const list = (d.contacts[f] || []).map(([a, b]) => ({ a, b, g: a <= 1e-3 ? 0 : b >= d.duration - 1e-3 ? 1 : null }));
+      const list = (d.contacts[f] || []).map(([a, b]) => ({ a: a < TURN.snap ? 0 : a, b: b > d.duration - TURN.snap ? d.duration : b })).map(({ a, b }) => ({ a, b, g: a <= 1e-3 ? 0 : b >= d.duration - 1e-3 ? 1 : null }));
       for (const c of list) if (c.g === null) c.g = mocapSample(clip, 'yaw', (c.a + c.b) / 2) * RAD / C;
       plan[f] = list;
     }
     const D = { d, C, feet, plan }, toe = (f) => `toe.${f.slice(-1)}`;
+    D.rise = {};
+    for (const f of ['foot.L', 'foot.R']) {
+      const P = plan[f], gaps = [];
+      for (let i = 0; i <= P.length; i++) { const a = i === 0 ? 0 : P[i - 1].b, b = i < P.length ? P[i].a : d.duration; if (b - a > 1e-3) gaps.push([a, b]); }
+      D.rise[f] = gaps.map(([a, b]) => { let top = -Infinity; for (let k = 0; k < d.keys; k++) if (d.times[k] >= a && d.times[k] <= b) top = Math.max(top, feet[f][k][1]); const ka = Math.round(a / d.duration * (d.keys - 1)), kb = Math.round(b / d.duration * (d.keys - 1)); return { a, b, h: Math.max(0, top - Math.min(feet[f][ka][1], feet[f][kb][1])) }; });
+    }
     for (const f of ['foot.L', 'foot.R']) for (const c of plan[f]) { const p = rawSample(D, f, c.a), q = rawSample(D, toe(f), c.a); c.F = [p[0], p[2]]; c.Y = Math.atan2(q[0] - p[0], q[2] - p[2]); }
     return (TURN_DATA[clip] = D);
   };
@@ -314,7 +324,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   const turnFoot = (T, f, t) => {
     const P = turnData(T.clip).plan[f];
     if (!P.length) return turnU(T, t);
-    if (t <= P[0].a) return P[0].a <= 1e-3 ? P[0].g : 0;
+    if (t <= P[0].a) return P[0].a <= 1e-3 ? P[0].g : P[0].g * smooth(t / P[0].a);
     for (let i = 0; i < P.length; i++) {
       if (t <= P[i].b) return P[i].g;
       const n = P[i + 1];
@@ -332,16 +342,21 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     }
     return 0;
   };
+  const stepLift = (T, f, t) => {
+    const R = turnData(T.clip).rise[f].find((r) => t > r.a && t < r.b);
+    return R ? Math.max(0, TURN.step - R.h) * Math.pow(Math.sin(Math.PI * (t - R.a) / (R.b - R.a)), TURN.liftPow) : 0;
+  };
   const firstSwing = (T, f, t) => {
     const P = turnData(T.clip).plan[f];
     if (!P.length) return 1;
     const [a, b] = P[0].a <= 1e-3 ? [P[0].b, P[1] ? P[1].a : P[0].b] : [0, P[0].a];
-    return t <= a ? 0 : t >= b ? 1 : smooth((t - a) / Math.max(1e-3, b - a));
+    const u = t <= a ? 0 : t >= b ? 1 : (t - a) / Math.max(1e-3, b - a);
+    return a <= 1e-3 ? 1 - Math.pow(1 - u, TURN.early) : smooth(u);
   };
   const turnOffset = (T, f, t) => {
     const P = turnData(T.clip).plan[f], o = T.off?.[f];
     if (!o || !P.length) return [0, 0];
-    if (t <= P[0].a) return P[0].a <= 1e-3 ? o[0] : [0, 0];
+    if (t <= P[0].a) { const u = P[0].a <= 1e-3 ? 1 : smooth(t / P[0].a); return [o[0][0] * u, o[0][1] * u]; }
     for (let i = 0; i < P.length; i++) {
       if (t <= P[i].b) return o[i];
       const n = P[i + 1];
@@ -352,13 +367,54 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   };
   const turnTarget = (T, f, t, g = turnFoot(T, f, t), part = f) => {
     const p = turnSample(T, f, t), v = rotY(p, T.from + T.E * g), c = T.carry?.[f] || [0, 0], w = 1 - firstSwing(T, f, t), o = turnOffset(T, f, t);
-    const A = [T.O[0] + T.D[0] * g + v[0] + c[0] * w + o[0], p[1], T.O[2] + T.D[2] * g + v[2] + c[1] * w + o[1]];
-    if (part === f) return A;
-    const q = turnSample(T, part, t), r = rotY([q[0] - p[0], 0, q[2] - p[2]], T.from + T.E * g + (T.carryYaw?.[f] || 0) * w);
-    return [A[0] + r[0], q[1], A[2] + r[2]];
+    const al = T.A || [0, 0], A = [T.O[0] + al[0] + T.D[0] * g + v[0] + c[0] * w + o[0], p[1], T.O[2] + al[1] + T.D[2] * g + v[2] + c[1] * w + o[1]];
+    const q = turnSample(T, `toe.${f.slice(-1)}`, t), r = rotY([q[0] - p[0], 0, q[2] - p[2]], T.from + T.E * g + (T.carryYaw?.[f] || 0) * w), B = [A[0] + r[0], q[1], A[2] + r[2]];
+    if (part !== f) return B;
+    const e = pivotYaw(T, f, t);
+    if (!e) return A;
+    const h = rotY([A[0] - B[0], 0, A[2] - B[2]], e);
+    return [B[0] + h[0], A[1], B[2] + h[2]];
+  };
+  const heelUp = (T, f, t) => {
+    const P = T.piv?.[f];
+    if (!P) return 0;
+    const x = Math.min(1, Math.max(0, t / P.dur)) * (P.h.length - 1), i = Math.min(P.h.length - 2, Math.floor(x));
+    return (P.h[i] + (P.h[i + 1] - P.h[i]) * (x - i)) * TURN.heelUp * RAD * smooth((P.dur - t) / (P.dur * TURN.heelEnd));
+  };
+  const pivotYaw = (T, f, t) => {
+    const P = T.piv?.[f];
+    if (!P) return 0;
+    const x = Math.min(1, Math.max(0, t / P.dur)) * (P.v.length - 1), i = Math.min(P.v.length - 2, Math.floor(x));
+    return P.v[i] + (P.v[i + 1] - P.v[i]) * (x - i);
+  };
+  const pivotPlan = (T) => {
+    const D = turnData(T.clip), dur = D.d.duration, n = Math.max(2, Math.ceil(dur * TURN.pivotRate)), dir = Math.sign(T.need) || 1, lim = TURN.pivot * RAD, land = TURN.land * RAD;
+    T.piv = {};
+    for (const f of ['foot.L', 'foot.R']) {
+      const body = (t) => turnBody(T, t).vis, base = (t) => turnYaw(T, f, t) - toeBias[f];
+      const S = D.plan[f].map((c) => {
+        const fix = c.a > 1e-3 ? -dir * Math.max(0, dir * wrap(base(c.a) - body(c.a)) - land) : 0, m = Math.max(1, Math.ceil((c.b - c.a) * TURN.pivotRate)), v = [];
+        let run = 0;
+        for (let i = 0; i <= m; i++) { const t = c.a + (c.b - c.a) * i / m, l = c.b >= dur - 1e-3 ? lim + (TURN.pivotEnd * RAD - lim) * smooth((t - c.a) / Math.max(1e-3, (dur - c.a) * TURN.pivotBy)) : lim; run = Math.max(run, dir * wrap(body(t) - base(t) - fix) - l); v.push(fix + dir * run); }
+        return { a: c.a, b: c.b, v };
+      });
+      const inS = (s2, t) => { const x = (t - s2.a) / Math.max(1e-6, s2.b - s2.a) * (s2.v.length - 1), i = Math.min(s2.v.length - 2, Math.max(0, Math.floor(x))); return s2.v.length < 2 ? s2.v[0] : s2.v[i] + (s2.v[i + 1] - s2.v[i]) * Math.min(1, Math.max(0, x - i)); };
+      const v = [];
+      for (let i = 0; i <= n; i++) {
+        const t = (i / n) * dur, j = S.findIndex((s2) => t >= s2.a && t <= s2.b);
+        if (j >= 0) { v.push(inS(S[j], t)); continue; }
+        const k = S.findIndex((s2) => s2.a > t), p = k < 0 ? S.length - 1 : k - 1;
+        const x = p >= 0 ? S[p].v[S[p].v.length - 1] : 0, y = k >= 0 ? S[k].v[0] : x, a = p >= 0 ? S[p].b : 0, b = k >= 0 ? S[k].a : dur;
+        const u = x + (y - x) * smooth((t - a) / Math.max(1e-3, b - a)), d = wrap(base(t) + u - body(t)), over = Math.max(0, Math.abs(d) - TURN.swing * RAD) * Math.sign(d);
+        v.push(u - over * (k === 0 ? firstSwing(T, f, t) : 1));
+      }
+      const dt = dur / n, raw = v.map((x, i) => { const t = i * dt; return S.some((s2) => t >= s2.a && t <= s2.b) ? Math.min(1, Math.abs((v[Math.min(n, i + 1)] - v[Math.max(0, i - 1)]) / (2 * dt)) / TURN.heelSpeed) : 0; });
+      const r = Math.max(1, Math.round(TURN.heelSmooth / dt)), h = raw.map((_, i) => { let a = 0, c = 0; for (let j = -r; j <= r; j++) { const w = 1 - Math.abs(j) / (r + 1); a += (raw[Math.min(n, Math.max(0, i + j))] || 0) * w; c += w; } return a / c; });
+      T.piv[f] = { dur, v, h };
+    }
   };
   const carryTwist = (T, f, t) => (T.carryYaw?.[f] || 0) * (1 - firstSwing(T, f, t));
-  const turnYaw = (T, f, t) => T.from + T.E * turnFoot(T, f, t) + rawYaw(turnData(T.clip), f, t) + footFix(T, f, t) + carryTwist(T, f, t);
+  const turnYaw = (T, f, t) => T.from + T.E * turnFoot(T, f, t) + rawYaw(turnData(T.clip), f, t) + footFix(T, f, t) + carryTwist(T, f, t) + pivotYaw(T, f, t);
   const footSeg = (A, toe) => { const v = [toe[0] - A[0], 0, toe[2] - A[2]]; return [[A[0] - v[0] * TURN.heel, 0, A[2] - v[2] * TURN.heel], v.map((x) => x * (1 + TURN.heel))]; };
   const turnSeg = (T, f, t) => { const g = turnFoot(T, f, t); return footSeg(turnTarget(T, f, t, g), turnTarget(T, f, t, g, `toe.${f.slice(-1)}`)); };
   const spreadFeet = (T) => {
@@ -379,18 +435,21 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     for (const u of [0, 1]) { const p = P(a, da, u); test(p, close(b, db, p)); const q = P(b, db, u); test(close(a, da, q), q); }
     return best;
   };
+  const clipAt = (T, x) => Math.min(mocapData(T.clip).duration, x < TURN.ease ? T.rate * x * x / (2 * TURN.ease) : T.rate * (x - TURN.ease / 2));
   const turnState = (T) => anim.layer('base').states.find((x) => x.clip?.name === T.clip && x.target > 0);
   const turnTime = (T) => { const S = turnState(T); return S ? Math.min(mocapData(T.clip).duration, Math.max(0, S.time)) : null; };
-  const turnBody = (T, t) => { const u = turnU(T, t), tv = mocapSample(T.clip, 'travel', t), v = rotY([tv[0], 0, tv[1]], T.from + T.E * u); return { pos: [T.O[0] + T.D[0] * u + v[0], 0, T.O[2] + T.D[2] * u + v[2]], vis: T.from + mocapSample(T.clip, 'yaw', t) * RAD + T.E * u }; };
+  const turnBody = (T, t) => { const u = turnU(T, t), tv = mocapSample(T.clip, 'travel', t), v = rotY([tv[0], 0, tv[1]], T.from + T.E * u); const al = T.A || [0, 0], s2 = smooth(t / Math.max(1e-3, TURN.align * T.rate)); return { pos: [T.O[0] + al[0] * s2 + T.D[0] * u + v[0], 0, T.O[2] + al[1] * s2 + T.D[2] * u + v[2]], vis: T.from + mocapSample(T.clip, 'yaw', t) * RAD + T.E * u }; };
   const startTurn = (to = turnGoal(), chain = false) => {
-    const all = wrap(to - st.vis), parts = Math.abs(all) > TURN.big * RAD ? 2 : 1, need = all / parts, side = need > 0 ? 'L' : 'R', clip = TURN.clips[side], D = turnData(clip), d = mocapData(clip);
-    const k = need / D.C, rate = TURN.rate * Math.min(TURN.small, Math.max(1, Math.pow(1 / Math.max(1e-3, Math.abs(k)), TURN.smallPow)));
-    const P = tr().position, T = { clip, from: st.vis, to: st.vis + need, goal: st.vis + all, parts, need, k, E: need - D.C, rate, O: [P[0], 0, P[2]], D: [0, 0, 0], dur: d.duration / rate, chain };
+    const all = wrap(to - st.vis), need = all, side = need > 0 ? 'L' : 'R', clip = TURN.clips[side][Math.abs(need) > TURN.big * RAD ? 1 : 0], D = turnData(clip), d = mocapData(clip);
+    const k = need / D.C, rate = Math.min(TURN.fast, d.duration / turnSeconds(Math.abs(need) / RAD));
+    const P = tr().position, T = { clip, from: st.vis, to: st.vis + need, goal: st.vis + all, parts: 1, need, k, E: need - D.C, rate, O: [P[0], 0, P[2]], D: [0, 0, 0], dur: d.duration / rate + TURN.ease / 2, land: lastLanding(D) / rate + TURN.ease / 2, chain };
+    const pin = pivotFoot(D);
+    if (pin) { const q = anim.jointPosition(pin), t0 = turnTarget(T, pin, 0, 0); if (q) { const x = q[0] - t0[0], z = q[2] - t0[2], l = Math.hypot(x, z), c = l > TURN.alignMax ? TURN.alignMax / l : 1; T.A = [x * c, z * c]; } }
     const S = anim.motion?.walker?.task?.seat;
     if (S?.approach && !anim.motion.walker.path) {
       const end = turnBody(T, d.duration).pos, dx = S.approach[0] - end[0], dz = S.approach[2] - end[2], l = Math.hypot(dx, dz), c = l > TURN.seatShift ? TURN.seatShift / l : 1;
       T.D = [dx * c, 0, dz * c];
-    }
+    } else { const e = mocapSample(clip, 'travel', d.duration), v = rotY([e[0], 0, e[1]], T.from + T.E); const k2 = TURN.stay[clip] || 0; T.D = [-v[0] * k2, 0, -v[2] * k2]; }
     T.carry = {};
     T.carryYaw = {};
     for (const f of ['foot.L', 'foot.R']) {
@@ -398,11 +457,21 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
       T.carry[f] = q ? [q[0] - t0[0], q[2] - t0[2]] : [0, 0];
       T.carryYaw[f] = q && e ? wrap(Math.atan2(e[0] - q[0], e[2] - q[2]) - Math.atan2(e0[0] - t0[0], e0[2] - t0[2])) : 0;
     }
+    pivotPlan(T);
     spreadFeet(T);
     T.w0 = st.turnOut ? smooth(st.turnOut.left / TURN.ramp) : 0;
     st.turn = T; st.turnOut = null;
-    go('turn', clip, { speed: rate, inertialize: TURN.enter });
+    go('turn', clip, { speed: 0, inertialize: TURN.enter });
     return T;
+  };
+  const turnSeconds = (a) => { const G = TURN.time; for (let i = 1; i < G.length; i++) if (a <= G[i][0]) return G[i - 1][1] + (G[i][1] - G[i - 1][1]) * (a - G[i - 1][0]) / (G[i][0] - G[i - 1][0]); return G[G.length - 1][1]; };
+  const pivotFoot = (D) => { let best = null; for (const f of ['foot.L', 'foot.R']) { const c = D.plan[f][0]; if (c && c.a <= 1e-3 && (!best || c.b > best.b)) best = { f, b: c.b }; } return best?.f; };
+  const lastLanding = (D) => Math.max(...['foot.L', 'foot.R'].map((f) => { const P = D.plan[f]; return P.length ? P[P.length - 1].a : 0; }));
+  const leaveTurn = () => {
+    const T = st.turn;
+    if (!T) return;
+    st.footHeld = Object.fromEntries(['foot.L', 'foot.R'].map((f) => [f, { yaw: turnYaw(T, f, mocapData(T.clip).duration), w: 1 }]));
+    st.turnOut = { T, left: TURN.ramp, y: Object.fromEntries(['foot.L', 'foot.R'].map((f) => [f, anim.jointPosition(f)?.[1]])) };
   };
   const endTurn = (late = 0) => {
     const T = st.turn, end = mocapData(T.clip).duration;
@@ -430,7 +499,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     if (need < LOCO.pathTurn * RAD) return;
     st.hold = true;
     const T = startTurn(dir);
-    wk.wait = Math.max(wk.wait || 0, T.dur * T.parts);
+    wk.wait = Math.max(wk.wait || 0, T.land + TURN.go);
   };
 
   scene.system((w, dt) => {
@@ -458,7 +527,9 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
       if (moving && !(st.mode === 'turn' && anim.motion?.walker?.wait > 0)) st.pendingMove = firstStep();
       else if (st.mode === 'turn') {
         const T = st.turn, ct = turnTime(T), d = mocapData(T.clip);
-        if (ct === null || ct >= d.duration - dt * T.rate - 1e-4) endTurn(ct === null ? 0 : Math.max(0, ct + dt * T.rate - d.duration) / T.rate);
+        const over = st.t + dt - T.dur;
+        if (ct !== null && over >= -1e-4 && anim.motion?.walker?.path && !(anim.motion.walker.wait > TURN.go) && !busy) st.pendingMove = firstStep();
+        else if (ct === null || over >= -1e-4) endTurn(ct === null ? 0 : Math.max(0, over));
       } else if (!st.hold && Math.abs(wrap(turnGoal() - st.vis)) > turnAt() * RAD && !busy) startTurn();
     } else if (st.mode === 'move') {
       const left = remaining();
@@ -485,6 +556,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
         if (S.time + (S.speed ? dt / 2 : 0) > end && st.pendingIdle == null) st.pendingIdle = Math.max(-dt, Math.min(dt, S.time - end));
       } else go('idle', 'idle', { inertialize: 0.5 });
     }
+    if (st.mode === 'turn' && st.turn) { const S = turnState(st.turn); if (S) { S.speed = 0; S.time = clipAt(st.turn, st.t); } }
     if (st.mode !== 'stop' && anim.motion?.walker) anim.motion.walker.cap = null;
     if (st.hold && (Math.abs(wrap(st.yaw - st.vis)) < 0.2 || (st.mode !== 'turn' && st.t > 0.8))) st.hold = false;
     if (!st.hold && st.mode !== 'turn' && st.mode !== 'idle' && !st.seat && !(st.mode === 'stop' && anim.motion?.walker?.task?.seat)) st.vis += wrap(st.yaw - st.vis) * damp(LOCO.follow, dt);
@@ -533,7 +605,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     if (tb) {
       const want = { 'foot.L': turnYaw(T, 'foot.L', ct), 'foot.R': turnYaw(T, 'foot.R', ct) };
       st.lag = hipsLag(pose, rootYaw, want);
-      for (const f of ['foot.L', 'foot.R']) turnTwist(pose, f, wrap(want[f] - rootYaw - footYaw(pose, f)));
+      for (const f of ['foot.L', 'foot.R']) { turnTwist(pose, f, wrap(want[f] - rootYaw - footYaw(pose, f))); footPitch(pose, f, want[f] - toeBias[f] - rootYaw, heelUp(T, f, ct)); }
     } else if (st.turnOut && st.lag) applyLag(pose, st.lag * smooth(st.turnOut.left / TURN.ramp));
     if (!tb && st.footHeld) {
       for (const f of ['foot.L', 'foot.R']) {
@@ -553,6 +625,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
       const k = smooth(st.settle / SIT.idle), f = rotY(st.hipsFix, -st.yaw);
       m[0] += f[0] * k; m[2] += f[2] * k;
     } else if (!st.settle) { st.hipsBefore = null; st.hipsFix = null; }
+    if (tb) m[1] -= reachDrop(pose, T, ct, m, off);
     pose[o] = m[0]; pose[o + 1] = m[1]; pose[o + 2] = m[2];
     if (st.armW > 1e-3) { const u = armJ * 10, q = qMul([pose[u + 3], pose[u + 4], pose[u + 5], pose[u + 6]], qAxis([0, 0, 1], SIT.armOut * smooth(st.armW))); pose.set(q, u + 3); }
     const lean = st.lean + (anim.motion?.spineBias || 0);
@@ -589,6 +662,23 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     const S = qMul(H2, q(spineJ0)), Si = [-S[0], -S[1], -S[2], S[3]];
     pose.set(qMul(qMul(qMul(Si, qY(lag * (1 - TURN.spineShare))), S), q(chestJ0)), chestJ0 + 3);
     return lag;
+  };
+  const turnFloor = (g) => floorAt(g[0], g[2], tr().position[1] + 0.4);
+  const reachDrop = (pose, T, ct, m, off) => {
+    const P = tr().position, H = [pose[hipsJ + 3], pose[hipsJ + 4], pose[hipsJ + 5], pose[hipsJ + 6]], hy = st.yaw + off + yawQ(H), r = rotY(m, st.yaw), h = rotY([pose[hipsJ], pose[hipsJ + 1], pose[hipsJ + 2]], st.yaw + off);
+    let drop = 0;
+    for (const f of ['foot.L', 'foot.R']) {
+      const s2 = f === 'foot.L' ? 1 : -1, j = JOINT[`thigh.${f.slice(-1)}`], k = rotY([s2 * Math.abs(j[0]), 0, 0], hy), g = turnTarget(T, f, ct);
+      const sx = P[0] + r[0] + h[0] + k[0], sy = P[1] + r[1] + h[1] + j[1] - JOINT.hips[1], sz = P[2] + r[2] + h[2] + k[2], dh = Math.hypot(g[0] - sx, g[2] - sz), top = turnFloor(g) + g[1] + Math.sqrt(Math.max(0, LEG_REACH * LEG_REACH - dh * dh));
+      drop = Math.max(drop, sy - top);
+    }
+    return Math.max(0, drop);
+  };
+  const footPitch = (pose, f, y, a) => {
+    if (Math.abs(a) < 1e-5) return;
+    const ids = chainJ[f].map((n) => skel.joint(n) * 10), q = (i) => [pose[i + 3], pose[i + 4], pose[i + 5], pose[i + 6]];
+    const W = qMul(qMul(q(ids[0]), q(ids[1])), q(ids[2])), Wi = [-W[0], -W[1], -W[2], W[3]], h = a * 0.5, s2 = Math.sin(h), R = [Math.cos(y) * s2, 0, -Math.sin(y) * s2, Math.cos(h)];
+    pose.set(qMul(qMul(qMul(Wi, R), W), q(ids[3])), ids[3] + 3);
   };
   const turnTwist = (pose, f, dl) => {
     if (Math.abs(dl) < 1e-5) return;
@@ -733,7 +823,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     pathTurn();
     const T = st.mode === 'turn' ? st.turn : null, S = T && turnState(T), w = anim.motion?.walker;
     if (!S || !(dt > 0)) return;
-    const b = turnBody(T, Math.min(mocapData(T.clip).duration, S.time + dt * S.speed)), P = tr().position;
+    const b = turnBody(T, clipAt(T, st.t + dt)), P = tr().position;
     st.drift[0] = b.pos[0] - P[0]; st.drift[2] = b.pos[2] - P[2];
     if (w) w.yaw = b.vis;
   };

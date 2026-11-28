@@ -15,6 +15,7 @@ The `.bvh` files are git-ignored. `node games/mina/animation/mocap/bake.mjs` ret
 | 16_33 | slow walk, stop | `stop` (and mirror) |
 | 69_17 | turn in place (downloaded 2026-11-28) | `turnL` (6.0-7.55 s: a clean two-step 90 deg left turn) |
 | 69_19 | turn in place (opposite direction, downloaded 2026-11-28) | `turnR` (7.0-8.75 s: a 92 deg right turn with the head leading) |
+| 69_13 | walk, turn in place (repeated) | `turn180L` (20.27-21.88 s: a 170 deg left turn in three steps, right, left, right), `turn180R` (its mirror) |
 | 69_16, 69_18 | turn in place (both directions) | no longer used (69_18's 180 deg turn pivots on the ball of the foot; the turns are now built from the 90 deg clips above) |
 | 75_19 | medium sit | no longer used (its hips drop to 0.37 of standing: far too deep for the 0.38 m seats on his short legs) |
 | 13_03 | sit on high stool, stand up | `sit` (2.75-4.85 s: back to the stool, small step, lower with hips back and torso forward, foot shuffle), `seated` (loop in 4.9-7.45 s), `rise` (7.5-8.85 s) |
@@ -23,4 +24,6 @@ The `.bvh` files are git-ignored. `node games/mina/animation/mocap/bake.mjs` ret
 | 79_01 | chopping wood | `mine` (overhead strike) |
 | 79_86 | shooting bow and arrow | `draw` (reach over the right shoulder), `stow` (reversed) |
 
-Downloaded 2026-11-28 for comparison (scratch, not kept here): 13_02, 13_05, 14_27, 14_28, 14_31, 14_32, 15_10, 75_17, 75_18, 86_10, 113_15, 143_18, 143_19. Downloaded 2026-11-28 for comparison, not used: 69_14, 69_15 (walk, turn in place repeated: they walk in circles). Downloaded for comparison, not used: 16_16, 16_35, 16_36, 16_34, 16_17, 16_19, 69_13, 40_10, 140_06, 140_07, 141_20, 75_20, 141_17, 86_09, 80_71, 62_07, 79_04, 143_02, 143_03, 08_05, 35_01, 16_55, 02_01.
+Downloaded 2026-11-28 for comparison (scratch, not kept here): 13_02, 13_05, 14_27, 14_28, 14_31, 14_32, 15_10, 75_17, 75_18, 86_10, 113_15, 143_18, 143_19. Downloaded 2026-11-28 for comparison, not used: 69_14, 69_15 (walk, turn in place repeated: they walk in circles). Downloaded for comparison, not used: 16_16, 16_35, 16_36, 16_34, 16_17, 16_19, 40_10, 140_06, 140_07, 141_20, 75_20, 141_17, 86_09, 80_71, 62_07, 79_04, 143_02, 143_03, 08_05, 35_01, 16_55, 02_01.
+
+Downloaded 2026-11-28 for quick turns (scratch, not kept here, same license): 91_54, 91_55, 91_56, 91_58 (jump turns: both feet leave the ground), 105_54/55/56 (same data as 91), 102_29 (basketball pivoting: crouched, athletic), 76_10, 36_02, 47_01 (walk, turn around: slow). None fit a quick everyday turn better than 69_13 played faster.

@@ -161,7 +161,7 @@ const spec = {
         ctx.at(M.play.TURN_WALK - t0, () => { const p = ctx.position(); const b = yaw + M.play.TURN_BACK * Math.PI / 180; goTo(ctx, [p[0] + Math.sin(b) * 3, p[1], p[2] + Math.cos(b) * 3]); });
         return {};
       },
-      reference: { clips: ['turnL', 'turnR'] },
+      reference: { clips: ['turnL', 'turnR', 'turn180L', 'turn180R'] },
     },
     sit: {
       stages: ['test', 'map'],

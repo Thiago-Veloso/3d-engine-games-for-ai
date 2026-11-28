@@ -69,6 +69,7 @@ export async function mocapStage(scene, kit, name, query) {
 
 export const TURN_SCRIPT = [[0.5, 45], [13 / 6, -45], [4, 135], [20 / 3, -45], [55 / 6, -90], [65 / 6, 0]];
 export const TURN_WALK = 38 / 3;
+export const QUICK_SCRIPT = [[0.6, 'face', 180], [1.7, 'face', 90], [2.6, 'face', -90], [3.6, 'go', 0, 2.6], [5.4, 'go', 2.2, 0.4], [7.0, 'go', -0.6, -3.2], [9.4, 'face', 0], [10.4, 'go', 0.3, 2.4]];
 export const TURN_BACK = -150;
 
 export const PLAY_SPOTS = { pine: [-3.2, 3.4], rock: [3.2, 3.4], stump: [0, -3.2], tall: [3.2, -1.2] };
@@ -168,6 +169,7 @@ export async function mocapPlay(scene, kit, query) {
     jog: [[0.5, () => go([0, 14], { long: true })]],
     jogwalk: [[0.5, () => go([0, 16], { long: true })], [2.4, () => { const p = tr.position; go([p[0], p[2] + 3.5]); }]],
     turn: TURN_SCRIPT.map(([t, a]) => [t, () => { w.face = a * Math.PI / 180; }]).concat([[TURN_WALK, () => go([3 * Math.sin(TURN_BACK * Math.PI / 180), 3 * Math.cos(TURN_BACK * Math.PI / 180)])]]),
+    quick: QUICK_SCRIPT.map(([t, k, a, b]) => [t, k === 'face' ? () => { w.face = a * Math.PI / 180; } : () => { const p = tr.position; go([p[0] + a, p[2] + b]); }]),
     chop: [[0.5, () => motion.workOn('pine')]],
     mine: [[0.5, () => motion.workOn('rock')]],
     high: [[0.5, () => strikeAt('tall', 'pickaxe', 'high')], [6.2, () => { w.task = { tool: 'pickaxe', style: 'high', point: w.point }; }]],
@@ -224,7 +226,7 @@ export async function seatReference(scene, motion, id, off) {
 }
 
 export async function turnReference(scene, motion, id, off) {
-  const anim = scene.skeleton(id), clips = ['turnL', 'turnR'], bvhs = {};
+  const anim = scene.skeleton(id), clips = ['turnL', 'turnR', 'turn180L', 'turn180R'], bvhs = {};
   for (const c of clips) bvhs[c] = parseBVH(await (await fetch(`/games/mina/media/mocap/${mocapData(c).source}.bvh`)).text());
   const joints = bvhs.turnL.joints;
   const ball = await scene.build((p, k) => ({ mesh: k.sphere(0.03, { segments: 8 }), material: { name: 'reference joint', color: '#1d6fd1', roughness: 0.6 } }));
