@@ -67,6 +67,10 @@ export async function mocapStage(scene, kit, name, query) {
   return id;
 }
 
+export const TURN_SCRIPT = [[0.5, 45], [13 / 6, -45], [4, 135], [20 / 3, -45], [55 / 6, -90], [65 / 6, 0]];
+export const TURN_WALK = 38 / 3;
+export const TURN_BACK = -150;
+
 export const PLAY_SPOTS = { pine: [-3.2, 3.4], rock: [3.2, 3.4], stump: [0, -3.2], tall: [3.2, -1.2] };
 
 export async function mocapPlay(scene, kit, query) {
@@ -123,10 +127,11 @@ export async function mocapPlay(scene, kit, query) {
     const sp = Math.hypot(w.vx, w.vz);
     w.went = (w.went || 0) + sp * dt;
     if (sp > 0.15) w.yaw += wrap(Math.atan2(w.vx, w.vz) - w.yaw) * damp(WALK.turn, dt);
-    else if (w.face != null) w.yaw += wrap(w.face - w.yaw) * damp(WALK.turn * (w.task ? 1.4 : 0.7), dt);
+    else if (w.face != null && motion.steerFace()) w.yaw += wrap(w.face - w.yaw) * damp(WALK.turn * (w.task ? 1.4 : 0.7), dt);
   };
   scene.system((world, dt) => {
     if (dt <= 0) return;
+    motion.beforeSteer(dt);
     const dr = motion.drift(); tr.position[0] += dr[0]; tr.position[2] += dr[2];
     const n = Math.max(1, Math.ceil(dt / WALK.step - 1e-6));
     for (let i = 0; i < n; i++) steer(dt / n);
@@ -162,13 +167,14 @@ export async function mocapPlay(scene, kit, query) {
     stroll: [[0.5, () => go([0, 5])], [5.5, () => go([0, 7.2])], [8.5, () => go([0, 2])]],
     jog: [[0.5, () => go([0, 14], { long: true })]],
     jogwalk: [[0.5, () => go([0, 16], { long: true })], [2.4, () => { const p = tr.position; go([p[0], p[2] + 3.5]); }]],
-    turn: [[0.5, () => go([-1.5, -1.0])], [3.2, () => go([1.5, 0.8])], [6.0, () => { w.face = Math.PI / 2; }], [8.0, () => { w.face = -Math.PI * 0.8; }]],
+    turn: TURN_SCRIPT.map(([t, a]) => [t, () => { w.face = a * Math.PI / 180; }]).concat([[TURN_WALK, () => go([3 * Math.sin(TURN_BACK * Math.PI / 180), 3 * Math.cos(TURN_BACK * Math.PI / 180)])]]),
     chop: [[0.5, () => motion.workOn('pine')]],
     mine: [[0.5, () => motion.workOn('rock')]],
     high: [[0.5, () => strikeAt('tall', 'pickaxe', 'high')], [6.2, () => { w.task = { tool: 'pickaxe', style: 'high', point: w.point }; }]],
     sit: [[0.5, () => { const hit = scene.physics.raycast([S.stump[0], 2, S.stump[1]], [0, -1, 0], 3, { triggers: false, filter: (c) => c.entity === R.stumpId }), seat = [S.stump[0], hit ? hit.point[1] : 0.28, S.stump[1]], plan = motion.seatPlan(seat, toward(S.stump, [0, 0]), { entity: R.stumpId, radius: 0.19, base: 1.7 }); motion.holdSeat(plan); go([plan.approach[0], plan.approach[2]], { face: plan.face, task: { seat: plan } }); }], [+(query.get('seated') || 6.5), () => { w.wait = motion.stand(); go([1.2, -1.6]); }]],
   }[query.get('script') || 'walk'] || [];
   if (query.get('ref')) await seatReference(scene, motion, id, query.get('ref').split(',').map(Number));
+  if (query.get('tref')) await turnReference(scene, motion, id, query.get('tref').split(',').map(Number));
   let clock = 0;
   scene.system((world, dt) => { clock += dt; while (script.length && clock >= script[0][0]) script.shift()[1](); }, 5);
   const fixed = query.get('cam'), follow = !fixed, off = (query.get('off') || '3.2,1.2,1.6').split(',').map(Number), lookH = +(query.get('lookh') || 0.8);
@@ -206,6 +212,43 @@ export async function seatReference(scene, motion, id, off) {
       return [a[0] + rx + off[0], 0.09 + (j.p[1] - SOURCE_FLOOR_ANKLE) * k, a[2] + rz + off[1]];
     });
     bvh.joints.forEach((j, i) => {
+      const b = w.get(balls[i], 'transform'); b.position[0] = pts[i][0]; b.position[1] = pts[i][1]; b.position[2] = pts[i][2];
+      const bone = w.get(bones[i], 'transform');
+      if (j.parent < 0) { bone.scale = [1, 0.001, 1]; return; }
+      const a = pts[j.parent], v = [pts[i][0] - a[0], pts[i][1] - a[1], pts[i][2] - a[2]], L = Math.hypot(...v);
+      bone.position[0] = a[0]; bone.position[1] = a[1]; bone.position[2] = a[2];
+      bone.rotation = qFromTo([0, 1, 0], L > 1e-5 ? v : [0, 1, 0]);
+      bone.scale = [1, Math.max(0.001, L), 1];
+    });
+  }, 70);
+}
+
+export async function turnReference(scene, motion, id, off) {
+  const anim = scene.skeleton(id), clips = ['turnL', 'turnR'], bvhs = {};
+  for (const c of clips) bvhs[c] = parseBVH(await (await fetch(`/games/mina/media/mocap/${mocapData(c).source}.bvh`)).text());
+  const joints = bvhs.turnL.joints;
+  const ball = await scene.build((p, k) => ({ mesh: k.sphere(0.03, { segments: 8 }), material: { name: 'reference joint', color: '#1d6fd1', roughness: 0.6 } }));
+  const stick = await scene.build((p, k) => ({ mesh: k.cylinder(0.02, 1, { segments: 6 }).translate(0, 0.5, 0), material: { name: 'reference bone', color: '#2a8de0', roughness: 0.6 } }));
+  const balls = joints.map(() => scene.add(ball, { position: [0, -10, 0], static: false, collider: false }));
+  const bones = joints.map(() => scene.add(stick, { position: [0, -10, 0], rotation: [0, 0, 0, 1], scale: [1, 0.001, 1], static: false, collider: false }));
+  const rotY = (v, a) => { const c = Math.cos(a), s = Math.sin(a); return [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]; };
+  let held = null;
+  scene.system((w) => {
+    const T = motion.state.mode === 'turn' ? motion.state.turn : null, S = T && anim.layer('base').states.find((x) => x.clip?.name === T.clip && x.target > 0);
+    if (S) held = { T, t: Math.min(mocapData(T.clip).duration, S.time) };
+    else if (held && held.t < mocapData(held.T.clip).duration) held.t = mocapData(held.T.clip).duration;
+    if (motion.state.seat) held = null;
+    if (!held) { for (const b of [...balls, ...bones]) w.get(b, 'transform').position[1] = -10; return; }
+    const { T: R, t } = held, d = mocapData(R.clip), bvh = bvhs[R.clip];
+    const f = Math.min(bvh.frames - 1, Math.max(0, Math.round(mocapSourceFrame(R.clip, t / d.duration))));
+    const { world } = bvhFrame(bvh, f), c = Math.cos(-d.heading0), s = Math.sin(-d.heading0), o = d.origin, k = d.k;
+    const pts = world.map((j) => {
+      let x = (c * (j.p[0] - o[0]) + s * (j.p[2] - o[2])) * k; const z = (-s * (j.p[0] - o[0]) + c * (j.p[2] - o[2])) * k;
+      if (d.mirrored) x = -x;
+      const v = rotY([x, 0, z], R.from);
+      return [R.O[0] + off[0] + v[0], 0.09 + (j.p[1] - SOURCE_FLOOR_ANKLE) * k, R.O[2] + off[1] + v[2]];
+    });
+    joints.forEach((j, i) => {
       const b = w.get(balls[i], 'transform'); b.position[0] = pts[i][0]; b.position[1] = pts[i][1]; b.position[2] = pts[i][2];
       const bone = w.get(bones[i], 'transform');
       if (j.parent < 0) { bone.scale = [1, 0.001, 1]; return; }

@@ -101,7 +101,7 @@ const spec = {
     Object.assign(w, { path: null, at: 0, wait: 0, task: null, face: null, vx: 0, vz: 0, went: 0, long: false, cap: null });
     w.yaw = (ctx.engine.world.get(ctx.id, 'transform').rotation[1] || 0) * Math.PI / 180;
     if (m.state.held) for (const k of m.state.held.colliders) k.enabled = true;
-    Object.assign(m.state, { yaw: w.yaw, vis: w.yaw, mode: 'idle', t: 0, seat: null, turn: null, held: null, pull: null, seatE: null, seatLift: 0, seatW: 0, hipsBefore: null, hipsFix: null, armW: 0, swordW: 0, up: false, settle: 0, drift: [0, 0, 0], taken: null, hold: false, cycle: null, lean: 0, roll: 0, idles: 0, rawSpeed: 0, speed: 0, accel: 0, plan: null, planned: false, pending: null, pendingMove: null, pendingIdle: null, restAt: null });
+    Object.assign(m.state, { yaw: w.yaw, vis: w.yaw, mode: 'idle', t: 0, seat: null, turn: null, held: null, pull: null, seatE: null, seatLift: 0, seatW: 0, hipsBefore: null, hipsFix: null, armW: 0, swordW: 0, up: false, settle: 0, drift: [0, 0, 0], taken: null, hold: false, cycle: null, lean: 0, roll: 0, idles: 0, rawSpeed: 0, speed: 0, accel: 0, yawRate: 0, pos: null, lastPath: null, turnOut: null, footHeld: null, plan: null, planned: false, pending: null, pendingMove: null, pendingIdle: null, restAt: null });
     Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0, lastY: null, frame: null, point: null, strikeT: 0, run: (g.state.run || 0) + 1 });
     for (const [k, id] of Object.entries(g.ids)) ctx.anim.attach(id, STOW[k].joint, { position: STOW[k].position, rotation: basisQuat(STOW[k].down, STOW[k].face) });
     ctx.anim.play('idle', { fade: 0, restart: true });
@@ -154,12 +154,11 @@ const spec = {
     },
     turn: {
       stages: ['test', 'map'],
-      seconds: 7,
+      seconds: 17,
       async start(ctx) {
-        const { w } = parts(ctx), yaw = w.yaw;
-        w.face = yaw + Math.PI * 0.5;
-        ctx.at(2.2, () => { w.face = yaw - Math.PI * 0.75; });
-        ctx.at(4.6, () => { const p = ctx.position(); goTo(ctx, [p[0] - Math.sin(yaw) * 2.2, p[1], p[2] - Math.cos(yaw) * 2.2]); });
+        const { w } = parts(ctx), yaw = w.yaw, script = M.play.TURN_SCRIPT, t0 = script[0][0];
+        for (const [t, a] of script) ctx.at(t - t0, () => { w.face = yaw + a * Math.PI / 180; });
+        ctx.at(M.play.TURN_WALK - t0, () => { const p = ctx.position(); const b = yaw + M.play.TURN_BACK * Math.PI / 180; goTo(ctx, [p[0] + Math.sin(b) * 3, p[1], p[2] + Math.cos(b) * 3]); });
         return {};
       },
       reference: { clips: ['turnL', 'turnR'] },

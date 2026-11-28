@@ -339,7 +339,7 @@ export async function walkClearing(scene, kit) {
     const sp = Math.hypot(state.vx, state.vz);
     state.went = (state.went || 0) + sp * dt;
     if (sp > 0.15) state.yaw += wrap(Math.atan2(state.vx, state.vz) - state.yaw) * damp(WALK.turn, dt);
-    else if (state.face != null) state.yaw += wrap(state.face - state.yaw) * damp(WALK.turn * (state.task ? 1.4 : 0.7), dt);
+    else if (state.face != null && motion.steerFace()) state.yaw += wrap(state.face - state.yaw) * damp(WALK.turn * (state.task ? 1.4 : 0.7), dt);
   };
 
   const spring = (i, goal, rate, dt) => {
@@ -381,6 +381,7 @@ export async function walkClearing(scene, kit) {
 
   scene.system((w, dt) => {
     if (dt <= 0) return;
+    motion.beforeSteer(dt);
     const dr = motion.drift(); if (dr[0] || dr[2]) ctrl.move([dr[0], 0, dr[2]], dt);
     steer(dt);
     if (state.task && !state.path && Math.hypot(state.vx, state.vz) < 0.5 && (state.face == null || motion.ready(state.face))) { const t = state.task; state.task = null; run(t); }
