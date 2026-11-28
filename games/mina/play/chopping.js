@@ -70,7 +70,7 @@ export function trimTree(scene, tree, time, from, [a0, a1]) {
     s.on = false;
     const mid = (tree.yaw + (s.i + 0.5) * w) * Math.PI / 180, dir = [Math.sin(mid), Math.cos(mid)];
     const t = scene.world.get(s.id, 'transform');
-    tree.falling.push({ id: s.id, t0: time, dir, pivot: [dir[0] * sk.R * 0.25, sk.y - sk.drop * 0.55, dir[1] * sk.R * 0.25], base: t.position.slice(), q0: t.rotation.slice() });
+    tree.falling.push({ id: s.id, t0: tree.clock ? tree.clock.clock : time, dir, pivot: [dir[0] * sk.R * 0.25, sk.y - sk.drop * 0.55, dir[1] * sk.R * 0.25], base: t.position.slice(), q0: t.rotation.slice() });
     const at = [tree.position[0] + dir[0] * sk.R * 0.6, tree.position[1] + sk.low + sk.drop * 0.25, tree.position[2] + dir[1] * sk.R * 0.6], n = TRIM.needles, du = TRIM.dust;
     scene.world.create({ particles: { kind: 'burst', position: at, count: n.count, size: n.size, life: n.life, speed: n.speed, spread: sk.R * 0.35, gravity: n.gravity, color: n.color, upward: 0.6, wobble: 0.9, seed: s.i * 19 + tree.hits * 7 + 3, shader: SHARD } });
     scene.world.create({ particles: { kind: 'burst', position: [at[0], tree.position[1] + 0.15, at[2]], count: du.count, size: du.size, life: du.life, speed: du.speed, gravity: -0.2, color: du.color, opacity: du.opacity, growth: du.growth, upward: 0.4, seed: s.i * 23 + 5 } });
@@ -208,15 +208,17 @@ export function fallBenders(tree) {
 const KEEP = ['hits', 'tilt', 'vel', 'state', 'fallDir', 'theta', 'omega', 'landedAt', 'sunk', 'settled', 'gone', 'stumpId', 'logs', 'sectors', 'falling', 'trunkOnly'];
 
 export function choppingSystem(scene, trees) {
+  const C = { clock: 0 };
+  for (const t of trees) t.clock = C;
   scene.state?.register?.('pines', {
-    save: () => trees.map((t) => JSON.parse(JSON.stringify(Object.fromEntries(KEEP.map((k) => [k, t[k] ?? null]))))),
-    load: (all) => all.forEach((v, i) => {
+    save: () => ({ clock: C.clock, trees: trees.map((t) => JSON.parse(JSON.stringify(Object.fromEntries(KEEP.map((k) => [k, t[k] ?? null]))))) }),
+    load: (saved) => { C.clock = saved.clock; saved.trees.forEach((v, i) => {
       const t = trees[i];
       if (t.trunkCollider) { scene.removeCollider(t.trunkCollider); t.trunkCollider = null; }
       Object.assign(t, JSON.parse(JSON.stringify(v)), { falling: (v.falling || []).map((f) => ({ ...f })) });
       for (const c of scene.colliders(t.id) || []) c.enabled = t.state === 'standing' && !t.trunkOnly;
       if (t.trunkOnly && t.state === 'standing') t.trunkCollider = scene.addCollider({ type: 'cylinder', radius: TRIM.trunk, height: t.params.height * 0.8 }, { position: t.position.slice() }, t.id);
-    }),
+    }); },
   });
-  return scene.system((world, dt, time) => { for (const t of trees) updateTree(scene, t, time, Math.min(dt, 1 / 30)); });
+  return scene.system((world, dt) => { C.clock += dt; for (const t of trees) updateTree(scene, t, C.clock, Math.min(dt, 1 / 30)); });
 }

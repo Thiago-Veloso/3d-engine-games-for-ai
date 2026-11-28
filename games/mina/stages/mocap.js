@@ -177,6 +177,7 @@ export async function mocapPlay(scene, kit, query) {
   }[query.get('script') || 'walk'] || [];
   if (query.get('ref')) await seatReference(scene, motion, id, query.get('ref').split(',').map(Number));
   if (query.get('tref')) await turnReference(scene, motion, id, query.get('tref').split(',').map(Number));
+  if (query.get('sref')) await swingReference(scene, motion, id, query.get('sref').split(',').map(Number));
   let clock = 0;
   scene.system((world, dt) => { clock += dt; while (script.length && clock >= script[0][0]) script.shift()[1](); }, 5);
   const fixed = query.get('cam'), follow = !fixed, off = (query.get('off') || '3.2,1.2,1.6').split(',').map(Number), lookH = +(query.get('lookh') || 0.8);
@@ -251,6 +252,35 @@ export async function turnReference(scene, motion, id, off) {
       return [R.O[0] + off[0] + v[0], 0.09 + (j.p[1] - SOURCE_FLOOR_ANKLE) * k, R.O[2] + off[1] + v[2]];
     });
     joints.forEach((j, i) => {
+      const b = w.get(balls[i], 'transform'); b.position[0] = pts[i][0]; b.position[1] = pts[i][1]; b.position[2] = pts[i][2];
+      const bone = w.get(bones[i], 'transform');
+      if (j.parent < 0) { bone.scale = [1, 0.001, 1]; return; }
+      const a = pts[j.parent], v = [pts[i][0] - a[0], pts[i][1] - a[1], pts[i][2] - a[2]], L = Math.hypot(...v);
+      bone.position[0] = a[0]; bone.position[1] = a[1]; bone.position[2] = a[2];
+      bone.rotation = qFromTo([0, 1, 0], L > 1e-5 ? v : [0, 1, 0]);
+      bone.scale = [1, Math.max(0.001, L), 1];
+    });
+  }, 70);
+}
+
+export async function swingReference(scene, motion, id, off) {
+  const { SWING, swingTimes } = await import('../animation/player-actions.js');
+  const anim = scene.skeleton(id), d = mocapData(SWING.clip), T = swingTimes();
+  const bvh = parseBVH(await (await fetch(`/games/mina/media/mocap/${d.source}.bvh`)).text());
+  const ball = await scene.build((p, k) => ({ mesh: k.sphere(0.03, { segments: 8 }), material: { name: 'reference joint', color: '#1d6fd1', roughness: 0.6 } }));
+  const stick = await scene.build((p, k) => ({ mesh: k.cylinder(0.02, 1, { segments: 6 }).translate(0, 0.5, 0), material: { name: 'reference bone', color: '#2a8de0', roughness: 0.6 } }));
+  const balls = bvh.joints.map(() => scene.add(ball, { position: [0, -10, 0], static: false, collider: false }));
+  const bones = bvh.joints.map(() => scene.add(stick, { position: [0, -10, 0], rotation: [0, 0, 0, 1], scale: [1, 0.001, 1], static: false, collider: false }));
+  const rotY = (v, a) => { const c = Math.cos(a), s = Math.sin(a); return [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]; };
+  let last = 0;
+  scene.system((w) => {
+    const S = anim.layer('strike').states.find((x) => x.clip?.name === SWING.as && x.target > 0);
+    if (S) last = Math.min(T.capture, S.time) * SWING.speed;
+    if (!motion.gear?.state?.held) { for (const b of [...balls, ...bones]) w.get(b, 'transform').position[1] = -10; return; }
+    const f = Math.min(bvh.frames - 1, Math.max(0, Math.round(mocapSourceFrame(SWING.clip, last / d.duration))));
+    const { world } = bvhFrame(bvh, f), c = Math.cos(-d.heading0), sn = Math.sin(-d.heading0), o = d.origin, k = d.k, yaw = motion.state.vis, P = w.get(id, 'transform').position, O = rotY([off[0], 0, off[1]], yaw);
+    const pts = world.map((j) => { const v = rotY([(c * (j.p[0] - o[0]) + sn * (j.p[2] - o[2])) * k, 0, (-sn * (j.p[0] - o[0]) + c * (j.p[2] - o[2])) * k], yaw); return [P[0] + O[0] + v[0], P[1] + 0.09 + (j.p[1] - SOURCE_FLOOR_ANKLE) * k, P[2] + O[2] + v[2]]; });
+    bvh.joints.forEach((j, i) => {
       const b = w.get(balls[i], 'transform'); b.position[0] = pts[i][0]; b.position[1] = pts[i][1]; b.position[2] = pts[i][2];
       const bone = w.get(bones[i], 'transform');
       if (j.parent < 0) { bone.scale = [1, 0.001, 1]; return; }

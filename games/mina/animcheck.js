@@ -12,7 +12,7 @@ const load = async () => {
 };
 const sources = new Map();
 const work = { entity: null };
-const MIMED = new Set(['chop', 'mine']);
+const MIMED = new Set(['chop', 'mine', 'swing']);
 const SEATED = 20;
 const mirror = (n) => n.replace(/\.L$/, '.X').replace(/\.R$/, '.L').replace(/\.X$/, '.R');
 
@@ -89,7 +89,7 @@ const spec = {
   async prepare(ctx) {
     await load();
     if (ctx.stage === 'map') { const t0 = performance.now(); while (!parts(ctx).w.ready && performance.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 100)); }
-    const names = new Set(Object.values(spec.actions).flatMap((a) => a.reference?.clips || []));
+    const names = new Set(Object.values(spec.actions).flatMap((a) => a.reference?.clips || []).map((n) => (n === 'axeSwing' ? 'swing' : n)));
     for (const n of names) {
       const d = M.lib.mocapData(n);
       if (!sources.has(d.source)) sources.set(d.source, M.bvh.parseBVH(await (await fetch(`/games/mina/media/mocap/${d.source}.bvh`)).text()));
@@ -102,7 +102,7 @@ const spec = {
     w.yaw = (ctx.engine.world.get(ctx.id, 'transform').rotation[1] || 0) * Math.PI / 180;
     if (m.state.held) for (const k of m.state.held.colliders) k.enabled = true;
     Object.assign(m.state, { yaw: w.yaw, vis: w.yaw, mode: 'idle', t: 0, seat: null, turn: null, held: null, pull: null, seatE: null, seatLift: 0, seatW: 0, hipsBefore: null, hipsFix: null, armW: 0, swordW: 0, up: false, settle: 0, drift: [0, 0, 0], taken: null, hold: false, cycle: null, lean: 0, roll: 0, idles: 0, rawSpeed: 0, speed: 0, accel: 0, yawRate: 0, pos: null, lastPath: null, turnOut: null, footHeld: null, plan: null, planned: false, pending: null, pendingMove: null, pendingIdle: null, restAt: null });
-    Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0, lastY: null, frame: null, point: null, strikeT: 0, run: (g.state.run || 0) + 1 });
+    Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0, lastY: null, frame: null, point: null, impactA: null, nS: null, carryRel: null, port: false, strikeT: 0, run: (g.state.run || 0) + 1 });
     for (const [k, id] of Object.entries(g.ids)) ctx.anim.attach(id, STOW[k].joint, { position: STOW[k].position, rotation: basisQuat(STOW[k].down, STOW[k].face) });
     ctx.anim.play('idle', { fade: 0, restart: true });
     for (const L of ['reach', 'strike']) ctx.anim.stop(L, 0);
@@ -118,10 +118,10 @@ const spec = {
   },
   tools(ctx) {
     const { g } = parts(ctx), st = g.state;
-    const grip = () => (st.two > 0.95 ? ['tool.R', 'hold.L'] : ['tool.R']);
+    const grip = (kind) => () => (st.two > 0.95 ? ['tool.R', 'hold.L'] : [M.actions.HAND[kind].joint]);
     return [
-      { name: 'axe', entity: g.ids.axe, handle: [[0, -0.09, 0], [0, 0.45, 0]], head: [0, 0.5, 0.1], edge: [0, 0, 1], hands: ['hand.R', 'hand.L'], grip, held: () => st.held === 'axe' && !st.slide },
-      { name: 'pickaxe', entity: g.ids.pickaxe, handle: [[0, -0.09, 0], [0, 0.5, 0]], head: [0, 0.56, 0], edge: [0, 0, 1], symmetric: true, hands: ['hand.R', 'hand.L'], grip, held: () => st.held === 'pickaxe' && !st.slide },
+      { name: 'axe', entity: g.ids.axe, handle: [[0, -0.09, 0], [0, 0.45, 0]], head: [0, 0.5, 0.1], edge: [0, 0, 1], hands: ['hand.R', 'hand.L'], grip: grip('axe'), held: () => st.held === 'axe' && !st.slide },
+      { name: 'pickaxe', entity: g.ids.pickaxe, handle: [[0, -0.09, 0], [0, 0.5, 0]], head: [0, 0.56, 0], edge: [0, 0, 1], symmetric: true, hands: ['hand.R', 'hand.L'], grip: grip('pickaxe'), held: () => st.held === 'pickaxe' && !st.slide },
       { name: 'sword', entity: g.ids.sword, hands: [], held: () => false },
     ];
   },
@@ -195,15 +195,15 @@ const spec = {
     },
     chop: {
       stages: ['test', 'map'],
-      seconds: 24,
+      seconds: 32,
       start(ctx) {
         const m = ctx.anim.motion;
         if (ctx.stage === 'map') { const T = targets(ctx).pine[0]; work.entity = T.entity; m.workOn(T.entity); }
         else { work.entity = ctx.nearest('pine')?.id; m.workOn('pine'); }
         return {};
       },
-      target(ctx) { const p = ctx.anim.motion.gear.state.point; return { entity: work.entity, ...(p ? { point: p } : {}) }; },
-      reference: { clips: ['mine'] },
+      target(ctx) { const g = ctx.anim.motion.gear.state, p = g.point; if (g.strike === M.actions.STRIKE.trim) { if (!p) return {}; const y = (ctx.engine.world.get(ctx.id, 'transform').rotation[1] || 0) * Math.PI / 180; return { point: [p[0] + Math.cos(y) * 0.06, p[1], p[2] - Math.sin(y) * 0.06] }; } if (!p) return { entity: work.entity }; const c = ctx.engine.world.get(work.entity, 'transform').position, d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1; return { point: [p[0] + (c[0] - p[0]) / d * 0.08, p[1], p[2] + (c[2] - p[2]) / d * 0.08] }; },
+      reference: { clips: ['axeSwing'] },
     },
     mine: {
       stages: ['test', 'map'],
@@ -220,13 +220,18 @@ const spec = {
     draw: {
       stages: ['test', 'map'],
       seconds: 5,
-      start(ctx) { const { g } = parts(ctx); g.draw('axe').then(() => ctx.at(ctx.time + 0.8, () => g.put())); return {}; },
-      reference: { clips: ['draw', 'stow'] },
+      start(ctx) { const { g } = parts(ctx); g.draw('axe', 'side').then(() => ctx.at(ctx.time + 0.8, () => g.put())); return {}; },
+      reference: { clips: ['draw.m', 'stow.m'] },
     },
   },
 };
 
 for (const a of Object.values(spec.actions)) if (a.reference) a.reference.joints = (clip, phase) => {
+  if (clip === M.actions.SWING.as) {
+    const T = M.actions.swingTimes(), t = phase * T.end;
+    if (t > T.capture) return null;
+    clip = M.actions.SWING.clip; phase = T.source(t) / M.lib.mocapData(clip).duration;
+  }
   const d = M.lib.mocapData(clip), bvh = sources.get(d.source);
   if (!bvh) return null;
   const f = Math.min(bvh.frames - 1, Math.max(0, Math.round(M.lib.mocapSourceFrame(clip, phase))));

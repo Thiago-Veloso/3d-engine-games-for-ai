@@ -14,6 +14,7 @@ export const CUTS = [
   { name: 'rise', file: '13_03', range: [7.5, 8.85], base: 7.5, smoothAll: true, smooth: 0.04, fps: 60 },
   { name: 'chop', file: '124_07', range: [2.3, 4.2], events: { impact: { at: 'low', after: 0.3 } } },
   { name: 'mine', file: '79_01', range: [2.05, 3.6], amplify: { 'upperarm.L': 1.45, 'upperarm.R': 1.45, spine: 1.4, chest: 1.4 }, events: { impact: { at: 'low', after: 0.3 } } },
-  { name: 'draw', file: '79_86', range: [0.95, 2.35], events: { grab: { at: 'peak' } } },
-  { name: 'stow', file: '79_86', range: [0.95, 2.35], reverse: true, events: { release: { at: 'peak' } } },
+  { name: 'swing', file: '64_01', range: [1.15, 2.8], arms: false, arc: true, amplify: { hips: 0.35, spine: 0.7, chest: 0.7 }, keepLegs: true, smoothAll: true, smooth: 0.025, fps: 60, events: { top: 1.0, impact: 1.585 } },
+  { name: 'draw', file: '79_86', range: [0.95, 2.35], mirror: 'draw.m', events: { grab: { at: 'peak' } } },
+  { name: 'stow', file: '79_86', range: [0.95, 2.35], reverse: true, mirror: 'stow.m', events: { release: { at: 'peak' } } },
 ];

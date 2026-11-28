@@ -22,7 +22,8 @@ The `.bvh` files are git-ignored. `node games/mina/animation/mocap/bake.mjs` ret
 | 13_01 | sit on high stool, stand up | downloaded for comparison (approach from the side, feet go up on the stool rung) |
 | 124_07 | baseball swing | `chop` (side swing into a trunk) |
 | 79_01 | chopping wood | `mine` (overhead strike) |
-| 79_86 | shooting bow and arrow | `draw` (reach over the right shoulder), `stow` (reversed) |
+| 79_86 | shooting bow and arrow | `draw` (reach over the right shoulder), `stow` (reversed); mirrored `draw.m`, `stow.m` for the axe over the left shoulder |
+| 64_01 | golf swing | `swing` (1.15-2.8 s: address, backswing, downswing, impact), the body of every axe swing (`axeSwing` in player-actions.js). CMU has no real axe felling capture: 79_01 and 80_71 "chopping wood" are overhead splitting (79_01 mimed), 86_04/86_05 are martial chops. A golf swing is the closest real two-handed side swing with weight transfer and hip-shoulder separation and planted feet. |
 
 Downloaded 2026-11-28 for comparison (scratch, not kept here): 13_02, 13_05, 14_27, 14_28, 14_31, 14_32, 15_10, 75_17, 75_18, 86_10, 113_15, 143_18, 143_19. Downloaded 2026-11-28 for comparison, not used: 69_14, 69_15 (walk, turn in place repeated: they walk in circles). Downloaded for comparison, not used: 16_16, 16_35, 16_36, 16_34, 16_17, 16_19, 40_10, 140_06, 140_07, 141_20, 75_20, 141_17, 86_09, 80_71, 62_07, 79_04, 143_02, 143_03, 08_05, 35_01, 16_55, 02_01.
 

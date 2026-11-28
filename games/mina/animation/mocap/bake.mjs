@@ -337,8 +337,9 @@ function bake(cut) {
     for (let i = 0; i < keys; i++) q[i] = qMul(qSlerp([0, 0, 0, 1], qInv(r), i / (keys - 1)), q[i]);
   }
   if (cut.amplify) for (const [n, f] of Object.entries(cut.amplify)) {
-    const q0 = cut.toRest ? [0, 0, 0, 1] : rot[n][0];
+    const q0 = cut.toRest ? [0, 0, 0, 1] : rot[n][0], before = rot[n];
     rot[n] = rot[n].map((q) => { let d = qMul(qInv(q0), q); if (d[3] < 0) d = d.map((v) => -v); const a = Math.acos(Math.min(1, d[3])), s = Math.sin(a); if (s < 1e-6) return q; const b = a * f, k = Math.sin(b) / s; return qMul(q0, [d[0] * k, d[1] * k, d[2] * k, Math.cos(b)]); });
+    if (n === 'hips' && cut.keepLegs) for (const c of ['thigh.L', 'thigh.R']) rot[c] = rot[c].map((q, i) => qMul(qMul(qInv(rot.hips[i]), before[i]), q));
   }
   if (cut.footTwist) for (const [s, o] of [['L', -1], ['R', 1]]) { const a = (o * cut.footTwist * Math.PI) / 360, q = [0, Math.sin(a), 0, Math.cos(a)]; rot[`foot.${s}`] = rot[`foot.${s}`].map((r) => qMul(q, r)); }
   for (const n of JOINTS) for (let i = 1; i < keys; i++) { const a = rot[n][i - 1], b = rot[n][i]; if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0) rot[n][i] = b.map((v) => -v); }
@@ -396,8 +397,14 @@ function bake(cut) {
     events.push([+(times[ev] + (rule.offset || 0)).toFixed(3), name]);
   }
 
+  let arc = null;
+  if (cut.arc) {
+    const mid = (t) => { const [i, u] = at(t), m = (f) => { const r = frames[f], a = r.world('hand.L'), b = r.world('hand.R'), c = r.world('upperarm.L'), d = r.world('upperarm.R'); return [0, 1, 2].map((x) => (a[x] + b[x] - c[x] - d[x]) / 2); }, A = m(i), B = m(i + 1); return A.map((v, x) => v + (B[x] - v) * u); };
+    let s = 0, prev = mid(times[0]);
+    arc = times.map((t) => { const q = mid(t); s += Math.hypot(q[0] - prev[0], q[1] - prev[1], q[2] - prev[2]); prev = q; return +s.toFixed(4); });
+  }
   const speed = warp ? warp.speed : cut.loop ? Math.hypot(rootX[N - 1] - rootX[0], rootZ[N - 1] - rootZ[0]) / duration : 0;
-  return { name: cut.name, source: cut.file, frames: [fa, fb], phase: +(off / (N - 1)).toFixed(5), rate, reverse: !!cut.reverse, heading0: heading[0], origin, k, duration: +duration.toFixed(4), loop: !!cut.loop, fps, keys, speed: +speed.toFixed(3), joints: JOINTS, srcAt: warp ? srcAt : null, rot, pos, travel, yaw, contacts, events };
+  return { name: cut.name, source: cut.file, frames: [fa, fb], phase: +(off / (N - 1)).toFixed(5), rate, reverse: !!cut.reverse, heading0: heading[0], origin, k, duration: +duration.toFixed(4), loop: !!cut.loop, fps, keys, speed: +speed.toFixed(3), joints: JOINTS, srcAt: warp ? srcAt : null, arc, rot, pos, travel, yaw, contacts, events };
 }
 
 function mirror(c, name) {
@@ -427,7 +434,7 @@ for (const cut of CUTS) {
     out[m.name] = {
       source: m.source, frames: m.frames, phase: m.phase, rate: m.rate, reverse: m.reverse, heading0: +m.heading0.toFixed(5), origin: m.origin.map((v) => +v.toFixed(4)), k: +m.k.toFixed(6), mirrored: m !== c, duration: m.duration, loop: m.loop, keys: m.keys, speed: m.speed, joints: m.joints, ...(m.srcAt ? { srcAt: m.srcAt } : {}),
       rot: enc(m.joints.flatMap((n) => m.rot[n].flat()), 32767), pos: enc(m.pos.flat(), 4000), travel: enc(m.travel.flat(), 4000), yaw: enc(m.yaw, 100),
-      contacts: m.contacts, events: m.events,
+      contacts: m.contacts, events: m.events, ...(m.arc ? { arc: m.arc } : {}),
     };
     report.push(`${m.name.padEnd(12)} ${m.source} ${m.duration.toFixed(2)}s keys ${m.keys} speed ${m.speed} contacts L${JSON.stringify(m.contacts['foot.L'])} R${JSON.stringify(m.contacts['foot.R'])} events ${JSON.stringify(m.events)}`);
   }

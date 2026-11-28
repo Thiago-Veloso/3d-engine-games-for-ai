@@ -1,0 +1,6812 @@
+{
+ "game": "mina",
+ "spec": "games/mina/animcheck.js",
+ "stages": [
+  {
+   "stage": "test",
+   "entity": 14,
+   "name": "player",
+   "thresholds": {
+    "sinkCm": 1.5,
+    "floatCm": 2,
+    "slideCm": 2,
+    "selfPenCm": 1.5,
+    "worldPenCm": 2,
+    "toolBodyPenCm": 1,
+    "toolWorldPenCm": 3,
+    "toolDetachCm": 3,
+    "gripCm": 3,
+    "bladeDeg": 30,
+    "headMissCm": 10,
+    "kneeBackDeg": 3,
+    "elbowBackDeg": 8,
+    "kneeMaxDeg": 160,
+    "elbowMaxDeg": 155,
+    "footTwistDeg": 30,
+    "footYawDeg": 45,
+    "neckYawDeg": 75,
+    "neckPitchDeg": 50,
+    "spineTwistDeg": 45,
+    "flipDeg": 60,
+    "popRatio": 2.5,
+    "popDegS": 300,
+    "popMs": 0.4,
+    "rootJumpCm": 4,
+    "standSpineDeg": 20,
+    "actSpineDeg": 40,
+    "sitSpineDeg": 15,
+    "seatGapCm": 3,
+    "faceDeg": 25,
+    "boundsCm": 1,
+    "rateCm": 3,
+    "ratePathCm": 10,
+    "refDeg": 20
+   },
+   "rig": {
+    "hips": "hips",
+    "spine": "spine",
+    "chest": "chest",
+    "neck": "neck",
+    "head": "head",
+    "thighL": "thigh.L",
+    "thighR": "thigh.R",
+    "shinL": "shin.L",
+    "shinR": "shin.R",
+    "footL": "foot.L",
+    "footR": "foot.R",
+    "toeL": "toe.L",
+    "toeR": "toe.R",
+    "shoulderL": "shoulder.L",
+    "shoulderR": "shoulder.R",
+    "upperarmL": "upperarm.L",
+    "upperarmR": "upperarm.R",
+    "forearmL": "forearm.L",
+    "forearmR": "forearm.R",
+    "handL": "hand.L",
+    "handR": "hand.R"
+   },
+   "capsules": [
+    {
+     "joint": "head",
+     "radiusCm": 12
+    },
+    {
+     "joint": "chest",
+     "radiusCm": 8.9
+    },
+    {
+     "joint": "neck",
+     "radiusCm": 6.5
+    },
+    {
+     "joint": "beard.tip",
+     "radiusCm": 0.8
+    },
+    {
+     "joint": "shoulder.R",
+     "radiusCm": 5
+    },
+    {
+     "joint": "hair.top",
+     "radiusCm": 4.2
+    },
+    {
+     "joint": "hair.front",
+     "radiusCm": 0
+    },
+    {
+     "joint": "hair.L",
+     "radiusCm": 1.4
+    },
+    {
+     "joint": "hair.R",
+     "radiusCm": 1.7
+    },
+    {
+     "joint": "shoulder.L",
+     "radiusCm": 4.7
+    },
+    {
+     "joint": "upperarm.L",
+     "radiusCm": 6
+    },
+    {
+     "joint": "hips",
+     "radiusCm": 10.4
+    },
+    {
+     "joint": "upperarm.R",
+     "radiusCm": 6.6
+    },
+    {
+     "joint": "spine",
+     "radiusCm": 6.5
+    },
+    {
+     "joint": "forearm.L",
+     "radiusCm": 3.6
+    },
+    {
+     "joint": "forearm.R",
+     "radiusCm": 3.7
+    },
+    {
+     "joint": "shin.L",
+     "radiusCm": 6.9
+    },
+    {
+     "joint": "thigh.R",
+     "radiusCm": 5.6
+    },
+    {
+     "joint": "thigh.L",
+     "radiusCm": 5.5
+    },
+    {
+     "joint": "shin.R",
+     "radiusCm": 6.8
+    },
+    {
+     "joint": "toe.L",
+     "radiusCm": 0.6
+    },
+    {
+     "joint": "foot.L",
+     "radiusCm": 6.2
+    },
+    {
+     "joint": "toe.R",
+     "radiusCm": 0.6
+    },
+    {
+     "joint": "foot.R",
+     "radiusCm": 6.2
+    },
+    {
+     "joint": "hand.L",
+     "radiusCm": 5.5
+    },
+    {
+     "joint": "hand.R",
+     "radiusCm": 5.5
+    },
+    {
+     "joint": "satchel",
+     "radiusCm": 6.9
+    }
+   ],
+   "soleRestCm": {
+    "L": -0.5,
+    "R": -0.5
+   },
+   "snapshot": true,
+   "pass": false,
+   "failures": 137,
+   "actions": [
+    {
+     "action": "chop",
+     "stage": "test",
+     "pass": false,
+     "seconds": 32,
+     "frames": 1921,
+     "soleAtStartCm": {
+      "L": 0.1,
+      "R": 0
+     },
+     "ms": 57096,
+     "counts": {
+      "rates": 7,
+      "slide": 3,
+      "pops": 22,
+      "tool": 50,
+      "self": 33,
+      "world": 5,
+      "limits": 13,
+      "reference": 3,
+      "posture": 1
+     },
+     "byRate": {
+      "12": {
+       "replayCm": 16.4,
+       "events": 115,
+       "poseDiffCm": 61.8,
+       "pathDiffCm": 74.6,
+       "at": 8.83
+      },
+      "30": {
+       "replayCm": 16.4,
+       "events": 152,
+       "poseDiffCm": 56.7,
+       "pathDiffCm": 35,
+       "at": 23.83
+      },
+      "144": {
+       "replayCm": 16.4,
+       "events": 93,
+       "poseDiffCm": 46.6,
+       "pathDiffCm": 15.6,
+       "at": 25.17
+      }
+     },
+     "reference": {
+      "matched": 477,
+      "clips": [
+       "axeSwing"
+      ],
+      "bones": [
+       {
+        "bone": "foot.R>toe.R",
+        "maxDeg": 48.9,
+        "meanDeg": 31.9,
+        "atPhase": 0.4,
+        "clip": "axeSwing",
+        "t": 5.7,
+        "i": 342
+       },
+       {
+        "bone": "thigh.L>shin.L",
+        "maxDeg": 51.2,
+        "meanDeg": 31.1,
+        "atPhase": 0.41,
+        "clip": "axeSwing",
+        "t": 18.767,
+        "i": 1126
+       },
+       {
+        "bone": "shin.R>foot.R",
+        "maxDeg": 29.6,
+        "meanDeg": 21.3,
+        "atPhase": 0.19,
+        "clip": "axeSwing",
+        "t": 23.467,
+        "i": 1408
+       },
+       {
+        "bone": "foot.L>toe.L",
+        "maxDeg": 29.3,
+        "meanDeg": 19.7,
+        "atPhase": 0.39,
+        "clip": "axeSwing",
+        "t": 8.817,
+        "i": 529
+       },
+       {
+        "bone": "neck>head",
+        "maxDeg": 31,
+        "meanDeg": 16.2,
+        "atPhase": 0.09,
+        "clip": "axeSwing",
+        "t": 5.033,
+        "i": 302
+       },
+       {
+        "bone": "shin.L>foot.L",
+        "maxDeg": 30.2,
+        "meanDeg": 14.7,
+        "atPhase": 0.61,
+        "clip": "axeSwing",
+        "t": 21.767,
+        "i": 1306
+       },
+       {
+        "bone": "chest>neck",
+        "maxDeg": 21.4,
+        "meanDeg": 13.9,
+        "atPhase": 0.09,
+        "clip": "axeSwing",
+        "t": 5.033,
+        "i": 302
+       },
+       {
+        "bone": "hips>chest",
+        "maxDeg": 13.5,
+        "meanDeg": 10.5,
+        "atPhase": 0.09,
+        "clip": "axeSwing",
+        "t": 15.567,
+        "i": 934
+       },
+       {
+        "bone": "thigh.R>shin.R",
+        "maxDeg": 33.9,
+        "meanDeg": 10,
+        "atPhase": 0.66,
+        "clip": "axeSwing",
+        "t": 24.467,
+        "i": 1468
+       }
+      ],
+      "keys": [
+       {
+        "phase": 0,
+        "i": 1074,
+        "clip": "axeSwing",
+        "at": 0,
+        "worst": [
+         "thigh.L>shin.L 21",
+         "shin.L>foot.L 20",
+         "neck>head 20"
+        ]
+       },
+       {
+        "phase": 0.125,
+        "i": 307,
+        "clip": "axeSwing",
+        "at": 0.13,
+        "worst": [
+         "foot.R>toe.R 29",
+         "thigh.L>shin.L 25",
+         "shin.R>foot.R 25"
+        ]
+       },
+       {
+        "phase": 0.25,
+        "i": 323,
+        "clip": "axeSwing",
+        "at": 0.25,
+        "worst": [
+         "foot.R>toe.R 44",
+         "thigh.L>shin.L 32",
+         "foot.L>toe.L 26"
+        ]
+       },
+       {
+        "phase": 0.375,
+        "i": 339,
+        "clip": "axeSwing",
+        "at": 0.38,
+        "worst": [
+         "foot.R>toe.R 49",
+         "thigh.L>shin.L 38",
+         "foot.L>toe.L 28"
+        ]
+       },
+       {
+        "phase": 0.5,
+        "i": 354,
+        "clip": "axeSwing",
+        "at": 0.5,
+        "worst": [
+         "foot.R>toe.R 44",
+         "thigh.L>shin.L 34",
+         "foot.L>toe.L 27"
+        ]
+       },
+       {
+        "phase": 0.625,
+        "i": 370,
+        "clip": "axeSwing",
+        "at": 0.62,
+        "worst": [
+         "neck>head 19",
+         "chest>neck 16",
+         "shin.L>foot.L 15"
+        ]
+       }
+      ]
+     },
+     "issues": [
+      {
+       "check": "rates",
+       "key": "pose.12",
+       "t": 8.83,
+       "value": 61.8,
+       "limit": 3,
+       "severity": 20.6,
+       "msg": "pose at 12 fps differs from 60 fps by 61.8 cm (at 8.83 s)",
+       "fps": 12
+      },
+      {
+       "check": "slide",
+       "key": "slide.L",
+       "i": 1329,
+       "t": 22.15,
+       "value": 40.3,
+       "limit": 2,
+       "msg": "foot L skates 40.3 cm on the ground while planted (14.28-32 s, ankle drifts 26.8 cm)",
+       "point": [
+        -2.499,
+        -0.004,
+        2.661
+       ],
+       "from": 14.283,
+       "to": 32,
+       "frames": 1,
+       "severity": 20.15
+      },
+      {
+       "check": "rates",
+       "key": "pose.30",
+       "t": 23.83,
+       "value": 56.7,
+       "limit": 3,
+       "severity": 18.9,
+       "msg": "pose at 30 fps differs from 60 fps by 56.7 cm (at 23.83 s)",
+       "fps": 30
+      },
+      {
+       "check": "rates",
+       "key": "pose.144",
+       "t": 25.17,
+       "value": 46.6,
+       "limit": 3,
+       "severity": 15.54,
+       "msg": "pose at 144 fps differs from 60 fps by 46.6 cm (at 25.17 s)",
+       "fps": 144
+      },
+      {
+       "check": "rates",
+       "key": "path.12",
+       "t": 8.83,
+       "value": 74.6,
+       "limit": 10,
+       "severity": 7.46,
+       "msg": "character path at 12 fps drifts 74.6 cm from 60 fps",
+       "fps": 12
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 1525,
+       "t": 25.417,
+       "value": 1806,
+       "limit": 300,
+       "msg": "hair.R snaps at 1806 deg/s (neighbours 440) at a transition base:idle strike:axeSwing -> base:idle",
+       "point": [
+        -2.658,
+        1.473,
+        2.44
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle",
+       "from": 25.417,
+       "to": 25.417,
+       "frames": 1,
+       "severity": 6.02
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|head",
+       "i": 54,
+       "t": 4.5,
+       "value": 5.81,
+       "limit": 1,
+       "msg": "axe (held) passes 5.8 cm into head (only at 12 fps)",
+       "point": [
+        -1.735,
+        1.277,
+        1.97
+       ],
+       "from": 4.5,
+       "to": 4.5,
+       "frames": 1,
+       "severity": 5.81,
+       "fps": 12
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|chest",
+       "i": 1603,
+       "t": 26.717,
+       "value": 5.79,
+       "limit": 1,
+       "msg": "axe (held) passes 5.8 cm into chest",
+       "point": [
+        -2.704,
+        0.949,
+        2.538
+       ],
+       "from": 26.683,
+       "to": 26.75,
+       "frames": 5,
+       "severity": 5.79
+      },
+      {
+       "check": "self",
+       "key": "foot.L|foot.R",
+       "i": 1303,
+       "t": 21.717,
+       "value": 8.46,
+       "limit": 1.5,
+       "msg": "foot.L passes 8.5 cm into foot.R",
+       "point": [
+        -2.817,
+        0.054,
+        2.597
+       ],
+       "from": 18.983,
+       "to": 21.983,
+       "frames": 181,
+       "severity": 5.64
+      },
+      {
+       "check": "rates",
+       "key": "replay",
+       "t": 0,
+       "value": 16.4,
+       "limit": 3,
+       "severity": 5.47,
+       "msg": "two runs at 60 fps from the same start differ by 16.4 cm: the action is not reproducible (state outside the snapshot and the spec's reset), so the rate comparison below is not trustworthy"
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 372,
+       "t": 6.2,
+       "value": 7.42,
+       "limit": 1.5,
+       "msg": "forearm.R passes 7.4 cm into hand.L",
+       "point": [
+        -1.756,
+        0.968,
+        2.13
+       ],
+       "from": 6.133,
+       "to": 6.383,
+       "frames": 16,
+       "severity": 4.95
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|hand.L",
+       "i": 1611,
+       "t": 26.85,
+       "value": 4.91,
+       "limit": 1,
+       "msg": "axe passes 4.9 cm into hand.L",
+       "point": [
+        -2.441,
+        1.214,
+        2.896
+       ],
+       "from": 26.8,
+       "to": 26.867,
+       "frames": 5,
+       "severity": 4.91
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 1003,
+       "t": 16.717,
+       "value": 7.26,
+       "limit": 1.5,
+       "msg": "forearm.R passes 7.3 cm into hand.L",
+       "point": [
+        -2.913,
+        0.982,
+        2.786
+       ],
+       "from": 16.667,
+       "to": 17.217,
+       "frames": 34,
+       "severity": 4.84
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 1154,
+       "t": 19.233,
+       "value": 7.25,
+       "limit": 1.5,
+       "msg": "forearm.R passes 7.3 cm into hand.L",
+       "point": [
+        -2.913,
+        0.982,
+        2.786
+       ],
+       "from": 19.183,
+       "to": 19.733,
+       "frames": 34,
+       "severity": 4.83
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 1308,
+       "t": 21.8,
+       "value": 7.25,
+       "limit": 1.5,
+       "msg": "forearm.R passes 7.3 cm into hand.L",
+       "point": [
+        -2.913,
+        0.982,
+        2.786
+       ],
+       "from": 21.75,
+       "to": 22.3,
+       "frames": 34,
+       "severity": 4.83
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 1464,
+       "t": 24.4,
+       "value": 7.25,
+       "limit": 1.5,
+       "msg": "forearm.R passes 7.3 cm into hand.L",
+       "point": [
+        -2.913,
+        0.982,
+        2.786
+       ],
+       "from": 24.35,
+       "to": 24.9,
+       "frames": 34,
+       "severity": 4.83
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 562,
+       "t": 9.367,
+       "value": 7.08,
+       "limit": 1.5,
+       "msg": "forearm.R passes 7.1 cm into hand.L",
+       "point": [
+        -2.018,
+        1.009,
+        1.708
+       ],
+       "from": 9.25,
+       "to": 9.95,
+       "frames": 43,
+       "severity": 4.72
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 1073,
+       "t": 17.883,
+       "value": 1347,
+       "limit": 300,
+       "msg": "hair.R snaps at 1347 deg/s (neighbours 76) at a transition base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing",
+       "point": [
+        -3.07,
+        1.349,
+        2.845
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing",
+       "from": 17.883,
+       "to": 17.883,
+       "frames": 1,
+       "severity": 4.49
+      },
+      {
+       "check": "pops",
+       "key": "forearm.R.pop",
+       "i": 553,
+       "t": 9.217,
+       "value": 1336,
+       "limit": 300,
+       "msg": "forearm.R snaps at 1336 deg/s (neighbours 525)",
+       "point": [
+        -1.955,
+        1.018,
+        1.545
+       ],
+       "transition": null,
+       "from": 9.217,
+       "to": 9.217,
+       "frames": 1,
+       "severity": 4.45
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 502,
+       "t": 8.367,
+       "value": 6.3,
+       "limit": 1.5,
+       "msg": "forearm.R passes 6.3 cm into hand.L",
+       "point": [
+        -2.148,
+        0.88,
+        1.803
+       ],
+       "from": 7.567,
+       "to": 8.45,
+       "frames": 54,
+       "severity": 4.2
+      },
+      {
+       "check": "pops",
+       "key": "forearm.R.pop",
+       "i": 298,
+       "t": 4.967,
+       "value": 1257,
+       "limit": 300,
+       "msg": "forearm.R snaps at 1257 deg/s (neighbours 435) at a transition base:idle reach:draw.m -> base:idle reach:draw.m strike:axeSwing",
+       "point": [
+        -1.838,
+        0.887,
+        2.048
+       ],
+       "transition": "base:idle reach:draw.m -> base:idle reach:draw.m strike:axeSwing",
+       "from": 4.967,
+       "to": 4.967,
+       "frames": 1,
+       "severity": 4.19
+      },
+      {
+       "check": "pops",
+       "key": "hair.L.pop",
+       "i": 1383,
+       "t": 23.05,
+       "value": 1247,
+       "limit": 300,
+       "msg": "hair.L snaps at 1247 deg/s (neighbours 169) at a transition base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing",
+       "point": [
+        -2.763,
+        1.352,
+        3.04
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing",
+       "from": 23.05,
+       "to": 23.05,
+       "frames": 1,
+       "severity": 4.16
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 1595,
+       "t": 26.583,
+       "value": 4.11,
+       "limit": 1,
+       "msg": "axe (held) passes 4.1 cm into neck",
+       "point": [
+        -2.649,
+        1.127,
+        2.619
+       ],
+       "from": 26.45,
+       "to": 26.65,
+       "frames": 13,
+       "severity": 4.11
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 1383,
+       "t": 23.05,
+       "value": 1207,
+       "limit": 300,
+       "msg": "hair.front snaps at 1207 deg/s (neighbours 200) at a transition base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing",
+       "point": [
+        -2.964,
+        1.288,
+        3.055
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing",
+       "from": 23.05,
+       "to": 23.05,
+       "frames": 1,
+       "severity": 4.02
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 792,
+       "t": 13.2,
+       "value": 1178,
+       "limit": 300,
+       "msg": "hair.R snaps at 1178 deg/s (neighbours 89) at a transition base:walk+brisk+jog strike:axeSwing -> base:walk+brisk+jog",
+       "point": [
+        -1.948,
+        1.487,
+        1.742
+       ],
+       "transition": "base:walk+brisk+jog strike:axeSwing -> base:walk+brisk+jog",
+       "from": 13.2,
+       "to": 13.2,
+       "frames": 1,
+       "severity": 3.93
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 1513,
+       "t": 25.217,
+       "value": 1166,
+       "limit": 300,
+       "msg": "hair.R snaps at 1166 deg/s (neighbours 45) at a transition base:idle strike:axeSwing -> base:idle",
+       "point": [
+        -3.07,
+        1.349,
+        2.846
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle",
+       "from": 25.217,
+       "to": 25.217,
+       "frames": 1,
+       "severity": 3.89
+      },
+      {
+       "check": "self",
+       "key": "foot.L|foot.R",
+       "i": 1511,
+       "t": 25.183,
+       "value": 5.77,
+       "limit": 1.5,
+       "msg": "foot.L passes 5.8 cm into foot.R",
+       "point": [
+        -2.64,
+        0.031,
+        2.674
+       ],
+       "from": 24.817,
+       "to": 32,
+       "frames": 432,
+       "severity": 3.85
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 780,
+       "t": 13,
+       "value": 1131,
+       "limit": 300,
+       "msg": "hair.R snaps at 1131 deg/s (neighbours 277) at a transition base:idle strike:axeSwing -> base:walk+brisk+jog strike:axeSwing",
+       "point": [
+        -2.184,
+        1.347,
+        1.718
+       ],
+       "transition": "base:idle strike:axeSwing -> base:walk+brisk+jog strike:axeSwing",
+       "from": 13,
+       "to": 13,
+       "frames": 1,
+       "severity": 3.77
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 314,
+       "t": 5.233,
+       "value": 5.64,
+       "limit": 1.5,
+       "msg": "forearm.R passes 5.6 cm into hand.L",
+       "point": [
+        -1.763,
+        0.97,
+        2.224
+       ],
+       "from": 4.467,
+       "to": 5.3,
+       "frames": 51,
+       "severity": 3.76
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|shoulder.R",
+       "i": 260,
+       "t": 4.333,
+       "value": 3.74,
+       "limit": 1,
+       "msg": "axe (held) passes 3.7 cm into shoulder.R",
+       "point": [
+        -1.87,
+        1.055,
+        1.847
+       ],
+       "from": 4.333,
+       "to": 4.333,
+       "frames": 1,
+       "severity": 3.74
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 1097,
+       "t": 18.283,
+       "value": 5.59,
+       "limit": 1.5,
+       "msg": "forearm.R passes 5.6 cm into hand.L",
+       "point": [
+        -2.957,
+        0.995,
+        2.85
+       ],
+       "from": 18.133,
+       "to": 18.333,
+       "frames": 13,
+       "severity": 3.73
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 1251,
+       "t": 20.85,
+       "value": 5.6,
+       "limit": 1.5,
+       "msg": "forearm.R passes 5.6 cm into hand.L",
+       "point": [
+        -2.957,
+        0.995,
+        2.85
+       ],
+       "from": 20.7,
+       "to": 20.9,
+       "frames": 13,
+       "severity": 3.73
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 1407,
+       "t": 23.45,
+       "value": 5.6,
+       "limit": 1.5,
+       "msg": "forearm.R passes 5.6 cm into hand.L",
+       "point": [
+        -2.957,
+        0.995,
+        2.85
+       ],
+       "from": 23.3,
+       "to": 23.5,
+       "frames": 13,
+       "severity": 3.73
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 943,
+       "t": 15.717,
+       "value": 5.58,
+       "limit": 1.5,
+       "msg": "forearm.R passes 5.6 cm into hand.L",
+       "point": [
+        -2.961,
+        0.971,
+        2.895
+       ],
+       "from": 15,
+       "to": 15.817,
+       "frames": 50,
+       "severity": 3.72
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|hand.L",
+       "i": 256,
+       "t": 4.267,
+       "value": 3.61,
+       "limit": 1,
+       "msg": "axe passes 3.6 cm into hand.L",
+       "point": [
+        -1.354,
+        1.15,
+        2.194
+       ],
+       "from": 4.267,
+       "to": 4.283,
+       "frames": 2,
+       "severity": 3.61
+      },
+      {
+       "check": "rates",
+       "key": "path.30",
+       "t": 23.83,
+       "value": 35,
+       "limit": 10,
+       "severity": 3.5,
+       "msg": "character path at 30 fps drifts 35 cm from 60 fps",
+       "fps": 30
+      },
+      {
+       "check": "world",
+       "key": "hand.R|needles",
+       "i": 260,
+       "t": 4.333,
+       "value": 6.95,
+       "limit": 2,
+       "msg": "hand.R passes 6.9 cm into needles",
+       "point": [
+        -1.856,
+        0.855,
+        2.21
+       ],
+       "object": "needles",
+       "from": 3.7,
+       "to": 5.117,
+       "frames": 86,
+       "severity": 3.48
+      },
+      {
+       "check": "world",
+       "key": "hand.R|needles",
+       "i": 370,
+       "t": 6.167,
+       "value": 6.85,
+       "limit": 2,
+       "msg": "hand.R passes 6.9 cm into needles",
+       "point": [
+        -2.018,
+        0.946,
+        2.216
+       ],
+       "object": "needles",
+       "from": 6.133,
+       "to": 6.233,
+       "frames": 7,
+       "severity": 3.42
+      },
+      {
+       "check": "world",
+       "key": "hand.R|needles",
+       "i": 314,
+       "t": 5.233,
+       "value": 6.76,
+       "limit": 2,
+       "msg": "hand.R passes 6.8 cm into needles",
+       "point": [
+        -1.964,
+        0.924,
+        2.23
+       ],
+       "object": "needles",
+       "from": 5.183,
+       "to": 5.267,
+       "frames": 6,
+       "severity": 3.38
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|shoulder.L",
+       "i": 1523,
+       "t": 25.383,
+       "value": 3.09,
+       "limit": 1,
+       "msg": "axe (held) passes 3.1 cm into shoulder.L",
+       "point": [
+        -2.509,
+        1.056,
+        2.737
+       ],
+       "from": 25.383,
+       "to": 25.383,
+       "frames": 1,
+       "severity": 3.09
+      },
+      {
+       "check": "pops",
+       "key": "beard.tip.pop",
+       "i": 792,
+       "t": 13.2,
+       "value": 895,
+       "limit": 300,
+       "msg": "beard.tip snaps at 895 deg/s (neighbours 142) at a transition base:walk+brisk+jog strike:axeSwing -> base:walk+brisk+jog",
+       "point": [
+        -1.889,
+        1.193,
+        1.909
+       ],
+       "transition": "base:walk+brisk+jog strike:axeSwing -> base:walk+brisk+jog",
+       "from": 13.2,
+       "to": 13.2,
+       "frames": 1,
+       "severity": 2.98
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|chest",
+       "i": 251,
+       "t": 4.183,
+       "value": 2.88,
+       "limit": 1,
+       "msg": "axe passes 2.9 cm into chest",
+       "point": [
+        -1.758,
+        0.969,
+        1.793
+       ],
+       "from": 4.183,
+       "to": 4.217,
+       "frames": 2,
+       "severity": 2.88
+      },
+      {
+       "check": "pops",
+       "key": "beard.tip.pop",
+       "i": 451,
+       "t": 7.517,
+       "value": 819,
+       "limit": 300,
+       "msg": "beard.tip snaps at 819 deg/s (neighbours 297) at a transition base:turnR strike:axeSwing -> base:turnR",
+       "point": [
+        -1.672,
+        1.175,
+        1.995
+       ],
+       "transition": "base:turnR strike:axeSwing -> base:turnR",
+       "from": 7.517,
+       "to": 7.517,
+       "frames": 1,
+       "severity": 2.73
+      },
+      {
+       "check": "slide",
+       "key": "slide.R",
+       "i": 112,
+       "t": 1.867,
+       "value": 5.2,
+       "limit": 2,
+       "msg": "foot R skates 5.2 cm on the ground while planted (1.37-1.87 s, ankle drifts 10.9 cm)",
+       "point": [
+        -1.652,
+        -0.002,
+        1.612
+       ],
+       "from": 1.367,
+       "to": 1.867,
+       "frames": 1,
+       "severity": 2.6
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 565,
+       "t": 9.417,
+       "value": 7.36,
+       "limit": 3,
+       "msg": "axe handle is 7.4 cm from tool.R: not in the hand",
+       "point": [
+        -2.168,
+        0.854,
+        1.766
+       ],
+       "from": 9.3,
+       "to": 9.867,
+       "frames": 35,
+       "severity": 2.45
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 807,
+       "t": 13.45,
+       "value": 3.66,
+       "limit": 1.5,
+       "msg": "forearm.R passes 3.7 cm into hand.L",
+       "point": [
+        -2.183,
+        0.805,
+        2.261
+       ],
+       "from": 13.083,
+       "to": 13.567,
+       "frames": 28,
+       "severity": 2.44
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 258,
+       "t": 4.3,
+       "value": 2.43,
+       "limit": 1,
+       "msg": "axe (held) passes 2.4 cm into neck",
+       "point": [
+        -1.68,
+        1.117,
+        1.794
+       ],
+       "from": 4.3,
+       "to": 4.317,
+       "frames": 2,
+       "severity": 2.43
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|shoulder.R",
+       "i": 255,
+       "t": 4.25,
+       "value": 2.39,
+       "limit": 1,
+       "msg": "axe passes 2.4 cm into shoulder.R",
+       "point": [
+        -1.79,
+        1.029,
+        1.801
+       ],
+       "from": 4.233,
+       "to": 4.25,
+       "frames": 2,
+       "severity": 2.39
+      },
+      {
+       "check": "tool",
+       "key": "axe.world|needles",
+       "i": 1009,
+       "t": 16.817,
+       "value": 7.15,
+       "limit": 3,
+       "msg": "axe passes 7.2 cm into needles",
+       "point": [
+        -3.258,
+        0.864,
+        3.346
+       ],
+       "from": 16.783,
+       "to": 17.183,
+       "frames": 25,
+       "severity": 2.38
+      },
+      {
+       "check": "tool",
+       "key": "axe.world|needles",
+       "i": 1160,
+       "t": 19.333,
+       "value": 7.15,
+       "limit": 3,
+       "msg": "axe passes 7.1 cm into needles",
+       "point": [
+        -3.258,
+        0.864,
+        3.346
+       ],
+       "from": 19.3,
+       "to": 19.7,
+       "frames": 25,
+       "severity": 2.38
+      },
+      {
+       "check": "tool",
+       "key": "axe.world|needles",
+       "i": 1314,
+       "t": 21.9,
+       "value": 7.15,
+       "limit": 3,
+       "msg": "axe passes 7.1 cm into needles",
+       "point": [
+        -3.258,
+        0.864,
+        3.346
+       ],
+       "from": 21.867,
+       "to": 22.267,
+       "frames": 25,
+       "severity": 2.38
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 884,
+       "t": 14.733,
+       "value": 6.81,
+       "limit": 3,
+       "msg": "axe handle is 6.8 cm from tool.R: not in the hand",
+       "point": [
+        -2.968,
+        0.834,
+        2.721
+       ],
+       "from": 13.5,
+       "to": 15.45,
+       "frames": 118,
+       "severity": 2.27
+      },
+      {
+       "check": "pops",
+       "key": "hand.L.pop",
+       "i": 1935,
+       "t": 13.438,
+       "value": 681,
+       "limit": 300,
+       "msg": "hand.L snaps at 681 deg/s (neighbours 265) (only at 144 fps)",
+       "point": [
+        -2.269,
+        0.923,
+        2.242
+       ],
+       "transition": null,
+       "from": 13.438,
+       "to": 13.438,
+       "frames": 1,
+       "severity": 2.27,
+       "fps": 144
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 818,
+       "t": 13.633,
+       "value": 3.32,
+       "limit": 1.5,
+       "msg": "hand.L passes 3.3 cm into hand.R",
+       "point": [
+        -2.432,
+        0.9,
+        2.415
+       ],
+       "from": 13.517,
+       "to": 13.833,
+       "frames": 20,
+       "severity": 2.21
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 780,
+       "t": 13,
+       "value": 660,
+       "limit": 300,
+       "msg": "hair.front snaps at 660 deg/s (neighbours 255) at a transition base:idle strike:axeSwing -> base:walk+brisk+jog strike:axeSwing",
+       "point": [
+        -2.248,
+        1.288,
+        1.917
+       ],
+       "transition": "base:idle strike:axeSwing -> base:walk+brisk+jog strike:axeSwing",
+       "from": 13,
+       "to": 13,
+       "frames": 1,
+       "severity": 2.2
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 1011,
+       "t": 16.85,
+       "value": 6.45,
+       "limit": 3,
+       "msg": "axe handle is 6.4 cm from tool.R: not in the hand",
+       "point": [
+        -3.061,
+        0.924,
+        2.865
+       ],
+       "from": 16.733,
+       "to": 17.2,
+       "frames": 29,
+       "severity": 2.15
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 1163,
+       "t": 19.383,
+       "value": 6.45,
+       "limit": 3,
+       "msg": "axe handle is 6.5 cm from tool.R: not in the hand",
+       "point": [
+        -3.061,
+        0.924,
+        2.865
+       ],
+       "from": 19.25,
+       "to": 19.717,
+       "frames": 29,
+       "severity": 2.15
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 1317,
+       "t": 21.95,
+       "value": 6.45,
+       "limit": 3,
+       "msg": "axe handle is 6.5 cm from tool.R: not in the hand",
+       "point": [
+        -3.061,
+        0.924,
+        2.865
+       ],
+       "from": 21.817,
+       "to": 22.283,
+       "frames": 29,
+       "severity": 2.15
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 1473,
+       "t": 24.55,
+       "value": 6.45,
+       "limit": 3,
+       "msg": "axe handle is 6.5 cm from tool.R: not in the hand",
+       "point": [
+        -3.061,
+        0.924,
+        2.865
+       ],
+       "from": 24.417,
+       "to": 24.883,
+       "frames": 29,
+       "severity": 2.15
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 290,
+       "t": 4.833,
+       "value": 6.41,
+       "limit": 3,
+       "msg": "axe handle is 6.4 cm from tool.R: not in the hand",
+       "point": [
+        -1.837,
+        0.857,
+        2.161
+       ],
+       "from": 4.633,
+       "to": 4.883,
+       "frames": 16,
+       "severity": 2.14
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 896,
+       "t": 14.933,
+       "value": 3.19,
+       "limit": 1.5,
+       "msg": "hand.L passes 3.2 cm into hand.R",
+       "point": [
+        -2.868,
+        0.915,
+        2.742
+       ],
+       "from": 14.467,
+       "to": 15.233,
+       "frames": 47,
+       "severity": 2.13
+      },
+      {
+       "check": "tool",
+       "key": "axe.world|needles",
+       "i": 1469,
+       "t": 24.483,
+       "value": 6.28,
+       "limit": 3,
+       "msg": "axe passes 6.3 cm into needles",
+       "point": [
+        -3.259,
+        0.865,
+        3.346
+       ],
+       "from": 24.467,
+       "to": 24.8,
+       "frames": 21,
+       "severity": 2.09
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 862,
+       "t": 14.367,
+       "value": 3.1,
+       "limit": 1.5,
+       "msg": "forearm.R passes 3.1 cm into hand.L",
+       "point": [
+        -2.901,
+        0.974,
+        2.663
+       ],
+       "from": 14.217,
+       "to": 14.583,
+       "frames": 23,
+       "severity": 2.07
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 385,
+       "t": 6.417,
+       "value": 6.2,
+       "limit": 3,
+       "msg": "axe handle is 6.2 cm from tool.R: not in the hand",
+       "point": [
+        -1.847,
+        0.863,
+        2.298
+       ],
+       "from": 6.233,
+       "to": 6.667,
+       "frames": 27,
+       "severity": 2.07
+      },
+      {
+       "check": "pops",
+       "key": "forearm.L.pop",
+       "i": 550,
+       "t": 9.167,
+       "value": 622,
+       "limit": 300,
+       "msg": "forearm.L snaps at 622 deg/s (neighbours 153)",
+       "point": [
+        -1.923,
+        0.966,
+        1.829
+       ],
+       "transition": null,
+       "from": 9.167,
+       "to": 9.167,
+       "frames": 1,
+       "severity": 2.07
+      },
+      {
+       "check": "pops",
+       "key": "hand.R.jump",
+       "i": 55,
+       "t": 4.583,
+       "value": 0.83,
+       "limit": 0.4,
+       "msg": "hand.R jumps at 0.83 m/s (neighbours 0.22) (only at 12 fps)",
+       "point": [
+        -1.78,
+        0.822,
+        2.118
+       ],
+       "transition": null,
+       "from": 4.583,
+       "to": 4.583,
+       "frames": 1,
+       "severity": 2.07,
+       "fps": 12
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 282,
+       "t": 4.7,
+       "value": 3.08,
+       "limit": 1.5,
+       "msg": "hand.L passes 3.1 cm into hand.R",
+       "point": [
+        -1.68,
+        0.863,
+        2.137
+       ],
+       "from": 4.55,
+       "to": 4.9,
+       "frames": 22,
+       "severity": 2.05
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 563,
+       "t": 9.383,
+       "value": 3.06,
+       "limit": 1.5,
+       "msg": "hand.L passes 3.1 cm into hand.R",
+       "point": [
+        -2.062,
+        0.975,
+        1.851
+       ],
+       "from": 9.35,
+       "to": 9.4,
+       "frames": 4,
+       "severity": 2.04
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 1521,
+       "t": 25.35,
+       "value": 1.98,
+       "limit": 1,
+       "msg": "axe (held) passes 2 cm into neck",
+       "point": [
+        -2.662,
+        1.156,
+        2.721
+       ],
+       "from": 25.35,
+       "to": 25.35,
+       "frames": 1,
+       "severity": 1.98
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 1513,
+       "t": 25.217,
+       "value": 582,
+       "limit": 300,
+       "msg": "hair.front snaps at 582 deg/s (neighbours 221) at a transition base:idle strike:axeSwing -> base:idle",
+       "point": [
+        -2.991,
+        1.289,
+        3.039
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle",
+       "from": 25.217,
+       "to": 25.217,
+       "frames": 1,
+       "severity": 1.94
+      },
+      {
+       "check": "world",
+       "key": "forearm.R|needles",
+       "i": 220,
+       "t": 3.667,
+       "value": 3.86,
+       "limit": 2,
+       "msg": "forearm.R passes 3.9 cm into needles",
+       "point": [
+        -1.898,
+        0.785,
+        2.028
+       ],
+       "object": "needles",
+       "from": 3.617,
+       "to": 3.683,
+       "frames": 5,
+       "severity": 1.93
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 1073,
+       "t": 17.883,
+       "value": 580,
+       "limit": 300,
+       "msg": "hair.front snaps at 580 deg/s (neighbours 225) at a transition base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing",
+       "point": [
+        -2.991,
+        1.289,
+        3.038
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing",
+       "from": 17.883,
+       "to": 17.883,
+       "frames": 1,
+       "severity": 1.93
+      },
+      {
+       "check": "pops",
+       "key": "hair.L.pop",
+       "i": 924,
+       "t": 15.4,
+       "value": 557,
+       "limit": 300,
+       "msg": "hair.L snaps at 557 deg/s (neighbours 211) at a transition base:stop.m -> base:idle",
+       "point": [
+        -2.574,
+        1.455,
+        2.786
+       ],
+       "transition": "base:stop.m -> base:idle",
+       "from": 15.4,
+       "to": 15.4,
+       "frames": 1,
+       "severity": 1.86
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|shoulder.L",
+       "i": 1573,
+       "t": 26.217,
+       "value": 1.86,
+       "limit": 1,
+       "msg": "axe (held) passes 1.9 cm into shoulder.L",
+       "point": [
+        -2.512,
+        1.068,
+        2.709
+       ],
+       "from": 26.217,
+       "to": 26.217,
+       "frames": 1,
+       "severity": 1.86
+      },
+      {
+       "check": "pops",
+       "key": "hair.top.pop",
+       "i": 705,
+       "t": 23.5,
+       "value": 552,
+       "limit": 300,
+       "msg": "hair.top snaps at 552 deg/s (neighbours 39) at a transition base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing (only at 30 fps)",
+       "point": [
+        -2.93,
+        1.49,
+        2.954
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle strike:axeSwing strike:axeSwing",
+       "from": 23.5,
+       "to": 23.5,
+       "frames": 1,
+       "severity": 1.84,
+       "fps": 30
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.L",
+       "i": 1524,
+       "t": 25.4,
+       "value": 1.83,
+       "limit": 1,
+       "msg": "axe (held) passes 1.8 cm into forearm.L",
+       "point": [
+        -2.588,
+        0.702,
+        2.9
+       ],
+       "from": 25.367,
+       "to": 26.433,
+       "frames": 63,
+       "severity": 1.83
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|spine",
+       "i": 3821,
+       "t": 26.535,
+       "value": 1.82,
+       "limit": 1,
+       "msg": "axe (held) passes 1.8 cm into spine (only at 144 fps)",
+       "point": [
+        -2.796,
+        0.792,
+        2.692
+       ],
+       "from": 26.535,
+       "to": 26.542,
+       "frames": 2,
+       "severity": 1.82,
+       "fps": 144
+      },
+      {
+       "check": "world",
+       "key": "hand.L|needles",
+       "i": 309,
+       "t": 5.15,
+       "value": 3.58,
+       "limit": 2,
+       "msg": "hand.L passes 3.6 cm into needles",
+       "point": [
+        -1.795,
+        0.867,
+        2.213
+       ],
+       "object": "needles",
+       "from": 5.133,
+       "to": 5.167,
+       "frames": 3,
+       "severity": 1.79
+      },
+      {
+       "check": "pops",
+       "key": "shin.R.pop",
+       "i": 95,
+       "t": 3.167,
+       "value": 536,
+       "limit": 300,
+       "msg": "shin.R snaps at 536 deg/s (neighbours 148) (only at 30 fps)",
+       "point": [
+        -1.921,
+        0.344,
+        1.856
+       ],
+       "transition": null,
+       "from": 3.167,
+       "to": 3.167,
+       "frames": 1,
+       "severity": 1.79,
+       "fps": 30
+      },
+      {
+       "check": "self",
+       "key": "foot.L|foot.R",
+       "i": 1454,
+       "t": 24.233,
+       "value": 2.46,
+       "limit": 1.5,
+       "msg": "foot.L passes 2.5 cm into foot.R",
+       "point": [
+        -2.66,
+        0.004,
+        2.571
+       ],
+       "from": 24.217,
+       "to": 24.417,
+       "frames": 11,
+       "severity": 1.64
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 1003,
+       "t": 16.717,
+       "value": 1.63,
+       "limit": 1,
+       "msg": "axe (held) passes 1.6 cm into forearm.R",
+       "point": [
+        -3.008,
+        0.971,
+        2.73
+       ],
+       "from": 16.717,
+       "to": 16.717,
+       "frames": 1,
+       "severity": 1.63
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 1154,
+       "t": 19.233,
+       "value": 1.63,
+       "limit": 1,
+       "msg": "axe (held) passes 1.6 cm into forearm.R",
+       "point": [
+        -3.008,
+        0.971,
+        2.73
+       ],
+       "from": 19.233,
+       "to": 19.233,
+       "frames": 1,
+       "severity": 1.63
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 1308,
+       "t": 21.8,
+       "value": 1.63,
+       "limit": 1,
+       "msg": "axe (held) passes 1.6 cm into forearm.R",
+       "point": [
+        -3.008,
+        0.971,
+        2.73
+       ],
+       "from": 21.8,
+       "to": 21.8,
+       "frames": 1,
+       "severity": 1.63
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 1464,
+       "t": 24.4,
+       "value": 1.63,
+       "limit": 1,
+       "msg": "axe (held) passes 1.6 cm into forearm.R",
+       "point": [
+        -3.008,
+        0.971,
+        2.73
+       ],
+       "from": 24.4,
+       "to": 24.4,
+       "frames": 1,
+       "severity": 1.63
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 381,
+       "t": 6.35,
+       "value": 48.8,
+       "limit": 30,
+       "msg": "foot L twisted 49 deg against the knee",
+       "point": [
+        -1.549,
+        0.118,
+        1.872
+       ],
+       "from": 6.133,
+       "to": 6.75,
+       "frames": 38,
+       "severity": 1.63
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 497,
+       "t": 8.283,
+       "value": 2.41,
+       "limit": 1.5,
+       "msg": "hand.L passes 2.4 cm into hand.R",
+       "point": [
+        -2.119,
+        0.95,
+        1.857
+       ],
+       "from": 8.233,
+       "to": 8.317,
+       "frames": 6,
+       "severity": 1.61
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 928,
+       "t": 15.467,
+       "value": 2.39,
+       "limit": 1.5,
+       "msg": "hand.L passes 2.4 cm into hand.R",
+       "point": [
+        -2.911,
+        0.949,
+        2.806
+       ],
+       "from": 15.4,
+       "to": 15.683,
+       "frames": 18,
+       "severity": 1.59
+      },
+      {
+       "check": "reference",
+       "key": "foot.R>toe.R",
+       "i": 342,
+       "t": 5.7,
+       "value": 31.9,
+       "limit": 20,
+       "msg": "foot.R>toe.R differs from the reference by 31.9 deg on average, 48.9 deg at phase 0.4 of axeSwing",
+       "point": [
+        -1.843,
+        0.115,
+        1.817
+       ],
+       "from": 5.7,
+       "to": 5.7,
+       "frames": 1,
+       "severity": 1.59
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 565,
+       "t": 9.417,
+       "value": 47.35,
+       "limit": 30,
+       "msg": "foot L twisted 47 deg against the knee",
+       "point": [
+        -1.669,
+        0.118,
+        2.007
+       ],
+       "from": 9.25,
+       "to": 9.9,
+       "frames": 40,
+       "severity": 1.58
+      },
+      {
+       "check": "reference",
+       "key": "thigh.L>shin.L",
+       "i": 1126,
+       "t": 18.767,
+       "value": 31.1,
+       "limit": 20,
+       "msg": "thigh.L>shin.L differs from the reference by 31.1 deg on average, 51.2 deg at phase 0.41 of axeSwing",
+       "point": [
+        -2.702,
+        0.521,
+        2.652
+       ],
+       "from": 18.767,
+       "to": 18.767,
+       "frames": 1,
+       "severity": 1.56
+      },
+      {
+       "check": "rates",
+       "key": "path.144",
+       "t": 25.17,
+       "value": 15.6,
+       "limit": 10,
+       "severity": 1.56,
+       "msg": "character path at 144 fps drifts 15.6 cm from 60 fps",
+       "fps": 144
+      },
+      {
+       "check": "pops",
+       "key": "upperarm.R.pop",
+       "i": 298,
+       "t": 4.967,
+       "value": 456,
+       "limit": 300,
+       "msg": "upperarm.R snaps at 456 deg/s (neighbours 144) at a transition base:idle reach:draw.m -> base:idle reach:draw.m strike:axeSwing",
+       "point": [
+        -1.887,
+        0.99,
+        1.902
+       ],
+       "transition": "base:idle reach:draw.m -> base:idle reach:draw.m strike:axeSwing",
+       "from": 4.967,
+       "to": 4.967,
+       "frames": 1,
+       "severity": 1.52
+      },
+      {
+       "check": "pops",
+       "key": "scarf.2.pop",
+       "i": 455,
+       "t": 3.16,
+       "value": 455,
+       "limit": 300,
+       "msg": "scarf.2 snaps at 455 deg/s (neighbours 155) (only at 144 fps)",
+       "point": [
+        -1.864,
+        1.009,
+        1.96
+       ],
+       "transition": null,
+       "from": 3.16,
+       "to": 3.16,
+       "frames": 1,
+       "severity": 1.52,
+       "fps": 144
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 562,
+       "t": 9.367,
+       "value": 1.51,
+       "limit": 1,
+       "msg": "axe (held) passes 1.5 cm into forearm.R",
+       "point": [
+        -2.097,
+        0.928,
+        1.756
+       ],
+       "from": 9.35,
+       "to": 9.383,
+       "frames": 3,
+       "severity": 1.51
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 833,
+       "t": 13.883,
+       "value": 2.15,
+       "limit": 1.5,
+       "msg": "forearm.R passes 2.2 cm into hand.L",
+       "point": [
+        -2.72,
+        0.993,
+        2.491
+       ],
+       "from": 13.817,
+       "to": 13.95,
+       "frames": 9,
+       "severity": 1.43
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|shoulder.R",
+       "i": 1600,
+       "t": 26.667,
+       "value": 1.39,
+       "limit": 1,
+       "msg": "axe (held) passes 1.4 cm into shoulder.R",
+       "point": [
+        -2.694,
+        1.048,
+        2.514
+       ],
+       "from": 26.667,
+       "to": 26.667,
+       "frames": 1,
+       "severity": 1.39
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 394,
+       "t": 6.567,
+       "value": 2.06,
+       "limit": 1.5,
+       "msg": "forearm.R passes 2.1 cm into hand.L",
+       "point": [
+        -1.707,
+        0.998,
+        2.121
+       ],
+       "from": 6.45,
+       "to": 6.65,
+       "frames": 13,
+       "severity": 1.37
+      },
+      {
+       "check": "self",
+       "key": "forearm.L|forearm.R",
+       "i": 588,
+       "t": 9.8,
+       "value": 2.04,
+       "limit": 1.5,
+       "msg": "forearm.L passes 2 cm into forearm.R",
+       "point": [
+        -1.972,
+        1.063,
+        1.926
+       ],
+       "from": 9.7,
+       "to": 9.867,
+       "frames": 11,
+       "severity": 1.36
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 586,
+       "t": 9.767,
+       "value": 2.03,
+       "limit": 1.5,
+       "msg": "hand.L passes 2 cm into hand.R",
+       "point": [
+        -2.064,
+        0.97,
+        1.898
+       ],
+       "from": 9.683,
+       "to": 9.833,
+       "frames": 10,
+       "severity": 1.35
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 793,
+       "t": 13.217,
+       "value": 4.04,
+       "limit": 3,
+       "msg": "axe handle is 4 cm from tool.R: not in the hand",
+       "point": [
+        -2.127,
+        0.825,
+        1.951
+       ],
+       "from": 13.15,
+       "to": 13.333,
+       "frames": 12,
+       "severity": 1.35
+      },
+      {
+       "check": "tool",
+       "key": "axe.miss",
+       "i": 1006,
+       "t": 16.767,
+       "value": 13.48,
+       "limit": 10,
+       "msg": "axe head is 13.5 cm from the target at impact",
+       "point": [
+        -3.322,
+        0.884,
+        3.219
+       ],
+       "from": 16.767,
+       "to": 16.767,
+       "frames": 1,
+       "severity": 1.35
+      },
+      {
+       "check": "tool",
+       "key": "axe.miss",
+       "i": 1157,
+       "t": 19.283,
+       "value": 13.48,
+       "limit": 10,
+       "msg": "axe head is 13.5 cm from the target at impact",
+       "point": [
+        -3.322,
+        0.884,
+        3.219
+       ],
+       "from": 19.283,
+       "to": 19.283,
+       "frames": 1,
+       "severity": 1.35
+      },
+      {
+       "check": "tool",
+       "key": "axe.miss",
+       "i": 1311,
+       "t": 21.85,
+       "value": 13.48,
+       "limit": 10,
+       "msg": "axe head is 13.5 cm from the target at impact",
+       "point": [
+        -3.322,
+        0.884,
+        3.219
+       ],
+       "from": 21.85,
+       "to": 21.85,
+       "frames": 1,
+       "severity": 1.35
+      },
+      {
+       "check": "tool",
+       "key": "axe.miss",
+       "i": 1467,
+       "t": 24.45,
+       "value": 13.48,
+       "limit": 10,
+       "msg": "axe head is 13.5 cm from the target at impact",
+       "point": [
+        -3.322,
+        0.884,
+        3.219
+       ],
+       "from": 24.45,
+       "to": 24.45,
+       "frames": 1,
+       "severity": 1.35
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 1313,
+       "t": 21.883,
+       "value": 40.29,
+       "limit": 30,
+       "msg": "foot L twisted 40 deg against the knee",
+       "point": [
+        -2.709,
+        0.115,
+        2.637
+       ],
+       "from": 21.817,
+       "to": 22.217,
+       "frames": 25,
+       "severity": 1.34
+      },
+      {
+       "check": "self",
+       "key": "forearm.L|forearm.R",
+       "i": 811,
+       "t": 13.517,
+       "value": 2.01,
+       "limit": 1.5,
+       "msg": "forearm.L passes 2 cm into forearm.R",
+       "point": [
+        -2.298,
+        0.863,
+        2.221
+       ],
+       "from": 13.5,
+       "to": 13.533,
+       "frames": 3,
+       "severity": 1.34
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 1163,
+       "t": 19.383,
+       "value": 38.85,
+       "limit": 30,
+       "msg": "foot L twisted 39 deg against the knee",
+       "point": [
+        -2.685,
+        0.118,
+        2.671
+       ],
+       "from": 19.25,
+       "to": 19.717,
+       "frames": 29,
+       "severity": 1.3
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 1008,
+       "t": 16.8,
+       "value": 38.47,
+       "limit": 30,
+       "msg": "foot L twisted 38 deg against the knee",
+       "point": [
+        -2.652,
+        0.118,
+        2.705
+       ],
+       "from": 16.733,
+       "to": 17.2,
+       "frames": 29,
+       "severity": 1.28
+      },
+      {
+       "check": "limits",
+       "key": "hand.R.flip",
+       "i": 325,
+       "t": 27.083,
+       "value": 76.94,
+       "limit": 60,
+       "msg": "hand.R turns 77 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        -2.991,
+        0.783,
+        2.736
+       ],
+       "from": 27.083,
+       "to": 27.083,
+       "frames": 1,
+       "severity": 1.28,
+       "fps": 12
+      },
+      {
+       "check": "self",
+       "key": "forearm.L|forearm.R",
+       "i": 461,
+       "t": 7.683,
+       "value": 1.87,
+       "limit": 1.5,
+       "msg": "forearm.L passes 1.9 cm into forearm.R",
+       "point": [
+        -1.754,
+        0.998,
+        2.025
+       ],
+       "from": 7.667,
+       "to": 7.717,
+       "frames": 4,
+       "severity": 1.25
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 1244,
+       "t": 20.733,
+       "value": 1.86,
+       "limit": 1.5,
+       "msg": "hand.L passes 1.9 cm into hand.R",
+       "point": [
+        -2.97,
+        0.911,
+        2.864
+       ],
+       "from": 20.733,
+       "to": 20.75,
+       "frames": 2,
+       "severity": 1.24
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 1400,
+       "t": 23.333,
+       "value": 1.86,
+       "limit": 1.5,
+       "msg": "hand.L passes 1.9 cm into hand.R",
+       "point": [
+        -2.97,
+        0.911,
+        2.864
+       ],
+       "from": 23.333,
+       "to": 23.35,
+       "frames": 2,
+       "severity": 1.24
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 480,
+       "t": 8,
+       "value": 3.73,
+       "limit": 3,
+       "msg": "axe handle is 3.7 cm from tool.R: not in the hand",
+       "point": [
+        -2.047,
+        0.812,
+        1.796
+       ],
+       "from": 7.867,
+       "to": 8.017,
+       "frames": 10,
+       "severity": 1.24
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 1090,
+       "t": 18.167,
+       "value": 1.85,
+       "limit": 1.5,
+       "msg": "hand.L passes 1.8 cm into hand.R",
+       "point": [
+        -2.97,
+        0.911,
+        2.864
+       ],
+       "from": 18.167,
+       "to": 18.183,
+       "frames": 2,
+       "severity": 1.23
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 284,
+       "t": 4.733,
+       "value": 1.23,
+       "limit": 1,
+       "msg": "axe (held) passes 1.2 cm into forearm.R",
+       "point": [
+        -1.777,
+        0.858,
+        2.1
+       ],
+       "from": 4.583,
+       "to": 4.783,
+       "frames": 13,
+       "severity": 1.23
+      },
+      {
+       "check": "tool",
+       "key": "axe.miss",
+       "i": 563,
+       "t": 9.383,
+       "value": 12.25,
+       "limit": 10,
+       "msg": "axe head is 12.2 cm from the target at impact",
+       "point": [
+        -2.592,
+        0.712,
+        1.92
+       ],
+       "from": 9.383,
+       "to": 9.383,
+       "frames": 1,
+       "severity": 1.23
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 498,
+       "t": 8.3,
+       "value": 3.67,
+       "limit": 3,
+       "msg": "axe handle is 3.7 cm from tool.R: not in the hand",
+       "point": [
+        -2.182,
+        0.872,
+        1.716
+       ],
+       "from": 8.283,
+       "to": 8.333,
+       "frames": 4,
+       "severity": 1.22
+      },
+      {
+       "check": "posture",
+       "key": "facing",
+       "i": 532,
+       "t": 8.867,
+       "value": 30.47,
+       "limit": 25,
+       "msg": "body faces 30 deg away from the target while acting",
+       "point": [
+        -1.773,
+        0.559,
+        1.714
+       ],
+       "from": 8.533,
+       "to": 9.083,
+       "frames": 34,
+       "severity": 1.22
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 1469,
+       "t": 24.483,
+       "value": 35.97,
+       "limit": 30,
+       "msg": "foot L twisted 36 deg against the knee",
+       "point": [
+        -2.575,
+        0.118,
+        2.701
+       ],
+       "from": 24.433,
+       "to": 24.833,
+       "frames": 25,
+       "severity": 1.2
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 462,
+       "t": 7.7,
+       "value": 3.56,
+       "limit": 3,
+       "msg": "axe handle is 3.6 cm from tool.R: not in the hand",
+       "point": [
+        -1.998,
+        0.815,
+        1.97
+       ],
+       "from": 7.633,
+       "to": 7.783,
+       "frames": 10,
+       "severity": 1.19
+      },
+      {
+       "check": "self",
+       "key": "forearm.L|forearm.R",
+       "i": 860,
+       "t": 14.333,
+       "value": 1.79,
+       "limit": 1.5,
+       "msg": "forearm.L passes 1.8 cm into forearm.R",
+       "point": [
+        -2.775,
+        0.985,
+        2.749
+       ],
+       "from": 14.283,
+       "to": 14.417,
+       "frames": 9,
+       "severity": 1.19
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 298,
+       "t": 4.967,
+       "value": 1.18,
+       "limit": 1,
+       "msg": "axe (held) passes 1.2 cm into forearm.R",
+       "point": [
+        -1.765,
+        0.866,
+        2.14
+       ],
+       "from": 4.95,
+       "to": 4.983,
+       "frames": 3,
+       "severity": 1.18
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 373,
+       "t": 6.217,
+       "value": 1.18,
+       "limit": 1,
+       "msg": "axe (held) passes 1.2 cm into forearm.R",
+       "point": [
+        -1.829,
+        0.923,
+        2.167
+       ],
+       "from": 6.217,
+       "to": 6.217,
+       "frames": 1,
+       "severity": 1.18
+      },
+      {
+       "check": "limits",
+       "key": "forearm.R.flip",
+       "i": 211,
+       "t": 17.583,
+       "value": 69.4,
+       "limit": 60,
+       "msg": "forearm.R turns 69 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        -2.986,
+        1.009,
+        2.669
+       ],
+       "from": 17.583,
+       "to": 17.583,
+       "frames": 1,
+       "severity": 1.16,
+       "fps": 12
+      },
+      {
+       "check": "tool",
+       "key": "axe.detached",
+       "i": 128,
+       "t": 4.267,
+       "value": 3.45,
+       "limit": 3,
+       "msg": "axe (not held) floats 3.5 cm off the body (only at 30 fps)",
+       "point": [
+        -1.705,
+        1.096,
+        1.61
+       ],
+       "from": 4.267,
+       "to": 4.267,
+       "frames": 1,
+       "severity": 1.15,
+       "fps": 30
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|upperarm.R",
+       "i": 1004,
+       "t": 16.733,
+       "value": 1.12,
+       "limit": 1,
+       "msg": "axe (held) passes 1.1 cm into upperarm.R",
+       "point": [
+        -2.956,
+        0.957,
+        2.715
+       ],
+       "from": 16.733,
+       "to": 16.733,
+       "frames": 1,
+       "severity": 1.12
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|upperarm.R",
+       "i": 1155,
+       "t": 19.25,
+       "value": 1.12,
+       "limit": 1,
+       "msg": "axe (held) passes 1.1 cm into upperarm.R",
+       "point": [
+        -2.956,
+        0.957,
+        2.715
+       ],
+       "from": 19.25,
+       "to": 19.25,
+       "frames": 1,
+       "severity": 1.12
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|upperarm.R",
+       "i": 1309,
+       "t": 21.817,
+       "value": 1.12,
+       "limit": 1,
+       "msg": "axe (held) passes 1.1 cm into upperarm.R",
+       "point": [
+        -2.956,
+        0.957,
+        2.715
+       ],
+       "from": 21.817,
+       "to": 21.817,
+       "frames": 1,
+       "severity": 1.12
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|upperarm.R",
+       "i": 1465,
+       "t": 24.417,
+       "value": 1.12,
+       "limit": 1,
+       "msg": "axe (held) passes 1.1 cm into upperarm.R",
+       "point": [
+        -2.956,
+        0.957,
+        2.715
+       ],
+       "from": 24.417,
+       "to": 24.417,
+       "frames": 1,
+       "severity": 1.12
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 1439,
+       "t": 23.983,
+       "value": 32.63,
+       "limit": 30,
+       "msg": "foot R twisted 33 deg against the knee",
+       "point": [
+        -2.74,
+        0.115,
+        2.596
+       ],
+       "from": 23.633,
+       "to": 24.1,
+       "frames": 29,
+       "severity": 1.09
+      },
+      {
+       "check": "tool",
+       "key": "axe.miss",
+       "i": 374,
+       "t": 6.233,
+       "value": 10.85,
+       "limit": 10,
+       "msg": "axe head is 10.9 cm from the target at impact",
+       "point": [
+        -1.851,
+        0.713,
+        2.685
+       ],
+       "from": 6.233,
+       "to": 6.233,
+       "frames": 1,
+       "severity": 1.08
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 1283,
+       "t": 21.383,
+       "value": 32.05,
+       "limit": 30,
+       "msg": "foot R twisted 32 deg against the knee",
+       "point": [
+        -2.765,
+        0.115,
+        2.574
+       ],
+       "from": 21.05,
+       "to": 21.5,
+       "frames": 28,
+       "severity": 1.07
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 1129,
+       "t": 18.817,
+       "value": 31.7,
+       "limit": 30,
+       "msg": "foot R twisted 32 deg against the knee",
+       "point": [
+        -2.79,
+        0.115,
+        2.553
+       ],
+       "from": 18.483,
+       "to": 18.917,
+       "frames": 27,
+       "severity": 1.06
+      },
+      {
+       "check": "reference",
+       "key": "shin.R>foot.R",
+       "i": 1408,
+       "t": 23.467,
+       "value": 21.3,
+       "limit": 20,
+       "msg": "shin.R>foot.R differs from the reference by 21.3 deg on average, 29.6 deg at phase 0.19 of axeSwing",
+       "point": [
+        -2.836,
+        0.318,
+        2.604
+       ],
+       "from": 23.467,
+       "to": 23.467,
+       "frames": 1,
+       "severity": 1.06
+      },
+      {
+       "check": "slide",
+       "key": "slide.R",
+       "i": 892,
+       "t": 14.867,
+       "value": 2.1,
+       "limit": 2,
+       "msg": "foot R skates 2.1 cm on the ground while planted (14.87-32 s, ankle drifts 14.2 cm)",
+       "point": [
+        -2.68,
+        -0.004,
+        2.584
+       ],
+       "from": 14.867,
+       "to": 32,
+       "frames": 1,
+       "severity": 1.05
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 979,
+       "t": 16.317,
+       "value": 31.38,
+       "limit": 30,
+       "msg": "foot R twisted 31 deg against the knee",
+       "point": [
+        -2.815,
+        0.115,
+        2.532
+       ],
+       "from": 15.967,
+       "to": 16.4,
+       "frames": 27,
+       "severity": 1.05
+      },
+      {
+       "check": "limits",
+       "key": "forearm.L.flip",
+       "i": 65,
+       "t": 5.417,
+       "value": 60.49,
+       "limit": 60,
+       "msg": "forearm.L turns 60 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        -1.605,
+        0.847,
+        2.114
+       ],
+       "from": 5.417,
+       "to": 5.417,
+       "frames": 1,
+       "severity": 1.01,
+       "fps": 12
+      }
+     ]
+    }
+   ],
+   "seconds": 72
+  },
+  {
+   "stage": "map",
+   "entity": 331,
+   "name": "player",
+   "thresholds": {
+    "sinkCm": 1.5,
+    "floatCm": 2,
+    "slideCm": 2,
+    "selfPenCm": 1.5,
+    "worldPenCm": 2,
+    "toolBodyPenCm": 1,
+    "toolWorldPenCm": 3,
+    "toolDetachCm": 3,
+    "gripCm": 3,
+    "bladeDeg": 30,
+    "headMissCm": 10,
+    "kneeBackDeg": 3,
+    "elbowBackDeg": 8,
+    "kneeMaxDeg": 160,
+    "elbowMaxDeg": 155,
+    "footTwistDeg": 30,
+    "footYawDeg": 45,
+    "neckYawDeg": 75,
+    "neckPitchDeg": 50,
+    "spineTwistDeg": 45,
+    "flipDeg": 60,
+    "popRatio": 2.5,
+    "popDegS": 300,
+    "popMs": 0.4,
+    "rootJumpCm": 4,
+    "standSpineDeg": 20,
+    "actSpineDeg": 40,
+    "sitSpineDeg": 15,
+    "seatGapCm": 3,
+    "faceDeg": 25,
+    "boundsCm": 1,
+    "rateCm": 3,
+    "ratePathCm": 10,
+    "refDeg": 20
+   },
+   "rig": {
+    "hips": "hips",
+    "spine": "spine",
+    "chest": "chest",
+    "neck": "neck",
+    "head": "head",
+    "thighL": "thigh.L",
+    "thighR": "thigh.R",
+    "shinL": "shin.L",
+    "shinR": "shin.R",
+    "footL": "foot.L",
+    "footR": "foot.R",
+    "toeL": "toe.L",
+    "toeR": "toe.R",
+    "shoulderL": "shoulder.L",
+    "shoulderR": "shoulder.R",
+    "upperarmL": "upperarm.L",
+    "upperarmR": "upperarm.R",
+    "forearmL": "forearm.L",
+    "forearmR": "forearm.R",
+    "handL": "hand.L",
+    "handR": "hand.R"
+   },
+   "capsules": [
+    {
+     "joint": "head",
+     "radiusCm": 12
+    },
+    {
+     "joint": "chest",
+     "radiusCm": 8.9
+    },
+    {
+     "joint": "neck",
+     "radiusCm": 6.5
+    },
+    {
+     "joint": "beard.tip",
+     "radiusCm": 0.8
+    },
+    {
+     "joint": "shoulder.R",
+     "radiusCm": 5
+    },
+    {
+     "joint": "hair.top",
+     "radiusCm": 4.2
+    },
+    {
+     "joint": "hair.front",
+     "radiusCm": 0
+    },
+    {
+     "joint": "hair.L",
+     "radiusCm": 1.4
+    },
+    {
+     "joint": "hair.R",
+     "radiusCm": 1.7
+    },
+    {
+     "joint": "shoulder.L",
+     "radiusCm": 4.7
+    },
+    {
+     "joint": "upperarm.L",
+     "radiusCm": 6
+    },
+    {
+     "joint": "hips",
+     "radiusCm": 10.4
+    },
+    {
+     "joint": "upperarm.R",
+     "radiusCm": 6.6
+    },
+    {
+     "joint": "spine",
+     "radiusCm": 6.5
+    },
+    {
+     "joint": "forearm.L",
+     "radiusCm": 3.6
+    },
+    {
+     "joint": "forearm.R",
+     "radiusCm": 3.7
+    },
+    {
+     "joint": "shin.L",
+     "radiusCm": 6.9
+    },
+    {
+     "joint": "thigh.R",
+     "radiusCm": 5.6
+    },
+    {
+     "joint": "thigh.L",
+     "radiusCm": 5.5
+    },
+    {
+     "joint": "shin.R",
+     "radiusCm": 6.8
+    },
+    {
+     "joint": "toe.L",
+     "radiusCm": 0.6
+    },
+    {
+     "joint": "foot.L",
+     "radiusCm": 6.2
+    },
+    {
+     "joint": "toe.R",
+     "radiusCm": 0.6
+    },
+    {
+     "joint": "foot.R",
+     "radiusCm": 6.2
+    },
+    {
+     "joint": "hand.L",
+     "radiusCm": 5.5
+    },
+    {
+     "joint": "hand.R",
+     "radiusCm": 5.5
+    },
+    {
+     "joint": "satchel",
+     "radiusCm": 6.9
+    }
+   ],
+   "soleRestCm": {
+    "L": -0.5,
+    "R": -0.5
+   },
+   "snapshot": true,
+   "pass": false,
+   "failures": 196,
+   "actions": [
+    {
+     "action": "chop",
+     "stage": "map",
+     "pass": false,
+     "seconds": 32,
+     "frames": 1921,
+     "soleAtStartCm": {
+      "L": 0.1,
+      "R": 0
+     },
+     "ms": 42743,
+     "counts": {
+      "pops": 70,
+      "rates": 4,
+      "ground": 20,
+      "limits": 38,
+      "tool": 24,
+      "self": 25,
+      "slide": 2,
+      "world": 7,
+      "reference": 5,
+      "posture": 1
+     },
+     "byRate": {
+      "12": {
+       "replayCm": 7.8,
+       "events": 111,
+       "poseDiffCm": 51.1,
+       "pathDiffCm": 8.7,
+       "at": 11.33
+      },
+      "30": {
+       "replayCm": 7.8,
+       "events": 171,
+       "poseDiffCm": 35.1,
+       "pathDiffCm": 6.8,
+       "at": 11.83
+      },
+      "144": {
+       "replayCm": 7.8,
+       "events": 180,
+       "poseDiffCm": 24.7,
+       "pathDiffCm": 5,
+       "at": 11.67
+      }
+     },
+     "reference": {
+      "matched": 148,
+      "clips": [
+       "axeSwing"
+      ],
+      "bones": [
+       {
+        "bone": "shin.R>foot.R",
+        "maxDeg": 80.1,
+        "meanDeg": 43.2,
+        "atPhase": 0.28,
+        "clip": "axeSwing",
+        "t": 7.9,
+        "i": 474
+       },
+       {
+        "bone": "thigh.L>shin.L",
+        "maxDeg": 60.7,
+        "meanDeg": 39.1,
+        "atPhase": 0.66,
+        "clip": "axeSwing",
+        "t": 11.85,
+        "i": 711
+       },
+       {
+        "bone": "foot.R>toe.R",
+        "maxDeg": 60.6,
+        "meanDeg": 36.6,
+        "atPhase": 0.4,
+        "clip": "axeSwing",
+        "t": 8.167,
+        "i": 490
+       },
+       {
+        "bone": "foot.L>toe.L",
+        "maxDeg": 38.4,
+        "meanDeg": 30.2,
+        "atPhase": 0.42,
+        "clip": "axeSwing",
+        "t": 8.2,
+        "i": 492
+       },
+       {
+        "bone": "shin.L>foot.L",
+        "maxDeg": 36.8,
+        "meanDeg": 22.3,
+        "atPhase": 0.65,
+        "clip": "axeSwing",
+        "t": 11.817,
+        "i": 709
+       },
+       {
+        "bone": "neck>head",
+        "maxDeg": 31,
+        "meanDeg": 16.2,
+        "atPhase": 0.09,
+        "clip": "axeSwing",
+        "t": 7.5,
+        "i": 450
+       },
+       {
+        "bone": "chest>neck",
+        "maxDeg": 21.4,
+        "meanDeg": 13.9,
+        "atPhase": 0.09,
+        "clip": "axeSwing",
+        "t": 7.5,
+        "i": 450
+       },
+       {
+        "bone": "thigh.R>shin.R",
+        "maxDeg": 37.1,
+        "meanDeg": 13.9,
+        "atPhase": 0.66,
+        "clip": "axeSwing",
+        "t": 8.717,
+        "i": 523
+       },
+       {
+        "bone": "hips>chest",
+        "maxDeg": 13.2,
+        "meanDeg": 10.9,
+        "atPhase": 0.09,
+        "clip": "axeSwing",
+        "t": 7.5,
+        "i": 450
+       }
+      ],
+      "keys": [
+       {
+        "phase": 0.125,
+        "i": 455,
+        "clip": "axeSwing",
+        "at": 0.13,
+        "worst": [
+         "shin.R>foot.R 71",
+         "foot.R>toe.R 41",
+         "thigh.L>shin.L 26"
+        ]
+       },
+       {
+        "phase": 0.25,
+        "i": 471,
+        "clip": "axeSwing",
+        "at": 0.25,
+        "worst": [
+         "shin.R>foot.R 79",
+         "foot.R>toe.R 55",
+         "foot.L>toe.L 36"
+        ]
+       },
+       {
+        "phase": 0.375,
+        "i": 487,
+        "clip": "axeSwing",
+        "at": 0.38,
+        "worst": [
+         "shin.R>foot.R 75",
+         "foot.R>toe.R 60",
+         "foot.L>toe.L 38"
+        ]
+       },
+       {
+        "phase": 0.5,
+        "i": 502,
+        "clip": "axeSwing",
+        "at": 0.5,
+        "worst": [
+         "shin.R>foot.R 75",
+         "foot.R>toe.R 56",
+         "foot.L>toe.L 37"
+        ]
+       },
+       {
+        "phase": 0.625,
+        "i": 518,
+        "clip": "axeSwing",
+        "at": 0.62,
+        "worst": [
+         "shin.R>foot.R 51",
+         "thigh.R>shin.R 29",
+         "foot.R>toe.R 27"
+        ]
+       }
+      ]
+     },
+     "issues": [
+      {
+       "check": "pops",
+       "key": "hand.R.jump",
+       "i": 624,
+       "t": 10.4,
+       "value": 10.64,
+       "limit": 0.4,
+       "msg": "hand.R jumps at 10.64 m/s (neighbours 0.1) at a transition base:turnR -> base:idle",
+       "point": [
+        7.016,
+        1.069,
+        -9.36
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 26.6
+      },
+      {
+       "check": "pops",
+       "key": "hand.L.jump",
+       "i": 624,
+       "t": 10.4,
+       "value": 10.58,
+       "limit": 0.4,
+       "msg": "hand.L jumps at 10.58 m/s (neighbours 0.1) at a transition base:turnR -> base:idle",
+       "point": [
+        6.941,
+        1.116,
+        -9.347
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 26.45
+      },
+      {
+       "check": "pops",
+       "key": "hips.jump",
+       "i": 624,
+       "t": 10.4,
+       "value": 10.57,
+       "limit": 0.4,
+       "msg": "hips jumps at 10.57 m/s (neighbours 0.11) at a transition base:turnR -> base:idle",
+       "point": [
+        6.771,
+        0.782,
+        -9.389
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 26.43
+      },
+      {
+       "check": "pops",
+       "key": "head.jump",
+       "i": 624,
+       "t": 10.4,
+       "value": 10.56,
+       "limit": 0.4,
+       "msg": "head jumps at 10.56 m/s (neighbours 0.18) at a transition base:turnR -> base:idle",
+       "point": [
+        6.747,
+        1.384,
+        -9.435
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 26.4
+      },
+      {
+       "check": "pops",
+       "key": "hand.R.jump",
+       "i": 583,
+       "t": 9.717,
+       "value": 9.26,
+       "limit": 0.4,
+       "msg": "hand.R jumps at 9.26 m/s (neighbours 2.25) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.772,
+        1.279,
+        -9.772
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 23.15
+      },
+      {
+       "check": "pops",
+       "key": "hand.L.jump",
+       "i": 583,
+       "t": 9.717,
+       "value": 8.47,
+       "limit": 0.4,
+       "msg": "hand.L jumps at 8.47 m/s (neighbours 1.01) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.717,
+        1.204,
+        -9.698
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 21.18
+      },
+      {
+       "check": "pops",
+       "key": "head.jump",
+       "i": 583,
+       "t": 9.717,
+       "value": 7.34,
+       "limit": 0.4,
+       "msg": "head jumps at 7.34 m/s (neighbours 0.92) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.711,
+        1.229,
+        -9.594
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 18.35
+      },
+      {
+       "check": "pops",
+       "key": "hips.jump",
+       "i": 583,
+       "t": 9.717,
+       "value": 7.17,
+       "limit": 0.4,
+       "msg": "hips jumps at 7.17 m/s (neighbours 0.1) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.778,
+        0.655,
+        -9.428
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 17.92
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.jump",
+       "i": 583,
+       "t": 9.717,
+       "value": 7.02,
+       "limit": 0.4,
+       "msg": "foot.L jumps at 7.02 m/s (neighbours 0.34) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.609,
+        0.201,
+        -9.386
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 17.55
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.jump",
+       "i": 583,
+       "t": 9.717,
+       "value": 7,
+       "limit": 0.4,
+       "msg": "foot.R jumps at 7 m/s (neighbours 0.16) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.892,
+        0.381,
+        -9.342
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 17.5
+      },
+      {
+       "check": "rates",
+       "key": "pose.12",
+       "t": 11.33,
+       "value": 51.1,
+       "limit": 3,
+       "severity": 17.03,
+       "msg": "pose at 12 fps differs from 60 fps by 51.1 cm (at 11.33 s)",
+       "fps": 12
+      },
+      {
+       "check": "pops",
+       "key": "shin.R.pop",
+       "i": 624,
+       "t": 10.4,
+       "value": 4557,
+       "limit": 300,
+       "msg": "shin.R snaps at 4557 deg/s (neighbours 67) at a transition base:turnR -> base:idle",
+       "point": [
+        6.782,
+        0.536,
+        -9.2
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 15.19
+      },
+      {
+       "check": "pops",
+       "key": "hand.R.jump",
+       "i": 307,
+       "t": 5.117,
+       "value": 6,
+       "limit": 0.4,
+       "msg": "hand.R jumps at 6 m/s (neighbours 0.22) at a transition base:stopRun -> base:idle",
+       "point": [
+        6.905,
+        0.843,
+        -9.058
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 15
+      },
+      {
+       "check": "pops",
+       "key": "hand.L.jump",
+       "i": 307,
+       "t": 5.117,
+       "value": 5.99,
+       "limit": 0.4,
+       "msg": "hand.L jumps at 5.99 m/s (neighbours 0.66) at a transition base:stopRun -> base:idle",
+       "point": [
+        6.732,
+        0.892,
+        -9.56
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 14.97
+      },
+      {
+       "check": "pops",
+       "key": "hips.jump",
+       "i": 307,
+       "t": 5.117,
+       "value": 5.92,
+       "limit": 0.4,
+       "msg": "hips jumps at 5.92 m/s (neighbours 0.09) at a transition base:stopRun -> base:idle",
+       "point": [
+        6.913,
+        0.684,
+        -9.349
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 14.8
+      },
+      {
+       "check": "pops",
+       "key": "head.jump",
+       "i": 307,
+       "t": 5.117,
+       "value": 5.92,
+       "limit": 0.4,
+       "msg": "head jumps at 5.92 m/s (neighbours 0.22) at a transition base:stopRun -> base:idle",
+       "point": [
+        7.029,
+        1.261,
+        -9.323
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 14.8
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.jump",
+       "i": 307,
+       "t": 5.117,
+       "value": 5.71,
+       "limit": 0.4,
+       "msg": "foot.L jumps at 5.71 m/s (neighbours 0.48) at a transition base:stopRun -> base:idle",
+       "point": [
+        6.938,
+        0.355,
+        -9.466
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 14.27
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.jump",
+       "i": 307,
+       "t": 5.117,
+       "value": 5.7,
+       "limit": 0.4,
+       "msg": "foot.R jumps at 5.7 m/s (neighbours 0.34) at a transition base:stopRun -> base:idle",
+       "point": [
+        6.842,
+        0.223,
+        -9.262
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 14.25
+      },
+      {
+       "check": "pops",
+       "key": "scarf.2.pop",
+       "i": 583,
+       "t": 9.717,
+       "value": 3754,
+       "limit": 300,
+       "msg": "scarf.2 snaps at 3754 deg/s (neighbours 512) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.74,
+        1.016,
+        -9.717
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 12.51
+      },
+      {
+       "check": "rates",
+       "key": "pose.30",
+       "t": 11.83,
+       "value": 35.1,
+       "limit": 3,
+       "severity": 11.71,
+       "msg": "pose at 30 fps differs from 60 fps by 35.1 cm (at 11.83 s)",
+       "fps": 30
+      },
+      {
+       "check": "pops",
+       "key": "shin.L.pop",
+       "i": 624,
+       "t": 10.4,
+       "value": 2904,
+       "limit": 300,
+       "msg": "shin.L snaps at 2904 deg/s (neighbours 66) at a transition base:turnR -> base:idle",
+       "point": [
+        6.941,
+        0.588,
+        -9.478
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 9.68
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.pop",
+       "i": 624,
+       "t": 10.4,
+       "value": 2760,
+       "limit": 300,
+       "msg": "foot.R snaps at 2760 deg/s (neighbours 127) at a transition base:turnR -> base:idle",
+       "point": [
+        6.784,
+        0.301,
+        -9.11
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 9.2
+      },
+      {
+       "check": "pops",
+       "key": "shin.R.pop",
+       "i": 125,
+       "t": 2.083,
+       "value": 2685,
+       "limit": 300,
+       "msg": "shin.R snaps at 2685 deg/s (neighbours 121)",
+       "point": [
+        0.711,
+        0.406,
+        -10.941
+       ],
+       "transition": null,
+       "from": 2.083,
+       "to": 2.083,
+       "frames": 1,
+       "severity": 8.95
+      },
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 583,
+       "t": 9.717,
+       "value": 12.69,
+       "limit": 1.5,
+       "msg": "foot.L sinks 12.7 cm into the ground",
+       "point": [
+        6.661,
+        0.073,
+        -9.34
+       ],
+       "from": 9.717,
+       "to": 9.883,
+       "frames": 11,
+       "severity": 8.46
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 139,
+       "t": 2.317,
+       "value": 2466,
+       "limit": 300,
+       "msg": "hair.R snaps at 2466 deg/s (neighbours 771)",
+       "point": [
+        1.61,
+        1.371,
+        -10.648
+       ],
+       "transition": null,
+       "from": 2.317,
+       "to": 2.317,
+       "frames": 1,
+       "severity": 8.22
+      },
+      {
+       "check": "rates",
+       "key": "pose.144",
+       "t": 11.67,
+       "value": 24.7,
+       "limit": 3,
+       "severity": 8.22,
+       "msg": "pose at 144 fps differs from 60 fps by 24.7 cm (at 11.67 s)",
+       "fps": 144
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.jump",
+       "i": 624,
+       "t": 10.4,
+       "value": 3.2,
+       "limit": 0.4,
+       "msg": "foot.R jumps at 3.2 m/s (neighbours 0.57) at a transition base:turnR -> base:idle",
+       "point": [
+        6.784,
+        0.301,
+        -9.11
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 8
+      },
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 307,
+       "t": 5.117,
+       "value": 11.97,
+       "limit": 1.5,
+       "msg": "foot.L sinks 12 cm into the ground",
+       "point": [
+        6.895,
+        0.217,
+        -9.439
+       ],
+       "from": 5.117,
+       "to": 5.233,
+       "frames": 8,
+       "severity": 7.98
+      },
+      {
+       "check": "pops",
+       "key": "hand.R.jump",
+       "i": 351,
+       "t": 5.85,
+       "value": 3.19,
+       "limit": 0.4,
+       "msg": "hand.R jumps at 3.19 m/s (neighbours 1.23) at a transition base:turn180L -> base:idle",
+       "point": [
+        7.027,
+        0.93,
+        -9.594
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 7.97
+      },
+      {
+       "check": "pops",
+       "key": "hand.L.jump",
+       "i": 351,
+       "t": 5.85,
+       "value": 3.07,
+       "limit": 0.4,
+       "msg": "hand.L jumps at 3.07 m/s (neighbours 0.74) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.522,
+        0.893,
+        -9.306
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 7.67
+      },
+      {
+       "check": "pops",
+       "key": "hips.jump",
+       "i": 351,
+       "t": 5.85,
+       "value": 3.05,
+       "limit": 0.4,
+       "msg": "hips jumps at 3.05 m/s (neighbours 0.63) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.797,
+        0.792,
+        -9.394
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 7.62
+      },
+      {
+       "check": "pops",
+       "key": "head.jump",
+       "i": 351,
+       "t": 5.85,
+       "value": 3.04,
+       "limit": 0.4,
+       "msg": "head jumps at 3.04 m/s (neighbours 0.6) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.738,
+        1.392,
+        -9.421
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 7.6
+      },
+      {
+       "check": "ground",
+       "key": "sink.R",
+       "i": 710,
+       "t": 11.833,
+       "value": 10.66,
+       "limit": 1.5,
+       "msg": "foot.R sinks 10.7 cm into the ground",
+       "point": [
+        6.974,
+        0.154,
+        -9.291
+       ],
+       "from": 11.75,
+       "to": 12.4,
+       "frames": 40,
+       "severity": 7.11
+      },
+      {
+       "check": "pops",
+       "key": "thigh.R.pop",
+       "i": 624,
+       "t": 10.4,
+       "value": 2131,
+       "limit": 300,
+       "msg": "thigh.R snaps at 2131 deg/s (neighbours 104) at a transition base:turnR -> base:idle",
+       "point": [
+        6.773,
+        0.765,
+        -9.284
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 7.1
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 139,
+       "t": 2.317,
+       "value": 2112,
+       "limit": 300,
+       "msg": "hair.front snaps at 2112 deg/s (neighbours 783)",
+       "point": [
+        1.794,
+        1.398,
+        -10.76
+       ],
+       "transition": null,
+       "from": 2.317,
+       "to": 2.317,
+       "frames": 1,
+       "severity": 7.04
+      },
+      {
+       "check": "pops",
+       "key": "satchel.pop",
+       "i": 583,
+       "t": 9.717,
+       "value": 2107,
+       "limit": 300,
+       "msg": "satchel snaps at 2107 deg/s (neighbours 620) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.532,
+        0.678,
+        -9.367
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 7.02
+      },
+      {
+       "check": "ground",
+       "key": "sink.R",
+       "i": 307,
+       "t": 5.117,
+       "value": 10.17,
+       "limit": 1.5,
+       "msg": "foot.R sinks 10.2 cm into the ground",
+       "point": [
+        6.776,
+        0.093,
+        -9.272
+       ],
+       "from": 5.117,
+       "to": 5.2,
+       "frames": 6,
+       "severity": 6.78
+      },
+      {
+       "check": "pops",
+       "key": "forearm.R.pop",
+       "i": 443,
+       "t": 7.383,
+       "value": 2031,
+       "limit": 300,
+       "msg": "forearm.R snaps at 2031 deg/s (neighbours 749) at a transition base:idle reach:draw.m -> base:idle reach:draw.m strike:axeSwing",
+       "point": [
+        6.869,
+        1.122,
+        -9.643
+       ],
+       "transition": "base:idle reach:draw.m -> base:idle reach:draw.m strike:axeSwing",
+       "from": 7.383,
+       "to": 7.383,
+       "frames": 1,
+       "severity": 6.77
+      },
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 478,
+       "t": 7.967,
+       "value": 9.54,
+       "limit": 1.5,
+       "msg": "foot.L sinks 9.5 cm into the ground",
+       "point": [
+        6.546,
+        0.145,
+        -9.617
+       ],
+       "from": 5.983,
+       "to": 8.6,
+       "frames": 158,
+       "severity": 6.36
+      },
+      {
+       "check": "ground",
+       "key": "float.R",
+       "i": 477,
+       "t": 7.95,
+       "value": 12.36,
+       "limit": 2,
+       "msg": "foot.R floats 12.4 cm above the ground while planted",
+       "point": [
+        6.881,
+        0.382,
+        -9.326
+       ],
+       "from": 6.117,
+       "to": 9.7,
+       "frames": 216,
+       "severity": 6.18
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 205,
+       "t": 3.417,
+       "value": 178.9,
+       "limit": 30,
+       "msg": "foot L twisted 179 deg against the knee",
+       "point": [
+        5.003,
+        0.255,
+        -10.017
+       ],
+       "from": 3.35,
+       "to": 3.45,
+       "frames": 7,
+       "severity": 5.96
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 138,
+       "t": 2.3,
+       "value": 174.41,
+       "limit": 30,
+       "msg": "foot R twisted 174 deg against the knee",
+       "point": [
+        1.4,
+        0.32,
+        -10.702
+       ],
+       "from": 2.3,
+       "to": 2.3,
+       "frames": 1,
+       "severity": 5.81
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|head",
+       "i": 86,
+       "t": 7.167,
+       "value": 5.8,
+       "limit": 1,
+       "msg": "axe (held) passes 5.8 cm into head (only at 12 fps)",
+       "point": [
+        6.797,
+        1.473,
+        -9.515
+       ],
+       "from": 7.167,
+       "to": 7.167,
+       "frames": 1,
+       "severity": 5.8,
+       "fps": 12
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 624,
+       "t": 10.4,
+       "value": 1708,
+       "limit": 300,
+       "msg": "foot.L snaps at 1708 deg/s (neighbours 38) at a transition base:turnR -> base:idle",
+       "point": [
+        6.783,
+        0.399,
+        -9.53
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 5.69
+      },
+      {
+       "check": "pops",
+       "key": "thigh.R.pop",
+       "i": 125,
+       "t": 2.083,
+       "value": 1687,
+       "limit": 300,
+       "msg": "thigh.R snaps at 1687 deg/s (neighbours 489)",
+       "point": [
+        0.772,
+        0.638,
+        -10.895
+       ],
+       "transition": null,
+       "from": 2.083,
+       "to": 2.083,
+       "frames": 1,
+       "severity": 5.62
+      },
+      {
+       "check": "pops",
+       "key": "shin.L.pop",
+       "i": 351,
+       "t": 5.85,
+       "value": 1671,
+       "limit": 300,
+       "msg": "shin.L snaps at 1671 deg/s (neighbours 122) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.651,
+        0.578,
+        -9.493
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 5.57
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 937,
+       "t": 15.617,
+       "value": 1657,
+       "limit": 300,
+       "msg": "hair.R snaps at 1657 deg/s (neighbours 506) at a transition base:idle strike:axeSwing -> base:idle",
+       "point": [
+        6.668,
+        1.621,
+        -9.228
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle",
+       "from": 15.617,
+       "to": 15.617,
+       "frames": 1,
+       "severity": 5.52
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 712,
+       "t": 11.867,
+       "value": 16.35,
+       "limit": 3,
+       "msg": "axe handle is 16.3 cm from tool.R: not in the hand",
+       "point": [
+        7.164,
+        1.232,
+        -9.209
+       ],
+       "from": 11.7,
+       "to": 12.333,
+       "frames": 39,
+       "severity": 5.45
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.pop",
+       "i": 125,
+       "t": 2.083,
+       "value": 1618,
+       "limit": 300,
+       "msg": "foot.R snaps at 1618 deg/s (neighbours 626)",
+       "point": [
+        0.64,
+        0.169,
+        -10.989
+       ],
+       "transition": null,
+       "from": 2.083,
+       "to": 2.083,
+       "frames": 1,
+       "severity": 5.39
+      },
+      {
+       "check": "pops",
+       "key": "forearm.L.pop",
+       "i": 645,
+       "t": 10.75,
+       "value": 1481,
+       "limit": 300,
+       "msg": "forearm.L snaps at 1481 deg/s (neighbours 568)",
+       "point": [
+        7.009,
+        1.156,
+        -9.439
+       ],
+       "transition": null,
+       "from": 10.75,
+       "to": 10.75,
+       "frames": 1,
+       "severity": 4.94
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 152,
+       "t": 2.533,
+       "value": 146.29,
+       "limit": 30,
+       "msg": "foot L twisted 146 deg against the knee",
+       "point": [
+        2.159,
+        0.306,
+        -10.798
+       ],
+       "from": 2.5,
+       "to": 2.583,
+       "frames": 6,
+       "severity": 4.88
+      },
+      {
+       "check": "pops",
+       "key": "satchel.pop",
+       "i": 307,
+       "t": 5.117,
+       "value": 1457,
+       "limit": 300,
+       "msg": "satchel snaps at 1457 deg/s (neighbours 430) at a transition base:stopRun -> base:idle",
+       "point": [
+        6.927,
+        0.764,
+        -9.59
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 4.86
+      },
+      {
+       "check": "pops",
+       "key": "thigh.L.pop",
+       "i": 624,
+       "t": 10.4,
+       "value": 1442,
+       "limit": 300,
+       "msg": "thigh.L snaps at 1442 deg/s (neighbours 47) at a transition base:turnR -> base:idle",
+       "point": [
+        6.77,
+        0.763,
+        -9.494
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 4.81
+      },
+      {
+       "check": "self",
+       "key": "head|hand.R",
+       "i": 553,
+       "t": 9.217,
+       "value": 7.18,
+       "limit": 1.5,
+       "msg": "head passes 7.2 cm into hand.R",
+       "point": [
+        6.759,
+        1.368,
+        -9.688
+       ],
+       "from": 8.833,
+       "to": 9.733,
+       "frames": 55,
+       "severity": 4.79
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 351,
+       "t": 5.85,
+       "value": 1350,
+       "limit": 300,
+       "msg": "foot.L snaps at 1350 deg/s (neighbours 255) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.635,
+        0.34,
+        -9.415
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 4.5
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 182,
+       "t": 3.033,
+       "value": 131.38,
+       "limit": 30,
+       "msg": "foot L twisted 131 deg against the knee",
+       "point": [
+        3.815,
+        0.3,
+        -10.358
+       ],
+       "from": 3,
+       "to": 3.067,
+       "frames": 5,
+       "severity": 4.38
+      },
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 608,
+       "t": 10.133,
+       "value": 6.36,
+       "limit": 1.5,
+       "msg": "foot.L sinks 6.4 cm into the ground",
+       "point": [
+        6.651,
+        0.138,
+        -9.358
+       ],
+       "from": 10.067,
+       "to": 10.183,
+       "frames": 7,
+       "severity": 4.24
+      },
+      {
+       "check": "self",
+       "key": "beard.tip|hand.L",
+       "i": 584,
+       "t": 9.733,
+       "value": 6.34,
+       "limit": 1.5,
+       "msg": "beard.tip passes 6.3 cm into hand.L",
+       "point": [
+        6.683,
+        1.201,
+        -9.638
+       ],
+       "from": 8.717,
+       "to": 9.75,
+       "frames": 63,
+       "severity": 4.23
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 442,
+       "t": 7.367,
+       "value": 6.12,
+       "limit": 1.5,
+       "msg": "forearm.R passes 6.1 cm into hand.L",
+       "point": [
+        6.675,
+        1.142,
+        -9.683
+       ],
+       "from": 6.933,
+       "to": 7.483,
+       "frames": 34,
+       "severity": 4.08
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 104,
+       "t": 1.733,
+       "value": 174.32,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        -0.519,
+        0.354,
+        -11.327
+       ],
+       "from": 1.633,
+       "to": 1.783,
+       "frames": 10,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 136,
+       "t": 2.267,
+       "value": 174.36,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        1.242,
+        0.352,
+        -10.731
+       ],
+       "from": 2.15,
+       "to": 2.283,
+       "frames": 9,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 164,
+       "t": 2.733,
+       "value": 174.35,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        2.736,
+        0.354,
+        -10.345
+       ],
+       "from": 2.65,
+       "to": 2.767,
+       "frames": 8,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 194,
+       "t": 3.233,
+       "value": 174.24,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        4.397,
+        0.356,
+        -9.891
+       ],
+       "from": 3.15,
+       "to": 3.267,
+       "frames": 8,
+       "severity": 3.87
+      },
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 964,
+       "t": 16.067,
+       "value": 5.75,
+       "limit": 1.5,
+       "msg": "foot.L sinks 5.7 cm into the ground",
+       "point": [
+        6.755,
+        0.232,
+        -9.475
+       ],
+       "from": 15.417,
+       "to": 32,
+       "frames": 995,
+       "severity": 3.83
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 925,
+       "t": 15.417,
+       "value": 1140,
+       "limit": 300,
+       "msg": "hair.R snaps at 1140 deg/s (neighbours 267) at a transition base:idle strike:axeSwing -> base:idle",
+       "point": [
+        7.214,
+        1.491,
+        -9.236
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle",
+       "from": 15.417,
+       "to": 15.417,
+       "frames": 1,
+       "severity": 3.8
+      },
+      {
+       "check": "self",
+       "key": "head|hand.R",
+       "i": 749,
+       "t": 12.483,
+       "value": 5.69,
+       "limit": 1.5,
+       "msg": "head passes 5.7 cm into hand.R",
+       "point": [
+        7.069,
+        1.291,
+        -9.295
+       ],
+       "from": 12.3,
+       "to": 15.4,
+       "frames": 186,
+       "severity": 3.79
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|shoulder.R",
+       "i": 408,
+       "t": 6.8,
+       "value": 3.74,
+       "limit": 1,
+       "msg": "axe (held) passes 3.7 cm into shoulder.R",
+       "point": [
+        6.96,
+        1.256,
+        -9.46
+       ],
+       "from": 6.8,
+       "to": 6.8,
+       "frames": 1,
+       "severity": 3.74
+      },
+      {
+       "check": "pops",
+       "key": "forearm.L.pop",
+       "i": 936,
+       "t": 15.6,
+       "value": 1118,
+       "limit": 300,
+       "msg": "forearm.L snaps at 1118 deg/s (neighbours 29) at a transition base:idle strike:axeSwing -> base:idle",
+       "point": [
+        6.901,
+        1.077,
+        -9.453
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle",
+       "from": 15.6,
+       "to": 15.6,
+       "frames": 1,
+       "severity": 3.73
+      },
+      {
+       "check": "self",
+       "key": "beard.tip|hand.L",
+       "i": 925,
+       "t": 15.417,
+       "value": 5.53,
+       "limit": 1.5,
+       "msg": "beard.tip passes 5.5 cm into hand.L",
+       "point": [
+        7.082,
+        1.247,
+        -9.43
+       ],
+       "from": 12.117,
+       "to": 15.433,
+       "frames": 200,
+       "severity": 3.69
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.pop",
+       "i": 351,
+       "t": 5.85,
+       "value": 1086,
+       "limit": 300,
+       "msg": "foot.R snaps at 1086 deg/s (neighbours 88) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.948,
+        0.38,
+        -9.36
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 3.62
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|hand.L",
+       "i": 404,
+       "t": 6.733,
+       "value": 3.61,
+       "limit": 1,
+       "msg": "axe passes 3.6 cm into hand.L",
+       "point": [
+        6.352,
+        1.349,
+        -9.589
+       ],
+       "from": 6.733,
+       "to": 6.75,
+       "frames": 2,
+       "severity": 3.61
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 125,
+       "t": 2.083,
+       "value": 1073,
+       "limit": 300,
+       "msg": "hair.R snaps at 1073 deg/s (neighbours 361)",
+       "point": [
+        0.876,
+        1.559,
+        -10.83
+       ],
+       "transition": null,
+       "from": 2.083,
+       "to": 2.083,
+       "frames": 1,
+       "severity": 3.58
+      },
+      {
+       "check": "pops",
+       "key": "shin.R.pop",
+       "i": 351,
+       "t": 5.85,
+       "value": 1074,
+       "limit": 300,
+       "msg": "shin.R snaps at 1074 deg/s (neighbours 186) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.864,
+        0.551,
+        -9.525
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 3.58
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 519,
+       "t": 8.65,
+       "value": 5.3,
+       "limit": 1.5,
+       "msg": "forearm.R passes 5.3 cm into hand.L",
+       "point": [
+        6.774,
+        1.275,
+        -9.65
+       ],
+       "from": 8.617,
+       "to": 8.7,
+       "frames": 6,
+       "severity": 3.53
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.jump",
+       "i": 351,
+       "t": 5.85,
+       "value": 1.39,
+       "limit": 0.4,
+       "msg": "foot.L jumps at 1.39 m/s (neighbours 0.46) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.635,
+        0.34,
+        -9.415
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 3.47
+      },
+      {
+       "check": "pops",
+       "key": "hair.top.pop",
+       "i": 125,
+       "t": 2.083,
+       "value": 1020,
+       "limit": 300,
+       "msg": "hair.top snaps at 1020 deg/s (neighbours 175)",
+       "point": [
+        0.913,
+        1.66,
+        -10.995
+       ],
+       "transition": null,
+       "from": 2.083,
+       "to": 2.083,
+       "frames": 1,
+       "severity": 3.4
+      },
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 693,
+       "t": 11.55,
+       "value": 4.75,
+       "limit": 1.5,
+       "msg": "foot.L sinks 4.8 cm into the ground",
+       "point": [
+        6.755,
+        0.242,
+        -9.475
+       ],
+       "from": 10.25,
+       "to": 11.767,
+       "frames": 91,
+       "severity": 3.17
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 123,
+       "t": 2.05,
+       "value": 93.29,
+       "limit": 30,
+       "msg": "foot L twisted 93 deg against the knee",
+       "point": [
+        0.611,
+        0.297,
+        -11.22
+       ],
+       "from": 1.883,
+       "to": 2.083,
+       "frames": 11,
+       "severity": 3.11
+      },
+      {
+       "check": "pops",
+       "key": "scarf.2.pop",
+       "i": 601,
+       "t": 10.017,
+       "value": 930,
+       "limit": 300,
+       "msg": "scarf.2 snaps at 930 deg/s (neighbours 219)",
+       "point": [
+        6.819,
+        1.029,
+        -9.562
+       ],
+       "transition": null,
+       "from": 10.017,
+       "to": 10.017,
+       "frames": 1,
+       "severity": 3.1
+      },
+      {
+       "check": "slide",
+       "key": "slide.R",
+       "i": 641,
+       "t": 10.683,
+       "value": 6.2,
+       "limit": 2,
+       "msg": "foot R skates 6.2 cm on the ground while planted (10.03-32 s, ankle drifts 14.4 cm)",
+       "point": [
+        6.701,
+        0.124,
+        -9.162
+       ],
+       "from": 10.033,
+       "to": 32,
+       "frames": 1,
+       "severity": 3.1
+      },
+      {
+       "check": "pops",
+       "key": "hair.L.pop",
+       "i": 125,
+       "t": 2.083,
+       "value": 928,
+       "limit": 300,
+       "msg": "hair.L snaps at 928 deg/s (neighbours 291)",
+       "point": [
+        1.028,
+        1.53,
+        -11.14
+       ],
+       "transition": null,
+       "from": 2.083,
+       "to": 2.083,
+       "frames": 1,
+       "severity": 3.09
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 331,
+       "t": 5.517,
+       "value": 91.47,
+       "limit": 30,
+       "msg": "foot L twisted 91 deg against the knee",
+       "point": [
+        6.843,
+        0.488,
+        -9.449
+       ],
+       "from": 5.467,
+       "to": 5.583,
+       "frames": 7,
+       "severity": 3.05
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 650,
+       "t": 10.833,
+       "value": 4.5,
+       "limit": 1.5,
+       "msg": "forearm.R passes 4.5 cm into hand.L",
+       "point": [
+        7.105,
+        1.24,
+        -9.333
+       ],
+       "from": 10.733,
+       "to": 10.883,
+       "frames": 10,
+       "severity": 3
+      },
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 229,
+       "t": 3.817,
+       "value": 4.45,
+       "limit": 1.5,
+       "msg": "foot.L sinks 4.4 cm into the ground",
+       "point": [
+        6.532,
+        0.189,
+        -9.616
+       ],
+       "from": 3.8,
+       "to": 3.85,
+       "frames": 4,
+       "severity": 2.97
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 107,
+       "t": 1.783,
+       "value": 88.46,
+       "limit": 30,
+       "msg": "foot R twisted 88 deg against the knee",
+       "point": [
+        -0.316,
+        0.343,
+        -11.231
+       ],
+       "from": 1.783,
+       "to": 1.783,
+       "frames": 1,
+       "severity": 2.95
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 628,
+       "t": 10.467,
+       "value": 878,
+       "limit": 300,
+       "msg": "hair.R snaps at 878 deg/s (neighbours 301) at a transition base:turnR -> base:idle",
+       "point": [
+        6.847,
+        1.643,
+        -9.207
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.467,
+       "to": 10.467,
+       "frames": 1,
+       "severity": 2.93
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|chest",
+       "i": 399,
+       "t": 6.65,
+       "value": 2.88,
+       "limit": 1,
+       "msg": "axe passes 2.9 cm into chest",
+       "point": [
+        6.877,
+        1.169,
+        -9.369
+       ],
+       "from": 6.65,
+       "to": 6.683,
+       "frames": 2,
+       "severity": 2.88
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 89,
+       "t": 1.483,
+       "value": 85.17,
+       "limit": 30,
+       "msg": "foot L twisted 85 deg against the knee",
+       "point": [
+        -0.806,
+        0.286,
+        -11.938
+       ],
+       "from": 1.433,
+       "to": 1.55,
+       "frames": 8,
+       "severity": 2.84
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 133,
+       "t": 2.217,
+       "value": 84.33,
+       "limit": 30,
+       "msg": "foot R twisted 84 deg against the knee",
+       "point": [
+        1.008,
+        0.334,
+        -10.799
+       ],
+       "from": 2.183,
+       "to": 2.233,
+       "frames": 4,
+       "severity": 2.81
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 748,
+       "t": 12.467,
+       "value": 2.81,
+       "limit": 1,
+       "msg": "axe (held) passes 2.8 cm into neck",
+       "point": [
+        7.017,
+        1.151,
+        -9.388
+       ],
+       "from": 12.183,
+       "to": 12.467,
+       "frames": 18,
+       "severity": 2.81
+      },
+      {
+       "check": "slide",
+       "key": "slide.L",
+       "i": 34,
+       "t": 2.833,
+       "value": 5.5,
+       "limit": 2,
+       "msg": "foot L skates 5.5 cm on the ground while planted (2.75-2.83 s, ankle drifts 3.5 cm) (only at 12 fps)",
+       "point": [
+        3.151,
+        -0.003,
+        -10.496
+       ],
+       "from": 2.75,
+       "to": 2.833,
+       "frames": 1,
+       "severity": 2.75,
+       "fps": 12
+      },
+      {
+       "check": "pops",
+       "key": "thigh.L.pop",
+       "i": 351,
+       "t": 5.85,
+       "value": 803,
+       "limit": 300,
+       "msg": "thigh.L snaps at 803 deg/s (neighbours 66) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.7,
+        0.775,
+        -9.356
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 2.68
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 462,
+       "t": 7.7,
+       "value": 4.02,
+       "limit": 1.5,
+       "msg": "forearm.R passes 4 cm into hand.L",
+       "point": [
+        6.715,
+        1.277,
+        -9.7
+       ],
+       "from": 7.633,
+       "to": 7.75,
+       "frames": 8,
+       "severity": 2.68
+      },
+      {
+       "check": "world",
+       "key": "head|needles",
+       "i": 645,
+       "t": 10.75,
+       "value": 5.29,
+       "limit": 2,
+       "msg": "head passes 5.3 cm into needles",
+       "point": [
+        7.083,
+        1.345,
+        -9.589
+       ],
+       "object": "needles",
+       "from": 10.733,
+       "to": 10.883,
+       "frames": 8,
+       "severity": 2.65
+      },
+      {
+       "check": "world",
+       "key": "hair.top|needles",
+       "i": 647,
+       "t": 10.783,
+       "value": 5.21,
+       "limit": 2,
+       "msg": "hair.top passes 5.2 cm into needles",
+       "point": [
+        7.158,
+        1.519,
+        -9.77
+       ],
+       "object": "needles",
+       "from": 10.783,
+       "to": 10.8,
+       "frames": 2,
+       "severity": 2.6
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.jump",
+       "i": 351,
+       "t": 5.85,
+       "value": 1.04,
+       "limit": 0.4,
+       "msg": "foot.R jumps at 1.04 m/s (neighbours 0.25) at a transition base:turn180L -> base:idle",
+       "point": [
+        6.948,
+        0.38,
+        -9.36
+       ],
+       "transition": "base:turn180L -> base:idle",
+       "from": 5.85,
+       "to": 5.85,
+       "frames": 1,
+       "severity": 2.6
+      },
+      {
+       "check": "rates",
+       "key": "replay",
+       "t": 0,
+       "value": 7.8,
+       "limit": 3,
+       "severity": 2.6,
+       "msg": "two runs at 60 fps from the same start differ by 7.8 cm: the action is not reproducible (state outside the snapshot and the spec's reset), so the rate comparison below is not trustworthy"
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 150,
+       "t": 2.5,
+       "value": 116.22,
+       "limit": 45,
+       "msg": "foot L points 116 deg away from the body's facing",
+       "point": [
+        1.988,
+        0.316,
+        -10.817
+       ],
+       "from": 2.367,
+       "to": 2.55,
+       "frames": 12,
+       "severity": 2.58
+      },
+      {
+       "check": "ground",
+       "key": "float.R",
+       "i": 624,
+       "t": 10.4,
+       "value": 5.17,
+       "limit": 2,
+       "msg": "foot.R floats 5.2 cm above the ground while planted",
+       "point": [
+        6.712,
+        0.175,
+        -9.098
+       ],
+       "from": 10.4,
+       "to": 10.467,
+       "frames": 5,
+       "severity": 2.58
+      },
+      {
+       "check": "pops",
+       "key": "beard.tip.pop",
+       "i": 595,
+       "t": 9.917,
+       "value": 775,
+       "limit": 300,
+       "msg": "beard.tip snaps at 775 deg/s (neighbours 242) at a transition base:turnR strike:axeSwing -> base:turnR",
+       "point": [
+        6.698,
+        1.278,
+        -9.542
+       ],
+       "transition": "base:turnR strike:axeSwing -> base:turnR",
+       "from": 9.917,
+       "to": 9.917,
+       "frames": 1,
+       "severity": 2.58
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 120,
+       "t": 2,
+       "value": 115.71,
+       "limit": 45,
+       "msg": "foot L points 116 deg away from the body's facing",
+       "point": [
+        0.367,
+        0.315,
+        -11.25
+       ],
+       "from": 1.867,
+       "to": 2.067,
+       "frames": 13,
+       "severity": 2.57
+      },
+      {
+       "check": "pops",
+       "key": "scarf.2.pop",
+       "i": 323,
+       "t": 5.383,
+       "value": 770,
+       "limit": 300,
+       "msg": "scarf.2 snaps at 770 deg/s (neighbours 212)",
+       "point": [
+        7.12,
+        1.138,
+        -9.381
+       ],
+       "transition": null,
+       "from": 5.383,
+       "to": 5.383,
+       "frames": 1,
+       "severity": 2.57
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 180,
+       "t": 3,
+       "value": 115.15,
+       "limit": 45,
+       "msg": "foot L points 115 deg away from the body's facing",
+       "point": [
+        3.646,
+        0.316,
+        -10.383
+       ],
+       "from": 2.867,
+       "to": 3.05,
+       "frames": 12,
+       "severity": 2.56
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 534,
+       "t": 8.9,
+       "value": 2.52,
+       "limit": 1,
+       "msg": "axe (held) passes 2.5 cm into neck",
+       "point": [
+        6.784,
+        1.228,
+        -9.659
+       ],
+       "from": 8.717,
+       "to": 9.117,
+       "frames": 24,
+       "severity": 2.52
+      },
+      {
+       "check": "pops",
+       "key": "scarf.1.pop",
+       "i": 66,
+       "t": 2.2,
+       "value": 756,
+       "limit": 300,
+       "msg": "scarf.1 snaps at 756 deg/s (neighbours 142) (only at 30 fps)",
+       "point": [
+        1.378,
+        1.101,
+        -10.823
+       ],
+       "transition": null,
+       "from": 2.133,
+       "to": 2.2,
+       "frames": 2,
+       "severity": 2.52,
+       "fps": 30
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 584,
+       "t": 9.733,
+       "value": 2.49,
+       "limit": 1,
+       "msg": "axe (held) passes 2.5 cm into neck",
+       "point": [
+        6.684,
+        1.073,
+        -9.636
+       ],
+       "from": 9.717,
+       "to": 9.75,
+       "frames": 3,
+       "severity": 2.49
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 406,
+       "t": 6.767,
+       "value": 2.43,
+       "limit": 1,
+       "msg": "axe (held) passes 2.4 cm into neck",
+       "point": [
+        6.804,
+        1.317,
+        -9.34
+       ],
+       "from": 6.767,
+       "to": 6.783,
+       "frames": 2,
+       "severity": 2.43
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|shoulder.R",
+       "i": 403,
+       "t": 6.717,
+       "value": 2.4,
+       "limit": 1,
+       "msg": "axe passes 2.4 cm into shoulder.R",
+       "point": [
+        6.903,
+        1.229,
+        -9.389
+       ],
+       "from": 6.7,
+       "to": 6.717,
+       "frames": 2,
+       "severity": 2.4
+      },
+      {
+       "check": "pops",
+       "key": "upperarm.L.pop",
+       "i": 936,
+       "t": 15.6,
+       "value": 716,
+       "limit": 300,
+       "msg": "upperarm.L snaps at 716 deg/s (neighbours 249) at a transition base:idle strike:axeSwing -> base:idle",
+       "point": [
+        6.779,
+        1.125,
+        -9.584
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle",
+       "from": 15.6,
+       "to": 15.6,
+       "frames": 1,
+       "severity": 2.39
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 454,
+       "t": 7.567,
+       "value": 2.36,
+       "limit": 1,
+       "msg": "axe (held) passes 2.4 cm into neck",
+       "point": [
+        6.719,
+        1.219,
+        -9.649
+       ],
+       "from": 7.55,
+       "to": 7.583,
+       "frames": 3,
+       "severity": 2.36
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.jump",
+       "i": 624,
+       "t": 10.4,
+       "value": 0.94,
+       "limit": 0.4,
+       "msg": "foot.L jumps at 0.94 m/s (neighbours 0.28) at a transition base:turnR -> base:idle",
+       "point": [
+        6.783,
+        0.399,
+        -9.53
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 2.35
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 125,
+       "t": 2.083,
+       "value": 697,
+       "limit": 300,
+       "msg": "foot.L snaps at 697 deg/s (neighbours 269)",
+       "point": [
+        0.779,
+        0.25,
+        -11.17
+       ],
+       "transition": null,
+       "from": 2.083,
+       "to": 2.083,
+       "frames": 1,
+       "severity": 2.32
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.pop",
+       "i": 583,
+       "t": 9.717,
+       "value": 693,
+       "limit": 300,
+       "msg": "foot.R snaps at 693 deg/s (neighbours 79) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.892,
+        0.381,
+        -9.342
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 2.31
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 583,
+       "t": 9.717,
+       "value": 680,
+       "limit": 300,
+       "msg": "foot.L snaps at 680 deg/s (neighbours 119) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.609,
+        0.201,
+        -9.386
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 2.27
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 925,
+       "t": 15.417,
+       "value": 665,
+       "limit": 300,
+       "msg": "hair.front snaps at 665 deg/s (neighbours 260) at a transition base:idle strike:axeSwing -> base:idle",
+       "point": [
+        7.293,
+        1.431,
+        -9.43
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle",
+       "from": 15.417,
+       "to": 15.417,
+       "frames": 1,
+       "severity": 2.22
+      },
+      {
+       "check": "self",
+       "key": "chest|hand.L",
+       "i": 524,
+       "t": 8.733,
+       "value": 3.31,
+       "limit": 1.5,
+       "msg": "chest passes 3.3 cm into hand.L",
+       "point": [
+        6.723,
+        1.261,
+        -9.627
+       ],
+       "from": 8.717,
+       "to": 8.833,
+       "frames": 8,
+       "severity": 2.21
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 925,
+       "t": 15.417,
+       "value": 2.16,
+       "limit": 1,
+       "msg": "axe (held) passes 2.2 cm into neck",
+       "point": [
+        7.01,
+        1.156,
+        -9.399
+       ],
+       "from": 12.533,
+       "to": 15.417,
+       "frames": 174,
+       "severity": 2.16
+      },
+      {
+       "check": "reference",
+       "key": "shin.R>foot.R",
+       "i": 474,
+       "t": 7.9,
+       "value": 43.2,
+       "limit": 20,
+       "msg": "shin.R>foot.R differs from the reference by 43.2 deg on average, 80.1 deg at phase 0.28 of axeSwing",
+       "point": [
+        6.93,
+        0.52,
+        -9.613
+       ],
+       "from": 7.9,
+       "to": 7.9,
+       "frames": 1,
+       "severity": 2.16
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 438,
+       "t": 7.3,
+       "value": 6.41,
+       "limit": 3,
+       "msg": "axe handle is 6.4 cm from tool.R: not in the hand",
+       "point": [
+        6.813,
+        1.056,
+        -9.739
+       ],
+       "from": 7.1,
+       "to": 7.333,
+       "frames": 15,
+       "severity": 2.14
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 719,
+       "t": 11.983,
+       "value": 61.55,
+       "limit": 30,
+       "msg": "foot L twisted 62 deg against the knee",
+       "point": [
+        6.771,
+        0.44,
+        -9.579
+       ],
+       "from": 11.567,
+       "to": 15.5,
+       "frames": 237,
+       "severity": 2.05
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 430,
+       "t": 7.167,
+       "value": 3.08,
+       "limit": 1.5,
+       "msg": "hand.L passes 3.1 cm into hand.R",
+       "point": [
+        6.677,
+        1.063,
+        -9.659
+       ],
+       "from": 7.017,
+       "to": 7.333,
+       "frames": 20,
+       "severity": 2.05
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 522,
+       "t": 8.7,
+       "value": 3.08,
+       "limit": 1.5,
+       "msg": "hand.L passes 3.1 cm into hand.R",
+       "point": [
+        6.844,
+        1.313,
+        -9.664
+       ],
+       "from": 8.667,
+       "to": 8.817,
+       "frames": 10,
+       "severity": 2.05
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 88,
+       "t": 1.467,
+       "value": 90.11,
+       "limit": 45,
+       "msg": "foot L points 90 deg away from the body's facing",
+       "point": [
+        -0.855,
+        0.285,
+        -11.971
+       ],
+       "from": 1.417,
+       "to": 1.517,
+       "frames": 7,
+       "severity": 2
+      },
+      {
+       "check": "pops",
+       "key": "belt.pop",
+       "i": 583,
+       "t": 9.717,
+       "value": 599,
+       "limit": 300,
+       "msg": "belt snaps at 599 deg/s (neighbours 151) at a transition base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "point": [
+        6.633,
+        0.75,
+        -9.296
+       ],
+       "transition": "base:idle strike:axeSwing -> base:turnR strike:axeSwing",
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 2
+      },
+      {
+       "check": "ground",
+       "key": "sink.R",
+       "i": 231,
+       "t": 3.85,
+       "value": 2.99,
+       "limit": 1.5,
+       "msg": "foot.R sinks 3 cm into the ground",
+       "point": [
+        6.671,
+        0.135,
+        -9.271
+       ],
+       "from": 3.833,
+       "to": 3.917,
+       "frames": 6,
+       "severity": 1.99
+      },
+      {
+       "check": "pops",
+       "key": "belt.pop",
+       "i": 624,
+       "t": 10.4,
+       "value": 588,
+       "limit": 300,
+       "msg": "belt snaps at 588 deg/s (neighbours 223) at a transition base:turnR -> base:idle",
+       "point": [
+        6.676,
+        0.862,
+        -9.569
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 1.96
+      },
+      {
+       "check": "reference",
+       "key": "thigh.L>shin.L",
+       "i": 711,
+       "t": 11.85,
+       "value": 39.1,
+       "limit": 20,
+       "msg": "thigh.L>shin.L differs from the reference by 39.1 deg on average, 60.7 deg at phase 0.66 of axeSwing",
+       "point": [
+        6.741,
+        0.714,
+        -9.5
+       ],
+       "from": 11.85,
+       "to": 11.85,
+       "frames": 1,
+       "severity": 1.96
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.pop",
+       "i": 307,
+       "t": 5.117,
+       "value": 585,
+       "limit": 300,
+       "msg": "foot.R snaps at 585 deg/s (neighbours 87) at a transition base:stopRun -> base:idle",
+       "point": [
+        6.842,
+        0.223,
+        -9.262
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 1.95
+      },
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 219,
+       "t": 3.65,
+       "value": 2.91,
+       "limit": 1.5,
+       "msg": "foot.L sinks 2.9 cm into the ground",
+       "point": [
+        6.11,
+        0.057,
+        -9.634
+       ],
+       "from": 3.65,
+       "to": 3.717,
+       "frames": 5,
+       "severity": 1.94
+      },
+      {
+       "check": "world",
+       "key": "hair.top|needles",
+       "i": 714,
+       "t": 11.9,
+       "value": 3.87,
+       "limit": 2,
+       "msg": "hair.top passes 3.9 cm into needles",
+       "point": [
+        7.241,
+        1.635,
+        -9.52
+       ],
+       "object": "needles",
+       "from": 11.883,
+       "to": 11.917,
+       "frames": 3,
+       "severity": 1.94
+      },
+      {
+       "check": "tool",
+       "key": "axe.facing",
+       "i": 710,
+       "t": 11.833,
+       "value": 58.29,
+       "limit": 30,
+       "msg": "axe head faces 58 deg away from the target at impact",
+       "point": [
+        7.615,
+        1.537,
+        -9.372
+       ],
+       "from": 11.833,
+       "to": 11.833,
+       "frames": 1,
+       "severity": 1.94
+      },
+      {
+       "check": "pops",
+       "key": "upperarm.R.pop",
+       "i": 197,
+       "t": 16.417,
+       "value": 583,
+       "limit": 300,
+       "msg": "upperarm.R snaps at 583 deg/s (neighbours 227) at a transition base:idle strike:axeSwing -> base:idle (only at 12 fps)",
+       "point": [
+        6.882,
+        1.137,
+        -9.183
+       ],
+       "transition": "base:idle strike:axeSwing -> base:idle",
+       "from": 16.417,
+       "to": 16.417,
+       "frames": 1,
+       "severity": 1.94,
+       "fps": 12
+      },
+      {
+       "check": "ground",
+       "key": "sink.R",
+       "i": 587,
+       "t": 9.783,
+       "value": 2.84,
+       "limit": 1.5,
+       "msg": "foot.R sinks 2.8 cm into the ground",
+       "point": [
+        6.881,
+        0.23,
+        -9.326
+       ],
+       "from": 9.717,
+       "to": 9.833,
+       "frames": 8,
+       "severity": 1.89
+      },
+      {
+       "check": "self",
+       "key": "forearm.L|forearm.R",
+       "i": 736,
+       "t": 12.267,
+       "value": 2.84,
+       "limit": 1.5,
+       "msg": "forearm.L passes 2.8 cm into forearm.R",
+       "point": [
+        6.956,
+        1.188,
+        -9.377
+       ],
+       "from": 12.167,
+       "to": 12.35,
+       "frames": 12,
+       "severity": 1.89
+      },
+      {
+       "check": "self",
+       "key": "forearm.L|forearm.R",
+       "i": 541,
+       "t": 9.017,
+       "value": 2.78,
+       "limit": 1.5,
+       "msg": "forearm.L passes 2.8 cm into forearm.R",
+       "point": [
+        6.765,
+        1.267,
+        -9.539
+       ],
+       "from": 8.9,
+       "to": 9.167,
+       "frames": 17,
+       "severity": 1.85
+      },
+      {
+       "check": "world",
+       "key": "head|needles",
+       "i": 219,
+       "t": 3.65,
+       "value": 3.68,
+       "limit": 2,
+       "msg": "head passes 3.7 cm into needles",
+       "point": [
+        6.135,
+        1.345,
+        -9.687
+       ],
+       "object": "needles",
+       "from": 3.633,
+       "to": 3.683,
+       "frames": 4,
+       "severity": 1.84
+      },
+      {
+       "check": "reference",
+       "key": "foot.R>toe.R",
+       "i": 490,
+       "t": 8.167,
+       "value": 36.6,
+       "limit": 20,
+       "msg": "foot.R>toe.R differs from the reference by 36.6 deg on average, 60.6 deg at phase 0.4 of axeSwing",
+       "point": [
+        6.937,
+        0.503,
+        -9.369
+       ],
+       "from": 8.167,
+       "to": 8.167,
+       "frames": 1,
+       "severity": 1.83
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 1283,
+       "t": 21.383,
+       "value": 2.71,
+       "limit": 1.5,
+       "msg": "forearm.R passes 2.7 cm into hand.L",
+       "point": [
+        7.072,
+        0.956,
+        -9.38
+       ],
+       "from": 18.233,
+       "to": 23.083,
+       "frames": 292,
+       "severity": 1.81
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 1730,
+       "t": 28.833,
+       "value": 2.71,
+       "limit": 1.5,
+       "msg": "forearm.R passes 2.7 cm into hand.L",
+       "point": [
+        7.072,
+        0.956,
+        -9.38
+       ],
+       "from": 25.683,
+       "to": 30.533,
+       "frames": 292,
+       "severity": 1.81
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 1050,
+       "t": 17.5,
+       "value": 2.71,
+       "limit": 1.5,
+       "msg": "hand.L passes 2.7 cm into hand.R",
+       "point": [
+        7.016,
+        1.021,
+        -9.325
+       ],
+       "from": 15.6,
+       "to": 18.317,
+       "frames": 164,
+       "severity": 1.81
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 1497,
+       "t": 24.95,
+       "value": 2.71,
+       "limit": 1.5,
+       "msg": "hand.L passes 2.7 cm into hand.R",
+       "point": [
+        7.016,
+        1.021,
+        -9.325
+       ],
+       "from": 22.683,
+       "to": 25.767,
+       "frames": 186,
+       "severity": 1.81
+      },
+      {
+       "check": "self",
+       "key": "head|hand.L",
+       "i": 715,
+       "t": 11.917,
+       "value": 2.72,
+       "limit": 1.5,
+       "msg": "head passes 2.7 cm into hand.L",
+       "point": [
+        7.066,
+        1.34,
+        -9.397
+       ],
+       "from": 11.783,
+       "to": 12.083,
+       "frames": 19,
+       "severity": 1.81
+      },
+      {
+       "check": "ground",
+       "key": "float.R",
+       "i": 126,
+       "t": 2.1,
+       "value": 3.57,
+       "limit": 2,
+       "msg": "foot.R floats 3.6 cm above the ground while planted",
+       "point": [
+        0.797,
+        0.036,
+        -10.932
+       ],
+       "from": 2.083,
+       "to": 2.1,
+       "frames": 2,
+       "severity": 1.78
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 475,
+       "t": 7.917,
+       "value": 50.56,
+       "limit": 30,
+       "msg": "foot R twisted 51 deg against the knee",
+       "point": [
+        6.929,
+        0.514,
+        -9.363
+       ],
+       "from": 7.8,
+       "to": 8.1,
+       "frames": 19,
+       "severity": 1.69
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 594,
+       "t": 9.9,
+       "value": 50.67,
+       "limit": 30,
+       "msg": "foot R twisted 51 deg against the knee",
+       "point": [
+        6.889,
+        0.41,
+        -9.269
+       ],
+       "from": 9.883,
+       "to": 9.917,
+       "frames": 3,
+       "severity": 1.69
+      },
+      {
+       "check": "pops",
+       "key": "satchel.pop",
+       "i": 624,
+       "t": 10.4,
+       "value": 508,
+       "limit": 300,
+       "msg": "satchel snaps at 508 deg/s (neighbours 176) at a transition base:turnR -> base:idle",
+       "point": [
+        6.801,
+        0.84,
+        -9.635
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 1.69
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 1919,
+       "t": 31.983,
+       "value": 2.52,
+       "limit": 1.5,
+       "msg": "hand.L passes 2.5 cm into hand.R",
+       "point": [
+        7.016,
+        1.021,
+        -9.328
+       ],
+       "from": 30.133,
+       "to": 32,
+       "frames": 113,
+       "severity": 1.68
+      },
+      {
+       "check": "pops",
+       "key": "belt.pop",
+       "i": 307,
+       "t": 5.117,
+       "value": 502,
+       "limit": 300,
+       "msg": "belt snaps at 502 deg/s (neighbours 185) at a transition base:stopRun -> base:idle",
+       "point": [
+        6.802,
+        0.761,
+        -9.521
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 1.67
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 162,
+       "t": 2.7,
+       "value": 49.86,
+       "limit": 30,
+       "msg": "foot R twisted 50 deg against the knee",
+       "point": [
+        2.592,
+        0.328,
+        -10.386
+       ],
+       "from": 2.7,
+       "to": 2.717,
+       "frames": 2,
+       "severity": 1.66
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 603,
+       "t": 10.05,
+       "value": 2.45,
+       "limit": 1.5,
+       "msg": "forearm.R passes 2.5 cm into hand.L",
+       "point": [
+        6.895,
+        1.006,
+        -9.518
+       ],
+       "from": 9.983,
+       "to": 10.467,
+       "frames": 30,
+       "severity": 1.63
+      },
+      {
+       "check": "world",
+       "key": "head|needles",
+       "i": 712,
+       "t": 11.867,
+       "value": 3.23,
+       "limit": 2,
+       "msg": "head passes 3.2 cm into needles",
+       "point": [
+        7.099,
+        1.421,
+        -9.274
+       ],
+       "object": "needles",
+       "from": 11.867,
+       "to": 11.867,
+       "frames": 1,
+       "severity": 1.61
+      },
+      {
+       "check": "ground",
+       "key": "float.L",
+       "i": 350,
+       "t": 5.833,
+       "value": 3.19,
+       "limit": 2,
+       "msg": "foot.L floats 3.2 cm above the ground while planted",
+       "point": [
+        6.654,
+        0.226,
+        -9.334
+       ],
+       "from": 5.733,
+       "to": 5.867,
+       "frames": 9,
+       "severity": 1.59
+      },
+      {
+       "check": "world",
+       "key": "hair.R|needles",
+       "i": 263,
+       "t": 4.383,
+       "value": 3.19,
+       "limit": 2,
+       "msg": "hair.R passes 3.2 cm into needles",
+       "point": [
+        7.231,
+        1.665,
+        -9.165
+       ],
+       "object": "needles",
+       "from": 4.317,
+       "to": 4.467,
+       "frames": 10,
+       "severity": 1.59
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|neck",
+       "i": 556,
+       "t": 9.267,
+       "value": 1.59,
+       "limit": 1,
+       "msg": "axe (held) passes 1.6 cm into neck",
+       "point": [
+        6.698,
+        1.227,
+        -9.666
+       ],
+       "from": 9.233,
+       "to": 9.267,
+       "frames": 3,
+       "severity": 1.59
+      },
+      {
+       "check": "limits",
+       "key": "hand.R.flip",
+       "i": 94,
+       "t": 7.833,
+       "value": 93.91,
+       "limit": 60,
+       "msg": "hand.R turns 94 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        6.755,
+        1.19,
+        -9.692
+       ],
+       "from": 7.833,
+       "to": 7.833,
+       "frames": 1,
+       "severity": 1.57,
+       "fps": 12
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 192,
+       "t": 3.2,
+       "value": 46.72,
+       "limit": 30,
+       "msg": "foot R twisted 47 deg against the knee",
+       "point": [
+        4.249,
+        0.335,
+        -9.932
+       ],
+       "from": 3.183,
+       "to": 3.2,
+       "frames": 2,
+       "severity": 1.56
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 307,
+       "t": 5.117,
+       "value": 467,
+       "limit": 300,
+       "msg": "foot.L snaps at 467 deg/s (neighbours 38) at a transition base:stopRun -> base:idle",
+       "point": [
+        6.938,
+        0.355,
+        -9.466
+       ],
+       "transition": "base:stopRun -> base:idle",
+       "from": 5.117,
+       "to": 5.117,
+       "frames": 1,
+       "severity": 1.56
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 540,
+       "t": 9,
+       "value": 4.58,
+       "limit": 3,
+       "msg": "axe handle is 4.6 cm from tool.R: not in the hand",
+       "point": [
+        6.793,
+        1.333,
+        -9.783
+       ],
+       "from": 8.817,
+       "to": 9.183,
+       "frames": 23,
+       "severity": 1.53
+      },
+      {
+       "check": "reference",
+       "key": "foot.L>toe.L",
+       "i": 492,
+       "t": 8.2,
+       "value": 30.2,
+       "limit": 20,
+       "msg": "foot.L>toe.L differs from the reference by 30.2 deg on average, 38.4 deg at phase 0.42 of axeSwing",
+       "point": [
+        6.658,
+        0.289,
+        -9.452
+       ],
+       "from": 8.2,
+       "to": 8.2,
+       "frames": 1,
+       "severity": 1.51
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 443,
+       "t": 7.383,
+       "value": 1.49,
+       "limit": 1,
+       "msg": "axe (held) passes 1.5 cm into forearm.R",
+       "point": [
+        6.772,
+        1.147,
+        -9.698
+       ],
+       "from": 7.35,
+       "to": 7.4,
+       "frames": 4,
+       "severity": 1.49
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 707,
+       "t": 11.783,
+       "value": 2.22,
+       "limit": 1.5,
+       "msg": "forearm.R passes 2.2 cm into hand.L",
+       "point": [
+        7.186,
+        1.286,
+        -9.292
+       ],
+       "from": 11.767,
+       "to": 11.783,
+       "frames": 2,
+       "severity": 1.48
+      },
+      {
+       "check": "pops",
+       "key": "back.pop",
+       "i": 1485,
+       "t": 10.313,
+       "value": 443,
+       "limit": 300,
+       "msg": "back snaps at 443 deg/s (neighbours 87) at a transition base:turnR -> base:idle (only at 144 fps)",
+       "point": [
+        6.612,
+        1.155,
+        -9.385
+       ],
+       "transition": "base:turnR -> base:idle",
+       "from": 10.313,
+       "to": 10.313,
+       "frames": 1,
+       "severity": 1.48,
+       "fps": 144
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 532,
+       "t": 8.867,
+       "value": 43.49,
+       "limit": 30,
+       "msg": "foot L twisted 43 deg against the knee",
+       "point": [
+        6.597,
+        0.314,
+        -9.39
+       ],
+       "from": 8.65,
+       "to": 9.133,
+       "frames": 30,
+       "severity": 1.45
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|upperarm.R",
+       "i": 521,
+       "t": 8.683,
+       "value": 1.4,
+       "limit": 1,
+       "msg": "axe (held) passes 1.4 cm into upperarm.R",
+       "point": [
+        6.864,
+        1.203,
+        -9.641
+       ],
+       "from": 8.683,
+       "to": 8.683,
+       "frames": 1,
+       "severity": 1.4
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 215,
+       "t": 3.583,
+       "value": 40.47,
+       "limit": 30,
+       "msg": "foot R twisted 40 deg against the knee",
+       "point": [
+        5.536,
+        0.268,
+        -9.633
+       ],
+       "from": 3.567,
+       "to": 3.6,
+       "frames": 3,
+       "severity": 1.35
+      },
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 734,
+       "t": 12.233,
+       "value": 2.01,
+       "limit": 1.5,
+       "msg": "foot.L sinks 2 cm into the ground",
+       "point": [
+        6.725,
+        0.303,
+        -9.612
+       ],
+       "from": 11.85,
+       "to": 12.467,
+       "frames": 38,
+       "severity": 1.34
+      },
+      {
+       "check": "self",
+       "key": "forearm.L|forearm.R",
+       "i": 606,
+       "t": 10.1,
+       "value": 1.91,
+       "limit": 1.5,
+       "msg": "forearm.L passes 1.9 cm into forearm.R",
+       "point": [
+        6.784,
+        1.026,
+        -9.591
+       ],
+       "from": 10.067,
+       "to": 10.15,
+       "frames": 6,
+       "severity": 1.27
+      },
+      {
+       "check": "limits",
+       "key": "shin.R.flip",
+       "i": 624,
+       "t": 10.4,
+       "value": 75.94,
+       "limit": 60,
+       "msg": "shin.R turns 76 deg in one frame (a flip)",
+       "point": [
+        6.782,
+        0.536,
+        -9.2
+       ],
+       "from": 10.4,
+       "to": 10.4,
+       "frames": 1,
+       "severity": 1.27
+      },
+      {
+       "check": "pops",
+       "key": "toe.R.pop",
+       "i": 20,
+       "t": 1.667,
+       "value": 379,
+       "limit": 300,
+       "msg": "toe.R snaps at 379 deg/s (neighbours 62) (only at 12 fps)",
+       "point": [
+        -0.783,
+        0.153,
+        -11.436
+       ],
+       "transition": null,
+       "from": 1.667,
+       "to": 1.667,
+       "frames": 1,
+       "severity": 1.26,
+       "fps": 12
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 626,
+       "t": 10.433,
+       "value": 3.75,
+       "limit": 3,
+       "msg": "axe handle is 3.7 cm from tool.R: not in the hand",
+       "point": [
+        7.085,
+        1.013,
+        -9.324
+       ],
+       "from": 10.3,
+       "to": 10.45,
+       "frames": 10,
+       "severity": 1.25
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 651,
+       "t": 10.85,
+       "value": 36.82,
+       "limit": 30,
+       "msg": "foot L twisted 37 deg against the knee",
+       "point": [
+        6.792,
+        0.391,
+        -9.538
+       ],
+       "from": 10.667,
+       "to": 11.083,
+       "frames": 26,
+       "severity": 1.23
+      },
+      {
+       "check": "tool",
+       "key": "axe.body|forearm.R",
+       "i": 432,
+       "t": 7.2,
+       "value": 1.23,
+       "limit": 1,
+       "msg": "axe (held) passes 1.2 cm into forearm.R",
+       "point": [
+        6.78,
+        1.058,
+        -9.66
+       ],
+       "from": 7.033,
+       "to": 7.25,
+       "frames": 14,
+       "severity": 1.23
+      },
+      {
+       "check": "tool",
+       "key": "axe.miss",
+       "i": 522,
+       "t": 8.7,
+       "value": 12.27,
+       "limit": 10,
+       "msg": "axe head is 12.3 cm from the target at impact",
+       "point": [
+        6.71,
+        1.587,
+        -10.092
+       ],
+       "from": 8.7,
+       "to": 8.7,
+       "frames": 1,
+       "severity": 1.23
+      },
+      {
+       "check": "limits",
+       "key": "scarf.2.flip",
+       "i": 308,
+       "t": 5.133,
+       "value": 72.53,
+       "limit": 60,
+       "msg": "scarf.2 turns 73 deg in one frame (a flip)",
+       "point": [
+        7.069,
+        1.069,
+        -9.47
+       ],
+       "from": 5.117,
+       "to": 5.133,
+       "frames": 2,
+       "severity": 1.21
+      },
+      {
+       "check": "self",
+       "key": "hand.L|hand.R",
+       "i": 733,
+       "t": 12.217,
+       "value": 1.82,
+       "limit": 1.5,
+       "msg": "hand.L passes 1.8 cm into hand.R",
+       "point": [
+        7.066,
+        1.255,
+        -9.25
+       ],
+       "from": 12.183,
+       "to": 12.267,
+       "frames": 6,
+       "severity": 1.21
+      },
+      {
+       "check": "tool",
+       "key": "axe.miss",
+       "i": 710,
+       "t": 11.833,
+       "value": 11.9,
+       "limit": 10,
+       "msg": "axe head is 11.9 cm from the target at impact",
+       "point": [
+        7.615,
+        1.537,
+        -9.372
+       ],
+       "from": 11.833,
+       "to": 11.833,
+       "frames": 1,
+       "severity": 1.19
+      },
+      {
+       "check": "tool",
+       "key": "axe.grip.tool.R",
+       "i": 607,
+       "t": 10.117,
+       "value": 3.47,
+       "limit": 3,
+       "msg": "axe handle is 3.5 cm from tool.R: not in the hand",
+       "point": [
+        7.036,
+        0.851,
+        -9.556
+       ],
+       "from": 10.067,
+       "to": 10.2,
+       "frames": 9,
+       "severity": 1.16
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 102,
+       "t": 1.7,
+       "value": 34.58,
+       "limit": 30,
+       "msg": "foot R twisted 35 deg against the knee",
+       "point": [
+        -0.634,
+        0.329,
+        -11.387
+       ],
+       "from": 1.7,
+       "to": 1.7,
+       "frames": 1,
+       "severity": 1.15
+      },
+      {
+       "check": "tool",
+       "key": "axe.detached",
+       "i": 203,
+       "t": 6.767,
+       "value": 3.45,
+       "limit": 3,
+       "msg": "axe (not held) floats 3.5 cm off the body (only at 30 fps)",
+       "point": [
+        6.893,
+        1.294,
+        -9.18
+       ],
+       "from": 6.767,
+       "to": 6.767,
+       "frames": 1,
+       "severity": 1.15,
+       "fps": 30
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 601,
+       "t": 10.017,
+       "value": 33.49,
+       "limit": 30,
+       "msg": "foot L twisted 33 deg against the knee",
+       "point": [
+        6.644,
+        0.321,
+        -9.421
+       ],
+       "from": 10,
+       "to": 10.033,
+       "frames": 3,
+       "severity": 1.12
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 666,
+       "t": 11.1,
+       "value": 33.17,
+       "limit": 30,
+       "msg": "foot R twisted 33 deg against the knee",
+       "point": [
+        6.789,
+        0.251,
+        -9.177
+       ],
+       "from": 10.917,
+       "to": 11.55,
+       "frames": 39,
+       "severity": 1.11
+      },
+      {
+       "check": "reference",
+       "key": "shin.L>foot.L",
+       "i": 709,
+       "t": 11.817,
+       "value": 22.3,
+       "limit": 20,
+       "msg": "shin.L>foot.L differs from the reference by 22.3 deg on average, 36.8 deg at phase 0.65 of axeSwing",
+       "point": [
+        6.922,
+        0.634,
+        -9.64
+       ],
+       "from": 11.817,
+       "to": 11.817,
+       "frames": 1,
+       "severity": 1.11
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 175,
+       "t": 2.917,
+       "value": 32.89,
+       "limit": 30,
+       "msg": "foot L twisted 33 deg against the knee",
+       "point": [
+        3.337,
+        0.254,
+        -10.451
+       ],
+       "from": 2.883,
+       "to": 2.933,
+       "frames": 4,
+       "severity": 1.1
+      },
+      {
+       "check": "ground",
+       "key": "float.L",
+       "i": 218,
+       "t": 3.633,
+       "value": 2.18,
+       "limit": 2,
+       "msg": "foot.L floats 2.2 cm above the ground while planted",
+       "point": [
+        5.835,
+        0.041,
+        -9.662
+       ],
+       "from": 3.633,
+       "to": 3.633,
+       "frames": 1,
+       "severity": 1.09
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.flip",
+       "i": 71,
+       "t": 5.917,
+       "value": 65.34,
+       "limit": 60,
+       "msg": "foot.R turns 65 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        6.932,
+        0.38,
+        -9.33
+       ],
+       "from": 5.917,
+       "to": 5.917,
+       "frames": 1,
+       "severity": 1.09,
+       "fps": 12
+      },
+      {
+       "check": "limits",
+       "key": "hand.L.flip",
+       "i": 152,
+       "t": 12.667,
+       "value": 64.82,
+       "limit": 60,
+       "msg": "hand.L turns 65 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        7.045,
+        1.33,
+        -9.291
+       ],
+       "from": 12.667,
+       "to": 12.667,
+       "frames": 1,
+       "severity": 1.08,
+       "fps": 12
+      },
+      {
+       "check": "ground",
+       "key": "sink.R",
+       "i": 673,
+       "t": 11.217,
+       "value": 1.61,
+       "limit": 1.5,
+       "msg": "foot.R sinks 1.6 cm into the ground",
+       "point": [
+        6.964,
+        0.141,
+        -9.12
+       ],
+       "from": 11.217,
+       "to": 11.25,
+       "frames": 3,
+       "severity": 1.07
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 615,
+       "t": 10.25,
+       "value": 31.87,
+       "limit": 30,
+       "msg": "foot L twisted 32 deg against the knee",
+       "point": [
+        6.749,
+        0.394,
+        -9.52
+       ],
+       "from": 10.233,
+       "to": 10.283,
+       "frames": 4,
+       "severity": 1.06
+      },
+      {
+       "check": "posture",
+       "key": "facing",
+       "i": 524,
+       "t": 8.733,
+       "value": 26.14,
+       "limit": 25,
+       "msg": "body faces 26 deg away from the target while acting",
+       "point": [
+        6.747,
+        0.786,
+        -9.409
+       ],
+       "from": 8.717,
+       "to": 8.95,
+       "frames": 15,
+       "severity": 1.05
+      },
+      {
+       "check": "limits",
+       "key": "scarf.2.flip",
+       "i": 583,
+       "t": 9.717,
+       "value": 62.57,
+       "limit": 60,
+       "msg": "scarf.2 turns 63 deg in one frame (a flip)",
+       "point": [
+        6.74,
+        1.016,
+        -9.717
+       ],
+       "from": 9.717,
+       "to": 9.717,
+       "frames": 1,
+       "severity": 1.04
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 325,
+       "t": 5.417,
+       "value": 30.97,
+       "limit": 30,
+       "msg": "foot R twisted 31 deg against the knee",
+       "point": [
+        7.01,
+        0.357,
+        -9.221
+       ],
+       "from": 5.417,
+       "to": 5.417,
+       "frames": 1,
+       "severity": 1.03
+      },
+      {
+       "check": "ground",
+       "key": "float.R",
+       "i": 278,
+       "t": 4.633,
+       "value": 2.07,
+       "limit": 2,
+       "msg": "foot.R floats 2.1 cm above the ground while planted",
+       "point": [
+        7.027,
+        0.201,
+        -9.154
+       ],
+       "from": 4.633,
+       "to": 4.633,
+       "frames": 1,
+       "severity": 1.03
+      },
+      {
+       "check": "self",
+       "key": "chest|hand.R",
+       "i": 127,
+       "t": 2.117,
+       "value": 1.53,
+       "limit": 1.5,
+       "msg": "chest passes 1.5 cm into hand.R",
+       "point": [
+        1.047,
+        1.086,
+        -10.774
+       ],
+       "from": 2.117,
+       "to": 2.117,
+       "frames": 1,
+       "severity": 1.02
+      },
+      {
+       "check": "world",
+       "key": "hair.top|needles",
+       "i": 223,
+       "t": 3.717,
+       "value": 2.03,
+       "limit": 2,
+       "msg": "hair.top passes 2 cm into needles",
+       "point": [
+        6.317,
+        1.637,
+        -9.715
+       ],
+       "object": "needles",
+       "from": 3.717,
+       "to": 3.717,
+       "frames": 1,
+       "severity": 1.01
+      },
+      {
+       "check": "self",
+       "key": "forearm.R|hand.L",
+       "i": 935,
+       "t": 15.583,
+       "value": 1.51,
+       "limit": 1.5,
+       "msg": "forearm.R passes 1.5 cm into hand.L",
+       "point": [
+        7.112,
+        1.005,
+        -9.39
+       ],
+       "from": 15.567,
+       "to": 15.583,
+       "frames": 2,
+       "severity": 1.01
+      },
+      {
+       "check": "limits",
+       "key": "forearm.L.flip",
+       "i": 139,
+       "t": 11.583,
+       "value": 60.35,
+       "limit": 60,
+       "msg": "forearm.L turns 60 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        7.081,
+        1.11,
+        -9.448
+       ],
+       "from": 11.583,
+       "to": 11.583,
+       "frames": 1,
+       "severity": 1.01,
+       "fps": 12
+      }
+     ]
+    }
+   ],
+   "seconds": 127
+  }
+ ],
+ "pass": false,
+ "failures": 333,
+ "sheets": [
+  "../../../../private/tmp/claude-501/-Users-thiagovelosogoncalves-repos-motor-3d/bff3bf95-64c9-45aa-afec-7e06f311c599/scratchpad/acA-test-issues.png",
+  "../../../../private/tmp/claude-501/-Users-thiagovelosogoncalves-repos-motor-3d/bff3bf95-64c9-45aa-afec-7e06f311c599/scratchpad/acA-test-reference.png",
+  "../../../../private/tmp/claude-501/-Users-thiagovelosogoncalves-repos-motor-3d/bff3bf95-64c9-45aa-afec-7e06f311c599/scratchpad/acA-map-issues.png",
+  "../../../../private/tmp/claude-501/-Users-thiagovelosogoncalves-repos-motor-3d/bff3bf95-64c9-45aa-afec-7e06f311c599/scratchpad/acA-map-reference.png"
+ ]
+}
