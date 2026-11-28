@@ -5,7 +5,7 @@ Every animator working on the player follows this, so all motion matches. One an
 ## Character and rig
 - Player `assets/player.js`: 1.72 m including hair (about 1.68 m to the crown), about 2.1k triangles. Joints in `PLAYER_JOINTS`: `root`, `hips`, `spine`, `chest`, `neck`, `head`, `shoulder|upperarm|forearm|hand.L/.R`, `thigh|shin|foot|toe.L/.R`, springs `hair.*`, `beard.tip`, `scarf.1/2`, `satchel`, attachments `tool.R` (right fist), `hold.L` (left fist), `back`, `belt`.
 - L is the character's left (+X), front is +Z, rest rotations identity.
-- Sole points in `animation/feet.js` (`PLAYER_SOLE`); seats 0.38 m high (above his knee: 0.33 m; his crotch is at about 0.39 m standing, so on these seats he perches, thighs sloping down).
+- Sole points in `animation/feet.js` (`PLAYER_SOLE`); seats 0.28 m high (`SEAT` in `assets/stump.js`; his knee joint is about 0.33 m, so he sits with thighs about level, like a person on a normal chair).
 
 ## Motion capture pipeline
 - Source: CMU mocap BVH (cgspeed release) in `games/mina/media/mocap/` (git-ignored, list in `SOURCES.md`). Downloading new trials needs the person's go-ahead through the Director.
@@ -46,17 +46,23 @@ Every animator working on the player follows this, so all motion matches. One an
 - Feet stay planted the whole loop (contacts cover it); never add a step to idle.
 - Gestures come from real capture only; other CMU stand trials here (40_10 checks a watch, 62_07 looks down at work, 86_09 hands up) do not fit the character.
 
-## Sit and stand (`sit`, `seated`, `rise`, CMU 13_03 high stool)
-- Why this capture: on his 0.5 m legs a 0.38 m seat is a high stool (seated hips 0.80 of standing; 13_03 is 0.84). The old 75_19 sank the hips to 0.37 of standing and needed a 25 cm lift.
+## Sit and stand (`sit`, `seated`, `rise`, CMU 13_03 high stool, refit to 0.28 m seats)
+- Capture: 13_03 is a high stool (seated hips 0.88 of standing). On the 0.28 m seats his seated hips are 0.70 of standing, so the timing, torso lean (peak 38 deg, the capture's 39), arms and head are the capture's, and the legs are refit by IK: the hips go 10-12 cm lower than the capture and the knees fold more. The reference check therefore differs on thighs and shins by about 30 deg on average during the seat clips; that is the refit, not an error.
 - Cuts use `base` (bake option): origin and heading at the seated frame, so the three clips share one frame and the seated hips are at the clip origin. The bake also records the body yaw (`yaw`) relative to that heading.
-- One seat frame for the whole sequence (`seatRoot` in player-motion.js): anchor `A` = seat top center + `SIT.front` 0.10 m toward the seated facing `F`, hips height = seat top + `SIT.pelvis` 0.15. Each clip's own seated frame (sit: last, seated: mean, rise: first) maps to `A`, so the hips never move between sit, seated and rise and the seat position comes from the seat's own data, not from where the walker stopped. The root cancels the inertialized hips position and yaw (frame changes between idle and the seat clips), so the hips follow the capture path exactly.
-- Entry: the walker brings him to `approach` facing the seat (radius x 1.7 for a stump's flare + `SIT.toe` 0.13), the turn turns him to `F + yaw0` and pulls him onto `approach` during its steps (`seatPull`), the sit starts there; the remaining distance to the capture's start (`entry`) fades out with the hips' own progress toward the seat, and the feet are corrected by the same amount (`seatFeet` IK, before `plant`) so they land relative to the seat.
-- Seated: loops forever with the breath layer on; nothing moves the root, so he cannot slide. The seat's colliders are disabled while he uses it and come back once he is `SIT.clear` past the capsule.
-- Rise: hips relative to the seat until the clip ends, then the entity is moved under the standing hips and turned to `F` + the clip's end yaw (-23 deg) in the same frame, idle inertialized `SIT.idle` 0.45 s with the hips offset cancelled; the walker waits for `stand()` (rise + 0.45 s) before moving.
+- One seat frame for the whole sequence (`seatRoot` in player-motion.js): anchor `A` = seat top center + `SIT.front` 0.10 m toward the seated facing `F`. Seat top always comes from a downward ray on the seat's collider (`seatTop` in walk.js; the test stage does the same), never a constant.
+- Hips height = seat top + `SIT_BODY.pelvis`, computed from the rig: hips joint above the hip socket + `SIT.flesh` 0.10 (thigh radius under the socket in `assets/player.js`). Seated, the hips joint is at 0.40 m on a 0.28 m seat and the posture check measures no gap and no sinking.
+- Feet forward `delta` (`seatDelta`): the seated ankles go ahead of the capture's by the larger of (a) the ankle under the knee with a level thigh (`SIT.knee` x thigh length) and (b) heels clear of the seat's base: rays along `-F` against the seat's own colliders at `SIT.probe` heights 1, 4, 8 cm above the ground, in each foot's lane, + `SIT.heel` 0.09 + `SIT.gap` 0.03. The sit's starting hips and the rise's end hips include the same delta, so feet never slide.
+- Feet IK (`seatFeet`, before `plant`) for sit, seated and rise: target = posed foot raised by the hips' drop below the capture (`seatLift`) and moved by the delta (`seatE`); the knee pole keeps the posed knee plane. At the sit start each foot keeps where it stands (`carry`) and moves to its seat place only during its own swing in the clip (R 0-0.25 s, L 1.52-1.63 s). The IK fades out over `SIT.idle` after standing.
+- Approach: the walker stops at `approach` = max(capture start distance, base extent in the centre lanes + heel + gap + `SIT.stance` 0.10) so the turn-in-place feet stay off the roots. Seat colliders are disabled from the click (`holdSeat`) and stay disabled while he is coming (`walker.task.seat`), sitting and rising; they come back once he is `SIT.clear` past the capsule after standing, or at once if the seat task is dropped.
+- Root yaw: the inertialized hips yaw is cancelled only during `sit` (entering from the turn) and the idle settle; never across sit, seated and rise, where it popped the whole body by the clips' yaw difference.
+- Rise: the entity glides under the standing spot and turns to its final facing over the rise (`riseRoot`, through the walker's drift and yaw), so nothing jumps at the end. Final facing = `F` + rise end hips yaw - the idle start frame's hips yaw (quaternion yaw, not the clip's `yaw` track). The hips' leftover offset at the hand-off fades over `SIT.idle`.
+- Arms: the left upper arm eases out `SIT.armOut` 10 deg while seated and rising (`SIT.armRate` 3/s) so the hand pushing on the thigh clears the satchel.
+- Seated: loops forever with the breath layer on; nothing moves the root, so he cannot slide.
 - Sword: while seated (and while turning to sit) the scabbard swings out to the side (`SIT.sword`) so it clears the seat.
+- Checks: `animcheck --actions sit,sitlog` (stump at (2.7,-9.3) on the map and the test stump; `sitlog` the log at (-0.8,-8.8)). Reference video on the test stage: `?mocap=play&script=sit&ref=0,0.8&seated=11&cam=-3.0,0.8,-2.75&look=0,0.62,-2.75&fov=36` (the capture skeleton in blue beside him, phase matched, `seatReference` in stages/mocap.js). Game camera: `tasks/013-player-character/deliverables/S2-seat-scenario.js` (`window.__minaSeat = 'stump' | 'log'`).
 
 ## Transitions
-- Inertialize: locomotion 0.3 s, to idle 0.4 to 0.5 s, sit 0.3 s, seated 0.4 s, rise 0.3 s, idle after rise 0.45 s, strike layer 0.3 s in, 0.35 s out.
+- Inertialize: locomotion 0.3 s, to idle 0.4 to 0.5 s, sit 0.3 s, seated 0.4 s, rise 0.3 s, idle after rise 0.45 s (starting on a known idle frame), strike layer 0.3 s in, 0.35 s out.
 - Never fade a pose that moves the feet without a step; feet stay pinned by `plantFeet` on clip contacts.
 
 ## Tools and strikes (`animation/player-actions.js`)

@@ -101,7 +101,7 @@ const spec = {
     Object.assign(w, { path: null, at: 0, wait: 0, task: null, face: null, vx: 0, vz: 0, went: 0, long: false, cap: null });
     w.yaw = (ctx.engine.world.get(ctx.id, 'transform').rotation[1] || 0) * Math.PI / 180;
     if (m.state.held) for (const k of m.state.held.colliders) k.enabled = true;
-    Object.assign(m.state, { yaw: w.yaw, vis: w.yaw, mode: 'idle', t: 0, seat: null, turn: null, held: null, pull: null, seatE: null, swordW: 0, up: false, settle: 0, drift: [0, 0, 0], taken: null, hold: false, cycle: null, lean: 0, roll: 0, idles: 0, rawSpeed: 0, speed: 0, accel: 0, plan: null, planned: false, pending: null, pendingMove: null, pendingIdle: null, restAt: null });
+    Object.assign(m.state, { yaw: w.yaw, vis: w.yaw, mode: 'idle', t: 0, seat: null, turn: null, held: null, pull: null, seatE: null, seatLift: 0, seatW: 0, hipsBefore: null, hipsFix: null, armW: 0, swordW: 0, up: false, settle: 0, drift: [0, 0, 0], taken: null, hold: false, cycle: null, lean: 0, roll: 0, idles: 0, rawSpeed: 0, speed: 0, accel: 0, plan: null, planned: false, pending: null, pendingMove: null, pendingIdle: null, restAt: null });
     Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0, lastY: null, frame: null, point: null, strikeT: 0, run: (g.state.run || 0) + 1 });
     for (const [k, id] of Object.entries(g.ids)) ctx.anim.attach(id, STOW[k].joint, { position: STOW[k].position, rotation: basisQuat(STOW[k].down, STOW[k].face) });
     ctx.anim.play('idle', { fade: 0, restart: true });
@@ -174,6 +174,23 @@ const spec = {
         const wait = 5 + d / 1.6 + SEATED;
         ctx.at(wait, () => { w.wait = m.stand(); goTo(ctx, spotAround(T.at, T.stand + 1.4, ctx.position())); });
         return { seconds: wait + 4, seat: T.at, target: { entity: T.entity, point: T.at } };
+      },
+      reference: { clips: ['sit', 'seated', 'rise'] },
+    },
+    sitlog: {
+      stages: ['map'],
+      start(ctx) {
+        const { m, w } = parts(ctx), L = ctx.nearest('log', (id, t) => Math.hypot(t.position[0] + 0.8, t.position[2] + 8.8) < 0.3), t = ctx.engine.world.get(L.id, 'transform');
+        const yaw = ((t.rotation?.[1] || 0) * Math.PI) / 180, n = [Math.sin(yaw), Math.cos(yaw)], p = ctx.position(), side = (p[0] - t.position[0]) * n[0] + (p[2] - t.position[2]) * n[1] >= 0 ? 1 : -1;
+        const hit = ctx.engine.physics.raycast([t.position[0], t.position[1] + 2, t.position[2]], [0, -1, 0], 3, { triggers: false, filter: (c) => c.entity === L.id }), top = [t.position[0], hit ? hit.point[1] : 0.28, t.position[2]];
+        const plan = m.seatPlan(top, Math.atan2(n[0] * side, n[1] * side), { entity: L.id, radius: 0.155 });
+        const T = { at: top, stand: 0.16 + M.walk.WALK.radius + M.walk.SEAT.gap }, near = standSpot(ctx, T);
+        m.holdSeat(plan);
+        const d = goTo(ctx, near, { face: plan.face, task: { seat: plan } });
+        w.path.push(plan.approach);
+        const wait = 5 + d / 1.6 + SEATED;
+        ctx.at(wait, () => { w.wait = m.stand(); goTo(ctx, spotAround(top, T.stand + 1.4, ctx.position())); });
+        return { seconds: wait + 4, seat: top, target: { entity: L.id, point: top } };
       },
       reference: { clips: ['sit', 'seated', 'rise'] },
     },

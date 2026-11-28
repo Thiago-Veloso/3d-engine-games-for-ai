@@ -52,7 +52,10 @@ export const LOCO = {
   stopScale: [0.65, 1.5],
 };
 
-export const SIT = { front: 0.1, toe: 0.13, sword: [0.9, -0.42, -0.1], swordRate: 6, pelvis: 0.15, enter: 0.3, settle: 0.4, rise: 0.3, idle: 0.45, clear: 0.12 };
+export const SIT = { front: 0.1, toe: 0.13, sword: [0.9, -0.42, -0.1], swordRate: 6, flesh: 0.1, knee: 1, heel: 0.09, gap: 0.03, stance: 0.1, probe: [0.01, 0.04, 0.08], armOut: 10, armRate: 3, enter: 0.3, settle: 0.4, rise: 0.3, idle: 0.45, clear: 0.12 };
+
+const JOINT = Object.fromEntries(PLAYER_JOINTS.map((j) => [j.name, j.at]));
+export const SIT_BODY = { pelvis: JOINT.hips[1] - JOINT['thigh.L'][1] + SIT.flesh, thigh: Math.hypot(...JOINT['shin.L'].map((v, i) => v - JOINT['thigh.L'][i])) };
 
 export const SPRINGS = {
   hair: { chains: [['hair.top'], ['hair.front'], ['hair.L'], ['hair.R']], frequency: 3.4, damping: 0.85, gravity: 0.6, limit: 24 },
@@ -104,24 +107,39 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   anim.play('idle', { fade: 0 });
   anim.play('idle', { inertialize: 1e-3, restart: true });
   anim.ground('ground', { legs: LEGS, pelvis: 'hips', maxDrop: 0.25, smooth: 0.06 });
-  const seatLegs = LEGS.map(([a, b, c]) => ({ foot: c, knee: b, ik: null }));
+  const seatLegs = LEGS.map(([a, b, c]) => ({ foot: c, knee: b, hip: a, ik: null }));
   anim.goal('seatFeet', { type: 'seatFeet', weight: 1, solve(a) {
-    const e = st.seat && st.mode === 'sit' ? st.seatE : null, on = e && Math.hypot(e[0], e[2]) > 1e-3;
+    const e = (st.seat && st.seatE) || [0, 0, 0], lift = st.seat ? st.seatLift || 0 : 0, w = st.seat ? 1 : smooth(st.seatW || 0);
     for (const L of seatLegs) {
-      L.ik.weight = on ? 1 : 0;
-      if (!on) continue;
-      const f = a.jointPosition(L.foot), k = a.jointPosition(L.knee), d = rotY([0, 0, 0.3], st.vis);
-      L.ik.target = [f[0] - e[0], f[1], f[2] - e[2]];
-      L.ik.pole = [k[0] + d[0], k[1], k[2] + d[2]];
+      L.ik.weight = w;
+      if (!w) continue;
+      const f = a.jointPosition(L.foot), k = a.jointPosition(L.knee), h = a.jointPosition(L.hip), m = [(h[0] + f[0]) / 2, (h[1] + f[1]) / 2, (h[2] + f[2]) / 2], b = [k[0] - m[0], k[1] - m[1], k[2] - m[2]], bl = Math.hypot(...b);
+      const d = bl > 0.02 ? b.map((v) => (v / bl) * 0.3) : rotY([0, 0, 0.3], st.vis);
+      const T = [f[0] - e[0], f[1] + lift, f[2] - e[2]], c = carry(L, T);
+      L.ik.target = [T[0] + c[0], T[1], T[2] + c[2]];
+      L.ik.pole = [k[0] + d[0], k[1] + d[1], k[2] + d[2]];
     }
   } });
+  const SIT_SWING = Object.fromEntries(['foot.L', 'foot.R'].map((f) => {
+    const C = mocapData('sit').contacts[f] || [], g = C[0] && C[0][0] > 1e-3 ? [0, C[0][0]] : C[1] ? [C[0][1], C[1][0]] : null;
+    return [f, g];
+  }));
+  const carry = (L, T) => {
+    const S = st.seat;
+    if (!S || !S.feet) return [0, 0, 0];
+    S.carry = S.carry || {};
+    if (!S.carry[L.foot]) { const p = S.feet[L.foot]; S.carry[L.foot] = [p[0] - T[0], 0, p[2] - T[2]]; }
+    const o = S.carry[L.foot], g = SIT_SWING[L.foot];
+    const k = st.mode !== 'sit' ? 0 : !g ? 1 : 1 - smooth((st.t - g[0]) / Math.max(1e-3, g[1] - g[0]));
+    return [o[0] * k, 0, o[2] * k];
+  };
   LEGS.forEach(([a, b, c], i) => { seatLegs[i].ik = anim.ik(`seat.${c.slice(-1)}`, { chain: [a, b, c], target: [0, 0, 0], pole: [0, 0, 0], weight: 0 }); });
   const lock = plantFeet(anim, { legs: LEGS, heightAt: (x, z, y) => floorAt(x, z, y) });
   anim.layer('breath', { additive: true, weight: 0 });
   anim.play(breathClip(), { layer: 'breath', fade: 0 });
   for (const [name, g] of Object.entries(SPRINGS)) if ((g.joints || g.chains.flat()).every((j) => skel.index.has(j))) anim.spring(name, g);
   const floorAt = (x, z, y) => { const g = scene.engine.player?.groundAt?.(x, z, y); return Number.isFinite(g) && g > -1e8 ? g : 0; };
-  const rootJ = skel.joint('root'), spineJ = skel.joint('spine'), chestJ = skel.joint('chest');
+  const armJ = skel.joint('upperarm.L'), rootJ = skel.joint('root'), spineJ = skel.joint('spine'), chestJ = skel.joint('chest');
   const tr = () => world.get(id, 'transform');
   const st = {
     mode: 'idle', t: 0, pos: null, yaw: 0, vis: 0, speed: 0, rawSpeed: 0, accel: 0, yawRate: 0, lean: 0, roll: 0,
@@ -268,6 +286,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
       if (st.mode === 'sit' && st.t >= mocapData(st.seat.clip).duration - 1e-4) { if (st.up) go('rise', 'rise', { inertialize: SIT.rise }); else go('seated', 'seated', { inertialize: SIT.settle }); }
       else if (st.mode === 'seated' && st.up) go('rise', 'rise', { inertialize: SIT.rise });
       else if (st.mode === 'rise' && st.t >= mocapData('rise').duration - 1e-4) standUp(st.t - mocapData('rise').duration);
+      if (st.mode === 'rise') riseRoot(pos);
     } else if (st.mode === 'idle' || st.mode === 'turn') {
       if (st.rawSpeed > LOCO.go && (remaining() !== null || st.rawSpeed > LOCO.go * 3) && !busy && !(st.mode === 'turn' && st.turn?.to != null && st.rawSpeed < 0.5)) st.pendingMove = firstStep();
       else if (st.mode === 'turn') {
@@ -310,6 +329,8 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
 
     lock.weight = 1;
     if (st.settle > 0) st.settle = Math.max(0, st.settle - dt);
+    st.seatW = st.seat ? 1 : Math.max(0, (st.seatW || 0) - dt / SIT.idle);
+    st.armW = (st.armW || 0) + ((st.seat && st.mode !== 'sit' ? 1 : 0) - (st.armW || 0)) * damp(SIT.armRate, dt);
     if (st.mode !== 'turn') st.pull = null;
     const gear = anim.motion?.gear, sw = (st.seat && st.mode !== 'rise') || (anim.motion?.walker?.task?.seat && !anim.motion.walker.path && st.mode !== 'move') ? 1 : 0;
     if (gear?.ids?.sword != null && (sw || st.swordW > 0)) {
@@ -318,7 +339,10 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
       const K = STOW.sword, u = smooth(st.swordW), down = K.down.map((v, i) => v + (SIT.sword[i] - v) * u);
       anim.attach(gear.ids.sword, K.joint, { position: K.position, rotation: basisQuat(down, K.face) });
     }
-    if (st.held && !st.seat) { const c = st.held.center; if (Math.hypot(pos[0] - c[0], pos[2] - c[2]) > st.held.radius + SIT.clear + (anim.motion?.walker ? WALK.radius : 0)) { for (const k of st.held.colliders) k.enabled = true; st.held = null; } }
+    if (st.held && !st.seat) {
+      const c = st.held.center, far = Math.hypot(pos[0] - c[0], pos[2] - c[2]) > st.held.radius + SIT.clear + (anim.motion?.walker ? WALK.radius : 0), coming = anim.motion?.walker?.task?.seat?.entity === st.held.entity;
+      if (st.held.used ? far : !coming) { for (const k of st.held.colliders) k.enabled = true; st.held = null; }
+    }
     if (st.mode !== 'move' && st.rawSpeed < LOCO.still) st.restAt = pos.slice();
     const breath = anim.layers.breath, calm = (st.mode === 'idle' || st.mode === 'seated') && !busy && !anim.motion?.gear?.busy && !anim.motion?.gear?.state?.held ? 1 : 0;
     breath.weight += (calm - breath.weight) * damp(BREATH.rate, dt);
@@ -337,10 +361,19 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   }, 55);
 
   anim.onPose = (pose) => {
-    const o = rootJ * 10, off = wrap(st.vis - st.yaw) - (st.seat || st.settle > 0 ? hipsTwist(pose) : 0), q = qY(off);
+    const o = rootJ * 10, off = wrap(st.vis - st.yaw) - ((st.seat ? st.mode === 'sit' : st.settle > 0) ? hipsTwist(pose) : 0), q = qY(off);
     pose[o + 3] = q[0]; pose[o + 4] = q[1]; pose[o + 5] = q[2]; pose[o + 6] = q[3];
     const m = st.seat ? seatRoot(pose, off) : st.settle > 0 ? settleRoot(pose, off) : [0, 0, 0];
+    if (!st.seat && st.settle > 0 && st.hipsBefore) {
+      if (!st.hipsFix) {
+        const P = tr().position, h = rotY([pose[hipsJ], 0, pose[hipsJ + 2]], off), w = rotY([m[0] + h[0], 0, m[2] + h[2]], st.yaw);
+        st.hipsFix = [st.hipsBefore[0] - P[0] - w[0], 0, st.hipsBefore[2] - P[2] - w[2]];
+      }
+      const k = smooth(st.settle / SIT.idle), f = rotY(st.hipsFix, -st.yaw);
+      m[0] += f[0] * k; m[2] += f[2] * k;
+    } else if (!st.settle) { st.hipsBefore = null; st.hipsFix = null; }
     pose[o] = m[0]; pose[o + 1] = m[1]; pose[o + 2] = m[2];
+    if (st.armW > 1e-3) { const u = armJ * 10, q = qMul([pose[u + 3], pose[u + 4], pose[u + 5], pose[u + 6]], qAxis([0, 0, 1], SIT.armOut * smooth(st.armW))); pose.set(q, u + 3); }
     const lean = st.lean + (anim.motion?.spineBias || 0);
     if (lean || st.roll) {
       const s = spineJ * 10, c = chestJ * 10;
@@ -383,22 +416,49 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   const seatRoot = (pose, off) => {
     const S = st.seat, name = st.mode === 'sit' ? S.clip : st.mode === 'rise' ? 'rise' : 'seated', P = tr().position, C = SEAT_CLIPS[name], hp = [pose[hipsJ], pose[hipsJ + 1], pose[hipsJ + 2]], a = C.anchor;
     const h = clipHips(name) || hp;
-    const rel = rotY([h[0] - a[0], 0, h[2] - a[2]], S.F), W = [S.A[0] + rel[0], 0, S.A[2] + rel[2]];
+    const rel = rotY([h[0] - a[0], 0, h[2] - a[2]], S.F), W = [S.A[0] + rel[0], 0, S.A[2] + rel[2]], dv = S.dv;
     let y = S.hipsY + h[1] - a[1];
     if (st.mode === 'sit') {
       const s = progress(C.start, C.anchor, h), v = rise(C.start[1], a[1], h[1]), E0 = S.entry;
-      W[0] += E0[0] * (1 - s); W[2] += E0[2] * (1 - s);
-      st.seatE = [E0[0] * (1 - s), 0, E0[2] * (1 - s)];
+      W[0] += (E0[0] + dv[0]) * (1 - s); W[2] += (E0[2] + dv[2]) * (1 - s);
+      st.seatE = [E0[0] * (1 - s) - dv[0] * s, 0, E0[2] * (1 - s) - dv[2] * s];
       y = P[1] + hp[1] + (S.hipsY - P[1] - a[1]) * v;
-    } else if (st.mode === 'rise') y = P[1] + h[1] + (S.hipsY - P[1] - a[1]) * rise(C.end[1], a[1], h[1]);
+    } else if (st.mode === 'rise') {
+      const r = progress(C.anchor, C.end, h);
+      W[0] += dv[0] * r; W[2] += dv[2] * r;
+      st.seatE = [-dv[0] * (1 - r), 0, -dv[2] * (1 - r)];
+      y = P[1] + h[1] + (S.hipsY - P[1] - a[1]) * rise(C.end[1], a[1], h[1]);
+    } else st.seatE = [-dv[0], 0, -dv[2]];
+    st.seatLift = P[1] + hp[1] - y;
     const local = rotY([W[0] - P[0], 0, W[2] - P[2]], -st.yaw), hr = rotY([hp[0], 0, hp[2]], off);
     return [local[0] - hr[0], y - P[1] - hp[1], local[2] - hr[2]];
   };
   const seatAt = (top, F) => { const f = rotY([0, 0, SIT.front], F); return [top[0] + f[0], top[1], top[2] + f[2]]; };
+  const seatFeetRel = (() => {
+    const C = SEAT_CLIPS.seated, J = mocapJoints('seated', PLAYER_JOINTS), n = J.length;
+    return ['foot.L', 'foot.R'].map((f) => [0, 2].map((c) => J.reduce((s, P) => s + P[f][c], 0) / n - C.anchor[c]));
+  })();
+  const baseExtent = (top, F, x, entity) => {
+    if (entity == null || !scene.physics?.raycast) return 0;
+    const fw = rotY([0, 0, 1], F), sd = rotY([1, 0, 0], F), far = 1.2, o = [top[0] + fw[0] * far + sd[0] * x, 0, top[2] + fw[2] * far + sd[2] * x], g = floorAt(o[0], o[2], top[1]);
+    let ext = 0;
+    for (const hgt of SIT.probe) {
+      const hit = scene.physics.raycast([o[0], g + hgt, o[2]], [-fw[0], 0, -fw[2]], far, { triggers: false, filter: (c) => c.entity === entity });
+      if (hit) ext = Math.max(ext, far - hit.distance);
+    }
+    return ext;
+  };
+  const seatDelta = (top, F, entity) => {
+    const z = seatFeetRel.reduce((s, f) => s + f[1], 0) / seatFeetRel.length;
+    let need = SIT_BODY.thigh * SIT.knee - z, ext = 0;
+    for (const [x, fz] of seatFeetRel) { const e = baseExtent(top, F, x, entity); ext = Math.max(ext, e); need = Math.max(need, e + SIT.heel + SIT.gap - SIT.front - fz); }
+    for (const x of [-0.1, 0, 0.1]) ext = Math.max(ext, baseExtent(top, F, x, entity));
+    return { delta: Math.max(0, need), clear: ext + SIT.heel + SIT.gap + SIT.stance };
+  };
   const seatPlan = (top, F, { entity = null, radius = 0.19, base = 1 } = {}) => {
-    const C = SEAT_CLIPS.sit, A = seatAt(top, F), back = rotY([C.start[0] - C.anchor[0], 0, C.start[2] - C.anchor[2]], F), dir = rotY([0, 0, 1], F);
-    const reach = Math.max(Math.hypot(A[0] + back[0] - top[0], A[2] + back[2] - top[2]), radius * base + SIT.toe);
-    return { top, F, entity, radius, clip: 'sit', A, approach: [top[0] + dir[0] * reach, top[1], top[2] + dir[2] * reach], face: F + C.yaw0 };
+    const C = SEAT_CLIPS.sit, A = seatAt(top, F), { delta, clear } = seatDelta(top, F, entity), back = rotY([C.start[0] - C.anchor[0], 0, C.start[2] - C.anchor[2] + delta], F), dir = rotY([0, 0, 1], F);
+    const reach = Math.max(Math.hypot(A[0] + back[0] - top[0], A[2] + back[2] - top[2]), radius * base + SIT.toe, clear);
+    return { top, F, entity, radius, delta, clip: 'sit', A, approach: [top[0] + dir[0] * reach, top[1], top[2] + dir[2] * reach], face: F + C.yaw0 };
   };
   const holdSeat = (plan) => {
     if (st.held?.entity === plan.entity) return;
@@ -425,20 +485,36 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   const sit = (plan) => {
     const t = tr(), C = SEAT_CLIPS[plan.clip], F = st.yaw - C.yaw0, A = seatAt(plan.top, F), P = t.position.slice();
     holdSeat(plan);
-    const start = rotY([C.start[0] - C.anchor[0], 0, C.start[2] - C.anchor[2]], F), hw = anim.jointPosition('hips') || P;
+    st.held.used = true;
+    const D = plan.delta || 0, start = rotY([C.start[0] - C.anchor[0], 0, C.start[2] - C.anchor[2] + D], F), hw = anim.jointPosition('hips') || P;
     const entry = [hw[0] - A[0] - start[0], 0, hw[2] - A[2] - start[2]];
-    st.seat = { ...plan, F, A, P, entry, hipsY: plan.top[1] + SIT.pelvis };
+    st.seat = { ...plan, F, A, P, entry, dv: rotY([0, 0, D], F), hipsY: plan.top[1] + SIT_BODY.pelvis, feet: { 'foot.L': anim.jointPosition('foot.L'), 'foot.R': anim.jointPosition('foot.R') } };
     st.up = false; st.vis = F; st.turn = null;
     go('sit', plan.clip, { inertialize: SIT.enter });
   };
+  const hipsYawAt = (name, t) => { const d = mocapData(name), i = Math.round(Math.min(1, Math.max(0, t / d.duration)) * (d.keys - 1)); return yawOf(d.quats.hips[i]); };
+  const standSpot = (S) => {
+    if (S.idleT == null) S.idleT = idleTime();
+    const C = SEAT_CLIPS.rise, rel = rotY([C.end[0] - C.anchor[0], 0, C.end[2] - C.anchor[2] + (S.delta || 0)], S.F), Y = S.F + hipsYawAt('rise', mocapData('rise').duration) - hipsYawAt('idle', S.idleT);
+    const idle0 = mocapSample('idle', 'hips', S.idleT), back = rotY([idle0[0], 0, idle0[2]], Y);
+    return { x: S.A[0] + rel[0] - back[0], z: S.A[2] + rel[2] - back[2], Y };
+  };
+  const riseRoot = (pos) => {
+    const S = st.seat, w = anim.motion?.walker;
+    if (!S || !w) return;
+    if (!S.rise0) S.rise0 = { x: pos[0], z: pos[2], yaw: st.yaw };
+    const R = S.rise0, T = standSpot(S), u = smooth(st.t / mocapData('rise').duration);
+    st.drift[0] += R.x + (T.x - R.x) * u - pos[0]; st.drift[2] += R.z + (T.z - R.z) * u - pos[2];
+    w.yaw = R.yaw + wrap(T.Y - R.yaw) * u; w.face = null;
+  };
   const standUp = (late) => {
-    const S = st.seat, C = SEAT_CLIPS.rise, rel = rotY([C.end[0] - C.anchor[0], 0, C.end[2] - C.anchor[2]], S.F), Y = S.F + C.yaw1;
-    const idle0 = mocapData('idle').hips[0], back = rotY([idle0[0], 0, idle0[2]], Y);
-    relocate(S.A[0] + rel[0] - back[0], S.A[2] + rel[2] - back[2]);
-    st.seat = null; st.up = false;
+    const S = st.seat, { x, z, Y } = standSpot(S);
+    st.hipsBefore = anim.jointPosition('hips'); st.hipsFix = null;
+    relocate(x, z);
+    st.seat = null; st.up = false; st.seatE = null; st.seatLift = 0;
     const deg = Y / RAD, t = tr(); t.rotation[1] = deg; st.yaw = st.vis = Y;
     const w = anim.motion?.walker; if (w) { w.yaw = Y; w.face = null; }
-    go('idle', 'idle', { inertialize: SIT.idle, late });
+    go('idle', 'idle', { inertialize: SIT.idle, late, time: S.idleT + late });
     st.settle = SIT.idle;
   };
   const stand = () => {
