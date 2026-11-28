@@ -60,7 +60,7 @@ export const INTERACTIVE = { pine: 0.75, 'ore-rock': 0.85, 'fallen-log': 0, stum
 
 export const APPROACH = { tries: 8, slack: 0.35, camera: 0.35 };
 
-export const SEAT = { gap: 0.12, rise: 0.55, near: 0.8 };
+export const SEAT = { gap: 0.12, near: 0.8, end: 0.4, flare: 1.7 };
 
 export const REFUSALS = ['Nem doido eu subo ali.', 'Por ali não dá.', 'Melhor não.', 'Hmm, não tem caminho.', 'Daqui não passo.'];
 
@@ -206,6 +206,16 @@ export async function walkClearing(scene, kit) {
     if (obj.name === 'ore-rock') { const rock = live.rocks.find((r) => r.id === obj.entity); return rock && !rock.broken ? { tool: 'pickaxe', style: obj.top - obj.at[1] > 0.75 ? 'high' : 'down', alive: () => !rock.broken, hit: (from) => hitRock(scene, rock, clock, from), at: rock.position } : null; }
     return { seat: seatTop(obj) };
   };
+  const seatPlanFor = (obj, top, spot) => {
+    const t = scene.world.get(obj.entity, 'transform'), asset = scene.world.get(obj.entity, 'model')?.asset, b = asset?.bounds, s = typeof t.scale === 'number' ? t.scale : 1;
+    const radius = (asset?.params?.radius ?? 0.19) * s;
+    if (obj.name !== 'log') return motion.seatPlan(top, Math.atan2(spot[0] - top[0], spot[2] - top[2]), { entity: obj.entity, radius, base: SEAT.flare });
+    const yaw = ((t.rotation?.[1] || 0) * Math.PI) / 180, ax = [Math.cos(yaw), -Math.sin(yaw)], half = Math.max(0, (b ? (b.max[0] - b.min[0]) * s : 1) / 2 - SEAT.end);
+    const u = Math.max(-half, Math.min(half, (spot[0] - t.position[0]) * ax[0] + (spot[2] - t.position[2]) * ax[1]));
+    const at = [t.position[0] + ax[0] * u, top[1], t.position[2] + ax[1] * u], n = [Math.sin(yaw), Math.cos(yaw)], side = (spot[0] - at[0]) * n[0] + (spot[2] - at[2]) * n[1] >= 0 ? 1 : -1;
+    const h = ph.raycast([at[0], at[1] + 2, at[2]], [0, -1, 0], 3, { exclude: [ctrl], filter: notBound, triggers: false });
+    return motion.seatPlan([at[0], h ? h.point[1] : top[1], at[2]], Math.atan2(n[0] * side, n[1] * side), { entity: obj.entity, radius });
+  };
   const standSpot = (obj, stand, y) => {
     const toward = Math.atan2(ctrl.position[0] - obj.at[0], ctrl.position[2] - obj.at[2]), base = obj.name === 'pine' ? toward * APPROACH.camera : toward;
     for (let i = 0; i < 2 * APPROACH.tries; i++) {
@@ -250,7 +260,7 @@ export async function walkClearing(scene, kit) {
   };
   const clickHit = (hit) => {
     state.task = null;
-    if (motion.seated) { motion.stand(); state.wait = SEAT.rise; }
+    if (motion.seated) state.wait = motion.stand();
     let obj = thing(hit);
     if (obj) {
       const task = taskFor(obj), seat = !!task?.seat;
@@ -267,11 +277,11 @@ export async function walkClearing(scene, kit) {
       }
       let spot = standSpot(obj, obj.radius + WALK.radius + SEAT.gap, hit.point[1]);
       if (!spot) return refuse(obj.at);
-      const away = Math.atan2(spot[0] - obj.at[0], spot[2] - obj.at[2]), want = motion.sitSpot(task.seat, away), n = nav.nearest(want);
-      if (n && Math.hypot(n.point[0] - want[0], n.point[2] - want[2]) < APPROACH.slack) spot = n.point;
-      const face = Math.atan2(obj.at[0] - spot[0], obj.at[2] - spot[2]);
-      if (!walkTo(spot, face + Math.PI)) return refuse(obj.at);
-      state.task = task;
+      const plan = seatPlanFor(obj, task.seat, spot);
+      if (!walkTo(spot, plan.face)) return refuse(obj.at);
+      motion.holdSeat(plan);
+      state.path.push(plan.approach);
+      state.task = { seat: plan };
       return;
     }
     if (isExit(hit.point)) return leave(hit.point);
@@ -309,7 +319,7 @@ export async function walkClearing(scene, kit) {
       const c = pts[state.at];
       let left = Math.hypot(c[0] - p[0], c[2] - p[2]);
       for (let i = state.at; i < pts.length - 1; i++) left += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][2] - pts[i][2]);
-      if (left < WALK.arrive || (state.task && left < 0.3 && Math.hypot(state.vx, state.vz) < 0.35)) { state.path = null; if (state.speak) { state.speak = false; say(STORY, 'story'); } }
+      if (left < WALK.arrive || (state.task && !state.task.seat && left < 0.3 && Math.hypot(state.vx, state.vz) < 0.35)) { state.path = null; if (state.speak) { state.speak = false; say(STORY, 'story'); } }
       else {
         slow = pace(state, left);
         const d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;

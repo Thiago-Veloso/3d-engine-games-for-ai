@@ -241,7 +241,12 @@ function bake(cut) {
   const hp = idx.map((f) => hipsPos(bvh, f));
   const rawHead = unwrap(idx.map((f) => hipsHeading(bvh, f)));
   let heading, origin = [hp[0][0], 0, hp[0][2]];
-  if (cut.loop) {
+  if (cut.base !== undefined) {
+    const fb0 = Math.round(cut.base / dt), w = Math.round(0.1 / dt), around = [];
+    for (let f = fb0 - w; f <= fb0 + w; f++) around.push(hipsHeading(bvh, Math.min(bvh.frames - 1, Math.max(1, f))));
+    const u = unwrap(around), h0 = u.reduce((s, v) => s + v, 0) / u.length, p = hipsPos(bvh, fb0);
+    heading = idx.map(() => h0); origin = [p[0], 0, p[2]];
+  } else if (cut.loop) {
     const d = [hp[N - 1][0] - hp[0][0], hp[N - 1][2] - hp[0][2]];
     const still = Math.hypot(d[0], d[1]) * k < 0.2, avg = rawHead.reduce((a, v) => a + v, 0) / N;
     heading = idx.map(() => (still ? avg : Math.atan2(d[0], d[1])));
@@ -308,6 +313,7 @@ function bake(cut) {
     const i = Math.min(N - 2, Math.floor(x)); return [i, Math.min(1, Math.max(0, x - i))];
   };
   const base = cut.loop ? [rootX[off], rootZ[off]] : [0, 0];
+  const bodyYaw = unwrap(gauss(rawHead, 0.1 / dt).map((v, i) => wrap(v - heading[i])));
   const rot = {}, pos = [], travel = [], yaw = [], srcAt = [];
   for (const n of JOINTS) rot[n] = [];
   const ankles = { L: [], R: [] };
@@ -323,7 +329,7 @@ function bake(cut) {
     if (warp) h[2] += lap[1] * (xAbs - off) / (N - 1) + ext - warp.speed * t;
     pos.push(h);
     travel.push(warp ? [0, warp.speed * t] : [rootX[i] + (rootX[i + 1] - rootX[i]) * u + lap[0] * wrapped - base[0], rootZ[i] + (rootZ[i + 1] - rootZ[i]) * u + lap[1] * wrapped - base[1]]);
-    yaw.push(((heading[i] + (heading[i + 1] - heading[i]) * u - heading[0]) * 180) / Math.PI);
+    yaw.push(cut.base !== undefined ? ((bodyYaw[i] + (bodyYaw[i + 1] - bodyYaw[i]) * u) * 180) / Math.PI : ((heading[i] + (heading[i + 1] - heading[i]) * u - heading[0]) * 180) / Math.PI);
     for (const s of ['L', 'R']) { const a = A.world(`foot.${s}`), b = B.world(`foot.${s}`); ankles[s].push(a.map((v, c) => v + (b[c] - v) * u)); }
   }
   if (cut.loop) for (const n of JOINTS) {

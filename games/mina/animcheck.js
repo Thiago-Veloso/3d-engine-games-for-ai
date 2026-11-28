@@ -13,6 +13,7 @@ const load = async () => {
 const sources = new Map();
 const work = { entity: null };
 const MIMED = new Set(['chop', 'mine']);
+const SEATED = 20;
 const mirror = (n) => n.replace(/\.L$/, '.X').replace(/\.R$/, '.L').replace(/\.X$/, '.R');
 
 const parts = (ctx) => { const m = ctx.anim.motion; return { m, w: m.walker, g: m.gear }; };
@@ -99,7 +100,8 @@ const spec = {
     m.worker?.cancel();
     Object.assign(w, { path: null, at: 0, wait: 0, task: null, face: null, vx: 0, vz: 0, went: 0, long: false, cap: null });
     w.yaw = (ctx.engine.world.get(ctx.id, 'transform').rotation[1] || 0) * Math.PI / 180;
-    Object.assign(m.state, { yaw: w.yaw, vis: w.yaw, mode: 'idle', t: 0, seat: null, turn: null, sitW: 0, legsW: 0, hangW: 0, dangle: false, feetAt: null, drift: [0, 0, 0], taken: null, shift: [0, 0, 0], shiftGoal: [0, 0, 0], seatDrop: 0, hold: false, cycle: null, lean: 0, roll: 0, idles: 0, rawSpeed: 0, speed: 0, accel: 0, plan: null, planned: false, pending: null, pendingMove: null, pendingIdle: null, restAt: null });
+    if (m.state.held) for (const k of m.state.held.colliders) k.enabled = true;
+    Object.assign(m.state, { yaw: w.yaw, vis: w.yaw, mode: 'idle', t: 0, seat: null, turn: null, held: null, pull: null, seatE: null, swordW: 0, up: false, settle: 0, drift: [0, 0, 0], taken: null, hold: false, cycle: null, lean: 0, roll: 0, idles: 0, rawSpeed: 0, speed: 0, accel: 0, plan: null, planned: false, pending: null, pendingMove: null, pendingIdle: null, restAt: null });
     Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0, lastY: null, frame: null, point: null, strikeT: 0, run: (g.state.run || 0) + 1 });
     for (const [k, id] of Object.entries(g.ids)) ctx.anim.attach(id, STOW[k].joint, { position: STOW[k].position, rotation: basisQuat(STOW[k].down, STOW[k].face) });
     ctx.anim.play('idle', { fade: 0, restart: true });
@@ -165,11 +167,13 @@ const spec = {
     sit: {
       stages: ['test', 'map'],
       start(ctx) {
-        const T = targets(ctx).seat, near = standSpot(ctx, T), away = heading(T.at, near), want = ctx.anim.motion.sitSpot(T.at, away);
-        const spot = ctx.stage === 'map' ? reachable(ctx, want) || near : want, d = goTo(ctx, spot, { face: away, task: { seat: T.at } });
-        const { m, w } = parts(ctx), wait = 4.5 + d / 1.6;
-        ctx.at(wait, () => { m.stand(); w.wait = 0.55; goTo(ctx, spotAround(T.at, T.stand + 1.4, ctx.position())); });
-        return { seconds: wait + 3.2, seat: T.at, target: { entity: T.entity, point: T.at } };
+        const T = targets(ctx).seat, near = standSpot(ctx, T), { m, w } = parts(ctx), plan = m.seatPlan(T.at, heading(T.at, near), { entity: T.entity, radius: 0.19, base: M.walk.SEAT.flare });
+        m.holdSeat(plan);
+        const d = goTo(ctx, ctx.stage === 'map' ? near : plan.approach, { face: plan.face, task: { seat: plan } });
+        if (ctx.stage === 'map') w.path.push(plan.approach);
+        const wait = 5 + d / 1.6 + SEATED;
+        ctx.at(wait, () => { w.wait = m.stand(); goTo(ctx, spotAround(T.at, T.stand + 1.4, ctx.position())); });
+        return { seconds: wait + 4, seat: T.at, target: { entity: T.entity, point: T.at } };
       },
       reference: { clips: ['sit', 'seated', 'rise'] },
     },

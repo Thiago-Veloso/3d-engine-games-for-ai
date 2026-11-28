@@ -89,7 +89,7 @@ export async function mocapPlay(scene, kit, query) {
     R[key + 'Id'] = scene.add(a, { position: [S[key][0], 0, S[key][1]] });
   }
   const stump = await scene.asset('stump', { seed: 5, radius: 0.19, height: 0.38 });
-  scene.add(stump, { position: [S.stump[0], 0, S.stump[1]] });
+  R.stumpId = scene.add(stump, { position: [S.stump[0], 0, S.stump[1]] });
   const id = scene.add(await scene.asset('player', {}), { position: [0, 0, 0], rotation: [0, 0, 0], static: false, collider: false });
   const motion = animatePlayer(scene, id, {});
   const gear = motion.gear = await gearUp(scene, id, motion);
@@ -107,7 +107,7 @@ export async function mocapPlay(scene, kit, query) {
       const c = w.path[w.at];
       let left = Math.hypot(c[0] - p[0], c[2] - p[2]);
       for (let i = w.at; i < w.path.length - 1; i++) left += Math.hypot(w.path[i + 1][0] - w.path[i][0], w.path[i + 1][2] - w.path[i][2]);
-      if (left < WALK.arrive || (w.task && left < 0.3 && Math.hypot(w.vx, w.vz) < 0.35)) w.path = null;
+      if (left < WALK.arrive || (w.task && !w.task.seat && left < 0.3 && Math.hypot(w.vx, w.vz) < 0.35)) w.path = null;
       else {
         const v = pace(w, left), d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
         wx = (c[0] - p[0]) / d * v; wz = (c[2] - p[2]) / d * v;
@@ -165,7 +165,7 @@ export async function mocapPlay(scene, kit, query) {
     chop: [[0.5, () => motion.workOn('pine')]],
     mine: [[0.5, () => motion.workOn('rock')]],
     high: [[0.5, () => strikeAt('tall', 'pickaxe', 'high')], [6.2, () => { w.task = { tool: 'pickaxe', style: 'high', point: w.point }; }]],
-    sit: [[0.5, () => { const seat = [S.stump[0], 0.38, S.stump[1]], away = toward(S.stump, [0, 0]), s = motion.sitSpot(seat, away); go([s[0], s[2]], { face: away, task: { seat } }); }], [6.5, () => { motion.stand(); w.wait = 0.55; go([1.2, -1.6]); }]],
+    sit: [[0.5, () => { const seat = [S.stump[0], 0.38, S.stump[1]], plan = motion.seatPlan(seat, toward(S.stump, [0, 0]), { entity: R.stumpId, radius: 0.19, base: 1.7 }); motion.holdSeat(plan); go([plan.approach[0], plan.approach[2]], { face: plan.face, task: { seat: plan } }); }], [+(query.get('seated') || 6.5), () => { w.wait = motion.stand(); go([1.2, -1.6]); }]],
   }[query.get('script') || 'walk'] || [];
   let clock = 0;
   scene.system((world, dt) => { clock += dt; while (script.length && clock >= script[0][0]) script.shift()[1](); }, 5);
