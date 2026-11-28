@@ -34,3 +34,6 @@ Format: `- [ ] <date> <game> <what is needed, in one line> (why: <what it unbloc
 
 ## Requested 2026-11-27: automatic foot placement on any ground (from Mina)
 Every skinned character should stay grounded on uneven terrain and props without per-animation work: per foot, raycast/shape-cast the physics world under the animated foot, two-bone leg IK to the hit point with ankle aligned to the surface normal, pelvis lowered by the largest drop, smooth blending in and out with contacts, works with clips, procedural layers and root motion, fixed-step and frame-rate independent, cheap for many characters (LOD it). On by default for humanoids, configurable. Verified by `motor animcheck` ground checks on slopes and steps.
+
+## Requested 2026-11-28: animcheck foot-direction false positives (from Mina)
+The foot direction/twist check fails on real captures during a run's back kick (foot pointing down, shin near horizontal): the CMU run capture itself fails it in 68 of 170 foot-frames. Skip or redefine the check when the foot's forward axis is near vertical or the shin is near horizontal.
