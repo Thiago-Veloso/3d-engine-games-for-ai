@@ -67,11 +67,11 @@ function targets(ctx) {
     };
   }
   const S = play.PLAY_SPOTS, ent = (name, at) => ctx.nearest(name, (id, t) => Math.hypot(t.position[0] - at[0], t.position[2] - at[1]) < 0.2);
-  const rock = ent('ore-rock', S.rock), b = rock?.asset.bounds;
+  const rock = ent('ore-rock', S.rock), b = rock?.asset.bounds, top = ctx.engine.physics.raycast([S.stump[0], 30, S.stump[1]], [0, -1, 0], 60, { triggers: false });
   return {
     pine: { entity: ent('pine', S.pine)?.id, at: [S.pine[0], 0, S.pine[1]], stand: 0.75 + 0.4, aim: 1.0 },
     rock: { entity: rock?.id, at: [S.rock[0], 0, S.rock[1]], stand: (b ? Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2 : 0.4) + 0.4, aim: 0.3 },
-    seat: { entity: ent('stump', S.stump)?.id, at: [S.stump[0], 0.38, S.stump[1]], stand: 0.72 },
+    seat: { entity: ent('stump', S.stump)?.id, at: [S.stump[0], top.point[1], S.stump[1]], stand: 0.72 },
     walkTo: [0, 0, 6], jogTo: [0, 0, 14],
   };
 }

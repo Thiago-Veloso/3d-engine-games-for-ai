@@ -88,8 +88,9 @@ export async function mocapPlay(scene, kit, query) {
     R[key] = key === 'pine' ? 0.75 : Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2;
     R[key + 'Id'] = scene.add(a, { position: [S[key][0], 0, S[key][1]] });
   }
-  const stump = await scene.asset('stump', { seed: 5, radius: 0.19, height: 0.38 });
-  R.stumpId = scene.add(stump, { position: [S.stump[0], 0, S.stump[1]] });
+  const { SEAT } = await import('../assets/stump.js');
+  const stump = await scene.asset('stump', { seed: 5, radius: SEAT.radius, height: SEAT.top + SEAT.sink });
+  R.stumpId = scene.add(stump, { position: [S.stump[0], -SEAT.sink, S.stump[1]] });
   const id = scene.add(await scene.asset('player', {}), { position: [0, 0, 0], rotation: [0, 0, 0], static: false, collider: false });
   const motion = animatePlayer(scene, id, {});
   const gear = motion.gear = await gearUp(scene, id, motion);
