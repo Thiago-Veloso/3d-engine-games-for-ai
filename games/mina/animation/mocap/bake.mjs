@@ -40,12 +40,13 @@ function poseDistance(a, b) {
   return d + Math.abs(a.hips[1] - b.hips[1]) * 10;
 }
 
-function findCycle(bvh, src, k, fa, fb, [lo, hi]) {
+function findCycle(bvh, src, k, fa, fb, [lo, hi], from = null) {
   const dt = bvh.frameTime, step = 2, frames = [];
   for (let f = fa; f <= fb; f += step) frames.push(f);
   const R = new Map(frames.map((f) => [f, retargetFrame(bvh, src, tgt, f, { heading: hipsHeading(bvh, f), origin: [0, 0, 0], k })]));
   let best = null;
   for (const s of frames) for (const e of frames) {
+    if (from && (s * dt < from[0] || s * dt > from[1])) continue;
     const T = (e - s) * dt;
     if (T < lo || T > hi) continue;
     const s2 = s + 6, e2 = e + 6;
@@ -100,7 +101,7 @@ function plantedFrames(frames, heading, dt, cut) {
     const lo = h.slice().sort((a, b) => a - b)[Math.floor(h.length * 0.2)];
     let on = h.map((v, i) => v < lo + (cut.contactHeight ?? 0.05) && sp[i] < (cut.contactSpeed ?? 0.25));
     if (process.env.DEBUG === cut.name) console.log(s, h.filter((_, i) => i % 6 === 0).map((v) => (v * 100).toFixed(0)).join(' '), '\n ', sp.filter((_, i) => i % 6 === 0).map((v) => v.toFixed(2)).join(' '));
-    const minF = Math.round(0.08 / dt);
+    const minF = Math.round((cut.minContact ?? 0.08) / dt);
     for (let pass = 0; pass < 2; pass++) {
       let i = 0;
       while (i < N) { let j = i; while (j + 1 < N && on[j + 1] === on[i]) j++; const len = j - i + 1; if (len < minF && i > 0 && j < N - 1) for (let k = i; k <= j; k++) on[k] = !on[k]; i = j + 1; }
@@ -150,9 +151,18 @@ function clearArms(r, cut) {
   const H = r.global.hips, Hi = qInv(H), hp = r.hips, fwd = qRot(H, [0, 0, 1]), minX = cut.armsMinX ?? ARMS.minX;
   for (const s of ['L', 'R']) {
     const o = s === 'L' ? 1 : -1, U = r.world(`upperarm.${s}`), hand = r.world(`hand.${s}`), l = qRot(Hi, [hand[0] - hp[0], hand[1] - hp[1], hand[2] - hp[2]]);
-    if (l[1] < ARMS.band[0] || l[1] > ARMS.band[1] || o * l[0] >= minX) continue;
-    const drop = Math.max(0.15, Math.hypot(hand[0] - U[0], hand[1] - U[1], hand[2] - U[2])), ang = o * Math.min(0.6, (minX - o * l[0]) / drop);
+    const band = cut.armsBand || ARMS.band, mx = Array.isArray(minX) ? minX[s === 'L' ? 0 : 1] : minX;
+    if (l[1] < band[0] || l[1] > band[1] || o * l[0] >= mx) continue;
+    const drop = Math.max(0.15, Math.hypot(hand[0] - U[0], hand[1] - U[1], hand[2] - U[2])), ang = o * Math.min(0.6, (mx - o * l[0]) / drop);
     const R = [fwd[0] * Math.sin(ang / 2), fwd[1] * Math.sin(ang / 2), fwd[2] * Math.sin(ang / 2), Math.cos(ang / 2)];
+    for (const n of [`upperarm.${s}`, `forearm.${s}`, `hand.${s}`]) r.global[n] = qMul(R, r.global[n]);
+    r.local[`upperarm.${s}`] = qMul(qInv(r.global[`shoulder.${s}`]), r.global[`upperarm.${s}`]);
+  }
+  if (cut.armsFront) for (const s of ['L', 'R']) {
+    const [front, lo, wide] = cut.armsFront, U = r.world(`upperarm.${s}`), hand = r.world(`hand.${s}`), l = qRot(Hi, [hand[0] - hp[0], hand[1] - hp[1], hand[2] - hp[2]]);
+    if (l[1] < lo || Math.abs(l[0]) > wide || l[2] >= front || l[2] < 0) continue;
+    const side = qRot(H, [1, 0, 0]), drop = Math.max(0.15, Math.hypot(hand[0] - U[0], hand[1] - U[1], hand[2] - U[2])), ang = Math.min(0.3, (front - l[2]) / drop);
+    const R = [side[0] * Math.sin(ang / 2), side[1] * Math.sin(ang / 2), side[2] * Math.sin(ang / 2), Math.cos(ang / 2)];
     for (const n of [`upperarm.${s}`, `forearm.${s}`, `hand.${s}`]) r.global[n] = qMul(R, r.global[n]);
     r.local[`upperarm.${s}`] = qMul(qInv(r.global[`shoulder.${s}`]), r.global[`upperarm.${s}`]);
   }
@@ -195,10 +205,38 @@ function footPitch(frames, heading, dt, cut, prev = null) {
   return out;
 }
 
+const WARPED = ['hips', 'thigh', 'shin', 'foot', 'toe'];
+function runWarp({ stance, flight, speed, blend = 0.015 }, planted, N, dt, off, dist) {
+  const P = N - 1, fl = [];
+  for (let k = 0; k < P; k++) { const i = (off + k) % P; fl.push(!planted.L[i] && !planted.R[i] ? 1 : 0); }
+  const r = Math.max(1, Math.round(blend / dt)), w = [];
+  for (let j = -3 * r; j <= 3 * r; j++) w.push(Math.exp(-(j * j) / (2 * r * r)));
+  const f = fl.map((_, k) => { let s = 0, n = 0; for (let j = -3 * r; j <= 3 * r; j++) { s += fl[((k + j) % P + P) % P] * w[j + 3 * r]; n += w[j + 3 * r]; } return s / n; });
+  const Tw = [0], Ew = [0];
+  for (let k = 0; k < P; k++) Tw.push(Tw[k] + dt / (stance + (flight - stance) * f[k]));
+  const T = Tw[P], E = speed * T - dist, inc = f.map((v, k) => v * (Tw[k + 1] - Tw[k])), sum = inc.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < P; k++) Ew.push(Ew[k] + (E * inc[k]) / sum);
+  const at = (t) => {
+    let lo = 0, hi = P;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (Tw[m] <= t) lo = m; else hi = m; }
+    const u = Math.min(1, Math.max(0, (t - Tw[lo]) / (Tw[lo + 1] - Tw[lo])));
+    return { x: lo + u, ext: Ew[lo] + (Ew[lo + 1] - Ew[lo]) * u };
+  };
+  if (process.env.DEBUG_WARP) console.log('warp T', T.toFixed(3), 'cadence', (120 / T).toFixed(0), 'extra per cycle', E.toFixed(3), 'flight share', (inc.reduce((a, b) => a + b, 0) / T).toFixed(2));
+  return { T, speed, at };
+}
+
+const swingRamp = (planted, N) => {
+  const c = [0], last = planted[N - 1] ? -1 : planted.lastIndexOf(true);
+  for (let i = 1; i < N; i++) c.push(c[i - 1] + (i <= last || (planted[i - 1] && planted[i]) ? 0 : 1));
+  const sm = c.map((_, i) => { let a = 0, n = 0; for (let j = -3; j <= 3; j++) { const k = Math.min(N - 1, Math.max(0, i + j)); a += c[k]; n++; } return a / n; });
+  return sm.map((v) => (v - sm[0]) / (sm[N - 1] - sm[0]));
+};
+
 function bake(cut) {
   const { bvh, src } = load(cut.file), dt = bvh.frameTime, k = tgt.legLength / src.legLength;
   let fa = Math.max(1, Math.round(cut.range[0] / dt)), fb = Math.min(bvh.frames - 1, Math.round(cut.range[1] / dt));
-  if (cut.loop) { const c = findCycle(bvh, src, k, fa, fb, cut.loop); fa = c.s; fb = c.e; }
+  if (cut.loop) { const c = findCycle(bvh, src, k, fa, fb, cut.loop, cut.loopFrom); fa = c.s; fb = c.e; }
   const N = fb - fa + 1, idx = Array.from({ length: N }, (_, i) => fa + i);
   const hp = idx.map((f) => hipsPos(bvh, f));
   const rawHead = unwrap(idx.map((f) => hipsHeading(bvh, f)));
@@ -212,7 +250,7 @@ function bake(cut) {
   else { const h0 = rawHead.slice(0, Math.round(0.15 / dt)).reduce((s, v) => s + v, 0) / Math.round(0.15 / dt); heading = idx.map(() => h0); }
   const face = ((cut.face || 0) * Math.PI) / 180;
   heading = heading.map((h) => h + face);
-  let opts = (i, extra = {}) => ({ heading: heading[i], origin, k, stride: cut.stride || 1, drop: cut.drop || 0, ...extra });
+  let opts = (i, extra = {}) => ({ heading: heading[i], origin, k, stride: cut.stride || 1, drop: cut.drop || 0, elbow: cut.elbow ?? 1, ...extra });
   let frames = idx.map((f, i) => retargetFrame(bvh, src, tgt, f, opts(i)));
   const slope = cut.loop ? frames[N - 1].hips[1] - frames[0].hips[1] : 0, tilt = (i) => slope * (i / (N - 1));
   const opts0 = opts;
@@ -232,7 +270,7 @@ function bake(cut) {
   }
   for (const r of frames) clearArms(r, cut);
   if (process.env.DEBUG4 === cut.name) for (const s of ['L', 'R']) console.log(s, solePoint(frames[10], s, true).map((v) => (v[1] * 100).toFixed(1)).join(' '), 'ankle', frames[10].world(`foot.${s}`).map((v) => v.toFixed(3)).join(','), 'toe', frames[10].world(`toe.${s}`).map((v) => v.toFixed(3)).join(','));
-  if (process.env.DEBUG2 === cut.name) for (const s of ['L', 'R']) console.log(s, frames.map((r, i) => (planted0[s][i] ? '*' : ' ') + (soleLow(r, s) * 100).toFixed(0) + '/' + (r.world(`foot.${s}`)[1] * 100).toFixed(0) + '/' + (r.hips[1] * 100).toFixed(0)).filter((_, i) => i % 8 === 0).join(' '));
+  if (process.env.DEBUG2 === cut.name) for (const s of ['L', 'R']) console.log(s, frames.map((r, i) => (planted0[s][i] ? '*' : ' ') + (soleLow(r, s) * 100).toFixed(0) + '/' + (r.world(`foot.${s}`)[1] * 100).toFixed(0) + '/' + (r.hips[1] * 100).toFixed(0)).filter((_, i) => i % (+process.env.EVERY || 8) === 0).join(' '));
   const hx = frames.map((r) => r.hips[0]), hz = frames.map((r) => r.hips[2]);
   let rootX, rootZ;
   if (cut.loop) { rootX = hx.map(() => 0); rootZ = hz.map((_, i) => (hz[N - 1] - hz[0]) * (i / (N - 1))); }
@@ -250,27 +288,41 @@ function bake(cut) {
   if (cut.loop) for (const n of JOINTS) {
     const r = qMul(frames[N - 1].local[n], qInv(frames[0].local[n]));
     if (r[3] < 0) r.forEach((v, k) => { r[k] = -v; });
-    for (let i = 0; i < N; i++) frames[i].local[n] = qMul(qSlerp([0, 0, 0, 1], qInv(r), i / (N - 1)), frames[i].local[n]);
+    const side = cut.closeInSwing && /^(thigh|shin|foot|toe)\.[LR]$/.test(n) ? n.slice(-1) : null, ramp = side ? swingRamp(planted0[side], N) : cut.closeInSwing && n === 'hips' ? swingRamp(planted0.L.map((v, i) => v || planted0.R[i]), N) : null;
+    for (let i = 0; i < N; i++) frames[i].local[n] = qMul(qSlerp([0, 0, 0, 1], qInv(r), ramp ? ramp[i] : i / (N - 1)), frames[i].local[n]);
   }
-  const rate = cut.rate || 1, fps = cut.fps || 30, srcDur = (N - 1) * dt, duration = srcDur / rate, keys = Math.max(2, Math.round(duration * fps) + 1);
-  const times = Array.from({ length: keys }, (_, i) => (i / (keys - 1)) * duration);
+  const rate = cut.rate || 1, fps = cut.fps || 30, srcDur = (N - 1) * dt;
   const off = cut.loop ? Math.max(0, planted0.L.findIndex((v, i) => v && !planted0.L[(i - 1 + N - 1) % (N - 1)])) : 0, lap = [rootX[N - 1] - rootX[0], rootZ[N - 1] - rootZ[0]];
-  let wrapped = 0;
-  const at = (t) => {
-    let x = (cut.reverse ? srcDur - t * rate : t * rate) / dt + off;
+  const warp = cut.loop && cut.warp ? runWarp(cut.warp, planted0, N, dt, off, lap[1]) : null;
+  const duration = warp ? warp.T : srcDur / rate, keys = Math.max(2, Math.round(duration * fps) + 1);
+  const times = Array.from({ length: keys }, (_, i) => (i / (keys - 1)) * duration);
+  let wrapped = 0, ext = 0, xAbs = 0;
+  const at = (t, legs = true) => {
+    let x;
+    if (warp && legs) { const w = warp.at(t); x = w.x + off; ext = w.ext; }
+    else if (warp) { x = (t / duration) * (N - 1) + off; ext = warp.at(t).ext; }
+    else x = (cut.reverse ? srcDur - t * rate : t * rate) / dt + off;
+    xAbs = x;
     wrapped = 0;
     if (off && x >= N - 1) { x -= N - 1; wrapped = 1; }
     const i = Math.min(N - 2, Math.floor(x)); return [i, Math.min(1, Math.max(0, x - i))];
   };
   const base = cut.loop ? [rootX[off], rootZ[off]] : [0, 0];
-  const rot = {}, pos = [], travel = [], yaw = [];
+  const rot = {}, pos = [], travel = [], yaw = [], srcAt = [];
   for (const n of JOINTS) rot[n] = [];
   const ankles = { L: [], R: [] };
   for (const t of times) {
     const [i, u] = at(t), A = frames[i], B = frames[i + 1];
-    for (const n of JOINTS) rot[n].push(qSlerp(A.local[n], B.local[n], u));
-    pos.push(hips[i].map((v, c) => v + (hips[i + 1][c] - v) * u));
-    travel.push([rootX[i] + (rootX[i + 1] - rootX[i]) * u + lap[0] * wrapped - base[0], rootZ[i] + (rootZ[i + 1] - rootZ[i]) * u + lap[1] * wrapped - base[1]]);
+    for (const n of JOINTS) {
+      if (warp && !WARPED.some((k) => n.startsWith(k))) { const [j, v] = at(t, false); rot[n].push(qSlerp(frames[j].local[n], frames[j + 1].local[n], v)); }
+      else rot[n].push(qSlerp(A.local[n], B.local[n], u));
+    }
+    at(t);
+    srcAt.push(+(fa + i + u).toFixed(2));
+    const h = hips[i].map((v, c) => v + (hips[i + 1][c] - v) * u);
+    if (warp) h[2] += lap[1] * (xAbs - off) / (N - 1) + ext - warp.speed * t;
+    pos.push(h);
+    travel.push(warp ? [0, warp.speed * t] : [rootX[i] + (rootX[i + 1] - rootX[i]) * u + lap[0] * wrapped - base[0], rootZ[i] + (rootZ[i + 1] - rootZ[i]) * u + lap[1] * wrapped - base[1]]);
     yaw.push(((heading[i] + (heading[i + 1] - heading[i]) * u - heading[0]) * 180) / Math.PI);
     for (const s of ['L', 'R']) { const a = A.world(`foot.${s}`), b = B.world(`foot.${s}`); ankles[s].push(a.map((v, c) => v + (b[c] - v) * u)); }
   }
@@ -322,6 +374,12 @@ function bake(cut) {
     contacts[`foot.${s}`] = list.map(([a, b]) => [+a.toFixed(3), +b.toFixed(3)]);
   }
 
+  if (cut.swingFlex) for (const s of ['L', 'R']) {
+    const free = times.map((t) => { const [i, u] = at(t); return planted0[s][u < 0.5 ? i : i + 1] ? 0 : 1; }), r = Math.max(1, Math.round(0.04 * fps)), P = keys - 1;
+    const w = free.map((_, i) => { let a = 0, n = 0; for (let j = -3 * r; j <= 3 * r; j++) { const k = cut.loop ? (((i + j) % P) + P) % P : Math.min(P, Math.max(0, i + j)), g = Math.exp(-(j * j) / (2 * r * r)); a += free[k] * g; n += g; } return a / n; });
+    rot[`foot.${s}`] = rot[`foot.${s}`].map((q, i) => { const a = (-cut.swingFlex * w[i] * Math.PI) / 360; return qMul(q, [Math.sin(a), 0, 0, Math.cos(a)]); });
+  }
+
   const events = [];
   if (cut.events) for (const [name, rule] of Object.entries(cut.events)) {
     if (typeof rule === 'number') { events.push([rule, name]); continue; }
@@ -332,8 +390,8 @@ function bake(cut) {
     events.push([+(times[ev] + (rule.offset || 0)).toFixed(3), name]);
   }
 
-  const speed = cut.loop ? Math.hypot(rootX[N - 1] - rootX[0], rootZ[N - 1] - rootZ[0]) / duration : 0;
-  return { name: cut.name, source: cut.file, frames: [fa, fb], phase: +(off / (N - 1)).toFixed(5), rate, reverse: !!cut.reverse, heading0: heading[0], origin, k, duration: +duration.toFixed(4), loop: !!cut.loop, fps, keys, speed: +speed.toFixed(3), joints: JOINTS, rot, pos, travel, yaw, contacts, events };
+  const speed = warp ? warp.speed : cut.loop ? Math.hypot(rootX[N - 1] - rootX[0], rootZ[N - 1] - rootZ[0]) / duration : 0;
+  return { name: cut.name, source: cut.file, frames: [fa, fb], phase: +(off / (N - 1)).toFixed(5), rate, reverse: !!cut.reverse, heading0: heading[0], origin, k, duration: +duration.toFixed(4), loop: !!cut.loop, fps, keys, speed: +speed.toFixed(3), joints: JOINTS, srcAt: warp ? srcAt : null, rot, pos, travel, yaw, contacts, events };
 }
 
 function mirror(c, name) {
@@ -361,7 +419,7 @@ for (const cut of CUTS) {
   if (cut.mirror) list.push(mirror(c, cut.mirror));
   for (const m of list) {
     out[m.name] = {
-      source: m.source, frames: m.frames, phase: m.phase, rate: m.rate, reverse: m.reverse, heading0: +m.heading0.toFixed(5), origin: m.origin.map((v) => +v.toFixed(4)), k: +m.k.toFixed(6), mirrored: m !== c, duration: m.duration, loop: m.loop, keys: m.keys, speed: m.speed, joints: m.joints,
+      source: m.source, frames: m.frames, phase: m.phase, rate: m.rate, reverse: m.reverse, heading0: +m.heading0.toFixed(5), origin: m.origin.map((v) => +v.toFixed(4)), k: +m.k.toFixed(6), mirrored: m !== c, duration: m.duration, loop: m.loop, keys: m.keys, speed: m.speed, joints: m.joints, ...(m.srcAt ? { srcAt: m.srcAt } : {}),
       rot: enc(m.joints.flatMap((n) => m.rot[n].flat()), 32767), pos: enc(m.pos.flat(), 4000), travel: enc(m.travel.flat(), 4000), yaw: enc(m.yaw, 100),
       contacts: m.contacts, events: m.events,
     };

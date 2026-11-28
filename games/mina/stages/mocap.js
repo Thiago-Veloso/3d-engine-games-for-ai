@@ -1,6 +1,6 @@
 import { lightClearing } from '../lighting/daylight.js';
 import { parseBVH, bvhFrame } from '../animation/mocap/bvh.js';
-import { mocapClip, mocapData, mocapSample } from '../animation/mocap/library.js';
+import { mocapClip, mocapData, mocapSample, mocapSourceFrame } from '../animation/mocap/library.js';
 import { SOURCE_FLOOR_ANKLE } from '../animation/mocap/retarget.js';
 
 export const MOCAP_VIEW = { source: [-0.9, 0, 0], cam: { position: [3.4, 1.1, 3.4], target: [-0.45, 0.7, 0], fov: 34 } };
@@ -49,9 +49,10 @@ export async function mocapStage(scene, kit, name, query) {
     const shift = travel ? [0, laps] : [-tr[0], -tr[1]];
     const ent = w.get(id, 'transform');
     if (travel) { ent.position[0] = data.loop ? 0 : tr[0]; ent.position[2] = data.loop ? data.speed * total : tr[1]; }
-    const u = (data.reverse ? data.duration - ct : ct) * data.rate / bvh.frameTime + data.frames[0];
+    const u = data.srcAt ? mocapSourceFrame(name, ct / data.duration) : (data.reverse ? data.duration - ct : ct) * data.rate / bvh.frameTime + data.frames[0];
     const f = Math.min(bvh.frames - 1, Math.round(u));
     const { world } = bvhFrame(bvh, f);
+    if (data.srcAt) { const h = place(world[0].p, [0, 0]), c = mocapSample(name, 'hips', ct), lap = travel ? [ent.position[0], ent.position[2]] : [0, 0]; shift[0] = c[0] + lap[0] - (h[0] - src[0]); shift[1] = c[2] + lap[1] - (h[2] - src[1]); }
     const pts = world.map((j) => place(j.p, shift));
     bvh.joints.forEach((j, i) => {
       const b = w.get(balls[i], 'transform'); b.position[0] = pts[i][0]; b.position[1] = pts[i][1]; b.position[2] = pts[i][2];
@@ -92,7 +93,7 @@ export async function mocapPlay(scene, kit, query) {
   const id = scene.add(await scene.asset('player', {}), { position: [0, 0, 0], rotation: [0, 0, 0], static: false, collider: false });
   const motion = animatePlayer(scene, id, {});
   const gear = motion.gear = await gearUp(scene, id, motion);
-  const { WALK, brakeSpeed } = await import('../play/walk.js');
+  const { WALK, pace, limitSpeed } = await import('../play/walk.js');
   const w = motion.walker = { path: null, at: 0, wait: 0, face: null, task: null, vx: 0, vz: 0, yaw: 0 };
   const tr = scene.world.get(id, 'transform');
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -108,7 +109,7 @@ export async function mocapPlay(scene, kit, query) {
       for (let i = w.at; i < w.path.length - 1; i++) left += Math.hypot(w.path[i + 1][0] - w.path[i][0], w.path[i + 1][2] - w.path[i][2]);
       if (left < WALK.arrive || (w.task && left < 0.3 && Math.hypot(w.vx, w.vz) < 0.35)) w.path = null;
       else {
-        const cap = w.long && w.went > WALK.jog.after && left > WALK.jog.until ? WALK.jog.speed : WALK.speed, v = Math.min(cap, brakeSpeed(left), (w.cap ? w.cap(left) : Infinity)), d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
+        const v = pace(w, left), d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
         wx = (c[0] - p[0]) / d * v; wz = (c[2] - p[2]) / d * v;
       }
     }
@@ -116,8 +117,7 @@ export async function mocapPlay(scene, kit, query) {
     const k = damp(wx || wz ? WALK.accelerate * (slowing ? WALK.brakeFollow : 1) : WALK.accelerate * (w.task ? 4 : 1.6), dt);
     const before = Math.hypot(w.vx, w.vz);
     w.vx += (wx - w.vx) * k; w.vz += (wz - w.vz) * k;
-    const after = Math.hypot(w.vx, w.vz), most = before + WALK.speedUp * dt;
-    if (after > most) { w.vx *= most / after; w.vz *= most / after; }
+    limitSpeed(w, before, dt, !!(wx || wz));
     tr.position[0] += w.vx * dt; tr.position[2] += w.vz * dt;
     const sp = Math.hypot(w.vx, w.vz);
     w.went = (w.went || 0) + sp * dt;
@@ -159,6 +159,8 @@ export async function mocapPlay(scene, kit, query) {
   const script = {
     walk: [[0.5, () => go([0, 9], { long: true })], [6.5, () => go([0, 2.5])]],
     stroll: [[0.5, () => go([0, 5])], [5.5, () => go([0, 7.2])], [8.5, () => go([0, 2])]],
+    jog: [[0.5, () => go([0, 14], { long: true })]],
+    jogwalk: [[0.5, () => go([0, 16], { long: true })], [2.4, () => { const p = tr.position; go([p[0], p[2] + 3.5]); }]],
     turn: [[0.5, () => go([-1.5, -1.0])], [3.2, () => go([1.5, 0.8])], [6.0, () => { w.face = Math.PI / 2; }], [8.0, () => { w.face = -Math.PI * 0.8; }]],
     chop: [[0.5, () => motion.workOn('pine')]],
     mine: [[0.5, () => motion.workOn('rock')]],

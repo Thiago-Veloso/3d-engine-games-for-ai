@@ -1,0 +1,3687 @@
+{
+ "game": "mina",
+ "spec": "games/mina/animcheck.js",
+ "stages": [
+  {
+   "stage": "map",
+   "entity": 331,
+   "name": "player",
+   "thresholds": {
+    "sinkCm": 1.5,
+    "floatCm": 2,
+    "slideCm": 2,
+    "selfPenCm": 1.5,
+    "worldPenCm": 2,
+    "toolBodyPenCm": 1,
+    "toolWorldPenCm": 3,
+    "toolDetachCm": 3,
+    "gripCm": 3,
+    "bladeDeg": 30,
+    "headMissCm": 10,
+    "kneeBackDeg": 3,
+    "elbowBackDeg": 8,
+    "kneeMaxDeg": 160,
+    "elbowMaxDeg": 155,
+    "footTwistDeg": 30,
+    "footYawDeg": 45,
+    "neckYawDeg": 75,
+    "neckPitchDeg": 50,
+    "spineTwistDeg": 45,
+    "flipDeg": 60,
+    "popRatio": 2.5,
+    "popDegS": 300,
+    "popMs": 0.4,
+    "rootJumpCm": 4,
+    "standSpineDeg": 20,
+    "actSpineDeg": 40,
+    "sitSpineDeg": 15,
+    "seatGapCm": 3,
+    "faceDeg": 25,
+    "boundsCm": 1,
+    "rateCm": 3,
+    "ratePathCm": 10,
+    "refDeg": 20
+   },
+   "rig": {
+    "hips": "hips",
+    "spine": "spine",
+    "chest": "chest",
+    "neck": "neck",
+    "head": "head",
+    "thighL": "thigh.L",
+    "thighR": "thigh.R",
+    "shinL": "shin.L",
+    "shinR": "shin.R",
+    "footL": "foot.L",
+    "footR": "foot.R",
+    "toeL": "toe.L",
+    "toeR": "toe.R",
+    "shoulderL": "shoulder.L",
+    "shoulderR": "shoulder.R",
+    "upperarmL": "upperarm.L",
+    "upperarmR": "upperarm.R",
+    "forearmL": "forearm.L",
+    "forearmR": "forearm.R",
+    "handL": "hand.L",
+    "handR": "hand.R"
+   },
+   "capsules": [
+    {
+     "joint": "head",
+     "radiusCm": 12
+    },
+    {
+     "joint": "chest",
+     "radiusCm": 8.9
+    },
+    {
+     "joint": "neck",
+     "radiusCm": 6.9
+    },
+    {
+     "joint": "beard.tip",
+     "radiusCm": 0.8
+    },
+    {
+     "joint": "shoulder.R",
+     "radiusCm": 5
+    },
+    {
+     "joint": "hair.top",
+     "radiusCm": 4.2
+    },
+    {
+     "joint": "hair.front",
+     "radiusCm": 0
+    },
+    {
+     "joint": "hair.L",
+     "radiusCm": 1.4
+    },
+    {
+     "joint": "hair.R",
+     "radiusCm": 1.7
+    },
+    {
+     "joint": "shoulder.L",
+     "radiusCm": 4.7
+    },
+    {
+     "joint": "upperarm.L",
+     "radiusCm": 6
+    },
+    {
+     "joint": "hips",
+     "radiusCm": 10.3
+    },
+    {
+     "joint": "upperarm.R",
+     "radiusCm": 6.6
+    },
+    {
+     "joint": "spine",
+     "radiusCm": 6.5
+    },
+    {
+     "joint": "forearm.L",
+     "radiusCm": 3.6
+    },
+    {
+     "joint": "forearm.R",
+     "radiusCm": 3.7
+    },
+    {
+     "joint": "shin.L",
+     "radiusCm": 6.9
+    },
+    {
+     "joint": "thigh.R",
+     "radiusCm": 5.6
+    },
+    {
+     "joint": "thigh.L",
+     "radiusCm": 5.5
+    },
+    {
+     "joint": "shin.R",
+     "radiusCm": 6.8
+    },
+    {
+     "joint": "toe.L",
+     "radiusCm": 0.6
+    },
+    {
+     "joint": "foot.L",
+     "radiusCm": 6.2
+    },
+    {
+     "joint": "toe.R",
+     "radiusCm": 0.6
+    },
+    {
+     "joint": "foot.R",
+     "radiusCm": 6.2
+    },
+    {
+     "joint": "hand.L",
+     "radiusCm": 5.5
+    },
+    {
+     "joint": "hand.R",
+     "radiusCm": 5.5
+    },
+    {
+     "joint": "satchel",
+     "radiusCm": 6.9
+    }
+   ],
+   "soleRestCm": {
+    "L": -0.5,
+    "R": -0.5
+   },
+   "snapshot": true,
+   "pass": false,
+   "failures": 139,
+   "actions": [
+    {
+     "action": "idle",
+     "stage": "map",
+     "pass": true,
+     "seconds": 20,
+     "frames": 1201,
+     "soleAtStartCm": {
+      "L": 0.1,
+      "R": 0
+     },
+     "ms": 32302,
+     "counts": {},
+     "byRate": {
+      "12": {
+       "replayCm": 0,
+       "events": 0,
+       "poseDiffCm": 0.1,
+       "pathDiffCm": 0,
+       "at": 19.17
+      },
+      "30": {
+       "replayCm": 0,
+       "events": 0,
+       "poseDiffCm": 0.2,
+       "pathDiffCm": 0,
+       "at": 17
+      },
+      "144": {
+       "replayCm": 0,
+       "events": 0,
+       "poseDiffCm": 0,
+       "pathDiffCm": 0,
+       "at": 17.83
+      }
+     },
+     "reference": {
+      "matched": 1201,
+      "clips": [
+       "idle"
+      ],
+      "bones": [
+       {
+        "bone": "upperarm.R>forearm.R",
+        "maxDeg": 19.1,
+        "meanDeg": 16.2,
+        "atPhase": 0.4,
+        "clip": "idle",
+        "t": 10.033,
+        "i": 602
+       },
+       {
+        "bone": "forearm.R>hand.R",
+        "maxDeg": 19.1,
+        "meanDeg": 15.9,
+        "atPhase": 0.4,
+        "clip": "idle",
+        "t": 10.067,
+        "i": 604
+       },
+       {
+        "bone": "upperarm.L>forearm.L",
+        "maxDeg": 14.9,
+        "meanDeg": 13.3,
+        "atPhase": 0.32,
+        "clip": "idle",
+        "t": 9.45,
+        "i": 567
+       },
+       {
+        "bone": "forearm.L>hand.L",
+        "maxDeg": 14.2,
+        "meanDeg": 12.7,
+        "atPhase": 0.32,
+        "clip": "idle",
+        "t": 16.9,
+        "i": 1014
+       },
+       {
+        "bone": "chest>neck",
+        "maxDeg": 18.6,
+        "meanDeg": 10.9,
+        "atPhase": 0.41,
+        "clip": "idle",
+        "t": 2.65,
+        "i": 159
+       },
+       {
+        "bone": "shin.R>foot.R",
+        "maxDeg": 11.5,
+        "meanDeg": 9.7,
+        "atPhase": 0.94,
+        "clip": "idle",
+        "t": 14.083,
+        "i": 845
+       },
+       {
+        "bone": "foot.R>toe.R",
+        "maxDeg": 9.9,
+        "meanDeg": 8.4,
+        "atPhase": 0.52,
+        "clip": "idle",
+        "t": 18.4,
+        "i": 1104
+       },
+       {
+        "bone": "shin.L>foot.L",
+        "maxDeg": 10,
+        "meanDeg": 7.7,
+        "atPhase": 0.26,
+        "clip": "idle",
+        "t": 1.567,
+        "i": 94
+       },
+       {
+        "bone": "foot.L>toe.L",
+        "maxDeg": 9.1,
+        "meanDeg": 7.1,
+        "atPhase": 0.52,
+        "clip": "idle",
+        "t": 3.483,
+        "i": 209
+       },
+       {
+        "bone": "thigh.R>shin.R",
+        "maxDeg": 8.2,
+        "meanDeg": 6.7,
+        "atPhase": 0.94,
+        "clip": "idle",
+        "t": 6.633,
+        "i": 398
+       },
+       {
+        "bone": "thigh.L>shin.L",
+        "maxDeg": 8.7,
+        "meanDeg": 6.1,
+        "atPhase": 0.26,
+        "clip": "idle",
+        "t": 1.517,
+        "i": 91
+       },
+       {
+        "bone": "neck>head",
+        "maxDeg": 8.3,
+        "meanDeg": 4,
+        "atPhase": 0.87,
+        "clip": "idle",
+        "t": 13.517,
+        "i": 811
+       }
+      ],
+      "keys": [
+       {
+        "phase": 0,
+        "i": 423,
+        "clip": "idle",
+        "at": 1,
+        "worst": [
+         "upperarm.R>forearm.R 15",
+         "forearm.R>hand.R 15",
+         "upperarm.L>forearm.L 14"
+        ]
+       },
+       {
+        "phase": 0.125,
+        "i": 926,
+        "clip": "idle",
+        "at": 0.13,
+        "worst": [
+         "upperarm.R>forearm.R 15",
+         "forearm.R>hand.R 14",
+         "upperarm.L>forearm.L 14"
+        ]
+       },
+       {
+        "phase": 0.25,
+        "i": 982,
+        "clip": "idle",
+        "at": 0.25,
+        "worst": [
+         "upperarm.L>forearm.L 14",
+         "upperarm.R>forearm.R 13",
+         "forearm.L>hand.L 13"
+        ]
+       },
+       {
+        "phase": 0.375,
+        "i": 1038,
+        "clip": "idle",
+        "at": 0.38,
+        "worst": [
+         "upperarm.R>forearm.R 18",
+         "forearm.R>hand.R 17",
+         "chest>neck 16"
+        ]
+       },
+       {
+        "phase": 0.5,
+        "i": 1094,
+        "clip": "idle",
+        "at": 0.5,
+        "worst": [
+         "upperarm.R>forearm.R 18",
+         "forearm.R>hand.R 17",
+         "chest>neck 16"
+        ]
+       },
+       {
+        "phase": 0.625,
+        "i": 255,
+        "clip": "idle",
+        "at": 0.62,
+        "worst": [
+         "upperarm.R>forearm.R 18",
+         "forearm.R>hand.R 17",
+         "chest>neck 15"
+        ]
+       },
+       {
+        "phase": 0.75,
+        "i": 311,
+        "clip": "idle",
+        "at": 0.75,
+        "worst": [
+         "forearm.R>hand.R 17",
+         "upperarm.R>forearm.R 16",
+         "chest>neck 15"
+        ]
+       },
+       {
+        "phase": 0.875,
+        "i": 367,
+        "clip": "idle",
+        "at": 0.87,
+        "worst": [
+         "upperarm.R>forearm.R 16",
+         "forearm.R>hand.R 15",
+         "chest>neck 14"
+        ]
+       }
+      ]
+     },
+     "issues": []
+    },
+    {
+     "action": "walk",
+     "stage": "map",
+     "pass": false,
+     "seconds": 5.478371074144229,
+     "frames": 330,
+     "soleAtStartCm": {
+      "L": 0.1,
+      "R": 0
+     },
+     "ms": 12911,
+     "counts": {
+      "rates": 1
+     },
+     "byRate": {
+      "12": {
+       "replayCm": 0,
+       "events": 0,
+       "poseDiffCm": 3.3,
+       "pathDiffCm": 0.3,
+       "at": 2.33
+      },
+      "30": {
+       "replayCm": 0,
+       "events": 0,
+       "poseDiffCm": 2,
+       "pathDiffCm": 0,
+       "at": 1
+      },
+      "144": {
+       "replayCm": 0,
+       "events": 0,
+       "poseDiffCm": 1.4,
+       "pathDiffCm": 0.1,
+       "at": 1.67
+      }
+     },
+     "reference": {
+      "matched": 123,
+      "clips": [
+       "walk",
+       "brisk"
+      ],
+      "bones": [
+       {
+        "bone": "foot.R>toe.R",
+        "maxDeg": 27,
+        "meanDeg": 18.4,
+        "atPhase": 0.06,
+        "clip": "walk",
+        "t": 0.383,
+        "i": 23
+       },
+       {
+        "bone": "upperarm.R>forearm.R",
+        "maxDeg": 24.3,
+        "meanDeg": 18.2,
+        "atPhase": 0.57,
+        "clip": "brisk",
+        "t": 2.033,
+        "i": 122
+       },
+       {
+        "bone": "forearm.L>hand.L",
+        "maxDeg": 37.6,
+        "meanDeg": 16.7,
+        "atPhase": 0.57,
+        "clip": "brisk",
+        "t": 2.033,
+        "i": 122
+       },
+       {
+        "bone": "foot.L>toe.L",
+        "maxDeg": 35.7,
+        "meanDeg": 14.6,
+        "atPhase": 0.79,
+        "clip": "walk",
+        "t": 0.067,
+        "i": 4
+       },
+       {
+        "bone": "thigh.L>shin.L",
+        "maxDeg": 34.4,
+        "meanDeg": 13.7,
+        "atPhase": 0.52,
+        "clip": "brisk",
+        "t": 0.7,
+        "i": 42
+       },
+       {
+        "bone": "forearm.R>hand.R",
+        "maxDeg": 26.2,
+        "meanDeg": 13.4,
+        "atPhase": 0.96,
+        "clip": "brisk",
+        "t": 0.983,
+        "i": 59
+       },
+       {
+        "bone": "shin.L>foot.L",
+        "maxDeg": 37,
+        "meanDeg": 10.9,
+        "atPhase": 0.53,
+        "clip": "brisk",
+        "t": 1.35,
+        "i": 81
+       },
+       {
+        "bone": "upperarm.L>forearm.L",
+        "maxDeg": 20.3,
+        "meanDeg": 10.5,
+        "atPhase": 0.95,
+        "clip": "walk",
+        "t": 0.283,
+        "i": 17
+       },
+       {
+        "bone": "thigh.R>shin.R",
+        "maxDeg": 25.5,
+        "meanDeg": 9.3,
+        "atPhase": 0.96,
+        "clip": "brisk",
+        "t": 0.983,
+        "i": 59
+       },
+       {
+        "bone": "shin.R>foot.R",
+        "maxDeg": 33.1,
+        "meanDeg": 8.8,
+        "atPhase": 0.98,
+        "clip": "brisk",
+        "t": 1,
+        "i": 60
+       },
+       {
+        "bone": "hips>chest",
+        "maxDeg": 5.8,
+        "meanDeg": 2.4,
+        "atPhase": 0.57,
+        "clip": "brisk",
+        "t": 2.033,
+        "i": 122
+       },
+       {
+        "bone": "chest>neck",
+        "maxDeg": 12.2,
+        "meanDeg": 2.4,
+        "atPhase": 0.79,
+        "clip": "walk",
+        "t": 0.05,
+        "i": 3
+       }
+      ],
+      "keys": [
+       {
+        "phase": 0,
+        "i": 20,
+        "clip": "walk",
+        "at": 0,
+        "worst": [
+         "shin.R>foot.R 21",
+         "upperarm.R>forearm.R 21",
+         "upperarm.L>forearm.L 19"
+        ]
+       },
+       {
+        "phase": 0.125,
+        "i": 104,
+        "clip": "brisk",
+        "at": 0.12,
+        "worst": [
+         "upperarm.R>forearm.R 19",
+         "forearm.R>hand.R 18",
+         "foot.L>toe.L 13"
+        ]
+       },
+       {
+        "phase": 0.25,
+        "i": 109,
+        "clip": "brisk",
+        "at": 0.25,
+        "worst": [
+         "foot.R>toe.R 18",
+         "upperarm.R>forearm.R 16",
+         "foot.L>toe.L 13"
+        ]
+       },
+       {
+        "phase": 0.375,
+        "i": 114,
+        "clip": "brisk",
+        "at": 0.38,
+        "worst": [
+         "shin.L>foot.L 27",
+         "thigh.L>shin.L 26",
+         "forearm.L>hand.L 25"
+        ]
+       },
+       {
+        "phase": 0.5,
+        "i": 80,
+        "clip": "brisk",
+        "at": 0.5,
+        "worst": [
+         "shin.L>foot.L 35",
+         "forearm.L>hand.L 32",
+         "thigh.L>shin.L 28"
+        ]
+       },
+       {
+        "phase": 0.625,
+        "i": 46,
+        "clip": "brisk",
+        "at": 0.62,
+        "worst": [
+         "forearm.L>hand.L 20",
+         "foot.R>toe.R 16",
+         "upperarm.R>forearm.R 15"
+        ]
+       },
+       {
+        "phase": 0.75,
+        "i": 51,
+        "clip": "brisk",
+        "at": 0.75,
+        "worst": [
+         "forearm.R>hand.R 17",
+         "foot.R>toe.R 17",
+         "forearm.L>hand.L 16"
+        ]
+       },
+       {
+        "phase": 0.875,
+        "i": 13,
+        "clip": "walk",
+        "at": 0.88,
+        "worst": [
+         "upperarm.R>forearm.R 20",
+         "upperarm.L>forearm.L 19",
+         "foot.R>toe.R 18"
+        ]
+       }
+      ]
+     },
+     "issues": [
+      {
+       "check": "rates",
+       "key": "pose.12",
+       "t": 2.33,
+       "value": 3.3,
+       "limit": 3,
+       "severity": 1.11,
+       "msg": "pose at 12 fps differs from 60 fps by 3.3 cm (at 2.33 s)",
+       "fps": 12
+      }
+     ]
+    },
+    {
+     "action": "jog",
+     "stage": "map",
+     "pass": false,
+     "seconds": 7.260320517406025,
+     "frames": 437,
+     "soleAtStartCm": {
+      "L": 0.1,
+      "R": 0
+     },
+     "ms": 6717,
+     "counts": {
+      "ground": 3,
+      "rates": 5,
+      "pops": 27,
+      "limits": 33,
+      "slide": 3,
+      "self": 2,
+      "reference": 3,
+      "world": 2
+     },
+     "byRate": {
+      "12": {
+       "replayCm": 0,
+       "events": 45,
+       "poseDiffCm": 49.5,
+       "pathDiffCm": 31.6,
+       "at": 0.33
+      },
+      "30": {
+       "replayCm": 0,
+       "events": 61,
+       "poseDiffCm": 12,
+       "pathDiffCm": 12.5,
+       "at": 2.33
+      },
+      "144": {
+       "replayCm": 0,
+       "events": 58,
+       "poseDiffCm": 5.3,
+       "pathDiffCm": 4.6,
+       "at": 2.33
+      }
+     },
+     "reference": {
+      "matched": 152,
+      "clips": [
+       "jog"
+      ],
+      "bones": [
+       {
+        "bone": "foot.R>toe.R",
+        "maxDeg": 22.3,
+        "meanDeg": 18.1,
+        "atPhase": 0.93,
+        "clip": "jog",
+        "t": 2.433,
+        "i": 146
+       },
+       {
+        "bone": "foot.L>toe.L",
+        "maxDeg": 41.8,
+        "meanDeg": 15.8,
+        "atPhase": 0.23,
+        "clip": "jog",
+        "t": 2.583,
+        "i": 155
+       },
+       {
+        "bone": "upperarm.R>forearm.R",
+        "maxDeg": 24.3,
+        "meanDeg": 12.6,
+        "atPhase": 0.92,
+        "clip": "jog",
+        "t": 1.917,
+        "i": 115
+       },
+       {
+        "bone": "shin.L>foot.L",
+        "maxDeg": 51.4,
+        "meanDeg": 12.5,
+        "atPhase": 0.4,
+        "clip": "jog",
+        "t": 2.667,
+        "i": 160
+       },
+       {
+        "bone": "thigh.R>shin.R",
+        "maxDeg": 47.6,
+        "meanDeg": 12.2,
+        "atPhase": 0.4,
+        "clip": "jog",
+        "t": 2.667,
+        "i": 160
+       },
+       {
+        "bone": "forearm.R>hand.R",
+        "maxDeg": 36.7,
+        "meanDeg": 11.5,
+        "atPhase": 0.61,
+        "clip": "jog",
+        "t": 1.717,
+        "i": 103
+       },
+       {
+        "bone": "thigh.L>shin.L",
+        "maxDeg": 33.2,
+        "meanDeg": 10,
+        "atPhase": 0.8,
+        "clip": "jog",
+        "t": 2.367,
+        "i": 142
+       },
+       {
+        "bone": "shin.R>foot.R",
+        "maxDeg": 30.5,
+        "meanDeg": 9.6,
+        "atPhase": 0.92,
+        "clip": "jog",
+        "t": 1.917,
+        "i": 115
+       },
+       {
+        "bone": "forearm.L>hand.L",
+        "maxDeg": 23.2,
+        "meanDeg": 7.2,
+        "atPhase": 0.61,
+        "clip": "jog",
+        "t": 1.717,
+        "i": 103
+       },
+       {
+        "bone": "upperarm.L>forearm.L",
+        "maxDeg": 11.7,
+        "meanDeg": 4.7,
+        "atPhase": 0.46,
+        "clip": "jog",
+        "t": 2.2,
+        "i": 132
+       },
+       {
+        "bone": "neck>head",
+        "maxDeg": 9,
+        "meanDeg": 4.2,
+        "atPhase": 0.9,
+        "clip": "jog",
+        "t": 2.917,
+        "i": 175
+       },
+       {
+        "bone": "chest>neck",
+        "maxDeg": 8.4,
+        "meanDeg": 3.3,
+        "atPhase": 0.87,
+        "clip": "jog",
+        "t": 2.9,
+        "i": 174
+       }
+      ],
+      "keys": [
+       {
+        "phase": 0,
+        "i": 178,
+        "clip": "jog",
+        "at": 0,
+        "worst": [
+         "upperarm.R>forearm.R 19",
+         "foot.R>toe.R 18",
+         "thigh.R>shin.R 18"
+        ]
+       },
+       {
+        "phase": 0.125,
+        "i": 241,
+        "clip": "jog",
+        "at": 0.13,
+        "worst": [
+         "foot.R>toe.R 19",
+         "upperarm.R>forearm.R 18",
+         "forearm.R>hand.R 16"
+        ]
+       },
+       {
+        "phase": 0.25,
+        "i": 215,
+        "clip": "jog",
+        "at": 0.25,
+        "worst": [
+         "foot.R>toe.R 19",
+         "upperarm.R>forearm.R 19",
+         "forearm.R>hand.R 19"
+        ]
+       },
+       {
+        "phase": 0.375,
+        "i": 189,
+        "clip": "jog",
+        "at": 0.37,
+        "worst": [
+         "shin.L>foot.L 23",
+         "foot.R>toe.R 18",
+         "thigh.L>shin.L 16"
+        ]
+       },
+       {
+        "phase": 0.5,
+        "i": 252,
+        "clip": "jog",
+        "at": 0.5,
+        "worst": [
+         "shin.L>foot.L 18",
+         "foot.R>toe.R 16",
+         "foot.L>toe.L 14"
+        ]
+       },
+       {
+        "phase": 0.625,
+        "i": 137,
+        "clip": "jog",
+        "at": 0.63,
+        "worst": [
+         "foot.R>toe.R 18",
+         "foot.L>toe.L 16",
+         "shin.L>foot.L 9"
+        ]
+       },
+       {
+        "phase": 0.75,
+        "i": 230,
+        "clip": "jog",
+        "at": 0.76,
+        "worst": [
+         "foot.R>toe.R 18",
+         "foot.L>toe.L 12",
+         "thigh.R>shin.R 10"
+        ]
+       },
+       {
+        "phase": 0.875,
+        "i": 204,
+        "clip": "jog",
+        "at": 0.88,
+        "worst": [
+         "shin.R>foot.R 24",
+         "thigh.R>shin.R 19",
+         "upperarm.R>forearm.R 18"
+        ]
+       }
+      ]
+     },
+     "issues": [
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 155,
+       "t": 2.583,
+       "value": 33.1,
+       "limit": 1.5,
+       "msg": "foot.L sinks 33.1 cm into the ground",
+       "point": [
+        0.36,
+        -0.001,
+        -9.575
+       ],
+       "from": 2.467,
+       "to": 2.583,
+       "frames": 6,
+       "severity": 22.07
+      },
+      {
+       "check": "rates",
+       "key": "pose.12",
+       "t": 0.33,
+       "value": 49.5,
+       "limit": 3,
+       "severity": 16.49,
+       "msg": "pose at 12 fps differs from 60 fps by 49.5 cm (at 0.33 s)",
+       "fps": 12
+      },
+      {
+       "check": "pops",
+       "key": "shin.R.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 2635,
+       "limit": 300,
+       "msg": "shin.R snaps at 2635 deg/s (neighbours 130)",
+       "point": [
+        -0.183,
+        0.414,
+        -10.168
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.383,
+       "frames": 2,
+       "severity": 8.78
+      },
+      {
+       "check": "pops",
+       "key": "hand.R.jump",
+       "i": 33,
+       "t": 1.1,
+       "value": 3.07,
+       "limit": 0.4,
+       "msg": "hand.R jumps at 3.07 m/s (neighbours 0.9) at a transition base:turnR -> base:turnL (only at 30 fps)",
+       "point": [
+        -1.512,
+        0.676,
+        -12.174
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.1,
+       "to": 1.1,
+       "frames": 1,
+       "severity": 7.67,
+       "fps": 30
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 161,
+       "t": 2.683,
+       "value": 2012,
+       "limit": 300,
+       "msg": "hair.R snaps at 2012 deg/s (neighbours 715)",
+       "point": [
+        0.16,
+        1.345,
+        -8.942
+       ],
+       "transition": null,
+       "from": 2.683,
+       "to": 2.683,
+       "frames": 1,
+       "severity": 6.71
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 161,
+       "t": 2.683,
+       "value": 1921,
+       "limit": 300,
+       "msg": "hair.front snaps at 1921 deg/s (neighbours 635)",
+       "point": [
+        0.34,
+        1.394,
+        -8.832
+       ],
+       "transition": null,
+       "from": 2.683,
+       "to": 2.683,
+       "frames": 1,
+       "severity": 6.4
+      },
+      {
+       "check": "pops",
+       "key": "hair.L.pop",
+       "i": 161,
+       "t": 2.683,
+       "value": 1892,
+       "limit": 300,
+       "msg": "hair.L snaps at 1892 deg/s (neighbours 638)",
+       "point": [
+        0.504,
+        1.385,
+        -8.967
+       ],
+       "transition": null,
+       "from": 2.683,
+       "to": 2.683,
+       "frames": 1,
+       "severity": 6.31
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 143,
+       "t": 2.383,
+       "value": 1863,
+       "limit": 300,
+       "msg": "foot.L snaps at 1863 deg/s (neighbours 673)",
+       "point": [
+        0.114,
+        0.197,
+        -10
+       ],
+       "transition": null,
+       "from": 2.383,
+       "to": 2.433,
+       "frames": 2,
+       "severity": 6.21
+      },
+      {
+       "check": "pops",
+       "key": "hand.L.jump",
+       "i": 33,
+       "t": 1.1,
+       "value": 2.46,
+       "limit": 0.4,
+       "msg": "hand.L jumps at 2.46 m/s (neighbours 0.61) at a transition base:turnR -> base:turnL (only at 30 fps)",
+       "point": [
+        -1.16,
+        0.729,
+        -12.703
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.1,
+       "to": 1.1,
+       "frames": 1,
+       "severity": 6.15,
+       "fps": 30
+      },
+      {
+       "check": "pops",
+       "key": "scarf.1.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 1804,
+       "limit": 300,
+       "msg": "scarf.1 snaps at 1804 deg/s (neighbours 314) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.263,
+        1.058,
+        -12.314
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 6.01
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 122,
+       "t": 2.033,
+       "value": 171.73,
+       "limit": 30,
+       "msg": "foot R twisted 172 deg against the knee",
+       "point": [
+        -0.73,
+        0.342,
+        -11.034
+       ],
+       "from": 2.033,
+       "to": 2.033,
+       "frames": 1,
+       "severity": 5.72
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 152,
+       "t": 2.533,
+       "value": 171.25,
+       "limit": 30,
+       "msg": "foot R twisted 171 deg against the knee",
+       "point": [
+        0.072,
+        0.341,
+        -9.579
+       ],
+       "from": 2.417,
+       "to": 2.533,
+       "frames": 8,
+       "severity": 5.71
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 265,
+       "t": 4.417,
+       "value": 168.8,
+       "limit": 30,
+       "msg": "foot R twisted 169 deg against the knee",
+       "point": [
+        -0.039,
+        0.218,
+        -3.319
+       ],
+       "from": 4.35,
+       "to": 4.417,
+       "frames": 5,
+       "severity": 5.63
+      },
+      {
+       "check": "pops",
+       "key": "thigh.R.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 1647,
+       "limit": 300,
+       "msg": "thigh.R snaps at 1647 deg/s (neighbours 487)",
+       "point": [
+        -0.175,
+        0.646,
+        -10.091
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 5.49
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 197,
+       "t": 3.283,
+       "value": 161.86,
+       "limit": 30,
+       "msg": "foot L twisted 162 deg against the knee",
+       "point": [
+        0.503,
+        0.305,
+        -7.194
+       ],
+       "from": 3.25,
+       "to": 3.333,
+       "frames": 6,
+       "severity": 5.4
+      },
+      {
+       "check": "slide",
+       "key": "slide.R",
+       "i": 80,
+       "t": 1.333,
+       "value": 10.3,
+       "limit": 2,
+       "msg": "foot R skates 10.3 cm on the ground while planted (0.45-1.33 s, ankle drifts 10.3 cm)",
+       "point": [
+        -1.438,
+        -0.007,
+        -12.385
+       ],
+       "from": 0.45,
+       "to": 1.333,
+       "frames": 1,
+       "severity": 5.15
+      },
+      {
+       "check": "pops",
+       "key": "satchel.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 1515,
+       "limit": 300,
+       "msg": "satchel snaps at 1515 deg/s (neighbours 331) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.228,
+        0.65,
+        -12.679
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 5.05
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 227,
+       "t": 3.783,
+       "value": 147.79,
+       "limit": 30,
+       "msg": "foot L twisted 148 deg against the knee",
+       "point": [
+        0.4,
+        0.299,
+        -5.479
+       ],
+       "from": 3.75,
+       "to": 3.817,
+       "frames": 5,
+       "severity": 4.93
+      },
+      {
+       "check": "slide",
+       "key": "slide.L",
+       "i": 36,
+       "t": 0.6,
+       "value": 9.6,
+       "limit": 2,
+       "msg": "foot L skates 9.6 cm on the ground while planted (0.1-0.6 s, ankle drifts 9.6 cm)",
+       "point": [
+        -1.293,
+        0.002,
+        -12.694
+       ],
+       "from": 0.1,
+       "to": 0.6,
+       "frames": 1,
+       "severity": 4.8
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 168,
+       "t": 2.8,
+       "value": 141.15,
+       "limit": 30,
+       "msg": "foot L twisted 141 deg against the knee",
+       "point": [
+        0.529,
+        0.296,
+        -8.854
+       ],
+       "from": 2.65,
+       "to": 2.833,
+       "frames": 12,
+       "severity": 4.71
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 137,
+       "t": 2.283,
+       "value": 125.64,
+       "limit": 30,
+       "msg": "foot L twisted 126 deg against the knee",
+       "point": [
+        -0.099,
+        0.31,
+        -10.524
+       ],
+       "from": 2.267,
+       "to": 2.333,
+       "frames": 5,
+       "severity": 4.19
+      },
+      {
+       "check": "rates",
+       "key": "pose.30",
+       "t": 2.33,
+       "value": 12,
+       "limit": 3,
+       "severity": 4.02,
+       "msg": "pose at 30 fps differs from 60 fps by 12 cm (at 2.33 s)",
+       "fps": 30
+      },
+      {
+       "check": "pops",
+       "key": "hair.top.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 1161,
+       "limit": 300,
+       "msg": "hair.top snaps at 1161 deg/s (neighbours 158)",
+       "point": [
+        -0.087,
+        1.666,
+        -10.015
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 119,
+       "t": 1.983,
+       "value": 174.33,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        -0.831,
+        0.354,
+        -11.211
+       ],
+       "from": 1.883,
+       "to": 2.033,
+       "frames": 10,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 151,
+       "t": 2.517,
+       "value": 174.36,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        0.036,
+        0.352,
+        -9.649
+       ],
+       "from": 2.4,
+       "to": 2.533,
+       "frames": 9,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 181,
+       "t": 3.017,
+       "value": 174.3,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        0.276,
+        0.351,
+        -8.049
+       ],
+       "from": 2.9,
+       "to": 3.033,
+       "frames": 9,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 209,
+       "t": 3.483,
+       "value": 174.35,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        0.17,
+        0.35,
+        -6.531
+       ],
+       "from": 3.4,
+       "to": 3.517,
+       "frames": 8,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 240,
+       "t": 4,
+       "value": 174.26,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        0.048,
+        0.339,
+        -4.733
+       ],
+       "from": 3.883,
+       "to": 4.017,
+       "frames": 9,
+       "severity": 3.87
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 1135,
+       "limit": 300,
+       "msg": "hair.R snaps at 1135 deg/s (neighbours 329)",
+       "point": [
+        -0.218,
+        1.546,
+        -9.93
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 3.78
+      },
+      {
+       "check": "slide",
+       "key": "slide.L",
+       "i": 156,
+       "t": 2.6,
+       "value": 7.4,
+       "limit": 2,
+       "msg": "foot L skates 7.4 cm on the ground while planted (2.48-2.6 s, ankle drifts 5.7 cm)",
+       "point": [
+        0.313,
+        -0.002,
+        -9.576
+       ],
+       "from": 2.483,
+       "to": 2.6,
+       "frames": 1,
+       "severity": 3.7
+      },
+      {
+       "check": "pops",
+       "key": "hair.L.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 1096,
+       "limit": 300,
+       "msg": "hair.L snaps at 1096 deg/s (neighbours 364) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.103,
+        1.444,
+        -12.456
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 3.65
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 182,
+       "t": 3.033,
+       "value": 108.66,
+       "limit": 30,
+       "msg": "foot R twisted 109 deg against the knee",
+       "point": [
+        0.271,
+        0.334,
+        -7.974
+       ],
+       "from": 2.95,
+       "to": 3.033,
+       "frames": 6,
+       "severity": 3.62
+      },
+      {
+       "check": "pops",
+       "key": "scarf.2.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 1079,
+       "limit": 300,
+       "msg": "scarf.2 snaps at 1079 deg/s (neighbours 394)",
+       "point": [
+        -0.054,
+        1.079,
+        -9.9
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 3.6
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 1052,
+       "limit": 300,
+       "msg": "hair.front snaps at 1052 deg/s (neighbours 355) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.125,
+        1.429,
+        -12.246
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 3.51
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 256,
+       "t": 4.267,
+       "value": 99.66,
+       "limit": 30,
+       "msg": "foot L twisted 100 deg against the knee",
+       "point": [
+        0.284,
+        0.279,
+        -3.839
+       ],
+       "from": 4.233,
+       "to": 4.3,
+       "frames": 5,
+       "severity": 3.32
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 956,
+       "limit": 300,
+       "msg": "hair.R snaps at 956 deg/s (neighbours 349) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.337,
+        1.443,
+        -12.199
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 3.19
+      },
+      {
+       "check": "rates",
+       "key": "path.12",
+       "t": 0.33,
+       "value": 31.6,
+       "limit": 10,
+       "severity": 3.16,
+       "msg": "character path at 12 fps drifts 31.6 cm from 60 fps",
+       "fps": 12
+      },
+      {
+       "check": "pops",
+       "key": "beard.tip.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 930,
+       "limit": 300,
+       "msg": "beard.tip snaps at 930 deg/s (neighbours 332) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.249,
+        1.156,
+        -12.367
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 3.1
+      },
+      {
+       "check": "pops",
+       "key": "hair.top.pop",
+       "i": 161,
+       "t": 2.683,
+       "value": 909,
+       "limit": 300,
+       "msg": "hair.top snaps at 909 deg/s (neighbours 357)",
+       "point": [
+        0.298,
+        1.474,
+        -8.999
+       ],
+       "transition": null,
+       "from": 2.683,
+       "to": 2.683,
+       "frames": 1,
+       "severity": 3.03
+      },
+      {
+       "check": "pops",
+       "key": "hair.L.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 854,
+       "limit": 300,
+       "msg": "hair.L snaps at 854 deg/s (neighbours 326)",
+       "point": [
+        0.109,
+        1.556,
+        -10.045
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 2.85
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 104,
+       "t": 1.733,
+       "value": 83.47,
+       "limit": 30,
+       "msg": "foot L twisted 83 deg against the knee",
+       "point": [
+        -0.899,
+        0.276,
+        -11.936
+       ],
+       "from": 1.683,
+       "to": 1.8,
+       "frames": 8,
+       "severity": 2.78
+      },
+      {
+       "check": "pops",
+       "key": "shin.L.pop",
+       "i": 147,
+       "t": 2.45,
+       "value": 829,
+       "limit": 300,
+       "msg": "shin.L snaps at 829 deg/s (neighbours 313)",
+       "point": [
+        0.241,
+        0.431,
+        -9.752
+       ],
+       "transition": null,
+       "from": 2.45,
+       "to": 2.45,
+       "frames": 1,
+       "severity": 2.76
+      },
+      {
+       "check": "pops",
+       "key": "hair.top.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 794,
+       "limit": 300,
+       "msg": "hair.top snaps at 794 deg/s (neighbours 130) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.236,
+        1.565,
+        -12.318
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 2.65
+      },
+      {
+       "check": "ground",
+       "key": "float.R",
+       "i": 141,
+       "t": 2.35,
+       "value": 5.21,
+       "limit": 2,
+       "msg": "foot.R floats 5.2 cm above the ground while planted",
+       "point": [
+        -0.118,
+        0.052,
+        -10.103
+       ],
+       "from": 2.333,
+       "to": 2.367,
+       "frames": 3,
+       "severity": 2.6
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 254,
+       "t": 4.233,
+       "value": 116.53,
+       "limit": 45,
+       "msg": "foot L points 117 deg away from the body's facing",
+       "point": [
+        0.283,
+        0.308,
+        -4.027
+       ],
+       "from": 4.1,
+       "to": 4.283,
+       "frames": 12,
+       "severity": 2.59
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 165,
+       "t": 2.75,
+       "value": 116.31,
+       "limit": 45,
+       "msg": "foot L points 116 deg away from the body's facing",
+       "point": [
+        0.449,
+        0.317,
+        -9.114
+       ],
+       "from": 2.65,
+       "to": 2.817,
+       "frames": 11,
+       "severity": 2.58
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 195,
+       "t": 3.25,
+       "value": 116.01,
+       "limit": 45,
+       "msg": "foot L points 116 deg away from the body's facing",
+       "point": [
+        0.492,
+        0.316,
+        -7.367
+       ],
+       "from": 3.117,
+       "to": 3.3,
+       "frames": 12,
+       "severity": 2.58
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 135,
+       "t": 2.25,
+       "value": 115.71,
+       "limit": 45,
+       "msg": "foot L points 116 deg away from the body's facing",
+       "point": [
+        -0.196,
+        0.315,
+        -10.657
+       ],
+       "from": 2.117,
+       "to": 2.317,
+       "frames": 13,
+       "severity": 2.57
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 225,
+       "t": 3.75,
+       "value": 114.91,
+       "limit": 45,
+       "msg": "foot L points 115 deg away from the body's facing",
+       "point": [
+        0.391,
+        0.316,
+        -5.65
+       ],
+       "from": 3.617,
+       "to": 3.8,
+       "frames": 12,
+       "severity": 2.55
+      },
+      {
+       "check": "self",
+       "key": "chest|hand.R",
+       "i": 260,
+       "t": 4.333,
+       "value": 3.79,
+       "limit": 1.5,
+       "msg": "chest passes 3.8 cm into hand.R",
+       "point": [
+        -0.085,
+        0.866,
+        -3.308
+       ],
+       "from": 4.3,
+       "to": 4.35,
+       "frames": 4,
+       "severity": 2.53
+      },
+      {
+       "check": "pops",
+       "key": "toe.R.pop",
+       "i": 127,
+       "t": 4.233,
+       "value": 729,
+       "limit": 300,
+       "msg": "toe.R snaps at 729 deg/s (neighbours 167) at a transition base:walk+brisk+jog -> base:stopRun.m (only at 30 fps)",
+       "point": [
+        0.047,
+        0.032,
+        -3.635
+       ],
+       "transition": "base:walk+brisk+jog -> base:stopRun.m",
+       "from": 4.233,
+       "to": 4.233,
+       "frames": 1,
+       "severity": 2.43,
+       "fps": 30
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.pop",
+       "i": 146,
+       "t": 2.433,
+       "value": 705,
+       "limit": 300,
+       "msg": "foot.R snaps at 705 deg/s (neighbours 259)",
+       "point": [
+        -0.131,
+        0.287,
+        -9.985
+       ],
+       "transition": null,
+       "from": 2.433,
+       "to": 2.433,
+       "frames": 1,
+       "severity": 2.35
+      },
+      {
+       "check": "pops",
+       "key": "shin.R.pop",
+       "i": 159,
+       "t": 2.65,
+       "value": 677,
+       "limit": 300,
+       "msg": "shin.R snaps at 677 deg/s (neighbours 192)",
+       "point": [
+        0.371,
+        0.394,
+        -8.926
+       ],
+       "transition": null,
+       "from": 2.65,
+       "to": 2.65,
+       "frames": 1,
+       "severity": 2.26
+      },
+      {
+       "check": "self",
+       "key": "foot.L|foot.R",
+       "i": 61,
+       "t": 1.017,
+       "value": 3.3,
+       "limit": 1.5,
+       "msg": "foot.L passes 3.3 cm into foot.R",
+       "point": [
+        -1.367,
+        0.01,
+        -12.568
+       ],
+       "from": 0.8,
+       "to": 1.017,
+       "frames": 14,
+       "severity": 2.2
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 256,
+       "t": 4.267,
+       "value": 535,
+       "limit": 300,
+       "msg": "hair.R snaps at 535 deg/s (neighbours 207) at a transition base:walk+brisk+jog -> base:stopRun.m",
+       "point": [
+        -0.096,
+        1.397,
+        -3.633
+       ],
+       "transition": "base:walk+brisk+jog -> base:stopRun.m",
+       "from": 4.267,
+       "to": 4.267,
+       "frames": 1,
+       "severity": 1.78
+      },
+      {
+       "check": "rates",
+       "key": "pose.144",
+       "t": 2.33,
+       "value": 5.3,
+       "limit": 3,
+       "severity": 1.77,
+       "msg": "pose at 144 fps differs from 60 fps by 5.3 cm (at 2.33 s)",
+       "fps": 144
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 103,
+       "t": 1.717,
+       "value": 77.72,
+       "limit": 45,
+       "msg": "foot L points 78 deg away from the body's facing",
+       "point": [
+        -0.941,
+        0.276,
+        -11.98
+       ],
+       "from": 1.683,
+       "to": 1.75,
+       "frames": 5,
+       "severity": 1.73
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 207,
+       "t": 3.45,
+       "value": 51.32,
+       "limit": 30,
+       "msg": "foot R twisted 51 deg against the knee",
+       "point": [
+        0.181,
+        0.322,
+        -6.682
+       ],
+       "from": 3.45,
+       "to": 3.467,
+       "frames": 2,
+       "severity": 1.71
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 237,
+       "t": 3.95,
+       "value": 50.83,
+       "limit": 30,
+       "msg": "foot R twisted 51 deg against the knee",
+       "point": [
+        0.07,
+        0.321,
+        -4.968
+       ],
+       "from": 3.933,
+       "to": 3.95,
+       "frames": 2,
+       "severity": 1.69
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 117,
+       "t": 1.95,
+       "value": 49.02,
+       "limit": 30,
+       "msg": "foot R twisted 49 deg against the knee",
+       "point": [
+        -0.892,
+        0.33,
+        -11.309
+       ],
+       "from": 1.933,
+       "to": 1.967,
+       "frames": 3,
+       "severity": 1.63
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 477,
+       "limit": 300,
+       "msg": "foot.R snaps at 477 deg/s (neighbours 137) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.502,
+        0.103,
+        -12.465
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 1.59
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 274,
+       "t": 4.567,
+       "value": 46.63,
+       "limit": 30,
+       "msg": "foot L twisted 47 deg against the knee",
+       "point": [
+        0.134,
+        0.24,
+        -2.867
+       ],
+       "from": 4.533,
+       "to": 4.583,
+       "frames": 4,
+       "severity": 1.55
+      },
+      {
+       "check": "pops",
+       "key": "thigh.L.pop",
+       "i": 38,
+       "t": 3.167,
+       "value": 462,
+       "limit": 300,
+       "msg": "thigh.L snaps at 462 deg/s (neighbours 160) (only at 12 fps)",
+       "point": [
+        0.468,
+        0.563,
+        -7.629
+       ],
+       "transition": null,
+       "from": 3.167,
+       "to": 3.167,
+       "frames": 1,
+       "severity": 1.54,
+       "fps": 12
+      },
+      {
+       "check": "limits",
+       "key": "scarf.2.flip",
+       "i": 45,
+       "t": 3.75,
+       "value": 89.54,
+       "limit": 60,
+       "msg": "scarf.2 turns 90 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        0.156,
+        1.002,
+        -5.446
+       ],
+       "from": 3.75,
+       "to": 3.75,
+       "frames": 1,
+       "severity": 1.49,
+       "fps": 12
+      },
+      {
+       "check": "limits",
+       "key": "scarf.1.flip",
+       "i": 81,
+       "t": 2.7,
+       "value": 80.84,
+       "limit": 60,
+       "msg": "scarf.1 turns 81 deg in one frame (a flip) (only at 30 fps)",
+       "point": [
+        0.351,
+        0.979,
+        -8.846
+       ],
+       "from": 2.7,
+       "to": 2.7,
+       "frames": 1,
+       "severity": 1.35,
+       "fps": 30
+      },
+      {
+       "check": "reference",
+       "key": "shin.L>foot.L",
+       "i": 160,
+       "t": 2.667,
+       "value": 25.7,
+       "limit": 20,
+       "msg": "shin.L>foot.L differs from the reference by 12.5 deg on average, 51.4 deg at phase 0.4 of jog",
+       "point": [
+        0.396,
+        0.191,
+        -9.18
+       ],
+       "from": 2.667,
+       "to": 2.667,
+       "frames": 1,
+       "severity": 1.28
+      },
+      {
+       "check": "rates",
+       "key": "path.30",
+       "t": 2.33,
+       "value": 12.5,
+       "limit": 10,
+       "severity": 1.25,
+       "msg": "character path at 30 fps drifts 12.5 cm from 60 fps",
+       "fps": 30
+      },
+      {
+       "check": "reference",
+       "key": "thigh.R>shin.R",
+       "i": 160,
+       "t": 2.667,
+       "value": 23.8,
+       "limit": 20,
+       "msg": "thigh.R>shin.R differs from the reference by 12.2 deg on average, 47.6 deg at phase 0.4 of jog",
+       "point": [
+        0.274,
+        0.429,
+        -9.078
+       ],
+       "from": 2.667,
+       "to": 2.667,
+       "frames": 1,
+       "severity": 1.19
+      },
+      {
+       "check": "world",
+       "key": "toe.L|stones",
+       "i": 30,
+       "t": 2.5,
+       "value": 2.26,
+       "limit": 2,
+       "msg": "toe.L passes 2.3 cm into stones (tripod) (only at 12 fps)",
+       "point": [
+        0.395,
+        0.164,
+        -9.612
+       ],
+       "object": "stones",
+       "from": 2.5,
+       "to": 2.5,
+       "frames": 1,
+       "severity": 1.13,
+       "fps": 12
+      },
+      {
+       "check": "world",
+       "key": "shin.L|stones",
+       "i": 152,
+       "t": 2.533,
+       "value": 2.21,
+       "limit": 2,
+       "msg": "shin.L passes 2.2 cm into stones (tripod)",
+       "point": [
+        0.368,
+        0.279,
+        -9.628
+       ],
+       "object": "stones",
+       "from": 2.533,
+       "to": 2.533,
+       "frames": 1,
+       "severity": 1.1
+      },
+      {
+       "check": "limits",
+       "key": "shin.L.flip",
+       "i": 30,
+       "t": 2.5,
+       "value": 65.83,
+       "limit": 60,
+       "msg": "shin.L turns 66 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        0.211,
+        0.406,
+        -9.799
+       ],
+       "from": 2.5,
+       "to": 2.5,
+       "frames": 1,
+       "severity": 1.1,
+       "fps": 12
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 130,
+       "t": 2.167,
+       "value": 32.31,
+       "limit": 30,
+       "msg": "foot L twisted 32 deg against the knee",
+       "point": [
+        -0.343,
+        0.243,
+        -10.903
+       ],
+       "from": 2.15,
+       "to": 2.2,
+       "frames": 4,
+       "severity": 1.08
+      },
+      {
+       "check": "limits",
+       "key": "thigh.R.flip",
+       "i": 53,
+       "t": 4.417,
+       "value": 65.1,
+       "limit": 60,
+       "msg": "thigh.R turns 65 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        -0.014,
+        0.466,
+        -3.381
+       ],
+       "from": 4.417,
+       "to": 4.417,
+       "frames": 1,
+       "severity": 1.08,
+       "fps": 12
+      },
+      {
+       "check": "limits",
+       "key": "shin.R.flip",
+       "i": 54,
+       "t": 4.5,
+       "value": 64.91,
+       "limit": 60,
+       "msg": "shin.R turns 65 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        -0.051,
+        0.205,
+        -3.008
+       ],
+       "from": 4.5,
+       "to": 4.5,
+       "frames": 1,
+       "severity": 1.08,
+       "fps": 12
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 189,
+       "t": 3.15,
+       "value": 31.3,
+       "limit": 30,
+       "msg": "foot L twisted 31 deg against the knee",
+       "point": [
+        0.495,
+        0.233,
+        -7.733
+       ],
+       "from": 3.15,
+       "to": 3.183,
+       "frames": 3,
+       "severity": 1.04
+      },
+      {
+       "check": "reference",
+       "key": "foot.L>toe.L",
+       "i": 155,
+       "t": 2.583,
+       "value": 20.9,
+       "limit": 20,
+       "msg": "foot.L>toe.L differs from the reference by 15.8 deg on average, 41.8 deg at phase 0.23 of jog",
+       "point": [
+        0.248,
+        0.175,
+        -9.638
+       ],
+       "from": 2.583,
+       "to": 2.583,
+       "frames": 1,
+       "severity": 1.04
+      },
+      {
+       "check": "ground",
+       "key": "sink.R",
+       "i": 129,
+       "t": 4.3,
+       "value": 1.54,
+       "limit": 1.5,
+       "msg": "foot.R sinks 1.5 cm into the ground (only at 30 fps)",
+       "point": [
+        0.069,
+        -0.042,
+        -3.578
+       ],
+       "from": 4.3,
+       "to": 4.3,
+       "frames": 1,
+       "severity": 1.03,
+       "fps": 30
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 219,
+       "t": 3.65,
+       "value": 30.51,
+       "limit": 30,
+       "msg": "foot L twisted 31 deg against the knee",
+       "point": [
+        0.396,
+        0.239,
+        -6.021
+       ],
+       "from": 3.65,
+       "to": 3.65,
+       "frames": 1,
+       "severity": 1.02
+      }
+     ]
+    },
+    {
+     "action": "jogwalk",
+     "stage": "map",
+     "pass": false,
+     "seconds": 7,
+     "frames": 421,
+     "soleAtStartCm": {
+      "L": 0.1,
+      "R": 0
+     },
+     "ms": 7192,
+     "counts": {
+      "ground": 3,
+      "rates": 5,
+      "pops": 27,
+      "limits": 16,
+      "slide": 3,
+      "tool": 1,
+      "world": 3,
+      "self": 1,
+      "reference": 1
+     },
+     "byRate": {
+      "12": {
+       "replayCm": 0,
+       "events": 23,
+       "poseDiffCm": 49.5,
+       "pathDiffCm": 31.2,
+       "at": 0.33
+      },
+      "30": {
+       "replayCm": 0,
+       "events": 31,
+       "poseDiffCm": 12,
+       "pathDiffCm": 12.5,
+       "at": 2.33
+      },
+      "144": {
+       "replayCm": 0,
+       "events": 44,
+       "poseDiffCm": 5.3,
+       "pathDiffCm": 4.6,
+       "at": 2.33
+      }
+     },
+     "reference": {
+      "matched": 65,
+      "clips": [
+       "jog"
+      ],
+      "bones": [
+       {
+        "bone": "foot.L>toe.L",
+        "maxDeg": 35.3,
+        "meanDeg": 18.7,
+        "atPhase": 0.23,
+        "clip": "jog",
+        "t": 2.6,
+        "i": 156
+       },
+       {
+        "bone": "foot.R>toe.R",
+        "maxDeg": 22.1,
+        "meanDeg": 18.2,
+        "atPhase": 0.93,
+        "clip": "jog",
+        "t": 2.433,
+        "i": 146
+       },
+       {
+        "bone": "forearm.R>hand.R",
+        "maxDeg": 36.7,
+        "meanDeg": 14.7,
+        "atPhase": 0.61,
+        "clip": "jog",
+        "t": 1.717,
+        "i": 103
+       },
+       {
+        "bone": "shin.L>foot.L",
+        "maxDeg": 50.8,
+        "meanDeg": 14.4,
+        "atPhase": 0.34,
+        "clip": "jog",
+        "t": 2.667,
+        "i": 160
+       },
+       {
+        "bone": "thigh.R>shin.R",
+        "maxDeg": 39.7,
+        "meanDeg": 14.1,
+        "atPhase": 0.34,
+        "clip": "jog",
+        "t": 2.667,
+        "i": 160
+       },
+       {
+        "bone": "upperarm.R>forearm.R",
+        "maxDeg": 24.3,
+        "meanDeg": 13.3,
+        "atPhase": 0.92,
+        "clip": "jog",
+        "t": 1.917,
+        "i": 115
+       },
+       {
+        "bone": "shin.R>foot.R",
+        "maxDeg": 30.5,
+        "meanDeg": 11.2,
+        "atPhase": 0.92,
+        "clip": "jog",
+        "t": 1.917,
+        "i": 115
+       },
+       {
+        "bone": "thigh.L>shin.L",
+        "maxDeg": 33.2,
+        "meanDeg": 10.6,
+        "atPhase": 0.8,
+        "clip": "jog",
+        "t": 2.367,
+        "i": 142
+       },
+       {
+        "bone": "forearm.L>hand.L",
+        "maxDeg": 29.5,
+        "meanDeg": 9.1,
+        "atPhase": 0.51,
+        "clip": "jog",
+        "t": 2.783,
+        "i": 167
+       },
+       {
+        "bone": "upperarm.L>forearm.L",
+        "maxDeg": 13.5,
+        "meanDeg": 5.4,
+        "atPhase": 0.51,
+        "clip": "jog",
+        "t": 2.783,
+        "i": 167
+       },
+       {
+        "bone": "neck>head",
+        "maxDeg": 6.8,
+        "meanDeg": 4.4,
+        "atPhase": 0.92,
+        "clip": "jog",
+        "t": 1.917,
+        "i": 115
+       },
+       {
+        "bone": "chest>neck",
+        "maxDeg": 5.7,
+        "meanDeg": 3.4,
+        "atPhase": 0.39,
+        "clip": "jog",
+        "t": 2.7,
+        "i": 162
+       }
+      ],
+      "keys": [
+       {
+        "phase": 0,
+        "i": 148,
+        "clip": "jog",
+        "at": 0.99,
+        "worst": [
+         "foot.L>toe.L 30",
+         "upperarm.R>forearm.R 19",
+         "forearm.R>hand.R 18"
+        ]
+       },
+       {
+        "phase": 0.125,
+        "i": 122,
+        "clip": "jog",
+        "at": 0.13,
+        "worst": [
+         "upperarm.R>forearm.R 20",
+         "forearm.R>hand.R 18",
+         "foot.R>toe.R 17"
+        ]
+       },
+       {
+        "phase": 0.25,
+        "i": 157,
+        "clip": "jog",
+        "at": 0.26,
+        "worst": [
+         "foot.L>toe.L 34",
+         "foot.R>toe.R 19",
+         "shin.L>foot.L 18"
+        ]
+       },
+       {
+        "phase": 0.375,
+        "i": 162,
+        "clip": "jog",
+        "at": 0.39,
+        "worst": [
+         "shin.L>foot.L 35",
+         "thigh.R>shin.R 34",
+         "shin.R>foot.R 21"
+        ]
+       },
+       {
+        "phase": 0.5,
+        "i": 133,
+        "clip": "jog",
+        "at": 0.49,
+        "worst": [
+         "shin.L>foot.L 18",
+         "foot.R>toe.R 16",
+         "foot.L>toe.L 15"
+        ]
+       },
+       {
+        "phase": 0.625,
+        "i": 137,
+        "clip": "jog",
+        "at": 0.63,
+        "worst": [
+         "foot.R>toe.R 18",
+         "foot.L>toe.L 16",
+         "shin.L>foot.L 9"
+        ]
+       },
+       {
+        "phase": 0.75,
+        "i": 141,
+        "clip": "jog",
+        "at": 0.76,
+        "worst": [
+         "shin.L>foot.L 30",
+         "shin.R>foot.R 22",
+         "thigh.L>shin.L 19"
+        ]
+       },
+       {
+        "phase": 0.875,
+        "i": 113,
+        "clip": "jog",
+        "at": 0.87,
+        "worst": [
+         "thigh.R>shin.R 32",
+         "shin.R>foot.R 28",
+         "upperarm.R>forearm.R 19"
+        ]
+       }
+      ]
+     },
+     "issues": [
+      {
+       "check": "ground",
+       "key": "sink.L",
+       "i": 153,
+       "t": 2.55,
+       "value": 32.41,
+       "limit": 1.5,
+       "msg": "foot.L sinks 32.4 cm into the ground",
+       "point": [
+        0.392,
+        0.006,
+        -9.552
+       ],
+       "from": 2.467,
+       "to": 2.55,
+       "frames": 5,
+       "severity": 21.61
+      },
+      {
+       "check": "rates",
+       "key": "pose.12",
+       "t": 0.33,
+       "value": 49.5,
+       "limit": 3,
+       "severity": 16.49,
+       "msg": "pose at 12 fps differs from 60 fps by 49.5 cm (at 0.33 s)",
+       "fps": 12
+      },
+      {
+       "check": "pops",
+       "key": "shin.R.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 2635,
+       "limit": 300,
+       "msg": "shin.R snaps at 2635 deg/s (neighbours 130)",
+       "point": [
+        -0.183,
+        0.414,
+        -10.168
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.383,
+       "frames": 2,
+       "severity": 8.78
+      },
+      {
+       "check": "pops",
+       "key": "hand.R.jump",
+       "i": 33,
+       "t": 1.1,
+       "value": 3.07,
+       "limit": 0.4,
+       "msg": "hand.R jumps at 3.07 m/s (neighbours 0.9) at a transition base:turnR -> base:turnL (only at 30 fps)",
+       "point": [
+        -1.512,
+        0.676,
+        -12.174
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.1,
+       "to": 1.1,
+       "frames": 1,
+       "severity": 7.67,
+       "fps": 30
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 154,
+       "t": 2.567,
+       "value": 2045,
+       "limit": 300,
+       "msg": "foot.L snaps at 2045 deg/s (neighbours 456)",
+       "point": [
+        0.226,
+        0.129,
+        -9.642
+       ],
+       "transition": null,
+       "from": 2.567,
+       "to": 2.567,
+       "frames": 1,
+       "severity": 6.82
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 161,
+       "t": 2.683,
+       "value": 1941,
+       "limit": 300,
+       "msg": "hair.front snaps at 1941 deg/s (neighbours 745)",
+       "point": [
+        0.196,
+        1.401,
+        -8.938
+       ],
+       "transition": null,
+       "from": 2.65,
+       "to": 2.683,
+       "frames": 2,
+       "severity": 6.47
+      },
+      {
+       "check": "pops",
+       "key": "hair.L.pop",
+       "i": 161,
+       "t": 2.683,
+       "value": 1922,
+       "limit": 300,
+       "msg": "hair.L snaps at 1922 deg/s (neighbours 746)",
+       "point": [
+        0.372,
+        1.394,
+        -9.056
+       ],
+       "transition": null,
+       "from": 2.65,
+       "to": 2.683,
+       "frames": 2,
+       "severity": 6.41
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 161,
+       "t": 2.683,
+       "value": 1907,
+       "limit": 300,
+       "msg": "hair.R snaps at 1907 deg/s (neighbours 610)",
+       "point": [
+        0.028,
+        1.347,
+        -9.064
+       ],
+       "transition": null,
+       "from": 2.683,
+       "to": 2.683,
+       "frames": 1,
+       "severity": 6.36
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 147,
+       "t": 2.45,
+       "value": 1909,
+       "limit": 300,
+       "msg": "foot.L snaps at 1909 deg/s (neighbours 445)",
+       "point": [
+        0.242,
+        0.178,
+        -9.715
+       ],
+       "transition": null,
+       "from": 2.45,
+       "to": 2.45,
+       "frames": 1,
+       "severity": 6.36
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 143,
+       "t": 2.383,
+       "value": 1863,
+       "limit": 300,
+       "msg": "foot.L snaps at 1863 deg/s (neighbours 673)",
+       "point": [
+        0.114,
+        0.197,
+        -10
+       ],
+       "transition": null,
+       "from": 2.383,
+       "to": 2.383,
+       "frames": 1,
+       "severity": 6.21
+      },
+      {
+       "check": "pops",
+       "key": "hand.L.jump",
+       "i": 33,
+       "t": 1.1,
+       "value": 2.46,
+       "limit": 0.4,
+       "msg": "hand.L jumps at 2.46 m/s (neighbours 0.61) at a transition base:turnR -> base:turnL (only at 30 fps)",
+       "point": [
+        -1.16,
+        0.729,
+        -12.703
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.1,
+       "to": 1.1,
+       "frames": 1,
+       "severity": 6.15,
+       "fps": 30
+      },
+      {
+       "check": "pops",
+       "key": "scarf.1.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 1804,
+       "limit": 300,
+       "msg": "scarf.1 snaps at 1804 deg/s (neighbours 314) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.263,
+        1.058,
+        -12.314
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 6.01
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 152,
+       "t": 2.533,
+       "value": 171.8,
+       "limit": 30,
+       "msg": "foot R twisted 172 deg against the knee",
+       "point": [
+        0.037,
+        0.346,
+        -9.613
+       ],
+       "from": 2.417,
+       "to": 2.533,
+       "frames": 8,
+       "severity": 5.73
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 122,
+       "t": 2.033,
+       "value": 171.73,
+       "limit": 30,
+       "msg": "foot R twisted 172 deg against the knee",
+       "point": [
+        -0.73,
+        0.342,
+        -11.034
+       ],
+       "from": 2.033,
+       "to": 2.033,
+       "frames": 1,
+       "severity": 5.72
+      },
+      {
+       "check": "pops",
+       "key": "thigh.R.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 1647,
+       "limit": 300,
+       "msg": "thigh.R snaps at 1647 deg/s (neighbours 487)",
+       "point": [
+        -0.175,
+        0.646,
+        -10.091
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 5.49
+      },
+      {
+       "check": "slide",
+       "key": "slide.R",
+       "i": 80,
+       "t": 1.333,
+       "value": 10.3,
+       "limit": 2,
+       "msg": "foot R skates 10.3 cm on the ground while planted (0.45-1.33 s, ankle drifts 10.3 cm)",
+       "point": [
+        -1.438,
+        -0.007,
+        -12.385
+       ],
+       "from": 0.45,
+       "to": 1.333,
+       "frames": 1,
+       "severity": 5.15
+      },
+      {
+       "check": "pops",
+       "key": "satchel.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 1515,
+       "limit": 300,
+       "msg": "satchel snaps at 1515 deg/s (neighbours 331) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.228,
+        0.65,
+        -12.679
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 5.05
+      },
+      {
+       "check": "pops",
+       "key": "foot.L.pop",
+       "i": 158,
+       "t": 2.633,
+       "value": 1460,
+       "limit": 300,
+       "msg": "foot.L snaps at 1460 deg/s (neighbours 393)",
+       "point": [
+        0.215,
+        0.199,
+        -9.579
+       ],
+       "transition": null,
+       "from": 2.633,
+       "to": 2.633,
+       "frames": 1,
+       "severity": 4.87
+      },
+      {
+       "check": "slide",
+       "key": "slide.L",
+       "i": 36,
+       "t": 0.6,
+       "value": 9.6,
+       "limit": 2,
+       "msg": "foot L skates 9.6 cm on the ground while planted (0.1-0.6 s, ankle drifts 9.6 cm)",
+       "point": [
+        -1.293,
+        0.002,
+        -12.694
+       ],
+       "from": 0.1,
+       "to": 0.6,
+       "frames": 1,
+       "severity": 4.8
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 137,
+       "t": 2.283,
+       "value": 125.64,
+       "limit": 30,
+       "msg": "foot L twisted 126 deg against the knee",
+       "point": [
+        -0.099,
+        0.31,
+        -10.524
+       ],
+       "from": 2.267,
+       "to": 2.333,
+       "frames": 5,
+       "severity": 4.19
+      },
+      {
+       "check": "rates",
+       "key": "pose.30",
+       "t": 2.33,
+       "value": 12,
+       "limit": 3,
+       "severity": 4.02,
+       "msg": "pose at 30 fps differs from 60 fps by 12 cm (at 2.33 s)",
+       "fps": 30
+      },
+      {
+       "check": "pops",
+       "key": "hair.top.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 1161,
+       "limit": 300,
+       "msg": "hair.top snaps at 1161 deg/s (neighbours 158)",
+       "point": [
+        -0.087,
+        1.666,
+        -10.015
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 119,
+       "t": 1.983,
+       "value": 174.33,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        -0.831,
+        0.354,
+        -11.211
+       ],
+       "from": 1.883,
+       "to": 2.033,
+       "frames": 10,
+       "severity": 3.87
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.yaw",
+       "i": 150,
+       "t": 2.5,
+       "value": 174.28,
+       "limit": 45,
+       "msg": "foot R points 174 deg away from the body's facing",
+       "point": [
+        -0.011,
+        0.352,
+        -9.748
+       ],
+       "from": 2.4,
+       "to": 2.533,
+       "frames": 9,
+       "severity": 3.87
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 1135,
+       "limit": 300,
+       "msg": "hair.R snaps at 1135 deg/s (neighbours 329)",
+       "point": [
+        -0.218,
+        1.546,
+        -9.93
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 3.78
+      },
+      {
+       "check": "pops",
+       "key": "hair.L.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 1096,
+       "limit": 300,
+       "msg": "hair.L snaps at 1096 deg/s (neighbours 364) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.103,
+        1.444,
+        -12.456
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 3.65
+      },
+      {
+       "check": "pops",
+       "key": "scarf.2.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 1079,
+       "limit": 300,
+       "msg": "scarf.2 snaps at 1079 deg/s (neighbours 394)",
+       "point": [
+        -0.054,
+        1.079,
+        -9.9
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 3.6
+      },
+      {
+       "check": "pops",
+       "key": "hair.front.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 1052,
+       "limit": 300,
+       "msg": "hair.front snaps at 1052 deg/s (neighbours 355) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.125,
+        1.429,
+        -12.246
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 3.51
+      },
+      {
+       "check": "slide",
+       "key": "slide.L",
+       "i": 154,
+       "t": 2.567,
+       "value": 6.9,
+       "limit": 2,
+       "msg": "foot L skates 6.9 cm on the ground while planted (2.48-2.62 s, ankle drifts 8.4 cm)",
+       "point": [
+        0.186,
+        -0.008,
+        -9.675
+       ],
+       "from": 2.483,
+       "to": 2.617,
+       "frames": 1,
+       "severity": 3.45
+      },
+      {
+       "check": "pops",
+       "key": "hair.R.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 956,
+       "limit": 300,
+       "msg": "hair.R snaps at 956 deg/s (neighbours 349) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.337,
+        1.443,
+        -12.199
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 3.19
+      },
+      {
+       "check": "rates",
+       "key": "path.12",
+       "t": 0.33,
+       "value": 31.2,
+       "limit": 10,
+       "severity": 3.12,
+       "msg": "character path at 12 fps drifts 31.2 cm from 60 fps",
+       "fps": 12
+      },
+      {
+       "check": "pops",
+       "key": "beard.tip.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 930,
+       "limit": 300,
+       "msg": "beard.tip snaps at 930 deg/s (neighbours 332) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.249,
+        1.156,
+        -12.367
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 3.1
+      },
+      {
+       "check": "pops",
+       "key": "hair.L.pop",
+       "i": 140,
+       "t": 2.333,
+       "value": 854,
+       "limit": 300,
+       "msg": "hair.L snaps at 854 deg/s (neighbours 326)",
+       "point": [
+        0.109,
+        1.556,
+        -10.045
+       ],
+       "transition": null,
+       "from": 2.333,
+       "to": 2.333,
+       "frames": 1,
+       "severity": 2.85
+      },
+      {
+       "check": "pops",
+       "key": "hair.top.pop",
+       "i": 161,
+       "t": 2.683,
+       "value": 842,
+       "limit": 300,
+       "msg": "hair.top snaps at 842 deg/s (neighbours 324)",
+       "point": [
+        0.168,
+        1.478,
+        -9.109
+       ],
+       "transition": null,
+       "from": 2.683,
+       "to": 2.683,
+       "frames": 1,
+       "severity": 2.81
+      },
+      {
+       "check": "pops",
+       "key": "shin.L.pop",
+       "i": 148,
+       "t": 2.467,
+       "value": 839,
+       "limit": 300,
+       "msg": "shin.L snaps at 839 deg/s (neighbours 316)",
+       "point": [
+        0.259,
+        0.418,
+        -9.72
+       ],
+       "transition": null,
+       "from": 2.467,
+       "to": 2.467,
+       "frames": 1,
+       "severity": 2.8
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 104,
+       "t": 1.733,
+       "value": 83.47,
+       "limit": 30,
+       "msg": "foot L twisted 83 deg against the knee",
+       "point": [
+        -0.899,
+        0.276,
+        -11.936
+       ],
+       "from": 1.683,
+       "to": 1.8,
+       "frames": 8,
+       "severity": 2.78
+      },
+      {
+       "check": "tool",
+       "key": "pickaxe.body|thigh.L",
+       "i": 32,
+       "t": 2.667,
+       "value": 2.73,
+       "limit": 1,
+       "msg": "pickaxe passes 2.7 cm into thigh.L (only at 12 fps)",
+       "point": [
+        0.27,
+        0.483,
+        -9.52
+       ],
+       "from": 2.667,
+       "to": 2.667,
+       "frames": 1,
+       "severity": 2.73,
+       "fps": 12
+      },
+      {
+       "check": "pops",
+       "key": "hair.top.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 794,
+       "limit": 300,
+       "msg": "hair.top snaps at 794 deg/s (neighbours 130) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.236,
+        1.565,
+        -12.318
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 2.65
+      },
+      {
+       "check": "world",
+       "key": "foot.L|stones",
+       "i": 32,
+       "t": 2.667,
+       "value": 5.3,
+       "limit": 2,
+       "msg": "foot.L passes 5.3 cm into stones (only at 12 fps)",
+       "point": [
+        0.31,
+        0.106,
+        -9.759
+       ],
+       "object": "stones",
+       "from": 2.667,
+       "to": 2.667,
+       "frames": 1,
+       "severity": 2.65,
+       "fps": 12
+      },
+      {
+       "check": "ground",
+       "key": "float.R",
+       "i": 141,
+       "t": 2.35,
+       "value": 5.21,
+       "limit": 2,
+       "msg": "foot.R floats 5.2 cm above the ground while planted",
+       "point": [
+        -0.118,
+        0.052,
+        -10.103
+       ],
+       "from": 2.333,
+       "to": 2.367,
+       "frames": 3,
+       "severity": 2.6
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 135,
+       "t": 2.25,
+       "value": 115.71,
+       "limit": 45,
+       "msg": "foot L points 116 deg away from the body's facing",
+       "point": [
+        -0.196,
+        0.315,
+        -10.657
+       ],
+       "from": 2.117,
+       "to": 2.317,
+       "frames": 13,
+       "severity": 2.57
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.pop",
+       "i": 146,
+       "t": 2.433,
+       "value": 699,
+       "limit": 300,
+       "msg": "foot.R snaps at 699 deg/s (neighbours 254)",
+       "point": [
+        -0.132,
+        0.286,
+        -9.987
+       ],
+       "transition": null,
+       "from": 2.433,
+       "to": 2.433,
+       "frames": 1,
+       "severity": 2.33
+      },
+      {
+       "check": "self",
+       "key": "foot.L|foot.R",
+       "i": 61,
+       "t": 1.017,
+       "value": 3.3,
+       "limit": 1.5,
+       "msg": "foot.L passes 3.3 cm into foot.R",
+       "point": [
+        -1.367,
+        0.01,
+        -12.568
+       ],
+       "from": 0.8,
+       "to": 1.017,
+       "frames": 14,
+       "severity": 2.2
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 160,
+       "t": 2.667,
+       "value": 57.12,
+       "limit": 30,
+       "msg": "foot L twisted 57 deg against the knee",
+       "point": [
+        0.249,
+        0.221,
+        -9.498
+       ],
+       "from": 2.667,
+       "to": 2.667,
+       "frames": 1,
+       "severity": 1.9
+      },
+      {
+       "check": "pops",
+       "key": "thigh.L.pop",
+       "i": 32,
+       "t": 2.667,
+       "value": 543,
+       "limit": 300,
+       "msg": "thigh.L snaps at 543 deg/s (neighbours 215) (only at 12 fps)",
+       "point": [
+        0.332,
+        0.559,
+        -9.432
+       ],
+       "transition": null,
+       "from": 2.667,
+       "to": 2.667,
+       "frames": 1,
+       "severity": 1.81,
+       "fps": 12
+      },
+      {
+       "check": "ground",
+       "key": "float.L",
+       "i": 156,
+       "t": 2.6,
+       "value": 3.61,
+       "limit": 2,
+       "msg": "foot.L floats 3.6 cm above the ground while planted",
+       "point": [
+        0.316,
+        0.036,
+        -9.481
+       ],
+       "from": 2.583,
+       "to": 2.6,
+       "frames": 2,
+       "severity": 1.8
+      },
+      {
+       "check": "rates",
+       "key": "pose.144",
+       "t": 2.33,
+       "value": 5.3,
+       "limit": 3,
+       "severity": 1.77,
+       "msg": "pose at 144 fps differs from 60 fps by 5.3 cm (at 2.33 s)",
+       "fps": 144
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 103,
+       "t": 1.717,
+       "value": 77.72,
+       "limit": 45,
+       "msg": "foot L points 78 deg away from the body's facing",
+       "point": [
+        -0.941,
+        0.276,
+        -11.98
+       ],
+       "from": 1.683,
+       "to": 1.75,
+       "frames": 5,
+       "severity": 1.73
+      },
+      {
+       "check": "limits",
+       "key": "foot.R.twist",
+       "i": 117,
+       "t": 1.95,
+       "value": 49.02,
+       "limit": 30,
+       "msg": "foot R twisted 49 deg against the knee",
+       "point": [
+        -0.892,
+        0.33,
+        -11.309
+       ],
+       "from": 1.933,
+       "to": 1.967,
+       "frames": 3,
+       "severity": 1.63
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.yaw",
+       "i": 162,
+       "t": 2.7,
+       "value": 72.36,
+       "limit": 45,
+       "msg": "foot L points 72 deg away from the body's facing",
+       "point": [
+        0.287,
+        0.239,
+        -9.411
+       ],
+       "from": 2.65,
+       "to": 2.833,
+       "frames": 12,
+       "severity": 1.61
+      },
+      {
+       "check": "pops",
+       "key": "foot.R.pop",
+       "i": 62,
+       "t": 1.033,
+       "value": 477,
+       "limit": 300,
+       "msg": "foot.R snaps at 477 deg/s (neighbours 137) at a transition base:turnR -> base:turnL",
+       "point": [
+        -1.502,
+        0.103,
+        -12.465
+       ],
+       "transition": "base:turnR -> base:turnL",
+       "from": 1.033,
+       "to": 1.033,
+       "frames": 1,
+       "severity": 1.59
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 171,
+       "t": 2.85,
+       "value": 39.48,
+       "limit": 30,
+       "msg": "foot L twisted 39 deg against the knee",
+       "point": [
+        0.371,
+        0.249,
+        -9.012
+       ],
+       "from": 2.833,
+       "to": 2.85,
+       "frames": 2,
+       "severity": 1.32
+      },
+      {
+       "check": "limits",
+       "key": "scarf.2.flip",
+       "i": 27,
+       "t": 2.25,
+       "value": 76.76,
+       "limit": 60,
+       "msg": "scarf.2 turns 77 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        -0.275,
+        1.01,
+        -10.33
+       ],
+       "from": 2.25,
+       "to": 2.25,
+       "frames": 1,
+       "severity": 1.28,
+       "fps": 12
+      },
+      {
+       "check": "reference",
+       "key": "shin.L>foot.L",
+       "i": 160,
+       "t": 2.667,
+       "value": 25.4,
+       "limit": 20,
+       "msg": "shin.L>foot.L differs from the reference by 14.4 deg on average, 50.8 deg at phase 0.34 of jog",
+       "point": [
+        0.298,
+        0.191,
+        -9.253
+       ],
+       "from": 2.667,
+       "to": 2.667,
+       "frames": 1,
+       "severity": 1.27
+      },
+      {
+       "check": "world",
+       "key": "hand.L|post",
+       "i": 751,
+       "t": 5.215,
+       "value": 2.52,
+       "limit": 2,
+       "msg": "hand.L passes 2.5 cm into post (only at 144 fps)",
+       "point": [
+        0.887,
+        0.672,
+        -6.462
+       ],
+       "object": "post",
+       "from": 5.125,
+       "to": 5.25,
+       "frames": 19,
+       "severity": 1.26,
+       "fps": 144
+      },
+      {
+       "check": "rates",
+       "key": "path.30",
+       "t": 2.33,
+       "value": 12.5,
+       "limit": 10,
+       "severity": 1.25,
+       "msg": "character path at 30 fps drifts 12.5 cm from 60 fps",
+       "fps": 30
+      },
+      {
+       "check": "world",
+       "key": "toe.L|stones",
+       "i": 30,
+       "t": 2.5,
+       "value": 2.33,
+       "limit": 2,
+       "msg": "toe.L passes 2.3 cm into stones (tripod) (only at 12 fps)",
+       "point": [
+        0.391,
+        0.165,
+        -9.62
+       ],
+       "object": "stones",
+       "from": 2.5,
+       "to": 2.5,
+       "frames": 1,
+       "severity": 1.17,
+       "fps": 12
+      },
+      {
+       "check": "limits",
+       "key": "shin.L.flip",
+       "i": 30,
+       "t": 2.5,
+       "value": 65.83,
+       "limit": 60,
+       "msg": "shin.L turns 66 deg in one frame (a flip) (only at 12 fps)",
+       "point": [
+        0.207,
+        0.406,
+        -9.808
+       ],
+       "from": 2.5,
+       "to": 2.5,
+       "frames": 1,
+       "severity": 1.1,
+       "fps": 12
+      },
+      {
+       "check": "limits",
+       "key": "foot.L.twist",
+       "i": 130,
+       "t": 2.167,
+       "value": 32.31,
+       "limit": 30,
+       "msg": "foot L twisted 32 deg against the knee",
+       "point": [
+        -0.343,
+        0.243,
+        -10.903
+       ],
+       "from": 2.15,
+       "to": 2.2,
+       "frames": 4,
+       "severity": 1.08
+      },
+      {
+       "check": "limits",
+       "key": "scarf.1.flip",
+       "i": 75,
+       "t": 2.5,
+       "value": 62.37,
+       "limit": 60,
+       "msg": "scarf.1 turns 62 deg in one frame (a flip) (only at 30 fps)",
+       "point": [
+        0.239,
+        1.132,
+        -9.509
+       ],
+       "from": 2.5,
+       "to": 2.5,
+       "frames": 1,
+       "severity": 1.04,
+       "fps": 30
+      }
+     ]
+    }
+   ],
+   "seconds": 146
+  }
+ ],
+ "pass": false,
+ "failures": 139,
+ "sheets": [
+  "games/mina/tasks/013-player-character/deliverables/J1-jog-animcheck-map-map-issues.png",
+  "games/mina/tasks/013-player-character/deliverables/J1-jog-animcheck-map-map-reference.png"
+ ]
+}

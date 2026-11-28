@@ -69,3 +69,10 @@ export function mocapFeet(name, joints) {
   feetCache.set(name, out);
   return out;
 }
+
+export function mocapSourceFrame(name, phase) {
+  const d = mocapData(name), u = ((phase % 1) + 1) % 1;
+  if (d.srcAt) { const x = u * (d.keys - 1), i = Math.min(d.keys - 2, Math.floor(x)), a = d.srcAt[i], b = d.srcAt[i + 1], span = d.frames[1] - d.frames[0]; return a + ((b - a < -span / 2 ? b + span : b) - a) * (x - i); }
+  const v = ((d.reverse ? 1 - u : u) + (d.phase || 0)) % 1;
+  return d.frames[0] + v * (d.frames[1] - d.frames[0]);
+}

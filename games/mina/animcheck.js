@@ -140,6 +140,16 @@ const spec = {
       start(ctx) { const d = goTo(ctx, targets(ctx).jogTo, { long: true }); return { seconds: Math.min(12, 2.5 + d / 2.4) }; },
       reference: { clips: ['jog'] },
     },
+    jogwalk: {
+      stages: ['test', 'map'],
+      start(ctx) {
+        const p0 = ctx.position(), to = targets(ctx).jogTo, l = Math.hypot(to[0] - p0[0], to[2] - p0[2]), u = [(to[0] - p0[0]) / l, (to[2] - p0[2]) / l];
+        goTo(ctx, to, { long: true });
+        ctx.at(2.4, () => { const p = ctx.position(); goTo(ctx, [p[0] + u[0] * 3.5, p[1], p[2] + u[1] * 3.5]); });
+        return { seconds: 7 };
+      },
+      reference: { clips: ['jog'] },
+    },
     turn: {
       stages: ['test', 'map'],
       seconds: 7,
@@ -199,7 +209,7 @@ const spec = {
 for (const a of Object.values(spec.actions)) if (a.reference) a.reference.joints = (clip, phase) => {
   const d = M.lib.mocapData(clip), bvh = sources.get(d.source);
   if (!bvh) return null;
-  const u = ((d.reverse ? 1 - phase : phase) + (d.phase || 0)) % 1, f = Math.min(bvh.frames - 1, Math.max(0, Math.round(d.frames[0] + u * (d.frames[1] - d.frames[0]))));
+  const f = Math.min(bvh.frames - 1, Math.max(0, Math.round(M.lib.mocapSourceFrame(clip, phase))));
   const { world } = M.bvh.bvhFrame(bvh, f), out = {};
   for (const [name, [src]] of Object.entries(M.rt.CMU_MAP)) {
     if (MIMED.has(clip) && /arm|hand/.test(name)) continue;

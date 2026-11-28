@@ -87,7 +87,7 @@ export function sourceRig(bvh) {
   return { restDir, legLength };
 }
 
-export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0], k, stride = 1, drop = 0, ankles = null, pitch = null }) {
+export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0], k, stride = 1, drop = 0, ankles = null, pitch = null, elbow = 1 }) {
   const { world } = bvhFrame(bvh, f);
   const H = qY(-heading), Hp = (p) => qRot(H, sub(p, origin));
   const G = {};
@@ -99,6 +99,11 @@ export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0
       if (m[1] && bvh.joints[bvh.index.get(m[1])].parent !== bvh.index.get(m[0])) G[name] = qMul(qFromTo(qRot(G[name], tgt.restDir[name]), qRot(H, sub(W(m[1]).p, W(m[0]).p))), G[name]);
     }
     else { const p = tgt.byName.get(name).parent; G[name] = p ? G[p] : [0, 0, 0, 1]; }
+  }
+  if (elbow !== 1) for (const s of ['L', 'R']) {
+    const u = `upperarm.${s}`, f = `forearm.${s}`, h = `hand.${s}`, hand = qMul(qInv(G[f]), G[h]);
+    G[f] = qMul(G[u], qSlerp([0, 0, 0, 1], qMul(qInv(G[u]), G[f]), elbow));
+    G[h] = qMul(G[f], hand);
   }
   const S = (n) => Hp(W(n).p);
   const toT = (p) => [p[0] * k, tgt.ankle + (p[1] - SOURCE_FLOOR_ANKLE) * k, p[2] * k];

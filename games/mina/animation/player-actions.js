@@ -40,8 +40,8 @@ export function basisQuat(y, z) {
 }
 
 export const STOW = {
-  axe: { joint: 'back', position: [-0.12, 0.17, 0.01], down: [0.36, -0.93, 0.02], face: [0, 0, -1] },
-  pickaxe: { joint: 'back', position: [-0.075, 0.19, 0.035], down: [0.2, -0.98, -0.02], face: [0.98, 0.2, 0] },
+  axe: { joint: 'back', position: [-0.12, 0.17, 0.016], down: [0.36, -0.93, -0.03], face: [0, 0, -1] },
+  pickaxe: { joint: 'back', position: [-0.075, 0.192, 0.05], down: [0.2, -0.96, -0.2], face: [0.98, 0.2, 0] },
   sword: { joint: 'hips', position: [0.215, 0.03, -0.1], down: [0.12, -0.72, -0.68], face: [1, 0, 0] },
 };
 

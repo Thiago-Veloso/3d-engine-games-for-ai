@@ -10,9 +10,10 @@ import { makeWorker } from './work.js';
 
 export const WALK = {
   speed: 1.8,
-  jog: { speed: 3.4, path: 4, after: 0.4, until: 1.6 },
+  jog: { speed: 3.4, path: 4, after: 0.4, brake: 6 },
   accelerate: 9,
   speedUp: 3,
+  slowDown: 3.5,
   brake: 3,
   settle: { speed: 0.6, at: 0.34 },
   brakeFollow: 4,
@@ -34,6 +35,14 @@ export const WALK = {
 };
 
 export const brakeSpeed = (left) => Math.sqrt(WALK.settle.speed ** 2 + 2 * WALK.brake * Math.max(0, left - WALK.settle.at));
+export const runBrake = (left) => Math.sqrt(WALK.settle.speed ** 2 + 2 * WALK.jog.brake * Math.max(0, left - WALK.settle.at));
+export const jogging = (w) => !!w.long && w.went > WALK.jog.after;
+export const pace = (w, left) => Math.min(jogging(w) ? Math.min(WALK.jog.speed, runBrake(left)) : Math.min(WALK.speed, brakeSpeed(left)), w.cap ? w.cap(left) : Infinity);
+export function limitSpeed(w, before, dt, moving) {
+  const after = Math.hypot(w.vx, w.vz), most = before + WALK.speedUp * dt, least = moving && !w.cap ? before - WALK.slowDown * dt : 0;
+  const k = after > most ? most / after : after < least && after > 1e-6 ? least / after : 1;
+  w.vx *= k; w.vz *= k;
+}
 
 export const FOLLOW = {
   offset: [0, 10.1, 11.7],
@@ -302,8 +311,7 @@ export async function walkClearing(scene, kit) {
       for (let i = state.at; i < pts.length - 1; i++) left += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][2] - pts[i][2]);
       if (left < WALK.arrive || (state.task && left < 0.3 && Math.hypot(state.vx, state.vz) < 0.35)) { state.path = null; if (state.speak) { state.speak = false; say(STORY, 'story'); } }
       else {
-        const cap = state.long && state.went > WALK.jog.after && left > WALK.jog.until ? WALK.jog.speed : WALK.speed;
-        slow = Math.min(cap, brakeSpeed(left), (state.cap ? state.cap(left) : Infinity));
+        slow = pace(state, left);
         const d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
         wx = ((c[0] - p[0]) / d) * slow; wz = ((c[2] - p[2]) / d) * slow;
       }
@@ -314,8 +322,7 @@ export async function walkClearing(scene, kit) {
     const before = Math.hypot(state.vx, state.vz);
     state.vx += (wx - state.vx) * k;
     state.vz += (wz - state.vz) * k;
-    const after = Math.hypot(state.vx, state.vz), most = before + WALK.speedUp * dt;
-    if (after > most) { state.vx *= most / after; state.vz *= most / after; }
+    limitSpeed(state, before, dt, moving);
     state.vy = ctrl.grounded ? -1 : state.vy - WALK.gravity * dt;
     ctrl.move([state.vx * dt, state.vy * dt, state.vz * dt], dt);
     state.pushing = Math.hypot(wx, wz) > 0.3;
