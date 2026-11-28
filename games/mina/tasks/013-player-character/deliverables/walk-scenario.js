@@ -1,0 +1,13 @@
+const view = window.__minaView || 'game';
+const walk = await import('/games/mina/play/walk.js');
+if (view === 'close') Object.assign(walk.FOLLOW, { offset: [2.6, 1.6, 3.0], lookHeight: 0.85, deadZone: 0, settle: 6, heightSettle: 6, fov: 40, bounds: { x: [-99, 99], z: [-99, 99] } });
+if (view === 'close') scene.camera({ fov: 40 });
+const wait = async (f) => { for (let i = 0; i < 1200 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); };
+await wait(() => window.engine.skeletons?.().length && scene.skeleton(window.engine.skeletons()[0].id ?? window.engine.skeletons()[0].entity).motion?.walker?.ready);
+const sk = window.engine.skeletons()[0], id = sk.id ?? sk.entity, m = scene.skeleton(id).motion, w = m.walker, nav = scene.engine.navmeshes[0];
+const t = scene.world.get(id, 'transform'), p0 = t.position.slice();
+t.rotation[1] = 0; w.yaw = 0; m.state.yaw = m.state.vis = 0;
+const go = (dx, dz) => { const p = t.position, n = nav.nearest([p0[0] + dx, p0[1], p0[2] + dz]), r = nav.findPath(p, n.point); Object.assign(w, { path: r.points, at: 0, went: 0, long: false, face: null, task: null, speak: false }); };
+const steps = [[1.0, () => go(-0.17, 3.63)], [5.5, () => go(-0.17, 1.2)], [9.5, () => go(-0.2, 3.9)]];
+let clock = 0;
+scene.system((ww, dt) => { clock += dt; while (steps.length && clock >= steps[0][0]) steps.shift()[1](); }, -5);

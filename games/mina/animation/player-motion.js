@@ -1,16 +1,20 @@
 import { mocapClip, mocapData, mocapSample, mocapJoints } from './mocap/library.js';
 import { PLAYER_JOINTS } from '../assets/player.js';
 import { plantFeet } from './feet.js';
+import { WALK, brakeSpeed } from '../play/walk.js';
 
 const RAD = Math.PI / 180;
 
 export const LOCO = {
-  gaits: [['walk', 0.72], ['brisk', 1.9], ['jog', 3.3]],
+  gaits: [['walk', 0.72], ['brisk', 1.8], ['jog', 3.3]],
   go: 0.12,
+  still: 0.01,
+  startToe: 0.6,
   halt: 0.22,
   startUntil: 0.55,
   stopFade: 0.35,
   inertialize: 0.3,
+  startBlend: 0.3,
   turnAt: 22,
   taskTurnAt: 5,
   ready: 6,
@@ -22,11 +26,29 @@ export const LOCO = {
   speedSmooth: 10,
   lean: 0.9,
   turnLean: 0.05,
-  stops: ['stop', 'stop.m', 'stopRun', 'stopRun.m'],
-  stopLook: 1.6,
-  stopEntryMax: 0.7,
+  stops: { walk: ['stop', 'stop.m'], brisk: ['stop', 'stop.m'], jog: ['stopRun', 'stopRun.m'] },
+  stopLook: 1.4,
+  stopReplan: 0.1,
+  stopBlend: 0.45,
+  stopRate: [0.6, 1.8],
+  stopCap: 0.12,
+  stopAhead: 0.05,
+  stopLift: 0,
+  stopToe: 0.5,
+  stopHips: 1,
+  stopLand: 0.15,
+  stopCalm: 0.08,
+  stopMismatch: 3,
+  stopRateCost: 0.4,
+  stopToeFrom: 40,
+  stopScaleCost: 0.5,
+  stopGait: 'walk',
+  stopStep: 0.01,
+  stopAccept: 0.3,
+  stopPhaseCost: 2,
+  stopEntry: [0, 0.7],
   stopForce: 0.06,
-  stopScale: [0.6, 1.7],
+  stopScale: [0.65, 1.5],
 };
 
 export const SIT = { back: -0.06, pelvis: 0.085, settle: 0.45, rise: 1.6, hands: [0.02, 0.045, 0.035], handPole: [0.35, -0.2, 0.5], shuffle: 0.55, ankle: 0.095, thighDown: 2, land: 0.28, legsOut: 0.25, knee: 0.04, standOff: 0.38 };
@@ -82,7 +104,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   anim.play('idle', { fade: 0 });
   anim.play('idle', { inertialize: 1e-3, restart: true });
   anim.ground('ground', { legs: LEGS, pelvis: 'hips', maxDrop: 0.25, smooth: 0.06 });
-  const lock = plantFeet(anim, { legs: LEGS });
+  const lock = plantFeet(anim, { legs: LEGS, heightAt: (x, z, y) => floorAt(x, z, y) });
   anim.layer('breath', { additive: true, weight: 0 });
   anim.play(breathClip(), { layer: 'breath', fade: 0 });
   for (const [name, g] of Object.entries(SPRINGS)) if ((g.joints || g.chains.flat()).every((j) => skel.index.has(j))) anim.spring(name, g);
@@ -116,18 +138,28 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     turn: null, seat: null, sitW: 0, drift: [0, 0, 0], legsW: 0, hangW: 0, dangle: false, feetAt: null, shift: [0, 0, 0], shiftGoal: [0, 0, 0], busy: false,
   };
   const idleTime = () => { st.idles = (st.idles || 0) + 1; return ((st.idles * IDLE.step) % IDLE.phases) / IDLE.phases * mocapData('idle').duration; };
-  const go = (mode, clip, opts = {}) => { if (mode !== 'turn') st.turn = null; st.mode = mode; st.t = 0; if (clip) anim.play(clip, { inertialize: LOCO.inertialize, restart: true, ...(clip === 'idle' ? { time: idleTime() } : {}), ...opts }); };
+  const go = (mode, clip, { late = 0, ...opts } = {}) => { if (mode !== 'turn') st.turn = null; st.mode = mode; st.t = Math.max(0, late); if (clip) anim.play(clip, { inertialize: LOCO.inertialize, restart: true, ...(clip === 'idle' ? { time: idleTime() + late } : {}), ...opts }); };
+  const walkerSpeed = () => { const w = anim.motion?.walker; return w && Number.isFinite(w.vx) ? Math.hypot(w.vx, w.vz) : st.rawSpeed; };
   const moveBlend = (phase = null) => {
-    anim.params.speed = st.speed;
-    st.cycle = anim.blend(LOCO.gaits, { param: 'speed', inertialize: LOCO.inertialize }); st.prevPhase = null;
+    anim.params.speed = walkerSpeed();
+    st.cycle = anim.blend(LOCO.gaits, { param: 'speed', inertialize: LOCO.startBlend }); st.plan = null; st.planned = false;
+    st.cycle.speed = 0;
     if (phase !== null) st.cycle.phase = phase;
     st.mode = 'move'; st.t = 0; st.turn = null;
   };
   const firstStep = () => {
-    const d = mocapData(LOCO.gaits[0][0]), mid = (f) => { const [a, b] = d.contacts[f][0], len = (b - a + d.duration) % d.duration; return ((a + len / 2) % d.duration) / d.duration; };
-    const w = anim.motion?.walker, p = st.pos, next = w?.path?.slice(w.at || 0).find((q) => Math.hypot(q[0] - p[0], q[2] - p[2]) > 0.2);
-    const side = next ? Math.sin(wrap(Math.atan2(next[0] - p[0], next[2] - p[2]) - st.vis)) : 0;
-    return side < -0.2 ? mid('foot.R') : mid('foot.L');
+    const name = LOCO.gaits[0][0], d = mocapData(name), G = mocapJoints(name, PLAYER_JOINTS), now = feetNow();
+    const inC = (f, t) => (d.contacts[f] || []).some(([a, b]) => (a <= b ? t >= a && t <= b : t >= a || t <= b));
+    const front = now[0][1] >= now[1][1] ? 0 : 1, feet = ['foot.L', 'foot.R'];
+    let best = null;
+    for (let j = 0; j < d.keys - 1; j++) {
+      if (!inC(feet[front], d.times[j])) continue;
+      const h = G[j].hips;
+      let e = 0;
+      feet.forEach((f, i) => { const p = G[j][f], q = d.quats[`toe.${f.slice(-1)}`][j]; e += Math.hypot(p[0] - h[0] - now[i][0], p[2] - h[2] - now[i][1]) * (i === front ? 2 : 1) + LOCO.startToe * 2 * Math.acos(Math.min(1, Math.abs(q[3]))); });
+      if (!best || e < best.e) best = { e, phase: d.times[j] / d.duration };
+    }
+    return best ? best.phase : 0;
   };
   const feetNow = () => {
     const t = tr(), c = Math.cos(-st.vis), s2 = Math.sin(-st.vis);
@@ -139,37 +171,56 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     if (plans.has(gait)) return plans.get(gait);
     const g = mocapData(gait), G = mocapJoints(gait, PLAYER_JOINTS), out = [];
     const inC = (d, f, t) => (d.contacts[f] || []).some(([a, b]) => (a <= b ? t >= a && t <= b : t >= a || t <= b));
-    for (const name of LOCO.stops) {
+    for (const name of LOCO.stops[gait]) {
       const d = mocapData(name), F = mocapJoints(name, PLAYER_JOINTS), total = stopTravel(name);
-      let best = null;
-      for (let i = 0; i < d.keys; i++) {
-        if (d.times[i] > LOCO.stopEntryMax) break;
+      for (let i = 0; i < d.keys && d.times[i] <= LOCO.stopEntry[1]; i++) {
+        if (d.times[i] < LOCO.stopEntry[0] || Object.values(d.contacts).some((l) => l.some(([a]) => a > 0 && d.times[i] >= a - LOCO.stopLand && d.times[i] <= a + LOCO.stopLand))) continue;
         const hp = d.hips[i];
+        let best = null;
         for (let j = 0; j < g.keys - 1; j++) {
           const gh = g.hips[j];
-          let e = 0;
+          let e = LOCO.stopHips * Math.hypot(hp[0] - gh[0], hp[1] - gh[1], hp[2] - gh[2]);
           for (const f of ['foot.L', 'foot.R']) {
-            const a = F[i][f], b = G[j][f], w = inC(d, f, d.times[i]) === inC(g, f, g.times[j]) ? 1 : 3;
-            e += Math.hypot(a[0] - hp[0] - (b[0] - gh[0]), a[2] - hp[2] - (b[2] - gh[2])) * w;
+            const a = F[i][f], b = G[j][f], w = inC(d, f, d.times[i]) === inC(g, f, g.times[j]) ? 1 : LOCO.stopMismatch;
+            e += Math.hypot(a[0] - hp[0] - (b[0] - gh[0]), (a[1] - b[1]) * LOCO.stopLift, a[2] - hp[2] - (b[2] - gh[2])) * w;
+            const toe = G[j][`toe.${f.slice(-1)}`], pitch = Math.atan2(b[1] - toe[1], Math.hypot(toe[0] - b[0], toe[2] - b[2]));
+            e += LOCO.stopToe * Math.max(0, pitch - LOCO.stopToeFrom * RAD);
+            const n = g.keys - 1, pa = G[(j + n - 1) % n], pb = G[(j + 1) % n], h0 = pa.hips, h1 = pb.hips;
+            e += LOCO.stopCalm * Math.hypot(pb[f][0] - h1[0] - pa[f][0] + h0[0], pb[f][1] - pa[f][1], pb[f][2] - h1[2] - pa[f][2] + h0[2]) / (2 * g.duration / n);
           }
           if (!best || e < best.e) best = { e, name, t: d.times[i], phi: g.times[j] / g.duration, rem: total - Math.hypot(...d.travel[i]) };
         }
+        out.push(best);
       }
-      out.push(best);
     }
     plans.set(gait, out);
     return out;
   };
+  const strideAt = (v) => {
+    const G = LOCO.gaits, L = (n) => mocapData(n).speed * mocapData(n).duration;
+    if (v <= G[0][1]) return L(G[0][0]);
+    for (let i = 1; i < G.length; i++) if (v <= G[i][1]) { const u = (v - G[i - 1][1]) / (G[i][1] - G[i - 1][1]); return L(G[i - 1][0]) * (1 - u) + L(G[i][0]) * u; }
+    return L(G[G.length - 1][0]);
+  };
   const gaitNow = () => LOCO.gaits.reduce((b, gg) => (Math.abs(gg[1] - anim.params.speed) < Math.abs(b[1] - anim.params.speed) ? gg : b))[0];
-  const stopEntry = (left, prev, now, dt) => {
-    for (const P of stopPlans(gaitNow())) {
-      const a = (prev - P.phi + 10) % 1, b = (now - P.phi + 10) % 1;
-      if (!(b < a)) continue;
-      const late = now > prev ? dt * b / (now - prev) : 0, at = left + st.rawSpeed * late, scale = at / P.rem;
-      if (scale < LOCO.stopScale[0] || scale > LOCO.stopScale[1]) continue;
-      return { name: P.name, t: P.t + late, scale, e: P.e };
+  const stopPlan = (left, now) => {
+    const gait = LOCO.stopGait, step = LOCO.stopStep, table = stopPlans(gait), marks = [];
+    let ph = now;
+    for (let at = left; at > 0; at -= step) {
+      const v = Math.min(WALK.speed, brakeSpeed(at)), next = ph + step / strideAt(v);
+      marks.push([at, ph, next]);
+      ph = next;
     }
-    return null;
+    let best = null;
+    for (const P of table) for (const [at, a, b] of marks) {
+      const k = Math.ceil(a - P.phi);
+      if (P.phi + k > b) continue;
+      const x = at - (P.phi + k - a) / (b - a) * step, scale = x / Math.max(1e-3, P.rem);
+      if (scale < LOCO.stopScale[0] || scale > LOCO.stopScale[1]) continue;
+      const cost = P.e + LOCO.stopScaleCost * Math.abs(Math.log(scale));
+      if (!best || cost < best.cost) best = { name: P.name, t: P.t, at: x, scale, cost, left };
+    }
+    return best;
   };
   const remaining = () => {
     const w = anim.motion?.walker, p = st.pos;
@@ -184,6 +235,8 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     for (let i = 1; i < tr2.length; i++) if (tr2[i] >= want) { const u = (want - tr2[i - 1]) / Math.max(1e-6, tr2[i] - tr2[i - 1]); return d.times[i - 1] + (d.times[i] - d.times[i - 1]) * u; }
     return d.duration;
   };
+  const stopSpeed = (name, t) => { const a = mocapSample(name, 'travel', Math.max(0, t - 0.05)), b = mocapSample(name, 'travel', t + 0.05); return Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1; };
+  const stopCap = (left) => Math.max(LOCO.stopCap, st.stopScale * stopSpeed(st.stopClip, stopTime(st.stopClip, left / st.stopScale) + LOCO.stopAhead));
   const leftPlanted = () => (anim.contact('foot.L') ?? 1) >= (anim.contact('foot.R') ?? 1);
 
   const turnAt = () => (anim.motion?.walker?.task ? LOCO.taskTurnAt : LOCO.turnAt);
@@ -217,7 +270,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     st.accel += ((st.speed - before) / dt - st.accel) * damp(6, dt);
     st.yawRate += (wrap(yaw - st.yaw) / dt - st.yawRate) * damp(8, dt);
     st.pos = pos; st.yaw = yaw; st.t += dt;
-    anim.params.speed = st.speed;
+    anim.params.speed = st.mode === 'move' ? walkerSpeed() : st.speed;
     const busy = !!anim.motion?.busy && !st.seat;
     pathTurn();
 
@@ -227,7 +280,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
       if (st.rawSpeed > LOCO.go) moveBlend();
       else if (st.t > mocapData('rise').duration / SIT.rise - 0.05) go('idle', 'idle', { inertialize: 0.4 });
     } else if (st.mode === 'idle' || st.mode === 'turn') {
-      if (st.rawSpeed > LOCO.go && !busy && !(st.mode === 'turn' && st.turn?.to != null && st.rawSpeed < 0.5)) moveBlend(firstStep());
+      if (st.rawSpeed > LOCO.go && (remaining() !== null || st.rawSpeed > LOCO.go * 3) && !busy && !(st.mode === 'turn' && st.turn?.to != null && st.rawSpeed < 0.5)) st.pendingMove = firstStep();
       else if (st.mode === 'turn') {
         const T = st.turn, d = mocapData(T.clip), ct = Math.min(d.duration, st.t * T.rate), p = sat(Math.abs(mocapSample(T.clip, 'yaw', ct)) * RAD / T.total), turned = wrap((T.to ?? st.yaw) - T.from);
         st.vis = T.from + turned * p;
@@ -237,23 +290,29 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
       } else if (!st.hold && Math.abs(wrap(st.yaw - st.vis)) > turnAt() * RAD && !busy) startTurn();
     } else if (st.mode === 'move') {
       const left = remaining();
-      const ph = st.cycle ? st.cycle.phase : 0, prevPh = st.prevPhase ?? ph;
-      st.prevPhase = ph;
-      const e = left !== null && left < LOCO.stopLook && st.t > 0.15 ? stopEntry(left, prevPh, ph, dt) : null;
+      if (st.cycle) { st.cycle.speed = 0; st.cycle.phase = (((st.cycle.phase + st.rawSpeed * dt / strideAt(st.rawSpeed)) % 1) + 1) % 1; }
+      const ph = st.cycle ? st.cycle.phase : 0;
+      if (left === null || left > LOCO.stopLook || (st.plan && left > st.plan.left + LOCO.stopReplan)) { st.plan = null; st.planned = false; }
+      else if (st.plan) st.plan.left = Math.min(st.plan.left, left);
+      else if (st.t > 0.15 && !st.planned) { st.planned = true; const at = Math.max(left, Math.min(LOCO.stopLook, left + st.rawSpeed * dt)); st.plan = stopPlan(at, ((ph - (at - left) / strideAt(st.rawSpeed)) % 1 + 1) % 1); }
+      const P = st.plan, e = P && left - st.rawSpeed * dt * 0.5 <= P.at ? { ...P, t: Math.max(P.t, stopTime(P.name, left / P.scale)) } : null;
       if (e || (left !== null && left < LOCO.stopForce)) {
         const f = e || { name: leftPlanted() ? 'stop' : 'stop.m', t: stopTime(leftPlanted() ? 'stop' : 'stop.m', left), scale: 1 };
-        go('stop', f.name, { speed: 0, time: f.t }); st.stopClip = f.name; st.stopScale = f.scale;
+        st.pending = { ...f, left };
       } else if (left === null && st.rawSpeed < LOCO.halt) go('idle', 'idle', { inertialize: 0.4 });
-      if (st.mode === 'move' && st.cycle) st.cycle.speed = st.rawSpeed / Math.max(LOCO.gaits[0][1], anim.params.speed);
+
     } else if (st.mode === 'stop') {
-      const left = remaining(), S = anim.layer('base').states.find((x) => x.clip?.name === st.stopClip && x.target > 0);
-      if (left !== null && left > stopTravel(st.stopClip) + 0.05 && st.rawSpeed > LOCO.go * 2) moveBlend();
+      const wk = anim.motion?.walker, left = remaining(), S = anim.layer('base').states.find((x) => x.clip?.name === st.stopClip && x.target > 0);
+      if (left !== null && left > st.stopLeft + LOCO.stopReplan && st.rawSpeed > LOCO.go * 2) moveBlend();
       else if (S) {
         if (left !== null && left > 0.005) { S.speed = 0; S.time = Math.max(S.time, stopTime(st.stopClip, left / st.stopScale)); }
         else S.speed = 1;
-        if (S.time > mocapData(st.stopClip).duration - 0.1) go('idle', 'idle', { inertialize: 0.5 });
+        if (wk) wk.cap = stopCap;
+        const end = mocapData(st.stopClip).duration - 0.1;
+        if (S.time + (S.speed ? dt / 2 : 0) > end && st.pendingIdle == null) st.pendingIdle = Math.max(-dt, Math.min(dt, S.time - end));
       } else go('idle', 'idle', { inertialize: 0.5 });
     }
+    if (st.mode !== 'stop' && anim.motion?.walker) anim.motion.walker.cap = null;
     if (st.hold && (Math.abs(wrap(st.yaw - st.vis)) < 0.2 || (st.mode !== 'turn' && st.t > 0.8))) st.hold = false;
     if (!st.hold && st.mode !== 'turn' && st.mode !== 'idle') st.vis += wrap(st.yaw - st.vis) * damp(LOCO.follow, dt);
     else if (st.mode === 'idle' && busy) st.vis += wrap(st.yaw - st.vis) * damp(LOCO.follow * 0.6, dt);
@@ -269,12 +328,22 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     st.legsW += (legsGoal - st.legsW) * (legsGoal ? 1 : damp(1 / SIT.legsOut * 3, dt));
     st.hangW = st.dangle ? (st.mode === 'seated' ? sat(st.hangW + dt / SIT.settle) : st.mode === 'rise' ? Math.max(0, 1 - st.t / (SIT.land / SIT.rise)) : 0) : 0;
     if (!seatedish) st.feetAt = null;
+    if (st.mode !== 'move' && st.rawSpeed < LOCO.still) st.restAt = pos.slice();
     const breath = anim.layers.breath, calm = st.mode === 'idle' && !busy && !anim.motion?.gear?.busy && !anim.motion?.gear?.state?.held ? 1 : 0;
     breath.weight += (calm - breath.weight) * damp(BREATH.rate, dt);
     const target = st.mode === 'move' ? LOCO.lean * Math.max(-3, Math.min(4, st.accel)) : 0;
     st.lean += (target - st.lean) * damp(5, dt);
     st.roll += (Math.max(-8, Math.min(8, -st.yawRate / RAD * st.speed * LOCO.turnLean)) - st.roll) * damp(6, dt);
   }, 45);
+
+  scene.system(() => {
+    if (st.pendingIdle != null) { const late = st.pendingIdle; st.pendingIdle = null; if (st.mode === 'stop') go('idle', 'idle', { inertialize: 0.5, late }); }
+    if (st.pendingMove != null) { const p = tr().position, r = st.restAt || p, ph = st.pendingMove + Math.hypot(p[0] - r[0], p[2] - r[2]) / strideAt(0); st.pendingMove = null; moveBlend(ph % 1); }
+    const f = st.pending;
+    if (!f) return;
+    st.pending = null;
+    go('stop', f.name, { speed: 0, time: f.t, inertialize: LOCO.stopBlend }); st.stopClip = f.name; st.stopScale = f.scale; st.stopLeft = f.left; st.plan = null; if (anim.motion?.walker) anim.motion.walker.cap = stopCap;
+  }, 55);
 
   anim.onPose = (pose) => {
     const o = rootJ * 10, off = wrap(st.vis - st.yaw), q = qY(off);

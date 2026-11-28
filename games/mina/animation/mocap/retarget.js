@@ -94,7 +94,10 @@ export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0
   const W = (n) => world[bvh.index.get(n)];
   for (const name of tgt.order) {
     const m = CMU_MAP[name];
-    if (m) G[name] = qMul(qMul(H, W(m[0]).q), qFromTo(tgt.restDir[name], src.restDir[name]));
+    if (m) {
+      G[name] = qMul(qMul(H, W(m[0]).q), qFromTo(tgt.restDir[name], src.restDir[name]));
+      if (m[1] && bvh.joints[bvh.index.get(m[1])].parent !== bvh.index.get(m[0])) G[name] = qMul(qFromTo(qRot(G[name], tgt.restDir[name]), qRot(H, sub(W(m[1]).p, W(m[0]).p))), G[name]);
+    }
     else { const p = tgt.byName.get(name).parent; G[name] = p ? G[p] : [0, 0, 0, 1]; }
   }
   const S = (n) => Hp(W(n).p);

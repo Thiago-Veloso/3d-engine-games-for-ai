@@ -15,10 +15,19 @@ Every animator working on the player follows this, so all motion matches. One an
 - Mimed captures: CMU 79_01 ("chopping wood") has no real tool: hands side by side. Its arms are never used as reference (`MIMED` in `animcheck.js`); its legs, hips and spine are.
 
 ## Locomotion
-- Game speeds `play/walk.js` `WALK`: walk 1.8 m/s, jog 3.4 m/s (after 0.4 m, paths over 4 m, until 1.6 m left), brake 5 m/s^2, turn rate 12.
-- Gaits `LOCO.gaits` (`animation/player-motion.js`): walk 0.72, brisk 1.9, jog 3.3 m/s, each clip time-scaled so stride x cadence equals travel speed. The body must never travel faster or slower than its feet: cycle speed = real speed / gait speed (`st.cycle.speed`).
-- Start/stop: stop clips chosen by matching the planted foot (`stopPlans`), entry within 0.7 s of the clip, scale 0.6 to 1.7.
-- Turn in place over `LOCO.turnAt` 22 degrees (5 with a task), `turnL`/`turnR` clips, body yaw follows the clip's yaw curve.
+- Game speeds `play/walk.js` `WALK`: walk 1.8 m/s, jog 3.4 m/s (after 0.4 m, paths over 4 m, until 1.6 m left), turn rate 12. Speed rises at most `speedUp` 3 m/s^2 (a real first step, never a shove); braking follows `brakeSpeed(left)`: 3 m/s^2 down to `settle.speed` 0.6 m/s at `settle.at` 0.34 m, then the stop clip sets the speed (`walker.cap`), and the walker tracks it (`brakeFollow` 4). The walker moves in a system at order 10, before the animation (50), on the map and the test stage alike.
+- Mina's legs are short (hip joint 0.58 m, thigh+shin 0.50 m), so 1.8 m/s is Froude 0.56, a very fast walk for her body. The walk keeps the real capture and lengthens the step instead of only speeding the cadence.
+
+## Walk (`brisk`, CMU 07_12 brisk walk)
+- Cut: `stride: 1.2` (forward foot and hip travel x1.2 with leg IK; step 0.60 m), `smoothAll: true` (legs smoothed 0.03 s: the pinned bake left 300-700 deg/s jitter in the shins), `fps: 60`, `armsMinX: 0.303` (0.30 puts the left hand into the hips, 0.305 puts the elbow over 20 degrees off the capture). Gait speed 1.8 in `LOCO.gaits`, so 1.8 m/s is the pure capture at rate 1.23: cycle 0.66 s, about 180 steps a minute. `walk` (CMU 16_15, slow walk 0.72 m/s) is the low end of the blend, also `smoothAll`, `fps: 60`.
+- Phase comes from distance, never from time: each frame the cycle phase advances by distance / stride at the current speed (`strideAt`), and the blend parameter is the walker's own velocity. So the body never travels faster or slower than its feet and every frame rate lands the feet at the same places.
+- Retarget: a bone whose source chain skips joints (hips over LowerBack, chest over Neck) is aimed at the real source end point (`retarget.js`); before this the walk chest leaned 10 degrees forward (the "head hunched in walk").
+- Feet (`feet.js` `PLANT`): planted soles are pulled onto the ground (up to 8 cm down, 2 cm up), swinging toes are kept above it, the knee aims 0.2 of the way toward the toes when bent (no foot twisted against the knee), lock blend-out 0.28 s.
+
+## Start and stop
+- Start: the first cycle phase is pose matched to the idle feet (front foot planted, toes flat, `startToe`), plus the distance already travelled; the clip switch happens after the animation update of that frame (`pendingMove`), inertialized 0.3 s.
+- Stop: planned once 1.4 m before the end, predicting the phase at every distance along the braking profile; the chosen entry is the `walk` gait pose matched against CMU 16_33 (`stop`, `stop.m`), scale 0.65 to 1.5 of its travel, never within 0.15 s of a footfall in the clip, entered on the frame nearest the planned distance and switched after the animation update, inertialized 0.45 s. The stop clip then sets the walker's speed by distance, so the last step and the feet coming together are the capture's own timing. Stop cut: `smoothAll`, `smooth: 0.04`, `fps: 60`, `footTwist: -18` (feet turned out 18 degrees to follow the knees). Idle starts on the nearest frame with the overshoot added to its time.
+- Jog (`stopRun`) is not reworked yet: every arrival now brakes through the walk and stops with `stop`.
 
 ## Idle
 - Base: `idle` loop baked from CMU 82_08 (the only real stand-still capture we have), 7.45 s, 30 fps, frames 36 to 930: the real weight shift (hips about 4 cm sideways) and one real glance (head about 55 degrees left, held, back) inside the loop. Cut options `smooth: 0.09, smoothAll: true` (every joint and the hips position smoothed, sigma 0.09 s: the source has a 10 degree pelvis twitch in 0.15 s that reads as a hand pop) and `armsMinX: 0.29` (hands kept 0.29 m out from the hips instead of the default 0.32, which kept the arms 20 degrees off the capture; still clear of the body and the sword).
@@ -54,7 +63,7 @@ Every animator working on the player follows this, so all motion matches. One an
 - Reference comparison: the animcheck reference sheet (character bones white, capture cyan, matched by phase) plus `?game=mina&mocap=<clip>` (the retargeted clip beside the capture skeleton, same camera, same phase).
 
 ## Recording
-- Videos 1280x720, 30 fps, MP4 (H.264, crf 22) from `motor record` WebM, in the task's `deliverables/`: `<brief>-<what>-game.mp4` (game camera, `FOLLOW`) and `<brief>-<what>-close.mp4` (close follow, offset [2.6, 1.6, 3.0], fov 40). Scenario script `deliverables/work-scenario.js` (`window.__minaView = 'game' | 'close'`, `window.__minaWork = 'pine' | 'rock'`).
+- Videos 1280x720, 30 fps, MP4 (H.264, crf 22) from `motor record` WebM, in the task's `deliverables/`: `<brief>-<what>-game.mp4` (game camera, `FOLLOW`) and `<brief>-<what>-close.mp4` (close follow, offset [2.6, 1.6, 3.0], fov 40; on the map the yard posts hide the character, so locomotion closes are recorded on the test stage `?mocap=play&script=stroll&off=3.8,1.2,1.2&lookh=0.55`). Reference: `?mocap=<clip>&rate=<game rate>&src=0,-1.1&cam=4.2,0.75,-0.55&look=0,0.62,-0.55` (character and capture side by side, same phase and speed). Scenario script `deliverables/work-scenario.js` (`window.__minaView = 'game' | 'close'`, `window.__minaWork = 'pine' | 'rock'`).
 
 ## Checklist
 - Feet: no slide over 2 cm while planted, no sink over 1.5 cm, no float over 2 cm.

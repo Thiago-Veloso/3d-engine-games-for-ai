@@ -30,6 +30,15 @@ function standSpot(ctx, T) {
   throw new Error(`no reachable spot around ${T.at.map((v) => v.toFixed(1))}`);
 }
 
+async function face(ctx, to) {
+  const { m, w } = parts(ctx), p = ctx.position(), y = Math.atan2(to[0] - p[0], to[2] - p[2]);
+  ctx.engine.world.get(ctx.id, 'transform').rotation[1] = y * 180 / Math.PI;
+  Object.assign(m.state, { yaw: y, vis: y });
+  w.yaw = y;
+  for (const L of ctx.anim.goals.plant?.legs || []) Object.assign(L, { planted: false, blocked: false, w: 0, off: [0, 0], dy: 0 });
+  await ctx.step(0.6);
+}
+
 function goTo(ctx, to, { face = null, task = null, long = false } = {}) {
   const { w } = parts(ctx), p = ctx.position();
   if (ctx.stage === 'map') {
@@ -53,7 +62,7 @@ function targets(ctx) {
       pine: tree.map((t) => ({ entity: t.id, at: t.position, stand: walk.INTERACTIVE.pine + walk.WALK.radius + 0.1, aim: 1.0 })),
       rock: rock.map((r) => ({ entity: r.id, at: r.position, stand: walk.INTERACTIVE['ore-rock'] + walk.WALK.radius + 0.1, aim: 0.3 })),
       seat: { entity: ctx.nearest('stump', (id, t) => Math.hypot(t.position[0] - sx, t.position[2] - sz) < 0.3)?.id, at: [sx, hit ? hit.point[1] : 0.44, sz], stand: 0.19 + walk.WALK.radius + walk.SEAT.gap },
-      walkTo: [p[0] + 3.5, p[1], p[2] + 4.5], jogTo: [p[0] + 1.5, p[1], p[2] + 11],
+      walkTo: [p[0] - 0.17, p[1], p[2] + 3.63], jogTo: [p[0] + 1.5, p[1], p[2] + 11],
     };
   }
   const S = play.PLAY_SPOTS, ent = (name, at) => ctx.nearest(name, (id, t) => Math.hypot(t.position[0] - at[0], t.position[2] - at[1]) < 0.2);
@@ -88,9 +97,9 @@ const spec = {
   async reset(ctx) {
     const { m, w, g } = parts(ctx), { STOW, basisQuat } = M.actions;
     m.worker?.cancel();
-    Object.assign(w, { path: null, at: 0, wait: 0, task: null, face: null, vx: 0, vz: 0, went: 0, long: false });
+    Object.assign(w, { path: null, at: 0, wait: 0, task: null, face: null, vx: 0, vz: 0, went: 0, long: false, cap: null });
     w.yaw = (ctx.engine.world.get(ctx.id, 'transform').rotation[1] || 0) * Math.PI / 180;
-    Object.assign(m.state, { mode: 'idle', t: 0, seat: null, turn: null, sitW: 0, legsW: 0, hangW: 0, dangle: false, feetAt: null, drift: [0, 0, 0], taken: null, shift: [0, 0, 0], shiftGoal: [0, 0, 0], seatDrop: 0, hold: false, cycle: null, lean: 0, roll: 0, idles: 0 });
+    Object.assign(m.state, { yaw: w.yaw, vis: w.yaw, mode: 'idle', t: 0, seat: null, turn: null, sitW: 0, legsW: 0, hangW: 0, dangle: false, feetAt: null, drift: [0, 0, 0], taken: null, shift: [0, 0, 0], shiftGoal: [0, 0, 0], seatDrop: 0, hold: false, cycle: null, lean: 0, roll: 0, idles: 0, rawSpeed: 0, speed: 0, accel: 0, plan: null, planned: false, pending: null, pendingMove: null, pendingIdle: null, restAt: null });
     Object.assign(g.state, { held: null, busy: null, slide: null, strike: null, two: 0, twoGoal: 0, lean: 0, lastY: null, frame: null, point: null, strikeT: 0, run: (g.state.run || 0) + 1 });
     for (const [k, id] of Object.entries(g.ids)) ctx.anim.attach(id, STOW[k].joint, { position: STOW[k].position, rotation: basisQuat(STOW[k].down, STOW[k].face) });
     ctx.anim.play('idle', { fade: 0, restart: true });
@@ -123,7 +132,7 @@ const spec = {
     },
     walk: {
       stages: ['test', 'map'],
-      start(ctx) { const d = goTo(ctx, targets(ctx).walkTo); return { seconds: Math.min(12, 2.5 + d / 1.2) }; },
+      async start(ctx) { const to = targets(ctx).walkTo; if (ctx.stage === 'map') await face(ctx, to); const d = goTo(ctx, to); return { seconds: Math.min(12, 2.5 + d / 1.2) }; },
       reference: { clips: ['walk', 'brisk'] },
     },
     jog: {

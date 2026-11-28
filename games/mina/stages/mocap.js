@@ -21,11 +21,11 @@ export async function mocapStage(scene, kit, name, query) {
   const grid = await scene.build((p, k) => ({ mesh: k.Mesh.merge(...Array.from({ length: 21 }, (_, i) => k.box(0.012, 0.004, 20).translate(-5 + i * 0.5, 0.002, 0)), ...Array.from({ length: 41 }, (_, i) => k.box(10, 0.004, 0.012).translate(0, 0.002, -10 + i * 0.5))), material: { name: 'mocap grid', color: '#4f7232', roughness: 1 } }));
   scene.add(grid, { collider: false });
   const travel = query.get('travel') === '1';
-  const data = mocapData(name);
+  const data = mocapData(name), rate = +(query.get('rate') || 1), src = query.get('src') ? query.get('src').split(',').map(Number) : [MOCAP_VIEW.source[0], MOCAP_VIEW.source[2]];
   const id = scene.add(await scene.asset('player', {}), { position: [0, 0, 0], rotation: [0, 0, 0], static: false, collider: false });
   const anim = scene.skeleton(id);
   anim.lod = false;
-  anim.addClips(mocapClip(name, { loop: true }));
+  anim.addClips(mocapClip(name, { loop: true, rate }));
   anim.play(name, { fade: 0 });
   const cam = MOCAP_VIEW.cam;
   scene.camera({ position: query.get('cam') ? query.get('cam').split(',').map(Number) : cam.position, target: query.get('look') ? query.get('look').split(',').map(Number) : cam.target, fov: cam.fov });
@@ -41,10 +41,10 @@ export async function mocapStage(scene, kit, name, query) {
     const dx = p[0] - o[0], dz = p[2] - o[2];
     let x = (c * dx + s * dz) * k, z = (-s * dx + c * dz) * k;
     if (data.mirrored) x = -x;
-    return [x + MOCAP_VIEW.source[0] + shift[0], 0.09 + (p[1] - SOURCE_FLOOR_ANKLE) * k, z + MOCAP_VIEW.source[2] + shift[1]];
+    return [x + src[0] + shift[0], 0.09 + (p[1] - SOURCE_FLOOR_ANKLE) * k, z + src[1] + shift[1]];
   };
   scene.system((w, dt, time) => {
-    const st = anim.playing().base?.states?.[0], total = st ? st.time : time, ct = total % data.duration;
+    const st = anim.playing().base?.states?.[0], total = (st ? st.time : time) * rate, ct = total % data.duration;
     const tr = mocapSample(name, 'travel', ct), laps = data.loop ? data.speed * data.duration * Math.floor(total / data.duration) : 0;
     const shift = travel ? [0, laps] : [-tr[0], -tr[1]];
     const ent = w.get(id, 'transform');
@@ -92,7 +92,7 @@ export async function mocapPlay(scene, kit, query) {
   const id = scene.add(await scene.asset('player', {}), { position: [0, 0, 0], rotation: [0, 0, 0], static: false, collider: false });
   const motion = animatePlayer(scene, id, {});
   const gear = motion.gear = await gearUp(scene, id, motion);
-  const { WALK } = await import('../play/walk.js');
+  const { WALK, brakeSpeed } = await import('../play/walk.js');
   const w = motion.walker = { path: null, at: 0, wait: 0, face: null, task: null, vx: 0, vz: 0, yaw: 0 };
   const tr = scene.world.get(id, 'transform');
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -108,12 +108,16 @@ export async function mocapPlay(scene, kit, query) {
       for (let i = w.at; i < w.path.length - 1; i++) left += Math.hypot(w.path[i + 1][0] - w.path[i][0], w.path[i + 1][2] - w.path[i][2]);
       if (left < WALK.arrive || (w.task && left < 0.3 && Math.hypot(w.vx, w.vz) < 0.35)) w.path = null;
       else {
-        const cap = w.long && w.went > WALK.jog.after && left > WALK.jog.until ? WALK.jog.speed : WALK.speed, v = Math.min(cap, Math.sqrt(2 * WALK.brake * left)), d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
+        const cap = w.long && w.went > WALK.jog.after && left > WALK.jog.until ? WALK.jog.speed : WALK.speed, v = Math.min(cap, brakeSpeed(left), (w.cap ? w.cap(left) : Infinity)), d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
         wx = (c[0] - p[0]) / d * v; wz = (c[2] - p[2]) / d * v;
       }
     }
-    const k = damp(wx || wz ? WALK.accelerate : WALK.accelerate * (w.task ? 4 : 1.6), dt);
+    const slowing = (wx || wz) && Math.hypot(wx, wz) < Math.hypot(w.vx, w.vz);
+    const k = damp(wx || wz ? WALK.accelerate * (slowing ? WALK.brakeFollow : 1) : WALK.accelerate * (w.task ? 4 : 1.6), dt);
+    const before = Math.hypot(w.vx, w.vz);
     w.vx += (wx - w.vx) * k; w.vz += (wz - w.vz) * k;
+    const after = Math.hypot(w.vx, w.vz), most = before + WALK.speedUp * dt;
+    if (after > most) { w.vx *= most / after; w.vz *= most / after; }
     tr.position[0] += w.vx * dt; tr.position[2] += w.vz * dt;
     const sp = Math.hypot(w.vx, w.vz);
     w.went = (w.went || 0) + sp * dt;
@@ -154,6 +158,7 @@ export async function mocapPlay(scene, kit, query) {
   const approach = (spot, r, from) => { const d = [from[0] - spot[0], from[1] - spot[1]], l = Math.hypot(...d); return [spot[0] + d[0] / l * r, spot[1] + d[1] / l * r]; };
   const script = {
     walk: [[0.5, () => go([0, 9], { long: true })], [6.5, () => go([0, 2.5])]],
+    stroll: [[0.5, () => go([0, 5])], [5.5, () => go([0, 7.2])], [8.5, () => go([0, 2])]],
     turn: [[0.5, () => go([-1.5, -1.0])], [3.2, () => go([1.5, 0.8])], [6.0, () => { w.face = Math.PI / 2; }], [8.0, () => { w.face = -Math.PI * 0.8; }]],
     chop: [[0.5, () => motion.workOn('pine')]],
     mine: [[0.5, () => motion.workOn('rock')]],

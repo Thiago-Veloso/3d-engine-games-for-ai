@@ -282,6 +282,7 @@ function bake(cut) {
     const q0 = cut.toRest ? [0, 0, 0, 1] : rot[n][0];
     rot[n] = rot[n].map((q) => { let d = qMul(qInv(q0), q); if (d[3] < 0) d = d.map((v) => -v); const a = Math.acos(Math.min(1, d[3])), s = Math.sin(a); if (s < 1e-6) return q; const b = a * f, k = Math.sin(b) / s; return qMul(q0, [d[0] * k, d[1] * k, d[2] * k, Math.cos(b)]); });
   }
+  if (cut.footTwist) for (const [s, o] of [['L', -1], ['R', 1]]) { const a = (o * cut.footTwist * Math.PI) / 360, q = [0, Math.sin(a), 0, Math.cos(a)]; rot[`foot.${s}`] = rot[`foot.${s}`].map((r) => qMul(q, r)); }
   for (const n of JOINTS) for (let i = 1; i < keys; i++) { const a = rot[n][i - 1], b = rot[n][i]; if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0) rot[n][i] = b.map((v) => -v); }
   const sig = (cut.smooth ?? SMOOTH.sigma) * fps;
   if (sig > 0.2) for (const n of JOINTS) {

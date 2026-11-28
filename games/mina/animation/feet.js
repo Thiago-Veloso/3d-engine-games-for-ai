@@ -3,7 +3,7 @@ export const PLAYER_SOLE = {
   toe: [[0.231, -0.004, 0.194], [0.333, -0.003, 0.142]],
 };
 
-export const PLANT = { release: 0.3, blendOut: 0.18, reach: 1 };
+export const PLANT = { release: 0.3, blendOut: 0.28, reach: 1, land: 0.08, press: 0.02, settle: 0.06, bend: 0.03, track: 0.2 };
 
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
@@ -25,7 +25,7 @@ export function plantFeet(anim, { legs, ...opts }) {
   const sides = legs.map(([thigh, shin, foot]) => {
     const side = foot.slice(-1);
     const ik = anim.ik(`plant.${side}`, { chain: [thigh, shin, foot], target: [0, 0, 0], weight: 0 });
-    return { side, thigh, shin, foot, ik, planted: false, blocked: false, pivot: -1, anchor: [0, 0], off: [0, 0], w: 0 };
+    return { side, thigh, shin, foot, ik, planted: false, blocked: false, pivot: -1, anchor: [0, 0], off: [0, 0], w: 0, dy: 0 };
   });
   const goal = {
     type: 'plant', weight: 1, legs: sides,
@@ -46,14 +46,21 @@ export function plantFeet(anim, { legs, ...opts }) {
         }
         if (!L.planted && dt > 0) { L.w = Math.max(0, L.w - dt / cfg.blendOut); if (L.w === 0) L.blocked = false; }
         const k = (L.planted ? 1 : smooth(L.w)) * g.weight;
-        L.ik.target = [A[0] + L.off[0] * k, A[1], A[2] + L.off[1] * k];
-        const K = a.jointPosition(L.shin), Mt = a.jointMatrix(L.thigh), Ms = a.jointMatrix(L.shin);
-        L.ik.pole = [K[0] + (Mt[8] + Ms[8]) * 0.25, K[1] + (Mt[9] + Ms[9]) * 0.25, K[2] + (Mt[10] + Ms[10]) * 0.25];
-        L.ik.weight = k > 1e-4 ? 1 : 0;
+        let want = 0;
+        const n = L.planted ? m : P.length - 1 - (P[P.length - 1][1] > P[P.length - 2][1] ? 1 : 0);
+        if (cfg.heightAt) { const h = cfg.heightAt(P[n][0], P[n][2], A[1] + 0.5); if (Number.isFinite(h)) want = Math.min(cfg.press, Math.max(L.planted ? -cfg.land : 0, h - P[n][1])); }
+        if (dt > 0) L.dy += (want - L.dy) * (1 - Math.exp(-dt / cfg.settle));
+        L.ik.target = [A[0] + L.off[0] * k, A[1] + L.dy * g.weight, A[2] + L.off[1] * k];
+        const K = a.jointPosition(L.shin), Mt = a.jointMatrix(L.thigh), Ms = a.jointMatrix(L.shin), Hp = a.jointPosition(L.thigh);
+        const bend = [K[0] - (Hp[0] + A[0]) / 2, K[1] - (Hp[1] + A[1]) / 2, K[2] - (Hp[2] + A[2]) / 2], bl = Math.hypot(...bend), u = Math.min(1, bl / cfg.bend);
+        const fz = [Mt[8] + Ms[8], Mt[9] + Ms[9], Mt[10] + Ms[10]], fl = Math.hypot(...fz) || 1, Mf = a.jointMatrix(L.foot), toe = [Mf[8], 0, Mf[10]], tl = Math.hypot(...toe) || 1;
+        const knee = [0, 1, 2].map((c) => (bl > 1e-6 ? bend[c] / bl : 0) * u + (fz[c] / fl) * (1 - u)), kl = Math.hypot(...knee) || 1, tr = cfg.track * u;
+        L.ik.pole = [0, 1, 2].map((c) => K[c] + ((knee[c] / kl) * (1 - tr) + (toe[c] / tl) * tr) * 0.25);
+        L.ik.weight = 1;
         if (!(k > 1e-4)) L.off = [0, 0];
       }
     },
-    save() { return sides.map((L) => ({ planted: L.planted, blocked: L.blocked, pivot: L.pivot, anchor: L.anchor.slice(), off: L.off.slice(), w: L.w })); },
+    save() { return sides.map((L) => ({ planted: L.planted, blocked: L.blocked, pivot: L.pivot, anchor: L.anchor.slice(), off: L.off.slice(), w: L.w, dy: L.dy })); },
     load(d) { d.forEach((s, i) => Object.assign(sides[i], { ...s, anchor: s.anchor.slice(), off: s.off.slice() })); },
   };
   anim.goal('plant', goal);

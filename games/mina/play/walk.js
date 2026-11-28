@@ -12,7 +12,10 @@ export const WALK = {
   speed: 1.8,
   jog: { speed: 3.4, path: 4, after: 0.4, until: 1.6 },
   accelerate: 9,
-  brake: 5,
+  speedUp: 3,
+  brake: 3,
+  settle: { speed: 0.6, at: 0.34 },
+  brakeFollow: 4,
   turn: 12,
   step: 1 / 120,
   gravity: 20,
@@ -29,6 +32,8 @@ export const WALK = {
   keys: false,
   spawn: { at: [-1.4, -12.6], yaw: 160 },
 };
+
+export const brakeSpeed = (left) => Math.sqrt(WALK.settle.speed ** 2 + 2 * WALK.brake * Math.max(0, left - WALK.settle.at));
 
 export const FOLLOW = {
   offset: [0, 10.1, 11.7],
@@ -298,15 +303,19 @@ export async function walkClearing(scene, kit) {
       if (left < WALK.arrive || (state.task && left < 0.3 && Math.hypot(state.vx, state.vz) < 0.35)) { state.path = null; if (state.speak) { state.speak = false; say(STORY, 'story'); } }
       else {
         const cap = state.long && state.went > WALK.jog.after && left > WALK.jog.until ? WALK.jog.speed : WALK.speed;
-        slow = Math.min(cap, Math.sqrt(2 * WALK.brake * left));
+        slow = Math.min(cap, brakeSpeed(left), (state.cap ? state.cap(left) : Infinity));
         const d = Math.hypot(c[0] - p[0], c[2] - p[2]) || 1;
         wx = ((c[0] - p[0]) / d) * slow; wz = ((c[2] - p[2]) / d) * slow;
       }
     }
     const moving = wx || wz;
-    const k = damp(moving ? WALK.accelerate : WALK.accelerate * (state.task ? 4 : 1.6), dt);
+    const slowing = moving && Math.hypot(wx, wz) < Math.hypot(state.vx, state.vz);
+    const k = damp(moving ? WALK.accelerate * (slowing ? WALK.brakeFollow : 1) : WALK.accelerate * (state.task ? 4 : 1.6), dt);
+    const before = Math.hypot(state.vx, state.vz);
     state.vx += (wx - state.vx) * k;
     state.vz += (wz - state.vz) * k;
+    const after = Math.hypot(state.vx, state.vz), most = before + WALK.speedUp * dt;
+    if (after > most) { state.vx *= most / after; state.vz *= most / after; }
     state.vy = ctrl.grounded ? -1 : state.vy - WALK.gravity * dt;
     ctrl.move([state.vx * dt, state.vy * dt, state.vz * dt], dt);
     state.pushing = Math.hypot(wx, wz) > 0.3;
@@ -353,6 +362,15 @@ export async function walkClearing(scene, kit) {
     }
   };
 
+  scene.system((w, dt) => {
+    if (dt <= 0) return;
+    const dr = motion.drift(); if (dr[0] || dr[2]) ctrl.move([dr[0], 0, dr[2]], dt);
+    steer(dt);
+    if (state.task && !state.path && Math.hypot(state.vx, state.vz) < 0.5 && (state.face == null || motion.ready(state.face))) { const t = state.task; state.task = null; run(t); }
+    tr.position[0] = ctrl.position[0]; tr.position[1] = ctrl.position[1]; tr.position[2] = ctrl.position[2];
+    tr.rotation[1] = (state.yaw * 180) / Math.PI;
+  }, 10);
+
   scene.camera({ fov: FOLLOW.fov });
   scene.controller({
     pointerLock: false,
@@ -366,11 +384,6 @@ export async function walkClearing(scene, kit) {
         } else if (inp.lastDevice !== 'touch') hover();
       }
       if (state.queued && !gear.busy) { const h = state.queued; state.queued = null; clickHit(h); }
-      const dr = motion.drift(); if (dr[0] || dr[2]) ctrl.move([dr[0], 0, dr[2]], dt);
-      steer(dt);
-      if (state.task && !state.path && Math.hypot(state.vx, state.vz) < 0.5 && (state.face == null || motion.ready(state.face))) { const t = state.task; state.task = null; run(t); }
-      tr.position[0] = ctrl.position[0]; tr.position[1] = ctrl.position[1]; tr.position[2] = ctrl.position[2];
-      tr.rotation[1] = (state.yaw * 180) / Math.PI;
       place(dt);
       effects(dt);
     },
