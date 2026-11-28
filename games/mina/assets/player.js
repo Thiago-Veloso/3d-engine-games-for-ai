@@ -78,8 +78,6 @@ const RAW_JOINTS = [
   ...side('L', 1),
   ...side('R', -1),
   { name: 'helmet', parent: 'head', at: headPoint([0, 1.6, -0.01]) },
-  { name: 'back', parent: 'chest', at: [0, 0.98, -0.17] },
-  { name: 'belt', parent: 'hips', at: [-0.2, 0.7, 0.06] },
   { name: 'tool.R', parent: 'hand.R', at: [-0.322, 0.632, 0.045] },
   { name: 'hold.L', parent: 'hand.L', at: [0.322, 0.632, 0.045] },
   { name: 'hair.top', parent: 'head', at: headPoint([-0.02, 1.665, -0.01]), tail: headPoint([0.17, 1.69, 0.01]) },
@@ -151,7 +149,12 @@ function springWeights(m, skel) {
   return m;
 }
 
-export const PLAYER_JOINTS = RAW_JOINTS.map((j) => ({ ...j, at: fitPoint(j.at), ...(j.tail ? { tail: fitPoint(j.tail) } : {}) }));
+export const GEAR_JOINTS = [
+  { name: 'back', parent: 'chest', at: [0, 1.0, -0.15], tail: [0, 0.76, -0.19] },
+  { name: 'belt', parent: 'hips', at: [0.18, 0.68, -0.09], tail: [0.25, 0.414, -0.471] },
+];
+
+export const PLAYER_JOINTS = [...RAW_JOINTS.map((j) => ({ ...j, at: fitPoint(j.at), ...(j.tail ? { tail: fitPoint(j.tail) } : {}) })), ...GEAR_JOINTS];
 
 function side(s, k) {
   const S = PLAYER_SIZE, x = (v) => [v[0] * k, v[1], v[2]];

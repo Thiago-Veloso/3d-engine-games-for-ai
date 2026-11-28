@@ -3,7 +3,7 @@
 Every animator working on the player follows this, so all motion matches. One animation per brief. Values live in code; this file says where and what they are on 2026-11-28.
 
 ## Character and rig
-- Player `assets/player.js`: 1.72 m including hair (about 1.68 m to the crown), about 2.1k triangles. Joints in `PLAYER_JOINTS`: `root`, `hips`, `spine`, `chest`, `neck`, `head`, `shoulder|upperarm|forearm|hand.L/.R`, `thigh|shin|foot|toe.L/.R`, springs `hair.*`, `beard.tip`, `scarf.1/2`, `satchel`, attachments `tool.R` (right fist), `hold.L` (left fist), `back`, `belt`.
+- Player `assets/player.js`: 1.72 m including hair (about 1.68 m to the crown), about 2.1k triangles. Joints in `PLAYER_JOINTS`: `root`, `hips`, `spine`, `chest`, `neck`, `head`, `shoulder|upperarm|forearm|hand.L/.R`, `thigh|shin|foot|toe.L/.R`, springs `hair.*`, `beard.tip`, `scarf.1/2`, `satchel`, attachments `tool.R` (right fist), `hold.L` (left fist); gear springs `back` (strap on the upper back) and `belt` (sword hanger at the left hip), in `GEAR_JOINTS`, given in final (fitted) coordinates.
 - L is the character's left (+X), front is +Z, rest rotations identity.
 - Sole points in `animation/feet.js` (`PLAYER_SOLE`); seats 0.28 m high (`SEAT` in `assets/stump.js`; his knee joint is about 0.33 m, so he sits with thighs about level, like a person on a normal chair).
 
@@ -37,7 +37,6 @@ Every animator working on the player follows this, so all motion matches. One an
 - Loop seam in flight (`loopFrom: [0.36, 0.41]`) and `closeInSwing`: the loop mismatch (thigh 11 degrees) is absorbed in that leg's last swing, never in a stance (a linear spread tilted the planted leg and sank the toe 3.4 cm).
 - `smoothAll` with `smooth: 0.015` (0.03 sank the toe at push-off, no smoothing made hair and scarf snap), `armsMinX: 0.2`, `armsFront: [0.15, 0.2, 0.16]` (a hand within 0.16 m of the middle and 0.2 m above the hips is swung forward to 0.15 m in front, clear of the chest).
 - Walk to jog and back is one blend (`LOCO.gaits` walk 0.72, brisk 1.8, jog 2.5): at 2.5 m/s and over it plays the pure jog with cadence from distance. An inertialized switch at a threshold was tried and is worse: the arms jump 90 degrees (hanging to bent).
-- Tools on the back (`STOW` in player-actions.js) were moved for the run: pickaxe tilted back from its top (`[-0.075, 0.192, 0.05]`, down `[0.2, -0.96, -0.2]`) so the thighs pass under its head, axe bottom 3 cm back.
 
 ## Idle
 - Base: `idle` loop baked from CMU 82_08 (the only real stand-still capture we have), 7.45 s, 30 fps, frames 36 to 930: the real weight shift (hips about 4 cm sideways) and one real glance (head about 55 degrees left, held, back) inside the loop. Cut options `smooth: 0.09, smoothAll: true` (every joint and the hips position smoothed, sigma 0.09 s: the source has a 10 degree pelvis twitch in 0.15 s that reads as a hand pop) and `armsMinX: 0.29` (hands kept 0.29 m out from the hips instead of the default 0.32, which kept the arms 20 degrees off the capture; still clear of the body and the sword).
@@ -91,11 +90,19 @@ Every animator working on the player follows this, so all motion matches. One an
 - Edge along the swing (tool Z = plane normal x handle); at impact the head is moved onto the target point (aim weight in over 0.3 s, held 0.2 s, out over 0.35 s).
 - Rhythm between swings: `WORK.recover` 0.2 to 0.45 s, seeded per target (`play/work.js`).
 
+## Carried gear (`STOW` in player-actions.js, `GEAR_JOINTS` in assets/player.js)
+- Rule: carried gear never hangs below the hips (joint 0.594 m) and never crosses the legs. Tools on the back sit on the back between the shoulders and the waist and only sway; the sword hangs from the belt at the side and back of the hip, angled back, and moves with the pelvis.
+- Back: an X, as in the character reference (handle ends over the shoulders, heads down). Pickaxe knob over the right shoulder, head at the middle of the back (0.83 m), handle 36 deg from vertical so its spikes lie diagonal (upper spike above the elbows, lower spike inside the hands' lane): any steeper and the jog elbow hits the upper spike, any lower and the pelvis hits the head. Axe crossed under it, knob over the left shoulder, head at 0.88 m, handle 38 deg from vertical (36 deg or less put its knob into the head at the run stop), inside the pickaxe at the crossing (4.5 cm between handle axes). Both on `back` (chest child at the upper back), spring `pack` 3.6 Hz, damping 0.6, limit 4 deg: a strapped load, a slight lag only.
+- Handle ends stay under 1.40 m and off the sides of the head: the head capsule is wide (hair), so a knob at ear height hits it whenever the head tilts (seated loop).
+- Sword: `belt` at [0.18, 0.68, -0.09] (left hip, behind the satchel), scabbard 56 deg from vertical toward the back and 9 deg out, tip at 0.40 m and 0.5 m behind: clear of the back-kicking jog shin. Spring `sword` 2.6 Hz, damping 0.55, limit 10 deg, thigh, shin and hips colliders on its tip. Seated it still swings out (`SIT.sword`).
+- Springs are the engine's (exact integration, fixed step), so the sway is the same at any frame rate.
+- `animcheck` stowed-gear check: within 3 cm of a body capsule and never 1 cm inside. The capsules are fitted to the skin (spine 6.5 cm, chest 8.9 cm median radius), so a tool resting on the jacket in the middle of the back reads as floating; contact counts at the chest and shoulders.
+
 ## Fixed step and frame rate
 - Walker steering substeps at 1/120 s (`WALK.step`); springs substep in the engine. Anything that advances per frame must be per second. Events that start actions should not depend on frame boundaries; check with `--rates 12,30,60,144`.
 
 ## Springs (`SPRINGS` in player-motion.js)
-- hair frequency 3.4, damping 0.85, gravity 0.6, limit 24; beard 3.8, 0.85, 0.5, 18; scarf 3.8, 0.95, 4, 60 with a chest collider r 0.17 (stiffer since the quick turns: 2.2/0.75 snapped at every turn start); satchel 1.9, 0.7, 3, 32 with thigh and hips colliders.
+- hair frequency 3.4, damping 0.85, gravity 0.6, limit 24; beard 3.8, 0.85, 0.5, 18; scarf 3.8, 0.95, 4, 60 with a chest collider r 0.17 (stiffer since the quick turns: 2.2/0.75 snapped at every turn start); satchel 1.9, 0.7, 3, 32 with thigh and hips colliders; pack 3.6, 0.6, 0, 4; sword 2.6, 0.55, 0, 10 with thigh, shin and hips colliders.
 
 ## Verifying
 - `node cli/motor.mjs animcheck --game mina --entity player --actions <a> --out games/mina/tasks/<task>/deliverables/<brief>-animcheck` (both stages, all rates). Strict thresholds; never loosen one without a game-wide reason written here.

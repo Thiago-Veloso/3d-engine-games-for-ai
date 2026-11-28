@@ -62,6 +62,8 @@ export const SPRINGS = {
   beard: { chains: [['beard.tip']], frequency: 3.8, damping: 0.85, gravity: 0.5, limit: 18 },
   scarf: { joints: ['scarf.1', 'scarf.2'], frequency: 3.8, damping: 0.95, gravity: 4, limit: 60, colliders: [{ joint: 'chest', radius: 0.17, offset: [0, 0.04, 0.02] }] },
   satchel: { chains: [['satchel']], frequency: 1.9, damping: 0.7, gravity: 3, limit: 32, colliders: [{ joint: 'thigh.L', radius: 0.085, offset: [0, -0.1, 0] }, { joint: 'hips', radius: 0.17, offset: [0, 0.02, 0] }] },
+  pack: { chains: [['back']], frequency: 3.6, damping: 0.6, gravity: 0, limit: 4 },
+  sword: { chains: [['belt']], frequency: 2.6, damping: 0.55, gravity: 0, limit: 10, colliders: [{ joint: 'thigh.L', radius: 0.09, offset: [0, -0.12, 0] }, { joint: 'shin.L', radius: 0.08, offset: [0, -0.06, 0] }, { joint: 'hips', radius: 0.15, offset: [0, 0, -0.02] }] },
 };
 
 export const BREATH = { breaths: [[4.2, 1], [3.9, 0.75], [4.7, 1.15]], inhale: 0.38, exhale: 0.5, chest: -1.3, spine: -0.45, neck: 1.25, shoulder: 1.4, upperarm: -0.9, rate: 1.2 };

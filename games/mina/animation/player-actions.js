@@ -40,9 +40,9 @@ export function basisQuat(y, z) {
 }
 
 export const STOW = {
-  axe: { joint: 'back', position: [-0.12, 0.17, 0.016], down: [0.36, -0.93, -0.03], face: [0, 0, -1] },
-  pickaxe: { joint: 'back', position: [-0.075, 0.192, 0.05], down: [0.2, -0.96, -0.2], face: [0.98, 0.2, 0] },
-  sword: { joint: 'hips', position: [0.215, 0.03, -0.1], down: [0.12, -0.72, -0.68], face: [1, 0, 0] },
+  axe: { joint: 'back', position: [0.246, 0.271, 0.12], down: [-0.611, -0.782, -0.119], face: [0, 0, -1] },
+  pickaxe: { joint: 'back', position: [-0.275, 0.28, 0.068], down: [0.581, -0.8, -0.148], face: [0.809, 0.588, 0] },
+  sword: { joint: 'belt', position: [0, 0, 0], down: [0.149, -0.565, -0.811], face: [1, 0, 0] },
 };
 
 export const GRIP = { blend: 0.12, end: -0.05, minSpread: 0.1, maxSpread: 0.42, aimIn: 0.3, hold: 0.2, aimOut: 0.35, wide: 0.34, close: 0.09, slide: 0.24, settle: 0.45 };
