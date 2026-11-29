@@ -51,40 +51,44 @@ export const ARC = { ready: 20, readyCock: 15, topCock: 40, release: 0.45, down:
 
 export const SWING = { clip: 'swing', as: 'axeSwing', speed: 1.15, after: 0.03, hold: 0.16, back: 0.55, ready: 12, readyCock: 10, topCock: 15, two: 9, settle: 8, extend: 0.35, aimIn: 0.3, edge: 0.11, fade: 0.2, lift: 0.2 };
 
+export const PICK = { clip: 'pick', as: 'pickSwing', speed: 1, after: 0.04, hold: 0.07, back: 0.3, enter: 0.2, ready: 7, readyCock: 4, topCock: 80, two: 9, settle: 8, extend: 0.3, aimIn: 0.25, edge: 0.258, tip: 0.028, lift: 0.03, fade: 0.5, untwo: 4 };
+
 export const TOOL_HEAD = { axe: 0.5, pickaxe: 0.56 };
 
 export const CARRY = { up: [0, 0.93, 0.36], face: [0, 0, 1], along: 0.36 };
 
-export const HAND = { axe: { joint: 'hold.L', draw: 'draw.m', stow: 'stow.m', along: -0.05, keep: true }, pickaxe: { joint: 'tool.R', draw: 'draw', stow: 'stow', along: CARRY.along } };
+export const HAND = { axe: { joint: 'hold.L', draw: 'draw.m', stow: 'stow.m', along: -0.05, keep: true }, pickaxe: { joint: 'tool.R', draw: 'draw', stow: 'stow', along: CARRY.along, keep: true } };
 
 export const STRIKE = {
   chop: { clip: 'axeSwing', curve: true, plane: [0.3, 0.95, 0], top: 112, lean: -14, aim: [0, -0.35, 1], width: 0.2, height: 0.85, reach: 0.72, near: 0.22, far: 0.26, wide: 0.21, close: 0.11, ahead: 0.05, drop: 0.08, side: 10 },
   trim: { clip: 'axeSwing', curve: true, plane: [0.4, 0.92, 0], top: 108, lean: -14, aim: [0, -0.5, 1], width: 0.2, height: 0.9, reach: 0.8, near: 0.22, far: 0.26, wide: 0.21, close: 0.11, ahead: 0.05, drop: 0.08 },
-  mine: { clip: 'mine', plane: [1, 0, 0], top: 150, cock: -40, lean: 0, aim: [0, -0.65, 0.76], width: 0.2, height: 0.55, reach: 0.6 },
-  mineHigh: { clip: 'mine', plane: [1, 0, 0], top: 150, cock: -40, lean: -10, aim: [0, 0.05, 1], width: 0.22, height: 0.9, reach: 0.62 },
+  mine: { clip: 'pickSwing', curve: true, swing: PICK, plane: [1, 0.12, 0], top: 15, lean: 0, aim: [0, -0.6, 0.8], width: 0.2, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.9, near: 0.2, far: 0.22, wide: 0.16, close: 0.135, ahead: 0, drop: 0, shift: 0.02, arm: [0.26, 0.3], protract: 25, poles: [0.8, -0.3, -0.5] },
+  mineHigh: { clip: 'pickSwing', curve: true, swing: PICK, plane: [1, 0.12, 0], top: 15, lean: -4, aim: [0, -0.3, 1], width: 0.22, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.9, near: 0.2, far: 0.22, wide: 0.16, close: 0.135, ahead: 0, drop: 0, shift: 0.02, arm: [0.26, 0.3], protract: 25, poles: [0.8, -0.3, -0.5] },
 };
 
 export const strikeOf = (kind, style = kind === 'axe' ? 'side' : 'down') => STRIKE[style === 'side' ? 'chop' : style === 'trim' ? 'trim' : style === 'high' ? 'mineHigh' : 'mine'];
 
-export function swingTimes() {
-  const d = mocapData(SWING.clip), ev = (n) => d.events.find((e) => e[1] === n)[0], k = SWING.speed;
-  const capture = Math.min(d.duration, ev('impact') + SWING.after);
-  return { top: ev('top') / k, impact: ev('impact') / k, capture: capture / k, hold: capture / k + SWING.hold, end: capture / k + SWING.hold + SWING.back, source: (t) => Math.min(t, capture / k) * k };
+export function swingTimes(cfg = SWING) {
+  const d = mocapData(cfg.clip), ev = (n) => d.events.find((e) => e[1] === n)[0], k = cfg.speed;
+  const capture = Math.min(d.duration, ev('impact') + cfg.after);
+  return { top: ev('top') / k, impact: ev('impact') / k, capture: capture / k, hold: capture / k + cfg.hold, end: capture / k + cfg.hold + cfg.back, enter: (cfg.enter ?? 0) / k, source: (t) => Math.min(t, capture / k) * k };
 }
 
-export function axeSwingClip() {
-  const d = mocapData(SWING.clip), T = swingTimes(), k = SWING.speed, tracks = {}, n = 14;
+export const axeSwingClip = () => swingClip(SWING);
+
+export function swingClip(cfg) {
+  const d = mocapData(cfg.clip), T = swingTimes(cfg), k = cfg.speed, tracks = {}, n = 14;
   const at = (arr, t) => { const x = Math.min(1, Math.max(0, t / d.duration)) * (d.keys - 1), i = Math.min(d.keys - 2, Math.floor(x)), u = x - i; return [arr[i], arr[i + 1], u]; };
   const keys = d.times.map((t) => t / k).filter((t) => t < T.capture - 1e-6).concat([T.capture]);
-  const back = Array.from({ length: n }, (_, i) => T.hold + (i + 1) / n * SWING.back);
+  const back = Array.from({ length: n }, (_, i) => T.hold + (i + 1) / n * cfg.back);
   for (const j of d.joints) {
     const q = (t) => { const [a, b, u] = at(d.quats[j], t * k); return qSlerp(a, b, u); };
     const end = q(T.capture), first = q(0);
-    tracks[j] = { rotation: keys.map((t) => [t, q(t)]).concat([[T.hold, end]], back.map((t) => [t, qSlerp(end, first, smooth((t - T.hold) / SWING.back))])) };
+    tracks[j] = { rotation: keys.map((t) => [t, q(t)]).concat([[T.hold, end]], back.map((t) => [t, qSlerp(end, first, smooth((t - T.hold) / cfg.back))])) };
   }
   const h = (t) => { const [a, b, u] = at(d.hips, t * k); return a.map((v, i) => v + (b[i] - v) * u); }, e = h(T.capture), f = h(0);
-  tracks.hips.position = keys.map((t) => [t, h(t)]).concat([[T.hold, e]], back.map((t) => { const u = smooth((t - T.hold) / SWING.back); return [t, e.map((v, i) => v + (f[i] - v) * u)]; }));
-  return { name: SWING.as, duration: T.end, loop: false, interpolation: 'linear', tracks, contacts: { 'foot.L': [[0, T.end]], 'foot.R': [[0, T.end]] }, events: [[T.top, 'top'], [T.impact, 'impact']] };
+  tracks.hips.position = keys.map((t) => [t, h(t)]).concat([[T.hold, e]], back.map((t) => { const u = smooth((t - T.hold) / cfg.back); return [t, e.map((v, i) => v + (f[i] - v) * u)]; }));
+  return { name: cfg.as, duration: T.end, loop: false, interpolation: 'linear', tracks, contacts: { 'foot.L': [[0, T.end]], 'foot.R': [[0, T.end]] }, events: [[T.top, 'top'], [T.impact, 'impact']] };
 }
 
 export function strikePlan(scene, { entity, at, from, kind, style, ground = 0 }) {
@@ -96,6 +100,19 @@ export function strikePlan(scene, { entity, at, from, kind, style, ground = 0 })
     const point = [at[0] + out[0] * r, ground + S.height, at[2] + out[2] * r];
     return { point, spot: [point[0] - dir[0] * S.reach, ground, point[2] - dir[2] * S.reach], face: Math.atan2(dir[0], dir[2]) };
   }
+  if (S.swing === PICK) {
+    const ray = (o, d) => scene.physics.raycast(o, d, 8, { filter, triggers: false }), plan = (point) => { const r = S.reach + Math.max(0, point[1] - ground - 0.75) * S.rise; return { point, spot: [point[0] - dir[0] * r, ground, point[2] - dir[2] * r], face: Math.atan2(dir[0], dir[2]) }; };
+    for (const [most, least] of [[S.height, S.flat], [S.height + 0.05, S.slope], [S.highest, S.flat]]) for (let u = -2; u <= 2; u += 0.03) {
+      const hit = ray([at[0] + dir[0] * u, ground + 4, at[2] + dir[2] * u], [0, -1, 0]);
+      if (!hit || hit.point[1] - ground > most || hit.normal[1] < least) continue;
+      const deep = ray([at[0] + dir[0] * (u + S.inset), ground + 4, at[2] + dir[2] * (u + S.inset)], [0, -1, 0]);
+      return plan((deep && deep.point[1] - ground <= most + 0.02 && deep.normal[1] >= least ? deep : hit).point.slice());
+    }
+    for (let h = S.height; h > 0.2; h -= 0.03) {
+      const hit = ray([at[0] - dir[0] * 4, ground + h, at[2] - dir[2] * 4], dir);
+      if (hit && hit.normal[1] >= S.slope) return plan(hit.point.slice());
+    }
+  }
   for (let h = S.height; h > 0.15; h -= 0.08) {
     const o = [at[0] - dir[0] * 4, ground + h, at[2] - dir[2] * 4], hit = scene.physics.raycast(o, dir, 8, { filter, triggers: false });
     if (!hit) continue;
@@ -106,7 +123,7 @@ export function strikePlan(scene, { entity, at, from, kind, style, ground = 0 })
 }
 
 export function actionClips() {
-  return [mocapClip('chop'), mocapClip('mine'), axeSwingClip(), mocapClip('draw'), mocapClip('stow'), mocapClip('draw.m'), mocapClip('stow.m')];
+  return [mocapClip('chop'), mocapClip('mine'), axeSwingClip(), swingClip(PICK), mocapClip('draw'), mocapClip('stow'), mocapClip('draw.m'), mocapClip('stow.m')];
 }
 
 export async function gearUp(scene, id, motion) {
@@ -120,7 +137,8 @@ export async function gearUp(scene, id, motion) {
   const stow = (kind) => anim.attach(ids[kind], STOW[kind].joint, { position: STOW[kind].position, rotation: stowRot(kind) });
   for (const kind of Object.keys(ids)) stow(kind);
   const st = { held: null, busy: null, two: 0, twoGoal: 0, slide: null, strike: null, lean: 0, run: 0, port: false };
-  const T = swingTimes(), ARCLEN = (t) => mocapSample(SWING.clip, 'arc', T.source(t));
+  const TIMES = new Map(), timesOf = (cfg) => { if (!TIMES.has(cfg)) TIMES.set(cfg, swingTimes(cfg)); return TIMES.get(cfg); };
+  const cfgOf = (S = st.strike) => S?.swing || SWING, T = timesOf(SWING), arcLen = (cfg, t) => mocapSample(cfg.clip, 'arc', timesOf(cfg).source(t));
 
   const frameOf = (eid) => { const t = world.get(eid, 'transform'); return { p: t.position.slice(), q: t.rotation.length === 4 ? t.rotation.slice() : [0, 0, 0, 1] }; };
   const jointFrame = (name) => { const M = anim.jointMatrix(name), s = Math.hypot(M[0], M[1], M[2]) || 1; return { p: [M[12], M[13], M[14]], q: quatOf(M, s) }; };
@@ -155,7 +173,7 @@ export async function gearUp(scene, id, motion) {
     if (st.held) await put();
     const my = st.run, H = handOf(kind);
     st.busy = 'draw';
-    await once('reach', H.draw, { grab: () => { if (my !== st.run) return; toHand(kind); st.held = kind; if (style) { st.strike = strikeOf(kind, style); st.strikeT = T.end; st.point = null; st.twoGoal = 1; } } });
+    await once('reach', H.draw, { grab: () => { if (my !== st.run) return; toHand(kind); st.held = kind; if (style) { st.strike = strikeOf(kind, style); st.strikeT = st.rest = timesOf(cfgOf()).enter || timesOf(cfgOf()).end; st.point = null; st.twoGoal = 1; } } });
     if (my === st.run) st.busy = null;
   };
   const put = async () => {
@@ -170,17 +188,19 @@ export async function gearUp(scene, id, motion) {
     const my = st.run, s = strikeOf(kind, style);
     if (st.held !== kind) await draw(kind, s.curve ? style : null);
     if (my !== st.run) return 0;
-    st.busy = kind; st.strike = s; st.twoGoal = 1; st.strikeT = 0; st.point = point; st.port = false;
-    st.impactT = s.curve ? T.impact : (mocapData(s.clip).events.find((e) => e[1] === 'impact') || [0.9])[0];
-    await once('strike', s.clip, { impact: () => { if (my === st.run) onImpact?.(); } }, { stop: !(keep && s.curve) });
+    const C = timesOf(cfgOf(s)), holding = strikeState()?.clip?.name === s.clip, late = s.curve && C.enter && !(st.strike === s && holding) ? C.enter : 0;
+    st.busy = kind; st.strike = s; st.twoGoal = 1; st.strikeT = late; st.rest = C.end; st.point = point; st.port = false;
+    st.impactT = s.curve ? C.impact : (mocapData(s.clip).events.find((e) => e[1] === 'impact') || [0.9])[0];
+    await once('strike', s.clip, { impact: () => { if (my === st.run) onImpact?.(); } }, { stop: !(keep && s.curve), late });
     if (my !== st.run) return 0;
     if (!keep) { st.twoGoal = 0; st.point = null; }
     st.busy = null;
     return 0;
   };
   const release = (full = false) => {
-    anim.stop('strike', SWING.fade);
+    anim.stop('strike', cfgOf().fade ?? SWING.fade);
     st.point = null;
+    if (!full && st.strike?.swing) st.rest = timesOf(cfgOf()).enter || st.rest;
     if (full || !st.strike?.curve) { st.twoGoal = 0; st.port = false; } else st.port = true;
   };
 
@@ -188,14 +208,14 @@ export async function gearUp(scene, id, motion) {
   const gripL = anim.ik('grip.L', { chain: ['upperarm.L', 'forearm.L', 'hand.L'], target: [0, 0, 0], pole: [0, 0, 0], weight: 0 });
   const offset = (a, from, to) => { const p = a.jointPosition(from), q = a.jointPosition(to); return sub(p, q); };
   const spreadAt = (dt, wide) => (dt < -GRIP.slide ? wide : dt < 0 ? GRIP.close + (wide - GRIP.close) * (1 - smooth(1 + dt / GRIP.slide)) : GRIP.close + (wide - GRIP.close) * smooth((dt - GRIP.hold) / GRIP.settle));
-  const curveSpread = (t, wide, close) => (t <= T.top ? close + (wide - close) * smooth(t / T.top) : t <= T.impact ? close + (wide - close) * smooth((T.impact - t) / GRIP.slide) : close);
+  const curveSpread = (t, wide, close) => { const T = timesOf(cfgOf()); return t <= T.top ? close + (wide - close) * smooth(t / T.top) : t <= T.impact ? close + (wide - close) * smooth((T.impact - t) / GRIP.slide) : close; };
   const curveAt = (t, impact, top) => {
-    const ready = impact + SWING.ready, sTop = ARCLEN(T.top), sHit = ARCLEN(T.impact);
-    if (t <= T.top) { const u = smooth(ARCLEN(t) / sTop); return [ready + (top - ready) * u, SWING.readyCock + (SWING.topCock - SWING.readyCock) * u]; }
-    if (t <= T.impact) { const u = (ARCLEN(t) - sTop) / Math.max(1e-6, sHit - sTop); return [top + (impact - top) * u, SWING.topCock * (1 - smooth((u - ARC.release) / (1 - ARC.release)))]; }
+    const C = cfgOf(), T = timesOf(C), ARCLEN = (x) => arcLen(C, x), ready = impact + C.ready, sTop = ARCLEN(T.top), sHit = ARCLEN(T.impact);
+    if (t <= T.top) { const u = smooth(ARCLEN(t) / sTop); return [ready + (top - ready) * u, C.readyCock + (C.topCock - C.readyCock) * u]; }
+    if (t <= T.impact) { const u = (ARCLEN(t) - sTop) / Math.max(1e-6, sHit - sTop); return [top + (impact - top) * u, C.topCock * (1 - smooth((u - ARC.release) / (1 - ARC.release)))]; }
     if (t <= T.hold) return [impact, 0];
-    const u = smooth((t - T.hold) / SWING.back);
-    return [impact + (ready - impact) * u, SWING.readyCock * u];
+    const u = smooth((t - T.hold) / C.back);
+    return [impact + (ready - impact) * u, C.readyCock * u];
   };
   const arcAt = (t, ti, dur, impact, top) => {
     if (st.strike.curve) return curveAt(t, impact, top);
@@ -209,32 +229,49 @@ export async function gearUp(scene, id, motion) {
   };
   const strikeState = () => st.strike && anim.layer('strike').states.find((x) => x.clip?.name === st.strike.clip && x.target > 0);
   const strikeFrame = (a) => {
-    const yaw = bodyYaw(), S = st.strike;
+    const yaw = bodyYaw(), S = st.strike, C = cfgOf(S), TC = timesOf(C), tipAlong = C.tip || 0, edge = C.edge;
     const sl = a.jointPosition('upperarm.L'), sr = a.jointPosition('upperarm.R');
-    const n0 = unit(rotY(S.plane, yaw)), up0 = unit(sub([0, 1, 0], scale(n0, n0[1]))), fwd0 = unit(cross(n0, up0)), pivot = add(scale(add(sl, sr), 0.5), add(scale(fwd0, S.ahead ?? ARC.ahead), [0, -(S.drop || 0), 0]));
-    let n = n0, up = up0, fwd = fwd0, hit = null;
+    const n0 = unit(rotY(S.plane, yaw)), up0 = unit(sub([0, 1, 0], scale(n0, n0[1]))), fwd0 = unit(cross(n0, up0)), pivot = add(add(scale(add(sl, sr), 0.5), add(scale(fwd0, S.ahead ?? ARC.ahead), [0, -(S.drop || 0), 0])), rotY([-(S.shift || 0), 0, 0], yaw));
+    let n = n0, up = up0, fwd = fwd0, hit = null, tilt = 0;
+    const toHead = TOOL_HEAD[st.held] - GRIP.end;
     if (S.curve) {
       const d = st.point ? sub(st.point, pivot) : rotY(S.aim, yaw), m = unit(cross(up0, unit(d)));
       if (dot(m, n0) > 0.3) n = m;
-      if (st.point) hit = Math.min(S.far + 0.06, Math.max(0.12, Math.hypot(...d) - (TOOL_HEAD[st.held] - GRIP.end)));
+      if (st.point) {
+        const D = Math.hypot(...d), along = Math.sqrt(Math.max(0, D * D - edge * edge));
+        hit = Math.min(S.far + 0.06, Math.max(0.12, along - toHead - tipAlong));
+        tilt = Math.atan2(edge, hit + toHead + tipAlong) / RAD;
+      }
     }
     if (S.curve) {
-      const k = st.nS ? 1 - Math.exp(-SWING.settle * (st.dt || 0)) : 1, lw = qRot([0, Math.sin(-yaw / 2), 0, Math.cos(-yaw / 2)], n);
+      const k = st.nS ? 1 - Math.exp(-C.settle * (st.dt || 0)) : 1, lw = qRot([0, Math.sin(-yaw / 2), 0, Math.cos(-yaw / 2)], n);
       st.nS = unit(st.nS ? add(st.nS, scale(sub(lw, st.nS), k)) : lw);
       n = unit(qRot([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], st.nS)); up = unit(sub(up0, scale(n, dot(up0, n)))); fwd = unit(cross(n, up));
     }
     const radial = (deg) => { const r = deg * RAD; return add(scale(fwd, Math.cos(r)), scale(up, Math.sin(r))); };
     const toPoint = st.point ? sub(st.point, pivot) : rotY(S.aim, yaw), inPlane = sub(toPoint, scale(n, dot(toPoint, n)));
-    const want = Math.atan2(dot(inPlane, up), dot(inPlane, fwd)) / RAD;
-    st.impactA = st.impactA == null || !S.curve ? want : st.impactA + (want - st.impactA) * (1 - Math.exp(-SWING.settle * (st.dt || 0)));
-    const impact = st.impactA;
-    const now = st.strikeT, dur = anim.clip(S.clip).duration, [phi, cock] = arcAt(now, st.impactT ?? T.impact, dur, impact, S.top);
-    const near = S.near ?? ARC.near, far = S.far ?? ARC.far, reach = S.curve ? near + ((hit ?? far) - near) * smooth(1 - Math.abs(now - (st.impactT ?? T.impact)) / SWING.extend) : near + (far - near) * smooth((ARC.ready + 40 - phi) / 80);
-    const Ya = radial(phi + cock), Za = unit(cross(n, Ya)), dt = now - (st.impactT ?? T.impact), sp = S.curve ? (st.port ? S.close : curveSpread(now, S.wide, S.close)) : spreadAt(dt, S.wide ?? GRIP.wide);
-    const w = !st.point ? 0 : dt < 0 ? smooth(1 + dt / (S.curve ? SWING.aimIn : GRIP.aimIn)) : dt < (S.curve ? SWING.hold : GRIP.hold) ? 1 : 1 - smooth((dt - (S.curve ? SWING.hold : GRIP.hold)) / GRIP.aimOut);
-    const L = add(add(pivot, scale(radial(phi), reach)), [0, S.curve ? SWING.lift * Math.max(0, Math.min(1, phi / S.top)) ** 2 : 0, 0]), Y = Ya, Z = Za;
-    const toHead = TOOL_HEAD[st.held] - GRIP.end, head = S.curve && hit != null ? add(add(pivot, scale(radial(impact), hit + toHead)), scale(unit(cross(n, radial(impact))), SWING.edge)) : add(L, scale(Y, toHead)), delta = st.point ? scale(sub(st.point, head), w) : [0, 0, 0];
-    return { Y, Z, L: add(L, delta), R: add(L, add(scale(Y, sp), delta)), aim: w, yaw };
+    const want = Math.atan2(dot(inPlane, up), dot(inPlane, fwd)) / RAD + (C === SWING ? 0 : tilt);
+    st.impactA = st.impactA == null || !S.curve ? want : st.impactA + (want - st.impactA) * (1 - Math.exp(-C.settle * (st.dt || 0)));
+    const impact = st.impactA, tI = st.impactT ?? TC.impact;
+    const now = st.strikeT, dur = anim.clip(S.clip).duration, [phi, cock] = arcAt(now, tI, dur, impact, S.top);
+    const near = S.near ?? ARC.near, far = S.far ?? ARC.far, reach = S.curve ? near + ((hit ?? far) - near) * smooth(1 - Math.abs(now - tI) / C.extend) : near + (far - near) * smooth((ARC.ready + 40 - phi) / 80);
+    const Ya = radial(phi + cock), Za = unit(cross(n, Ya)), dt = now - tI, sp = S.curve ? (st.port ? S.close : curveSpread(now, S.wide, S.close)) : spreadAt(dt, S.wide ?? GRIP.wide);
+    const w = !st.point ? 0 : dt < 0 ? smooth(1 + dt / (S.curve ? C.aimIn : GRIP.aimIn)) : dt < (S.curve ? C.hold : GRIP.hold) ? 1 : 1 - smooth((dt - (S.curve ? C.hold : GRIP.hold)) / GRIP.aimOut);
+    const L = add(add(pivot, scale(radial(phi), reach)), [0, S.curve ? C.lift * Math.max(0, Math.min(1, phi / S.top)) ** 2 : 0, 0]), Y = Ya, Z = Za;
+    const head = S.curve && hit != null ? add(add(pivot, scale(radial(impact), hit + toHead + tipAlong)), scale(unit(cross(n, radial(impact))), edge)) : add(L, scale(Y, toHead)), delta = st.point ? scale(sub(st.point, head), w) : [0, 0, 0];
+    let Lf = add(L, delta), spR = sp;
+    if (S.arm) {
+      const [aL, aR] = S.arm, toward = (p, c, r) => { const v = sub(p, c), l = Math.hypot(...v); return l > r ? add(c, scale(v, r / l)) : p; };
+      for (let i = 0; i < 6; i++) {
+        Lf = toward(Lf, sl, aL);
+        const o = sub(Lf, sr), b = dot(o, Y), c = dot(o, o) - aR * aR, disc = b * b - c;
+        spR = disc >= 0 ? Math.max(S.close - 0.015, Math.min(sp, -b + Math.sqrt(disc))) : S.close - 0.015;
+        const R = add(Lf, scale(Y, spR)), e = Math.hypot(...sub(R, sr)) - aR;
+        if (e <= 0.002) break;
+        Lf = add(Lf, scale(unit(sub(sr, R)), e));
+      }
+    }
+    return S.arm ? { Y, Z, L: Lf, R: add(Lf, scale(Y, spR)), aim: w, yaw } : { Y, Z, L: add(L, delta), R: add(L, add(scale(Y, sp), delta)), aim: w, yaw };
   };
   anim.goal('toolAim', { type: 'toolAim', weight: 1, solve(a) {
     const k = st.strike && st.held && !st.slide ? smooth(st.two) : 0;
@@ -243,17 +280,19 @@ export async function gearUp(scene, id, motion) {
     f.k = k;
     aimR.target = add(f.R, offset(a, 'hand.R', 'tool.R')); aimR.weight = k;
     gripL.target = add(f.L, offset(a, 'hand.L', 'hold.L')); gripL.weight = k;
-    const P = ARC.poles, pole = (joint, base, target) => {
+    const P = st.strike.poles || ARC.poles, pole = (joint, base, target) => {
       const S = a.jointPosition(joint), d = unit(sub(target, S)), p = sub(base, scale(d, dot(base, d)));
       return add(S, scale(unit(add(p, scale(base, 0.15))), 0.5));
     };
-    aimR.pole = pole('upperarm.R', rotY([-P[0], P[1], P[2]], f.yaw), aimR.target);
-    gripL.pole = pole('upperarm.L', rotY([P[0], P[1], P[2]], f.yaw), gripL.target);
+    const own = (side, base) => (st.strike.poles ? unit(add(scale(base, k), scale(unit(sub(a.jointPosition('forearm.' + side), a.jointPosition('upperarm.' + side))), 1 - k))) : base);
+    aimR.pole = pole('upperarm.R', own('R', rotY([-P[0], P[1], P[2]], f.yaw)), aimR.target);
+    gripL.pole = pole('upperarm.L', own('L', rotY([P[0], P[1], P[2]], f.yaw)), gripL.target);
   } });
   const toolPose = () => {
     const c = carryPose(), carryY = qRot(c.q, [0, 1, 0]), carryZ = qRot(c.q, [0, 0, 1]), f = st.frame;
     if (!f) return { p: c.p, Y: carryY, Z: carryZ };
     const L = anim.jointPosition('hold.L'), p = add(L, scale(f.Y, -GRIP.end));
+    if (st.strike?.swing === PICK) return { p: add(scale(c.p, 1 - f.k), scale(p, f.k)), q: qSlerp(c.q, basisQuat(f.Y, f.Z), f.k) };
     return { p: add(scale(c.p, 1 - f.k), scale(p, f.k)), Y: unit(add(scale(carryY, 1 - f.k), scale(f.Y, f.k))), Z: unit(add(scale(carryZ, 1 - f.k), scale(f.Z, f.k))) };
   };
   delete anim.goals['aim.R']; delete anim.goals['grip.L'];
@@ -266,10 +305,11 @@ export async function gearUp(scene, id, motion) {
     st.dt = dt;
     motion.carry = st.held ? 1 : 0;
     motion.busy = !!st.busy || !!motion.seated;
-    if (!st.slide) st.two += (st.twoGoal - st.two) * (1 - Math.exp(-SWING.two * dt));
-    if (st.strike) { const S = strikeState(); st.strikeT = S ? S.time : st.strike.curve ? T.end : st.strikeT + dt; }
+    if (!st.slide) st.two += (st.twoGoal - st.two) * (1 - Math.exp(-(st.twoGoal ? cfgOf().two : cfgOf().untwo ?? cfgOf().two) * dt));
+    if (st.strike) { const S = strikeState(); st.strikeT = S ? S.time : st.strike.curve ? st.rest ?? timesOf(cfgOf()).end : st.strikeT + dt; }
     st.lean += ((st.twoGoal && st.strike && !st.port ? st.strike.lean : 0) - st.lean) * (1 - Math.exp(-6 * dt));
     motion.spineBias = st.lean;
+    motion.protract = st.held && st.strike?.protract ? st.strike.protract * smooth(st.two) : 0;
     if (st.slide) {
       const s = st.slide; s.t = Math.min(1, s.t + dt / GRIP.blend);
       const e = smooth(s.t);
@@ -284,7 +324,7 @@ export async function gearUp(scene, id, motion) {
     anim.detach(ids[st.held]);
     const t = world.get(ids[st.held], 'transform');
     t.position[0] = P.p[0]; t.position[1] = P.p[1]; t.position[2] = P.p[2];
-    t.rotation = basisQuat(P.Y, P.Z);
+    t.rotation = P.q || basisQuat(P.Y, P.Z);
   }, 55);
 
   return { ids, draw, put, swing, release, state: st, get held() { return st.held; }, get busy() { return st.busy; } };

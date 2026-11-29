@@ -58,7 +58,7 @@ export const FLOORS = ['clearing-ground', 'stepping-stone'];
 
 export const INTERACTIVE = { pine: 0.75, 'ore-rock': 0.85, 'fallen-log': 0, stump: 0.3, log: 0.3 };
 
-export const APPROACH = { tries: 8, slack: 0.35, camera: 0.35 };
+export const APPROACH = { tries: 8, slack: 0.35, camera: 0.35, rock: 50 };
 
 export const SEAT = { gap: 0.12, near: 0.8, end: 0.4, flare: 1.7 };
 
@@ -217,7 +217,7 @@ export async function walkClearing(scene, kit) {
     return motion.seatPlan([at[0], h ? h.point[1] : top[1], at[2]], Math.atan2(n[0] * side, n[1] * side), { entity: obj.entity, radius });
   };
   const standSpot = (obj, stand, y) => {
-    const toward = Math.atan2(ctrl.position[0] - obj.at[0], ctrl.position[2] - obj.at[2]), base = obj.name === 'pine' ? toward * APPROACH.camera : toward;
+    const toward = Math.atan2(ctrl.position[0] - obj.at[0], ctrl.position[2] - obj.at[2]), base = obj.name === 'pine' ? toward * APPROACH.camera : obj.name === 'ore-rock' ? Math.sign(toward || 1) * APPROACH.rock * Math.PI / 180 : toward;
     for (let i = 0; i < 2 * APPROACH.tries; i++) {
       const a = base + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * (Math.PI / APPROACH.tries);
       const goal = [obj.at[0] + Math.sin(a) * stand, y, obj.at[2] + Math.cos(a) * stand], n = nav.nearest(goal);

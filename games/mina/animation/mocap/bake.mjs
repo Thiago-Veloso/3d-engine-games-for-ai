@@ -255,11 +255,12 @@ function bake(cut) {
   else { const h0 = rawHead.slice(0, Math.round(0.15 / dt)).reduce((s, v) => s + v, 0) / Math.round(0.15 / dt); heading = idx.map(() => h0); }
   const face = ((cut.face || 0) * Math.PI) / 180;
   heading = heading.map((h) => h + face);
-  let opts = (i, extra = {}) => ({ heading: heading[i], origin, k, stride: cut.stride || 1, drop: cut.drop || 0, elbow: cut.elbow ?? 1, ...extra });
+  let opts = (i, extra = {}) => ({ heading: heading[i], origin, k, stride: cut.stride || 1, drop: cut.drop || 0, elbow: cut.elbow ?? 1, knees: cut.knees ?? null, ...extra });
   let frames = idx.map((f, i) => retargetFrame(bvh, src, tgt, f, opts(i)));
   const slope = cut.loop ? frames[N - 1].hips[1] - frames[0].hips[1] : 0, tilt = (i) => slope * (i / (N - 1));
   const opts0 = opts;
-  opts = (i, extra = {}) => { const o = opts0(i, extra); o.drop += tilt(i); return o; };
+  const dip = (i) => (cut.dips || []).reduce((s, [t, d, w]) => s + d * Math.exp(-(((i * dt - t) / w) ** 2) / 2), cut.bend || 0);
+  opts = (i, extra = {}) => { const o = opts0(i, extra); o.drop += tilt(i) + dip(i); return o; };
   frames = idx.map((f, i) => retargetFrame(bvh, src, tgt, f, opts(i)));
   let pitch = null;
   { const o1 = opts; opts = (i, extra = {}) => o1(i, { pitch, ...extra }); }

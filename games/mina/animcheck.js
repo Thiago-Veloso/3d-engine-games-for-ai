@@ -12,7 +12,7 @@ const load = async () => {
 };
 const sources = new Map();
 const work = { entity: null };
-const MIMED = new Set(['chop', 'mine', 'swing']);
+const MIMED = new Set(['chop', 'mine', 'swing', 'pick']);
 const SEATED = 20;
 const mirror = (n) => n.replace(/\.L$/, '.X').replace(/\.R$/, '.L').replace(/\.X$/, '.R');
 
@@ -89,7 +89,7 @@ const spec = {
   async prepare(ctx) {
     await load();
     if (ctx.stage === 'map') { const t0 = performance.now(); while (!parts(ctx).w.ready && performance.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 100)); }
-    const names = new Set(Object.values(spec.actions).flatMap((a) => a.reference?.clips || []).map((n) => (n === 'axeSwing' ? 'swing' : n)));
+    const names = new Set(Object.values(spec.actions).flatMap((a) => a.reference?.clips || []).map((n) => (n === 'axeSwing' ? 'swing' : n === 'pickSwing' ? 'pick' : n)));
     for (const n of names) {
       const d = M.lib.mocapData(n);
       if (!sources.has(d.source)) sources.set(d.source, M.bvh.parseBVH(await (await fetch(`/games/mina/media/mocap/${d.source}.bvh`)).text()));
@@ -113,6 +113,7 @@ const spec = {
     if (mode === 'seated') return 'sit';
     if (mode === 'sit' || mode === 'rise') return 'transition';
     if (g.busy === 'axe' || g.busy === 'pickaxe') return 'act';
+    if (g.held && g.state.strike?.curve && g.state.two > 0.5 && !g.state.port) return 'act';
     if (g.busy) return 'transition';
     return 'move';
   },
@@ -121,7 +122,7 @@ const spec = {
     const grip = (kind) => () => (st.two > 0.95 ? ['tool.R', 'hold.L'] : [M.actions.HAND[kind].joint]);
     return [
       { name: 'axe', entity: g.ids.axe, handle: [[0, -0.09, 0], [0, 0.45, 0]], head: [0, 0.5, 0.1], edge: [0, 0, 1], hands: ['hand.R', 'hand.L'], grip: grip('axe'), held: () => st.held === 'axe' && !st.slide },
-      { name: 'pickaxe', entity: g.ids.pickaxe, handle: [[0, -0.09, 0], [0, 0.5, 0]], head: [0, 0.56, 0], edge: [0, 0, 1], symmetric: true, hands: ['hand.R', 'hand.L'], grip: grip('pickaxe'), held: () => st.held === 'pickaxe' && !st.slide },
+      { name: 'pickaxe', entity: g.ids.pickaxe, handle: [[0, -0.09, 0], [0, 0.5, 0]], head: [0, 0.588, 0.258], edge: [0, 0.139, 0.99], hands: ['hand.R', 'hand.L'], grip: grip('pickaxe'), held: () => st.held === 'pickaxe' && !st.slide },
       { name: 'sword', entity: g.ids.sword, hands: [], held: () => false },
     ];
   },
@@ -207,7 +208,7 @@ const spec = {
     },
     mine: {
       stages: ['test', 'map'],
-      seconds: 14,
+      seconds: 18,
       start(ctx) {
         const m = ctx.anim.motion;
         if (ctx.stage === 'map') { const T = targets(ctx).rock[0]; work.entity = T.entity; m.workOn(T.entity); }
@@ -215,7 +216,7 @@ const spec = {
         return {};
       },
       target(ctx) { const p = ctx.anim.motion.gear.state.point; return { entity: work.entity, ...(p ? { point: p } : {}) }; },
-      reference: { clips: ['mine'] },
+      reference: { clips: ['pickSwing'] },
     },
     draw: {
       stages: ['test', 'map'],
@@ -227,10 +228,11 @@ const spec = {
 };
 
 for (const a of Object.values(spec.actions)) if (a.reference) a.reference.joints = (clip, phase) => {
-  if (clip === M.actions.SWING.as) {
-    const T = M.actions.swingTimes(), t = phase * T.end;
+  const cfg = [M.actions.SWING, M.actions.PICK].find((c) => c.as === clip);
+  if (cfg) {
+    const T = M.actions.swingTimes(cfg), t = phase * T.end;
     if (t > T.capture) return null;
-    clip = M.actions.SWING.clip; phase = T.source(t) / M.lib.mocapData(clip).duration;
+    clip = cfg.clip; phase = T.source(t) / M.lib.mocapData(clip).duration;
   }
   const d = M.lib.mocapData(clip), bvh = sources.get(d.source);
   if (!bvh) return null;

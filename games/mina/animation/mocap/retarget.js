@@ -87,7 +87,7 @@ export function sourceRig(bvh) {
   return { restDir, legLength };
 }
 
-export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0], k, stride = 1, drop = 0, ankles = null, pitch = null, elbow = 1 }) {
+export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0], k, stride = 1, drop = 0, ankles = null, pitch = null, elbow = 1, knees = null }) {
   const { world } = bvhFrame(bvh, f);
   const H = qY(-heading), Hp = (p) => qRot(H, sub(p, origin));
   const G = {};
@@ -125,13 +125,21 @@ export function retargetFrame(bvh, src, tgt, f, { heading = 0, origin = [0, 0, 0
     let d = sub(want, Hh), dist = len(d);
     const reach = (l1 + l2) * 0.9995;
     if (dist > reach) { d = scale(d, reach / dist); dist = reach; }
-    const axis = unit(d), pole = add(scale(unit(sub(K0, Hh)), 0.3), qRot(G[`thigh.${s}`], [0, 0, 1])), side_ = unit(sub(pole, scale(axis, dot(pole, axis))));
+    const axis = unit(d), pole = knees != null ? qRot(G.hips, [(s === 'L' ? 1 : -1) * knees, 0, 1]) : add(scale(unit(sub(K0, Hh)), 0.3), qRot(G[`thigh.${s}`], [0, 0, 1])), side_ = unit(sub(pole, scale(axis, dot(pole, axis))));
     const a = (l1 * l1 + dist * dist - l2 * l2) / (2 * dist), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
     const K = add(Hh, add(scale(axis, a), scale(side_, h))), A = add(Hh, d);
     const fix = pitch?.[s] || [0, 0, 0, 1], footG = qMul(G[`foot.${s}`], fix), toeG = qMul(G[`toe.${s}`], fix);
     G[`thigh.${s}`] = qMul(qFromTo(sub(K0, Hh), sub(K, Hh)), G[`thigh.${s}`]);
     const curShin = qRot(G[`shin.${s}`], tgt.local(`foot.${s}`));
     G[`shin.${s}`] = qMul(qFromTo(curShin, sub(A, K)), G[`shin.${s}`]);
+    if (knees != null) {
+      const front = qRot(footG, [0, 0, 1]);
+      for (const [b, from, to] of [[`thigh.${s}`, Hh, K], [`shin.${s}`, K, A]]) {
+        const ax = unit(sub(to, from)), z = qRot(G[b], [0, 0, 1]), zp = unit(sub(z, scale(ax, dot(z, ax)))), fp = unit(sub(front, scale(ax, dot(front, ax))));
+        const ang = Math.atan2(dot(cross(zp, fp), ax), dot(zp, fp)), h = ang / 2;
+        G[b] = qMul([ax[0] * Math.sin(h), ax[1] * Math.sin(h), ax[2] * Math.sin(h), Math.cos(h)], G[b]);
+      }
+    }
     G[`foot.${s}`] = footG; G[`toe.${s}`] = toeG;
     pos[`shin.${s}`] = K; pos[`foot.${s}`] = A; delete pos[`toe.${s}`];
   }

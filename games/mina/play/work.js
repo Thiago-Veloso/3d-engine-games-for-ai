@@ -74,7 +74,7 @@ export function makeWorker(scene, { gear, go: walk, here }) {
     let kept = null;
     while (alive()) {
       let plan = kept, ok = false;
-      if (plan) { const p = here(); if (Math.hypot(p[0] - plan.spot[0], p[2] - plan.spot[2]) > 0.12) plan = null; }
+      if (plan) { const p = here(), q = plan.stood || plan.spot; if (Math.hypot(p[0] - q[0], p[2] - q[2]) > 0.12) plan = null; }
       if (plan) ok = true;
       else for (const k of WORK.tries) {
         const h = here(), p = T.f != null ? [T.at[0] + dirOf(T.f)[0] * 2, h[1], T.at[2] + dirOf(T.f)[1] * 2] : h, c = Math.cos(k * deg), s2 = Math.sin(k * deg), dx = p[0] - T.at[0], dz = p[2] - T.at[2];
@@ -83,7 +83,7 @@ export function makeWorker(scene, { gear, go: walk, here }) {
         if ((ok = await go(plan.spot, angleTo(plan.spot, plan.point) * deg, { near: !!T.tree })) || !alive()) break;
       }
       if (!ok || !alive()) break;
-      if (!plan || plan !== kept) late = 0;
+      if (!plan || plan !== kept) { late = 0; plan.stood = here().slice(); }
       kept = plan;
       late = await gear.swing(T.tool, () => T.hit([here()[0] - T.at[0], 0, here()[2] - T.at[2]]), T.style, plan.point, { keep: true, late });
       if (!alive()) break;

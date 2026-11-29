@@ -166,6 +166,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   anim.play(breathClip(), { layer: 'breath', fade: 0 });
   for (const [name, g] of Object.entries(SPRINGS)) if ((g.joints || g.chains.flat()).every((j) => skel.index.has(j))) anim.spring(name, g);
   const floorAt = (x, z, y) => { const g = scene.engine.player?.groundAt?.(x, z, y); return Number.isFinite(g) && g > -1e8 ? g : 0; };
+  const shoulderL = skel.joint('shoulder.L'), shoulderR = skel.joint('shoulder.R');
   const armJ = skel.joint('upperarm.L'), rootJ = skel.joint('root'), spineJ = skel.joint('spine'), chestJ = skel.joint('chest');
   const tr = () => world.get(id, 'transform');
   const st = {
@@ -630,6 +631,8 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     if (tb) m[1] -= reachDrop(pose, T, ct, m, off);
     pose[o] = m[0]; pose[o + 1] = m[1]; pose[o + 2] = m[2];
     if (st.armW > 1e-3) { const u = armJ * 10, q = qMul([pose[u + 3], pose[u + 4], pose[u + 5], pose[u + 6]], qAxis([0, 0, 1], SIT.armOut * smooth(st.armW))); pose.set(q, u + 3); }
+    const pro = anim.motion?.protract || 0;
+    if (pro) for (const [j, o] of [[shoulderL, -1], [shoulderR, 1]]) { const u = j * 10, q = qMul([pose[u + 3], pose[u + 4], pose[u + 5], pose[u + 6]], qAxis([0, 1, 0], o * pro)); pose.set(q, u + 3); }
     const lean = st.lean + (anim.motion?.spineBias || 0);
     if (lean || st.roll) {
       const s = spineJ * 10, c = chestJ * 10;

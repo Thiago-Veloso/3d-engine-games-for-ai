@@ -70,7 +70,8 @@ function breakRock(scene, rock, time) {
   const { size } = rock.params;
   const r = rock.rnd;
   const ph = scene.physics;
-  scene.world.destroy(rock.id);
+  scene.world.get(rock.id, 'transform').position = [rock.position[0], rock.position[1] - 50, rock.position[2]];
+  for (const c of scene.colliders(rock.id) || []) c.enabled = false;
   const near = rock.sites.map((p, i) => Math.min(...rock.sites.filter((_, j) => j !== i).map((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]))) - p[1] * 0.2);
   const order = rock.sites.map((s, i) => i).sort((a, b) => near[a] - near[b]);
   rock.near = near;
@@ -128,6 +129,12 @@ export function updateRock(scene, rock, time) {
   if (done) rock.gone = true;
 }
 
+const ROCK_STATE = ['hits', 'hitAt', 'broken', 'brokeAt', 'fading', 'gone', 'chunks', 'drops', 'fadeFrom', 'near', 'fliers'];
+
 export function miningSystem(scene, rocks) {
+  scene.state?.register?.('rocks', {
+    save: () => rocks.map((r) => Object.fromEntries(ROCK_STATE.map((k) => [k, r[k]]))),
+    load: (list) => list.forEach((d, i) => { Object.assign(rocks[i], d); for (const c of scene.colliders(rocks[i].id) || []) c.enabled = !d.broken; }),
+  });
   return scene.system((world, dt, time) => { for (const rock of rocks) updateRock(scene, rock, time); });
 }
