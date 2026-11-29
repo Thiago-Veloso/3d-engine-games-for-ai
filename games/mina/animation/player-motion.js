@@ -112,7 +112,6 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
   anim.addClips(...playerClips());
   anim.play('idle', { fade: 0 });
   anim.play('idle', { inertialize: 1e-3, restart: true });
-  anim.ground('ground', { legs: LEGS, pelvis: 'hips', maxDrop: 0.25, smooth: 0.06 });
   const seatLegs = LEGS.map(([a, b, c]) => ({ foot: c, knee: b, hip: a, ik: null }));
   anim.goal('seatFeet', { type: 'seatFeet', weight: 1, solve(a) {
     const e = (st.seat && st.seatE) || [0, 0, 0], lift = st.seat ? st.seatLift || 0 : 0, w = st.seat ? 1 : smooth(st.seatW || 0);
@@ -140,6 +139,7 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     return [o[0] * k, 0, o[2] * k];
   };
   LEGS.forEach(([a, b, c], i) => { seatLegs[i].ik = anim.ik(`seat.${c.slice(-1)}`, { chain: [a, b, c], target: [0, 0, 0], pole: [0, 0, 0], weight: 0 }); });
+  anim.ground('ground', { legs: LEGS, pelvis: 'hips', maxDrop: 0.25, smooth: 0.06 });
   const turnLegs = LEGS.map(([a, b, c]) => ({ foot: c, knee: b, hip: a, ik: null }));
   anim.goal('turnFeet', { type: 'turnFeet', weight: 1, solve(a) {
     const O = st.turnOut, T = st.mode === 'turn' ? st.turn : O ? O.T : null, ct = T ? (T === O?.T ? mocapData(T.clip).duration : turnTime(T)) : null, wt = ct === null ? 0 : T === O?.T ? smooth(O.left / TURN.ramp) : T.chain ? 1 : Math.max(T.w0 || 0, smooth(st.t / TURN.ramp));
