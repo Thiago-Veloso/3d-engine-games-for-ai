@@ -11,6 +11,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hash = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 10);
 const STRIP = ['/engine/debug/record.js', '/engine/debug/telemetry.js', '/engine/debug/bench.js', '/engine/debug/freefly.js'];
 const ALIAS = { '/engine/debug/hud.js': '/engine/ship/hud.js', '/engine/debug/api.js': '/engine/ship/api.js', '/engine/core/ship.js': '/engine/ship/flag.js' };
+const NODE_ONLY = /^\/cli\//;
 const SKIP_DIRS = new Set(['tasks', 'memory', 'roles']);
 const TEXT = new Set(['.js', '.html', '.json', '.css', '.svg', '.wgsl', '.gltf']);
 const COMPRESS = new Set([...TEXT, '.bin', '.glb', '.wav', '.ktx2', '.hdr']);
@@ -158,7 +159,7 @@ export async function buildGame(root, game, opts = {}) {
   const mainIds = b.graph(mainEntries);
   const lazyEngine = ['/engine/render/raytrace.js'].filter((f) => fs.existsSync(path.join(root, f)));
   const lazyEngineIds = b.graph(lazyEngine).filter((id) => !mainIds.includes(id));
-  const workerEntries = [...new Set([...mainIds, ...lazyEngineIds].flatMap((id) => b.mods.get(id).metaUrls.filter((m) => m.lit >= 0).map((m) => b.alias[m.target] || m.target)))].filter((t) => /\.m?js$/.test(t) && fs.existsSync(path.join(root, t)));
+  const workerEntries = [...new Set([...mainIds, ...lazyEngineIds].flatMap((id) => b.mods.get(id).metaUrls.filter((m) => m.lit >= 0).map((m) => b.alias[m.target] || m.target)))].filter((t) => /\.m?js$/.test(t) && !NODE_ONLY.test(t) && fs.existsSync(path.join(root, t)));
   const workerNames = {}, parts = { engine: 0, game: 0 }, modules = {}, bundles = {};
   const tally = (name, per) => { for (const [id, n] of Object.entries(per)) { const k = id.startsWith('/games/') ? 'game' : 'engine'; parts[k] += n; modules[id] = Math.max(modules[id] || 0, n); } bundles[name] = Object.values(per).reduce((s, n) => s + n, 0); };
   for (const w of workerEntries) {

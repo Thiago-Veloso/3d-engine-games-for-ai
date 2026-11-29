@@ -20,8 +20,9 @@ export class Hud {
   update(e) {
     this.e = e;
     if (this.loaded || e.failed) return;
-    if (!this.shown && e.frames > 2 && !e.textures.loading) { this.shown = true; performance.mark('motor:shown'); emit('motor:shown', {}); }
-    if (settled(e)) { this.loaded = true; performance.mark('motor:loaded'); emit('motor:loaded', {}); return; }
+    const done = settled(e);
+    if (!this.shown && (done || (e.frames > 2 && !e.textures.loading))) { this.shown = true; performance.mark('motor:shown'); emit('motor:shown', {}); }
+    if (done) { this.loaded = true; performance.mark('motor:loaded'); emit('motor:loaded', {}); return; }
     if (performance.now() - this.t > 100) { this.t = performance.now(); emit('motor:progress', { phase: 'content', ...this.counts(e) }); }
   }
 }
