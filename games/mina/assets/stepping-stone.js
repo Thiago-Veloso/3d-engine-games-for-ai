@@ -22,5 +22,5 @@ export function build({ seed = 1, size = 0.55, sides } = {}, kit) {
       const c = mix(mix(STONE_SHADE, tone, 0.6 + 0.4 * v), STONE_LIT, Math.max(0, nn[1]) * 0.15).map((x) => x * (p[1] < rise - 0.03 ? 0.8 : 1));
       return [c[0], c[1], c[2], 0];
     });
-  return { parts: [{ name: 'stone', mesh: mesh.named('stone'), material: STONE_MATERIAL }] };
+  return { parts: [{ name: 'stone', mesh: mesh.named('stone'), material: STONE_MATERIAL }], collider: { type: 'hull', mesh, surface: 'stone' } };
 }

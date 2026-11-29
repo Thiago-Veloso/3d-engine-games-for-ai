@@ -1,0 +1,209 @@
+{
+ "game": "mina",
+ "spec": "games/mina/animcheck.js",
+ "stages": [
+  {
+   "stage": "map",
+   "entity": 330,
+   "name": "player",
+   "thresholds": {
+    "sinkCm": 1.5,
+    "floatCm": 2,
+    "slideCm": 2,
+    "selfPenCm": 1.5,
+    "worldPenCm": 2,
+    "toolBodyPenCm": 1,
+    "toolWorldPenCm": 3,
+    "toolDetachCm": 3,
+    "gripCm": 3,
+    "bladeDeg": 30,
+    "headMissCm": 10,
+    "kneeBackDeg": 3,
+    "elbowBackDeg": 8,
+    "kneeMaxDeg": 160,
+    "elbowMaxDeg": 155,
+    "footTwistDeg": 30,
+    "footYawDeg": 45,
+    "neckYawDeg": 75,
+    "neckPitchDeg": 50,
+    "spineTwistDeg": 45,
+    "flipDeg": 60,
+    "popRatio": 2.5,
+    "popDegS": 300,
+    "popMs": 0.4,
+    "rootJumpCm": 4,
+    "standSpineDeg": 20,
+    "actSpineDeg": 40,
+    "sitSpineDeg": 15,
+    "seatGapCm": 3,
+    "faceDeg": 25,
+    "boundsCm": 1,
+    "rateCm": 3,
+    "ratePathCm": 10,
+    "refDeg": 20
+   },
+   "rig": {
+    "hips": "hips",
+    "spine": "spine",
+    "chest": "chest",
+    "neck": "neck",
+    "head": "head",
+    "thighL": "thigh.L",
+    "thighR": "thigh.R",
+    "shinL": "shin.L",
+    "shinR": "shin.R",
+    "footL": "foot.L",
+    "footR": "foot.R",
+    "toeL": "toe.L",
+    "toeR": "toe.R",
+    "shoulderL": "shoulder.L",
+    "shoulderR": "shoulder.R",
+    "upperarmL": "upperarm.L",
+    "upperarmR": "upperarm.R",
+    "forearmL": "forearm.L",
+    "forearmR": "forearm.R",
+    "handL": "hand.L",
+    "handR": "hand.R"
+   },
+   "capsules": [
+    {
+     "joint": "head",
+     "radiusCm": 12
+    },
+    {
+     "joint": "chest",
+     "radiusCm": 8.1
+    },
+    {
+     "joint": "neck",
+     "radiusCm": 6.4
+    },
+    {
+     "joint": "beard.tip",
+     "radiusCm": 0.8
+    },
+    {
+     "joint": "shoulder.L",
+     "radiusCm": 5.8
+    },
+    {
+     "joint": "shoulder.R",
+     "radiusCm": 5.8
+    },
+    {
+     "joint": "hair.top",
+     "radiusCm": 4.2
+    },
+    {
+     "joint": "hair.front",
+     "radiusCm": 0
+    },
+    {
+     "joint": "hair.L",
+     "radiusCm": 1.4
+    },
+    {
+     "joint": "hair.R",
+     "radiusCm": 1.7
+    },
+    {
+     "joint": "hips",
+     "radiusCm": 12.1
+    },
+    {
+     "joint": "spine",
+     "radiusCm": 3.5
+    },
+    {
+     "joint": "thigh.R",
+     "radiusCm": 6.7
+    },
+    {
+     "joint": "shin.L",
+     "radiusCm": 7
+    },
+    {
+     "joint": "thigh.L",
+     "radiusCm": 2.6
+    },
+    {
+     "joint": "shin.R",
+     "radiusCm": 6.8
+    },
+    {
+     "joint": "toe.L",
+     "radiusCm": 0.6
+    },
+    {
+     "joint": "foot.L",
+     "radiusCm": 6.2
+    },
+    {
+     "joint": "toe.R",
+     "radiusCm": 0.6
+    },
+    {
+     "joint": "foot.R",
+     "radiusCm": 6.2
+    },
+    {
+     "joint": "forearm.L",
+     "radiusCm": 3.9
+    },
+    {
+     "joint": "upperarm.L",
+     "radiusCm": 7.4
+    },
+    {
+     "joint": "forearm.R",
+     "radiusCm": 3.7
+    },
+    {
+     "joint": "upperarm.R",
+     "radiusCm": 7.4
+    },
+    {
+     "joint": "hand.L",
+     "radiusCm": 5.7
+    },
+    {
+     "joint": "hand.R",
+     "radiusCm": 5.6
+    },
+    {
+     "joint": "satchel",
+     "radiusCm": 6.9
+    }
+   ],
+   "soleRestCm": {
+    "L": -0.5,
+    "R": -0.5
+   },
+   "snapshot": true,
+   "pass": true,
+   "failures": 0,
+   "actions": [
+    {
+     "action": "walk",
+     "stage": "map",
+     "pass": true,
+     "seconds": 5.478371074144229,
+     "frames": 330,
+     "soleAtStartCm": {
+      "L": 0.1,
+      "R": -0.1
+     },
+     "ms": 109,
+     "counts": {},
+     "byRate": {},
+     "reference": null,
+     "issues": []
+    }
+   ],
+   "seconds": 83
+  }
+ ],
+ "pass": true,
+ "failures": 0,
+ "sheets": []
+}
