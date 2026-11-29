@@ -26,6 +26,8 @@ Sonic identity, ambience, music, feedback sounds, mix priorities, where silence 
 ## Level design (owner: level design director)
 Shape and scale of the world, main paths, landmarks, the player's start, rhythm of spaces.
 
+Work targets (choppable pines, mineable rocks; positions in `stages/map.js` MAP_PIECES) are placed for the locked game camera (`play/walk.js` FOLLOW, from +Z, camera clamped to x -6.5..7): the work spot (camera side, -X, APPROACH.view) must be seen with nothing tall in front of it and out of the rim shade. Rules: work spot x >= -8 (west rim cliffs shade it), z <= 7.5 (south rim cliffs hide it); no pine within ~1.3 m sideways of the line from a work spot toward +Z for the first 3 m (canopy ~2 m radius at the skirt); no pine 2-5 m toward -X/-Z of a work spot along the sun (low sun from -X -Z, long shadows toward +X +Z). Mounds next to a flat (`world/clearing.js` MAP.flats) get cut into a steep wall by the flat's blend: keep a mound's edge clear of a flat's blend band, so no ground facet the navmesh covers exceeds ~40 deg.
+
 ## Building blocks (every author appends its own)
 One line per reusable module: path, what it does, its params. Later work reuses the code while keeping the look varied.
 
