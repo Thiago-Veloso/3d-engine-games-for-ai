@@ -12,7 +12,16 @@ const hash = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slic
 const STRIP = ['/engine/debug/record.js', '/engine/debug/telemetry.js', '/engine/debug/bench.js', '/engine/debug/freefly.js'];
 const ALIAS = { '/engine/debug/hud.js': '/engine/ship/hud.js', '/engine/debug/api.js': '/engine/ship/api.js', '/engine/core/ship.js': '/engine/ship/flag.js' };
 const NODE_ONLY = /^\/cli\//;
-const SKIP_DIRS = new Set(['tasks', 'memory', 'roles']);
+const DEV_DIRS = new Set(['tasks', 'memory', 'roles', 'reviews', 'deliverables', 'design', 'animcheck']);
+const DEV_FILES = /(^|\/)(animcheck\.js|ship\.html|ship\.json|[^/]*\.md)$/;
+
+function shipRules(gameDir) {
+  const file = path.join(gameDir, 'ship.json');
+  const cfg = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  const glob = (g) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\0').replace(/\*/g, '[^/]*').replace(/\0/g, '.*').replace(/\?/g, '[^/]') + (g.endsWith('/') ? '' : '$'));
+  const any = (list) => { const res = (list || []).map(glob); return (f) => res.some((r) => r.test(f)); };
+  return { include: any(cfg.include), exclude: any(cfg.exclude) };
+}
 const TEXT = new Set(['.js', '.html', '.json', '.css', '.svg', '.wgsl', '.gltf']);
 const COMPRESS = new Set([...TEXT, '.bin', '.glb', '.wav', '.ktx2', '.hdr']);
 
@@ -80,7 +89,7 @@ function walkFiles(dir, base = '') {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     if (e.name.startsWith('.')) return [];
-    if (e.isDirectory()) return SKIP_DIRS.has(e.name) && !base ? [] : walkFiles(path.join(dir, e.name), base + e.name + '/');
+    if (e.isDirectory()) return DEV_DIRS.has(e.name) ? [] : walkFiles(path.join(dir, e.name), base + e.name + '/');
     return [base + e.name];
   });
 }
@@ -133,7 +142,8 @@ export async function buildGame(root, game, opts = {}) {
   fs.mkdirSync(out, { recursive: true });
   const written = [];
   const gamePrefix = `/games/${game}/`;
-  const gameFiles = walkFiles(gameDir).map((f) => gamePrefix + f);
+  const rules = shipRules(gameDir);
+  const gameFiles = walkFiles(gameDir).filter((f) => rules.include(f) || (!DEV_FILES.test(f) && !rules.exclude(f))).map((f) => gamePrefix + f);
   const requested = new Set(rec.requested);
   const items = bake ? decide(rec.items, { bandwidth }) : [];
   const byKind = (k) => items.filter((x) => x.kind === k);
@@ -142,9 +152,6 @@ export async function buildGame(root, game, opts = {}) {
   const assetPath = (n) => (n.startsWith('/') ? (n.endsWith('.js') ? n : n + '.js') : `${gamePrefix}assets/${n}.js`);
   const bakedModules = new Set([...bakedNames].map(assetPath));
 
-  const media = {}, mediaFiles = gameFiles.filter((f) => !/\.(m?js|md|html)$/.test(f));
-  for (const f of mediaFiles) media[f] = writeHashed(out, 'files/' + f.slice(gamePrefix.length), fs.readFileSync(path.join(root, f)), written);
-  const unseenMedia = mediaFiles.filter((f) => !requested.has(f));
 
   const flag = `export const SHIP = { build: ${JSON.stringify(hash(JSON.stringify(rec.requested) + Date.now()))}, game: ${JSON.stringify(game)} };\n`;
   const b = new Bundler(root, { alias: ALIAS, strip: STRIP, virtual: { '/engine/ship/flag.js': flag } });
@@ -154,6 +161,15 @@ export async function buildGame(root, game, opts = {}) {
   const dynGame = seenJs.filter((f) => !staticGame.has(f) && !bakedModules.has(f));
   const lazyGame = gameJs.filter((f) => !staticGame.has(f) && !dynGame.includes(f));
   for (const f of lazyGame) { try { b.load(f); } catch (err) { log(`skipped ${f}: ${err.message}`); lazyGame.splice(lazyGame.indexOf(f), 1); } }
+
+  const shippedSource = [...staticGame, ...dynGame, ...lazyGame].filter((f) => f.startsWith(gamePrefix)).map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+  const media = {}, mediaFiles = gameFiles.filter((f) => !/\.(m?js|md|html)$/.test(f));
+  const named = (f) => shippedSource.includes(path.basename(f));
+  const shipped = mediaFiles.filter((f) => requested.has(f) || named(f) || rules.include(f.slice(gamePrefix.length)));
+  for (const f of shipped) media[f] = writeHashed(out, 'files/' + f.slice(gamePrefix.length), fs.readFileSync(path.join(root, f)), written);
+  const unseenMedia = shipped.filter((f) => !requested.has(f));
+  const leftOut = mediaFiles.filter((f) => !shipped.includes(f));
+  if (leftOut.length) log(`left out ${leftOut.length} files the game never requested or names (games/${game}/ship.json "include" ships them)`);
 
   const mainEntries = ['/engine/ship/boot.js', gamePrefix + 'game.js', ...dynGame];
   const mainIds = b.graph(mainEntries);
@@ -215,7 +231,7 @@ export async function buildGame(root, game, opts = {}) {
   written.push('index.html');
   log('compressing');
   const sizes = compressAll(out, written);
-  const report = makeReport({ game, quality, rec, sizes, written, parts, modules, bundles, kinds, items, unseenMedia, lazyGame, dynGame, bakedModules, ms: Date.now() - t0, out, root });
+  const report = makeReport({ game, quality, rec, sizes, written, parts, modules, bundles, kinds, items, unseenMedia, leftOut, lazyGame, dynGame, bakedModules, ms: Date.now() - t0, out, root });
   fs.writeFileSync(path.join(path.dirname(out), 'report.json'), JSON.stringify(report, null, 2));
   return report;
 }
@@ -258,7 +274,7 @@ ${boot}
 `;
 }
 
-function makeReport({ game, quality, rec, sizes, written, parts, modules, bundles, kinds, items, unseenMedia, lazyGame, dynGame, bakedModules, ms, out, root }) {
+function makeReport({ game, quality, rec, sizes, written, parts, modules, bundles, kinds, items, unseenMedia, leftOut, lazyGame, dynGame, bakedModules, ms, out, root }) {
   const sum = (filter) => Object.entries(sizes).filter(([f]) => filter(f)).reduce((s, [, v]) => ({ raw: s.raw + v.raw, brotli: s.brotli + v.brotli, gzip: s.gzip + v.gzip }), { raw: 0, brotli: 0, gzip: 0 });
   const kb = (s) => ({ raw: Math.round(s.raw / 1024), gzip: Math.round(s.gzip / 1024), brotli: Math.round(s.brotli / 1024) });
   const ext = (f) => path.extname(f).toLowerCase();
@@ -290,6 +306,7 @@ function makeReport({ game, quality, rec, sizes, written, parts, modules, bundle
       filesNotSeenInRecording: unseenMedia,
       modulesOnDemand: lazyGame,
     },
+    notShipped: leftOut.map((f) => f.slice(`/games/${game}/`.length)),
     workerGameModules: dynGame,
     bakedAssetModules: [...bakedModules],
     recordingErrors: [...(rec.stats.errors || []), ...rec.logs].slice(0, 20),
