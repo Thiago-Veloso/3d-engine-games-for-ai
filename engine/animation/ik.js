@@ -13,7 +13,6 @@ const axisAngle = (ax, ang, out = QA) => { const s = Math.sin(ang / 2); out[0] =
 
 export function toModel(a, p) { return m4.point(a.fromWorld, p); }
 export function toWorld(a, p) { return m4.point(a.toWorld, p); }
-function dirToModel(a, d) { const m = a.fromWorld; return norm([m[0] * d[0] + m[4] * d[1] + m[8] * d[2], m[1] * d[0] + m[5] * d[1] + m[9] * d[2], m[2] * d[0] + m[6] * d[1] + m[10] * d[2]]); }
 
 export function rotateModel(a, j, q) {
   const s = a.skeleton, o = j * PS, p = s.parents[j];
@@ -93,36 +92,3 @@ export function lookAt(a, { joints, target, axis = [0, 0, 1], limit = 75, weight
   }
   return Math.min(total, lim) * 180 / Math.PI;
 }
-
-export function ground(a, g, dt) {
-  const w = g.weight ?? 1; if (w <= 0 || !g.legs?.length) return;
-  const st = g.state || (g.state = { offset: 0 }), baseY = a.toWorld[13];
-  const feet = g.legs.map((l) => {
-    const f = toWorld(a, pos(a, l.end)), floor = g.heightAt(f[0], f[2], f[1] + (g.probe ?? 0.6));
-    const ok = Number.isFinite(floor) && floor > -1e8, ty = ok ? floor + (f[1] - baseY) : f[1];
-    return { l, f, floor, ok, off: (ty - f[1]) * w };
-  });
-  let want = Math.min(0, ...feet.map((x) => x.off));
-  if (feet.every((x) => x.off > 0)) want = Math.min(...feet.map((x) => x.off));
-  want = Math.max(-(g.maxDrop ?? 0.4), Math.min(g.maxRaise ?? 0, want));
-  st.offset += (want - st.offset) * (g.smooth > 0 && dt > 0 ? 1 - Math.exp(-dt / g.smooth) : 1);
-  if (g.pelvis !== undefined && Math.abs(st.offset) > 1e-5) translateModel(a, g.pelvis, linear(a.fromWorld, [0, st.offset, 0]));
-  const up = dirToModel(a, [0, 1, 0]);
-  for (const x of feet) {
-    if (!x.ok) continue;
-    const target = [x.f[0], x.f[1] + x.off, x.f[2]];
-    twoBone(a, { root: x.l.root, mid: x.l.mid, end: x.l.end, target, pole: x.l.pole, weight: 1 });
-    const align = (g.align ?? 1) * w * Math.max(0, 1 - Math.max(0, x.f[1] - baseY - (g.footHeight ?? 0.05)) / 0.25);
-    if (align > 0) {
-      const e = 0.12, h = (dx, dz) => g.heightAt(target[0] + dx, target[2] + dz, target[1] + (g.probe ?? 0.6));
-      const hx0 = h(-e, 0), hx1 = h(e, 0), hz0 = h(0, -e), hz1 = h(0, e);
-      if ([hx0, hx1, hz0, hz1].every(Number.isFinite)) {
-        const nm = dirToModel(a, norm([hx0 - hx1, 2 * e, hz0 - hz1]));
-        const q = qfromTo(up, nm, [0, 0, 0, 1]), part = new Float32Array(4);
-        qslerp(new Float32Array([0, 0, 0, 1]), 0, q, 0, align, part, 0);
-        rotateModel(a, x.l.end, part);
-      }
-    }
-  }
-}
-function linear(m, d) { return [m[0] * d[0] + m[4] * d[1] + m[8] * d[2], m[1] * d[0] + m[5] * d[1] + m[9] * d[2], m[2] * d[0] + m[6] * d[1] + m[10] * d[2]]; }

@@ -7,6 +7,7 @@ import { loadGltf, sampleChannel, withJoint } from './gltf.js';
 import { Skeleton, Clip } from '../animation/skeleton.js';
 import { PoseLibrary, mirrorPose, mirrorClip, mirrorName, clipFromPoses } from '../animation/poses.js';
 import { detectContacts } from '../animation/contacts.js';
+import { recordSoles } from '../animation/feet.js';
 import { checkKeys } from '../core/validate.js';
 import { isTerrainLayers } from '../render/shaders/layers.js';
 import * as sdfShapes from '../../tools/mesh/sdf.js';
@@ -248,7 +249,7 @@ export class AssetLibrary {
       let data = p.data || p.mesh.toData(), spec = p.material || {};
       if (skel && p.joint !== undefined) data = withJoint(data, skel.joint(p.joint));
       const skinned = !!skel && p.skinned !== false && data.attributes.includes('joints');
-      if (skinned) skel.pad = Math.max(skel.pad, skinReach(data, skel));
+      if (skinned) { skel.pad = Math.max(skel.pad, skinReach(data, skel)); recordSoles(data, skel); }
       const mesh = this.renderer.createMesh(data, name);
       const levels = { triangles: data.triangles }; levelInfo.push(levels);
       if (!res.noLod) this.buildLods(mesh, data, name, spec, levels, skinned);

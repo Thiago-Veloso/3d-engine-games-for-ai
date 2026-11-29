@@ -1,12 +1,13 @@
 import { m4, v3, sphereInFrustum } from '../core/math.js';
 import { PS, Clip, blendPose, addPose, modelSpace, skinRows, qmul, qrot, sampleTrack } from './skeleton.js';
-import { twoBone, lookAt, ground, toModel, toWorld } from './ik.js';
+import { twoBone, lookAt, toModel, toWorld } from './ik.js';
 import { matrixOf } from '../render/batching.js';
 import { blendWeights, StateMachine } from './blendspace.js';
 import { Inertializer } from './inertial.js';
 import { footLockGoal } from './contacts.js';
 import { springGoal } from './spring.js';
 import { gaitGoal } from './gait.js';
+import { footPlacementGoal } from './feet.js';
 
 const T3 = new Float32Array(4), T4 = new Float32Array(4), T5 = new Float32Array(4);
 
@@ -131,14 +132,20 @@ export class SkeletonAnimator {
   ik(name, g) { return this.goal(name, { type: 'twoBone', weight: 1, ...g }); }
   lookAt(name, g) { return this.goal(name, { type: 'lookAt', weight: 1, ...g }); }
   ground(name, g) {
-    const e = this.engine;
-    return this.goal(name, { type: 'ground', weight: 1, smooth: 0.08, heightAt: (x, z, y) => e.player.groundAt(x, z, y), ...g });
+    const goal = footPlacementGoal(this, g);
+    if (this.goals.footPlacement?.auto) this.removeGoal('footPlacement');
+    return this.goal(name, goal);
+  }
+  footPlacement(g = {}) {
+    if (g === false) { this.removeGoal('footPlacement'); return null; }
+    const goal = footPlacementGoal(this, g === true ? {} : g);
+    if (!goal) { this.removeGoal('footPlacement'); return null; }
+    return this.goal('footPlacement', goal);
   }
   goal(name, g) {
     const s = this.skeleton, J = (n) => s.joint(n);
     if (g.type === 'twoBone') { [g.root, g.mid, g.end] = g.chain.map(J); }
     if (g.type === 'lookAt') g.ids = [].concat(g.joints).map(J);
-    if (g.type === 'ground') { g.legsResolved = g.legs.map((l) => { const c = Array.isArray(l) ? l : l.chain; return { root: J(c[0]), mid: J(c[1]), end: J(c[2]), pole: l.pole }; }); if (g.pelvis !== undefined) g.pelvisId = J(g.pelvis); }
     this.goals[name] = g; this.pending = true;
     return g;
   }
@@ -224,7 +231,6 @@ export class SkeletonAnimator {
       if (!(g.weight > 0)) continue;
       if (g.type === 'twoBone' && g.target) twoBone(this, { root: g.root, mid: g.mid, end: g.end, target: g.target, pole: g.pole, weight: g.weight, keepEnd: g.keepEnd !== false });
       else if (g.type === 'lookAt' && g.target) lookAt(this, { joints: g.ids, target: g.target, axis: g.axis, limit: g.limit, weight: g.weight, shares: g.shares });
-      else if (g.type === 'ground') ground(this, { ...g, legs: g.legsResolved, pelvis: g.pelvisId, state: g.state || (g.state = { offset: 0 }) }, dt);
       else if (g.solve) g.solve(this, g, dt);
     }
     const r = this.engine.renderer;
@@ -333,7 +339,7 @@ export class SkeletonAnimator {
   }
   still() {
     if (this.onPose || this.attachments.length || this.machines.length) return false;
-    for (const k in this.goals) if (this.goals[k].weight > 0) return false;
+    for (const k in this.goals) if (this.goals[k].weight > 0 && !this.goals[k].auto) return false;
     for (const L of this.order) if (L.weight > 0 && L.states.length) return false;
     return true;
   }
@@ -344,6 +350,7 @@ export class SkeletalSystem {
   constructor(engine) {
     this.engine = engine; this.list = new Map(); this.refs = new Map(); this.frame = 0;
     this.lod = true; this.rates = [[160, 1], [70, 2], [30, 4], [0, 8]]; this.offscreenRate = 8;
+    this.footPlacement = true;
     this.stats = { characters: 0, updated: 0, ms: 0 };
     engine.world.addSystem((w, dt) => this.update(dt), 50, 'animation');
     engine.world.onDestroy((id) => this.remove(id));
@@ -352,6 +359,8 @@ export class SkeletalSystem {
     const a = new SkeletonAnimator(this, id, asset);
     this.list.set(id, a);
     this.engine.world.add(id, 'skeleton', a);
+    const fp = this.footPlacement;
+    if (fp) { const g = footPlacementGoal(a, typeof fp === 'object' ? fp : {}); if (g) a.goal('footPlacement', Object.assign(g, { auto: true })); }
     a.update(0);
     return a;
   }
@@ -381,7 +390,8 @@ export class SkeletalSystem {
     const r = this.engine.renderer, t = this.engine.world.get(a.entity, 'transform');
     if (!t || !r.framePlanes) return 1;
     const c = m4.point(matrixOf(t), a.bounds.center), sc = t.scale === undefined ? 1 : typeof t.scale === 'number' ? t.scale : Math.max(...t.scale), rad = a.bounds.radius * sc;
-    if (!sphereInFrustum(r.framePlanes, c, rad)) return this.offscreenRate;
+    a.offscreen = !sphereInFrustum(r.framePlanes, c, rad);
+    if (a.offscreen) return this.offscreenRate;
     const d = Math.max(0.01, v3.dist(c, this.engine.camera.position) - rad), px = (2 * rad / d) * (r.h / 2) / Math.tan((r.fov || 1.05) / 2);
     for (const [min, rate] of this.rates) if (px >= min) return rate;
     return this.rates[this.rates.length - 1][1];

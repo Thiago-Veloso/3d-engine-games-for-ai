@@ -30,9 +30,10 @@ Format: `- [ ] <date> <game> <what is needed, in one line> (why: <what it unbloc
 ## In progress
 
 ## Done
+- [x] 2026-11-27 mina Automatic foot placement on any ground for every skinned humanoid (why: feet sank or floated on slopes, logs and steps) → done in docs/animation.md, Foot placement: on by default for humanoids (`goals.footPlacement`), `anim.footPlacement(opts | false)`, `anim.ground(name, { legs })` for other rigs, `skeletal.footPlacement` global.
 - [x] 2026-11-27 mina Automatic animation verifier (why: the person kept finding obvious animation bugs the agents could not see) → done in docs/animation.md, Verifying motion: `node cli/motor.mjs animcheck --game <g>` with the game's `games/<g>/animcheck.js` spec; animator roles must pass it before reporting.
 
-## Requested 2026-11-27: automatic foot placement on any ground (from Mina)
+## Requested 2026-11-27: automatic foot placement on any ground (from Mina) → done (see Done)
 Every skinned character should stay grounded on uneven terrain and props without per-animation work: per foot, raycast/shape-cast the physics world under the animated foot, two-bone leg IK to the hit point with ankle aligned to the surface normal, pelvis lowered by the largest drop, smooth blending in and out with contacts, works with clips, procedural layers and root motion, fixed-step and frame-rate independent, cheap for many characters (LOD it). On by default for humanoids, configurable. Verified by `motor animcheck` ground checks on slopes and steps.
 
 ## Requested 2026-11-28: animcheck foot-direction false positives (from Mina)
