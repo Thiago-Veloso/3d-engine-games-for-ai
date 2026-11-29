@@ -1,0 +1,13 @@
+const W = window.__w || { kind: 'rock', index: 0, from: [0, 0] };
+const wait = async (f) => { for (let i = 0; i < 1200 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); };
+await wait(() => window.engine.skeletons?.().length && scene.skeleton(window.engine.skeletons()[0].id ?? window.engine.skeletons()[0].entity).motion?.walker?.ready);
+const sk = window.engine.skeletons()[0], id = sk.id ?? sk.entity, m = scene.skeleton(id).motion, w = m.walker;
+const { MAP_PIECES } = await import('/games/mina/stages/map.js');
+const nav = (scene.engine.navmeshes || window.engine.navmeshes)[0], pos = () => scene.world.get(id, 'transform').position;
+const n = nav.nearest([W.from[0], 0, W.from[1]]), r = nav.findPath(pos(), n.point);
+Object.assign(w, { path: r.points, at: 0, went: 0, long: false, face: Math.atan2(-W.from[0], -W.from[1]), task: null, speak: false });
+await wait(() => !w.path && Math.hypot(w.vx, w.vz) < 0.05);
+await new Promise((res) => setTimeout(res, 800));
+const list = W.kind === 'pine' ? MAP_PIECES.live.trees : MAP_PIECES.live.rocks, target = list[W.index];
+window.__wTarget = target.position;
+m.workOn(target.id);

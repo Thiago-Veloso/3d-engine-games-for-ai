@@ -37,7 +37,7 @@ export function makeWorker(scene, { gear, go: walk, here }) {
     const tree = T.tree, sk = tree.skirt, S = strikeOf('axe', 'trim');
     const open = () => mark([tree.id, ...tree.sectors.filter((s) => s.on).map((s) => s.id)]);
     open();
-    const f0 = T.side ? T.side() : angleTo(tree.position, here());
+    const order = T.sides ? T.sides() : WORK.tries.map((k) => angleTo(tree.position, here()) + k), f0 = order[0];
     const r = sk.R * WORK.trim.radius, y = tree.position[1] + sk.low + (sk.R - r) * sk.drop / sk.R, a = WORK.trim.angle * deg;
     const D = r * Math.cos(a) + Math.sqrt(Math.max(0, S.reach * S.reach - (r * Math.sin(a)) ** 2));
     const pointAt = (b) => { const d = dirOf(b); return [tree.position[0] + d[0] * r, y, tree.position[2] + d[1] * r]; };
@@ -47,8 +47,8 @@ export function makeWorker(scene, { gear, go: walk, here }) {
       if (!untrimmed(tree, (range[0] + range[1]) / 2, TRIM.swipe)) continue;
       let ok = false, point = null;
       if (spot) { point = pointAt(f + side * WORK.trim.angle); ok = await go(spot, angleTo(spot, point) * deg, { near: true }); }
-      else for (const k of WORK.tries) {
-        const b = f0 + k, d = dirOf(b), at = [tree.position[0] + d[0] * D, tree.position[1], tree.position[2] + d[1] * D];
+      else for (const b of order) {
+        const d = dirOf(b), at = [tree.position[0] + d[0] * D, tree.position[1], tree.position[2] + d[1] * D];
         point = pointAt(b + side * WORK.trim.angle);
         if ((ok = await go(at, angleTo(at, point) * deg, { near: true })) || !alive()) { f = b; spot = at; break; }
       }

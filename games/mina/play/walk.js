@@ -58,7 +58,7 @@ export const FLOORS = ['clearing-ground', 'stepping-stone'];
 
 export const INTERACTIVE = { pine: 0.75, 'ore-rock': 0.85, 'fallen-log': 0, stump: 0.3, log: 0.3 };
 
-export const APPROACH = { tries: 8, slack: 0.35, camera: 0.35, rock: 50 };
+export const APPROACH = { tries: 8, slack: 0.35, view: { 'ore-rock': -65, pine: -55 }, step: 15, flat: { normal: 0.96, within: 45 } };
 
 export const SEAT = { gap: 0.12, near: 0.8, end: 0.4, flare: 1.7 };
 
@@ -82,6 +82,13 @@ const ring = (name, color, glow) => (p, k) => ({
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
+
+export function viewOrder(name) {
+  const cam = Math.atan2(FOLLOW.offset[0], FOLLOW.offset[2]), pref = cam + (APPROACH.view[name] * Math.PI) / 180, step = (APPROACH.step * Math.PI) / 180, list = [];
+  for (let a = -Math.PI; a < Math.PI - 1e-6; a += step) list.push(pref + a);
+  const cost = (a) => Math.abs(wrap(a - pref)) + (Math.abs(wrap(a - cam)) > Math.PI / 2 ? 2 * Math.PI : 0);
+  return list.sort((x, y) => cost(x) - cost(y));
+}
 
 function ringBounds(scene) {
   const R = MAP.ring, n = 64, k = 1.1, pts = [];
@@ -201,7 +208,7 @@ export async function walkClearing(scene, kit) {
   const seatTop = (obj) => { const h = ph.raycast([obj.at[0], obj.at[1] + 2, obj.at[2]], [0, -1, 0], 3, { exclude: [ctrl], filter: notBound, triggers: false }); return [obj.at[0], h ? h.point[1] : obj.at[1] + 0.4, obj.at[2]]; };
   const taskFor = (obj) => {
     const live = MAP_PIECES.live || { trees: [], logs: [], rocks: [] };
-    if (obj.name === 'pine') { const tree = live.trees.find((t) => t.id === obj.entity); return tree && tree.state === 'standing' ? { tool: 'axe', style: 'side', tree, side: () => (Math.atan2(ctrl.position[0] - tree.position[0], ctrl.position[2] - tree.position[2]) * APPROACH.camera * 180) / Math.PI, alive: () => tree.state === 'standing', hit: (from) => chopTree(scene, tree, clock, from), at: tree.position } : null; }
+    if (obj.name === 'pine') { const tree = live.trees.find((t) => t.id === obj.entity); return tree && tree.state === 'standing' ? { tool: 'axe', style: 'side', tree, sides: () => viewOrder('pine').map((a) => (a * 180) / Math.PI), alive: () => tree.state === 'standing', hit: (from) => chopTree(scene, tree, clock, from), at: tree.position } : null; }
     if (obj.name === 'fallen-log') { const log = live.logs.find((l) => l.id === obj.entity); return log && !log.broken ? { tool: 'axe', style: 'down', alive: () => !log.broken, hit: (from) => hitFallenLog(scene, log, clock, from), at: log.position } : null; }
     if (obj.name === 'ore-rock') { const rock = live.rocks.find((r) => r.id === obj.entity); return rock && !rock.broken ? { tool: 'pickaxe', style: obj.top - obj.at[1] > 0.75 ? 'high' : 'down', alive: () => !rock.broken, hit: (from) => hitRock(scene, rock, clock, from), at: rock.position } : null; }
     return { seat: seatTop(obj) };
@@ -217,12 +224,24 @@ export async function walkClearing(scene, kit) {
     return motion.seatPlan([at[0], h ? h.point[1] : top[1], at[2]], Math.atan2(n[0] * side, n[1] * side), { entity: obj.entity, radius });
   };
   const standSpot = (obj, stand, y) => {
-    const toward = Math.atan2(ctrl.position[0] - obj.at[0], ctrl.position[2] - obj.at[2]), base = obj.name === 'pine' ? toward * APPROACH.camera : obj.name === 'ore-rock' ? Math.sign(toward || 1) * APPROACH.rock * Math.PI / 180 : toward;
+    const base = Math.atan2(ctrl.position[0] - obj.at[0], ctrl.position[2] - obj.at[2]);
     for (let i = 0; i < 2 * APPROACH.tries; i++) {
       const a = base + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * (Math.PI / APPROACH.tries);
       const goal = [obj.at[0] + Math.sin(a) * stand, y, obj.at[2] + Math.cos(a) * stand], n = nav.nearest(goal);
       if (!n || Math.hypot(n.point[0] - goal[0], n.point[2] - goal[2]) > APPROACH.slack) continue;
       if (nav.findPath(ctrl.position, n.point).status === 'complete') return n.point;
+    }
+    return null;
+  };
+  const level = (p) => { const h = ph.raycast([p[0], p[1] + 1, p[2]], [0, -1, 0], 2, { exclude: [ctrl], filter: notBound, triggers: false }); return !h || h.normal[1] >= APPROACH.flat.normal; };
+  const viewPlan = (obj, task, stand, y) => {
+    const order = viewOrder(obj.name), near = order.filter((b) => Math.abs(wrap(b - order[0])) <= (APPROACH.flat.within * Math.PI) / 180);
+    for (const a of [...near.map((b) => [b, true]), ...order.map((b) => [b, false])]) {
+      const goal = [obj.at[0] + Math.sin(a[0]) * stand, y, obj.at[2] + Math.cos(a[0]) * stand], g = nav.nearest(goal);
+      if (!g || Math.hypot(g.point[0] - goal[0], g.point[2] - goal[2]) > APPROACH.slack) continue;
+      const plan = strikePlan(scene, { entity: obj.entity, at: obj.at, from: g.point, kind: task.tool, style: task.style, ground: g.point[1] }), n = plan && nav.nearest(plan.spot);
+      if (!n || Math.hypot(n.point[0] - plan.spot[0], n.point[2] - plan.spot[2]) > APPROACH.slack || (a[1] && !level(n.point))) continue;
+      if (nav.findPath(ctrl.position, n.point).status === 'complete') return { spot: n.point, point: plan.point };
     }
     return null;
   };
@@ -244,6 +263,7 @@ export async function walkClearing(scene, kit) {
   const planFor = (obj, task) => (from) => {
     const ahead = task.tree ? (() => { const d = Math.hypot(from[0] - obj.at[0], from[2] - obj.at[2]) || 1; return [obj.at[0] + (from[0] - obj.at[0]) / d * 2, from[1], obj.at[2] + (from[2] - obj.at[2]) / d * 2]; })() : null;
     if (ahead) return strikePlan(scene, { entity: obj.entity, at: obj.at, from: ahead, kind: task.tool, style: task.style, ground: obj.at[1] });
+    if (obj.name === 'ore-rock') return viewPlan(obj, task, obj.radius + WALK.radius + 0.1, from[1]);
     const spot = standSpot(obj, obj.radius + WALK.radius + 0.1, from[1]);
     if (!spot) return null;
     const plan = strikePlan(scene, { entity: obj.entity, at: obj.at, from: spot, kind: task.tool, style: task.style, ground: spot[1] });
