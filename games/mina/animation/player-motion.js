@@ -9,6 +9,9 @@ const RAD = Math.PI / 180;
 export const LOCO = {
   gaits: [['walk', 0.72], ['brisk', 1.8], ['jog', 2.5]],
   jogFrom: 2.15,
+  jogArmOut: 5,
+  jogArmRate: 4,
+  jogArmHold: 0.8,
   go: 0.12,
   still: 0.01,
   startToe: 0.6,
@@ -51,6 +54,7 @@ export const LOCO = {
 
 export const TURN = { time: [[0, 0.42], [90, 0.56], [180, 0.86]], fast: 2.8, big: 110, clips: { L: ['turnL', 'turn180L'], R: ['turnR', 'turn180R'] }, step: 0.07, liftPow: 1.6, go: 0.04, ease: 0.12, push: 2, snap: 0.06, align: 0.25, alignMax: 0.12, stay: { turn180L: 1, turn180R: 1 }, early: 1, pivot: 34, land: 34, swing: 36, pivotEnd: 16, pivotRate: 120, heelUp: 12, heelSpeed: 0.25, pivotBy: 0.6, heelEnd: 0.2, heelSmooth: 0.06, enter: 0.3, out: 0.6, seatShift: 0.3, pole: 0.3, clear: 0.18, heel: 0.6, hipsLag: 34, hipsSoft: 6, kneeFollow: 0.6, spineShare: 0.6, ramp: 0.2, release: 0.15 };
 
+export const SWORD_LEVEL = { from: 8, span: 12, keep: 1.3, rate: 8 };
 export const SIT = { front: 0.1, toe: 0.13, sword: [0.9, -0.42, -0.1], swordRate: 6, flesh: 0.1, knee: 1, heel: 0.09, gap: 0.03, stance: 0.1, probe: [0.01, 0.04, 0.08], armOut: 10, armRate: 3, enter: 0.45, settle: 0.4, rise: 0.3, idle: 0.45, clear: 0.12 };
 
 const JOINT = Object.fromEntries(PLAYER_JOINTS.map((j) => [j.name, j.at]));
@@ -569,12 +573,16 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     if (st.settle > 0) st.settle = Math.max(0, st.settle - dt);
     st.seatW = st.seat ? 1 : Math.max(0, (st.seatW || 0) - dt / SIT.idle);
     st.armW = (st.armW || 0) + ((st.seat && st.mode !== 'sit' ? 1 : 0) - (st.armW || 0)) * damp(SIT.armRate, dt);
+    st.jogArm = (st.jogArm || 0) + ((st.seat ? 0 : Math.max(smooth((st.speed - LOCO.gaits[1][1]) / (LOCO.gaits[2][1] - LOCO.gaits[1][1])), (st.mode === 'stop' || (st.mode === 'idle' && st.t < LOCO.jogArmHold)) && /^stopRun/.test(st.stopClip || '') ? 1 : 0)) - (st.jogArm || 0)) * damp(LOCO.jogArmRate, dt);
     const gear = anim.motion?.gear, sw = (st.seat && st.mode !== 'rise') || (anim.motion?.walker?.task?.seat && !anim.motion.walker.path && st.mode !== 'move') ? 1 : 0;
-    if (gear?.ids?.sword != null && (sw || st.swordW > 0)) {
+    const HM = anim.jointMatrix('hips'), hs = Math.hypot(HM[4], HM[5], HM[6]) || 1, hd = [-HM[1] / hs, -HM[5] / hs, -HM[9] / hs], tilt = Math.acos(Math.max(-1, Math.min(1, -hd[1])));
+    st.swordTilt = (st.swordTilt || 0) + (smooth((tilt / RAD - SWORD_LEVEL.from) / SWORD_LEVEL.span) - (st.swordTilt || 0)) * damp(SWORD_LEVEL.rate, dt);
+    if (gear?.ids?.sword != null && (sw || st.swordW > 0 || st.swordTilt > 1e-3)) {
       st.swordW = Math.max(0, Math.min(1, (st.swordW || 0) + (sw - (st.swordW || 0)) * damp(SIT.swordRate, dt)));
       if (st.swordW < 1e-3 && !sw) st.swordW = 0;
       const K = STOW.sword, u = smooth(st.swordW), down = K.down.map((v, i) => v + (SIT.sword[i] - v) * u);
-      anim.attach(gear.ids.sword, K.joint, { position: K.position, rotation: basisQuat(down, K.face) });
+      const ax = [-hd[2], 0, hd[0]], al = Math.hypot(ax[0], ax[2]), turn = (v) => { if (al < 1e-6) return v; const n = [ax[0] / al, 0, ax[2] / al], a = Math.acos(Math.max(-1, Math.min(1, -hd[1]))) * SWORD_LEVEL.keep * st.swordTilt, c = Math.cos(a), s2 = Math.sin(a), d = n[0] * v[0] + n[2] * v[2], x = [n[1] * v[2] - n[2] * v[1], n[2] * v[0] - n[0] * v[2], n[0] * v[1] - n[1] * v[0]]; return v.map((w, i) => w * c + x[i] * s2 + n[i] * d * (1 - c)); };
+      anim.attach(gear.ids.sword, K.joint, { position: K.position, rotation: basisQuat(turn(down), turn(K.face)) });
     }
     if (st.held && !st.seat) {
       const c = st.held.center, far = Math.hypot(pos[0] - c[0], pos[2] - c[2]) > st.held.radius + SIT.clear + (anim.motion?.walker ? WALK.radius : 0), coming = anim.motion?.walker?.task?.seat?.entity === st.held.entity;
@@ -630,9 +638,12 @@ export function animatePlayer(scene, id, { ctrl = null } = {}) {
     } else if (!st.settle) { st.hipsBefore = null; st.hipsFix = null; }
     if (tb) m[1] -= reachDrop(pose, T, ct, m, off);
     pose[o] = m[0]; pose[o + 1] = m[1]; pose[o + 2] = m[2];
-    if (st.armW > 1e-3) { const u = armJ * 10, q = qMul([pose[u + 3], pose[u + 4], pose[u + 5], pose[u + 6]], qAxis([0, 0, 1], SIT.armOut * smooth(st.armW))); pose.set(q, u + 3); }
+    const armOut = SIT.armOut * smooth(st.armW || 0) + LOCO.jogArmOut * smooth(st.jogArm);
+    if (armOut > 1e-3) { const u = armJ * 10, q = qMul([pose[u + 3], pose[u + 4], pose[u + 5], pose[u + 6]], qAxis([0, 0, 1], armOut)); pose.set(q, u + 3); }
     const pro = anim.motion?.protract || 0;
     if (pro) for (const [j, o] of [[shoulderL, -1], [shoulderR, 1]]) { const u = j * 10, q = qMul([pose[u + 3], pose[u + 4], pose[u + 5], pose[u + 6]], qAxis([0, 1, 0], o * pro)); pose.set(q, u + 3); }
+    const shrug = anim.motion?.shrug || 0;
+    if (shrug) for (const [j, o] of [[shoulderL, 1], [shoulderR, -1]]) { const u = j * 10, q = qMul([pose[u + 3], pose[u + 4], pose[u + 5], pose[u + 6]], qAxis([0, 0, 1], o * shrug)); pose.set(q, u + 3); }
     const lean = st.lean + (anim.motion?.spineBias || 0);
     if (lean || st.roll) {
       const s = spineJ * 10, c = chestJ * 10;

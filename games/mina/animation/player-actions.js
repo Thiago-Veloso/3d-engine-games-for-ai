@@ -41,7 +41,7 @@ export function basisQuat(y, z) {
 
 export const STOW = {
   axe: { joint: 'back', position: [0.246, 0.271, 0.12], down: [-0.611, -0.782, -0.119], face: [0, 0, -1] },
-  pickaxe: { joint: 'back', position: [-0.275, 0.28, 0.068], down: [0.581, -0.8, -0.148], face: [0.809, 0.588, 0] },
+  pickaxe: { joint: 'back', position: [-0.275, 0.28, 0.028], down: [0.581, -0.8, -0.148], face: [0.809, 0.588, 0], out: 0.05 },
   sword: { joint: 'belt', position: [0, 0, 0], down: [0.149, -0.565, -0.811], face: [1, 0, 0] },
 };
 
@@ -51,19 +51,19 @@ export const ARC = { ready: 20, readyCock: 15, topCock: 40, release: 0.45, down:
 
 export const SWING = { clip: 'swing', as: 'axeSwing', speed: 1.15, after: 0.03, hold: 0.16, back: 0.55, ready: 12, readyCock: 10, topCock: 15, two: 9, settle: 8, extend: 0.35, aimIn: 0.3, edge: 0.11, fade: 0.2, lift: 0.2 };
 
-export const PICK = { clip: 'pick', as: 'pickSwing', speed: 1, after: 0.04, hold: 0.07, back: 0.3, enter: 0.2, ready: 7, readyCock: 4, topCock: 80, two: 9, settle: 8, extend: 0.3, aimIn: 0.25, edge: 0.258, tip: 0.028, lift: 0.03, fade: 0.5, untwo: 4 };
+export const PICK = { clip: 'pick', as: 'pickSwing', speed: 1, after: 0.04, hold: 0.07, back: 0.3, enter: 0.2, ready: 18, readyCock: 8, topCock: 85, two: 9, settle: 8, extend: 0.3, aimIn: 0.25, edge: 0.258, tip: 0.028, lift: 0.03, fade: 0.5, untwo: 4 };
 
 export const TOOL_HEAD = { axe: 0.5, pickaxe: 0.56 };
 
-export const CARRY = { up: [0, 0.93, 0.36], face: [0, 0, 1], along: 0.36 };
+export const CARRY = { up: [0, 0.99, 0.1], face: [0, 0, 1], along: 0.12, free: 5 };
 
-export const HAND = { axe: { joint: 'hold.L', draw: 'draw.m', stow: 'stow.m', along: -0.05, keep: true }, pickaxe: { joint: 'tool.R', draw: 'draw', stow: 'stow', along: CARRY.along, keep: true } };
+export const HAND = { axe: { joint: 'hold.L', draw: 'draw.m', stow: 'stow.m', along: -0.05, keep: true }, pickaxe: { joint: 'tool.R', draw: 'draw', stow: 'stow', along: CARRY.along, keep: true, free: true } };
 
 export const STRIKE = {
   chop: { clip: 'axeSwing', curve: true, plane: [0.3, 0.95, 0], top: 112, lean: -14, aim: [0, -0.35, 1], width: 0.2, height: 0.85, reach: 0.72, near: 0.22, far: 0.26, wide: 0.21, close: 0.11, ahead: 0.05, drop: 0.08, side: 10 },
   trim: { clip: 'axeSwing', curve: true, plane: [0.4, 0.92, 0], top: 108, lean: -14, aim: [0, -0.5, 1], width: 0.2, height: 0.9, reach: 0.8, near: 0.22, far: 0.26, wide: 0.21, close: 0.11, ahead: 0.05, drop: 0.08 },
-  mine: { clip: 'pickSwing', curve: true, swing: PICK, plane: [1, 0.12, 0], top: 15, lean: 0, aim: [0, -0.6, 0.8], width: 0.2, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.9, near: 0.2, far: 0.22, wide: 0.16, close: 0.135, ahead: 0, drop: 0, shift: 0.02, arm: [0.26, 0.3], protract: 25, poles: [0.8, -0.3, -0.5] },
-  mineHigh: { clip: 'pickSwing', curve: true, swing: PICK, plane: [1, 0.12, 0], top: 15, lean: -4, aim: [0, -0.3, 1], width: 0.22, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.9, near: 0.2, far: 0.22, wide: 0.16, close: 0.135, ahead: 0, drop: 0, shift: 0.02, arm: [0.26, 0.3], protract: 25, poles: [0.8, -0.3, -0.5] },
+  mine: { clip: 'pickSwing', curve: true, swing: PICK, plane: [0.87, 0.5, 0], top: 75, lean: 0, aim: [0, -0.6, 0.8], width: 0.2, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.9, near: 0.18, far: 0.3, wide: 0.16, close: 0.15, ahead: 0, drop: 0, shift: 0.14, level: true, shrug: 10, arm: [0.34, 0.38], poles: [0.8, -0.3, -0.5], polesL: [0.2, -1, 0.3] },
+  mineHigh: { clip: 'pickSwing', curve: true, swing: PICK, plane: [0.87, 0.5, 0], top: 75, lean: -4, aim: [0, -0.3, 1], width: 0.22, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.9, near: 0.18, far: 0.3, wide: 0.16, close: 0.15, ahead: 0, drop: 0, shift: 0.14, level: true, shrug: 10, arm: [0.34, 0.38], poles: [0.8, -0.3, -0.5], polesL: [0.2, -1, 0.3] },
 };
 
 export const strikeOf = (kind, style = kind === 'axe' ? 'side' : 'down') => STRIKE[style === 'side' ? 'chop' : style === 'trim' ? 'trim' : style === 'high' ? 'mineHigh' : 'mine'];
@@ -147,9 +147,14 @@ export async function gearUp(scene, id, motion) {
   const bodyYaw = () => (motion.state && Number.isFinite(motion.state.vis) ? motion.state.vis : (world.get(id, 'transform').rotation[1] || 0) * RAD);
   const carryPose = (kind = st.held) => {
     const H = handOf(kind), R = jointFrame(H.joint);
-    if (H.keep && st.carryRel) { const q = qMul(R.q, st.carryRel.q); return { p: add(R.p, qRot(R.q, st.carryRel.p)), q, R }; }
-    const yaw = bodyYaw(), Y = unit(rotY(CARRY.up, yaw)), Z = rotY(CARRY.face, yaw);
-    return { p: sub(R.p, scale(Y, H.along)), q: basisQuat(Y, Z), R };
+    const yaw = bodyYaw(), Y = unit(rotY(CARRY.up, yaw)), Z = rotY(CARRY.face, yaw), free = { p: sub(R.p, scale(Y, H.along)), q: basisQuat(Y, Z), R };
+    if (H.keep && st.carryRel) {
+      const q = qMul(R.q, st.carryRel.q), kept = { p: add(R.p, qRot(R.q, st.carryRel.p)), q, R }, w = smooth(st.freeW || 0);
+      if (w <= 0.001) return kept;
+      const inv = (a) => [-a[0], -a[1], -a[2], a[3]], hk = qRot(inv(kept.q), sub(R.p, kept.p)), hf = qRot(inv(free.q), sub(R.p, free.p)), qb = qSlerp(kept.q, free.q, w);
+      return { p: sub(R.p, qRot(qb, add(scale(hk, 1 - w), scale(hf, w)))), q: qb, R };
+    }
+    return free;
   };
   const toHand = (kind) => {
     if (handOf(kind).keep) {
@@ -162,7 +167,7 @@ export async function gearUp(scene, id, motion) {
     const c = carryPose(kind), iq = [-c.R.q[0], -c.R.q[1], -c.R.q[2], c.R.q[3]], joint = handOf(kind).joint;
     st.slide = { kind, joint, from: relTo(joint, ids[kind]), to: { p: qRot(iq, sub(c.p, c.R.p)), q: qMul(iq, c.q) }, t: 0 };
   };
-  const toBack = (kind) => { const S = STOW[kind]; st.slide = { kind, joint: S.joint, from: relTo(S.joint, ids[kind]), to: { p: S.position, q: stowRot(kind) }, t: 0 }; };
+  const toBack = (kind) => { const S = STOW[kind]; st.slide = { kind, joint: S.joint, from: relTo(S.joint, ids[kind]), to: { p: S.position, q: stowRot(kind) }, t: 0, out: S.out || 0 }; };
   const once = (layer, clip, events = {}, { late = 0, stop = true } = {}) => new Promise((resolve) => {
     const offs = Object.entries(events).map(([name, fn]) => anim.on(name, (n, info) => { if (info.clip === clip) fn(); }));
     const dur = anim.clip(clip).duration;
@@ -255,10 +260,11 @@ export async function gearUp(scene, id, motion) {
     const impact = st.impactA, tI = st.impactT ?? TC.impact;
     const now = st.strikeT, dur = anim.clip(S.clip).duration, [phi, cock] = arcAt(now, tI, dur, impact, S.top);
     const near = S.near ?? ARC.near, far = S.far ?? ARC.far, reach = S.curve ? near + ((hit ?? far) - near) * smooth(1 - Math.abs(now - tI) / C.extend) : near + (far - near) * smooth((ARC.ready + 40 - phi) / 80);
-    const Ya = radial(phi + cock), Za = unit(cross(n, Ya)), dt = now - tI, sp = S.curve ? (st.port ? S.close : curveSpread(now, S.wide, S.close)) : spreadAt(dt, S.wide ?? GRIP.wide);
+    st.rise = S.curve ? Math.max(0, Math.min(1, phi / S.top)) ** 2 : 0;
+    const Ya = radial(phi + cock), Za = unit(cross(S.level ? unit([n[0], 0, n[2]]) : n, Ya)), dt = now - tI, sp = S.curve ? (st.port ? S.close : curveSpread(now, S.wide, S.close)) : spreadAt(dt, S.wide ?? GRIP.wide);
     const w = !st.point ? 0 : dt < 0 ? smooth(1 + dt / (S.curve ? C.aimIn : GRIP.aimIn)) : dt < (S.curve ? C.hold : GRIP.hold) ? 1 : 1 - smooth((dt - (S.curve ? C.hold : GRIP.hold)) / GRIP.aimOut);
-    const L = add(add(pivot, scale(radial(phi), reach)), [0, S.curve ? C.lift * Math.max(0, Math.min(1, phi / S.top)) ** 2 : 0, 0]), Y = Ya, Z = Za;
-    const head = S.curve && hit != null ? add(add(pivot, scale(radial(impact), hit + toHead + tipAlong)), scale(unit(cross(n, radial(impact))), edge)) : add(L, scale(Y, toHead)), delta = st.point ? scale(sub(st.point, head), w) : [0, 0, 0];
+    const L = add(add(add(pivot, scale(radial(phi), reach)), [0, S.curve ? C.lift * Math.max(0, Math.min(1, phi / S.top)) ** 2 : 0, 0]), rotY([-(S.side || 0) * st.rise, 0, 0], yaw)), Y = Ya, Z = Za;
+    const head = S.curve && hit != null ? add(add(pivot, scale(radial(impact), hit + toHead + tipAlong)), scale(unit(cross(S.level ? unit([n[0], 0, n[2]]) : n, radial(impact))), edge)) : add(L, scale(Y, toHead)), delta = st.point ? scale(sub(st.point, head), w) : [0, 0, 0];
     let Lf = add(L, delta), spR = sp;
     if (S.arm) {
       const [aL, aR] = S.arm, toward = (p, c, r) => { const v = sub(p, c), l = Math.hypot(...v); return l > r ? add(c, scale(v, r / l)) : p; };
@@ -286,13 +292,18 @@ export async function gearUp(scene, id, motion) {
     };
     const own = (side, base) => (st.strike.poles ? unit(add(scale(base, k), scale(unit(sub(a.jointPosition('forearm.' + side), a.jointPosition('upperarm.' + side))), 1 - k))) : base);
     aimR.pole = pole('upperarm.R', own('R', rotY([-P[0], P[1], P[2]], f.yaw)), aimR.target);
-    gripL.pole = pole('upperarm.L', own('L', rotY([P[0], P[1], P[2]], f.yaw)), gripL.target);
+    const PL = st.strike.polesL || P;
+    gripL.pole = pole('upperarm.L', own('L', rotY([PL[0], PL[1], PL[2]], f.yaw)), gripL.target);
   } });
   const toolPose = () => {
     const c = carryPose(), carryY = qRot(c.q, [0, 1, 0]), carryZ = qRot(c.q, [0, 0, 1]), f = st.frame;
     if (!f) return { p: c.p, Y: carryY, Z: carryZ };
     const L = anim.jointPosition('hold.L'), p = add(L, scale(f.Y, -GRIP.end));
-    if (st.strike?.swing === PICK) return { p: add(scale(c.p, 1 - f.k), scale(p, f.k)), q: qSlerp(c.q, basisQuat(f.Y, f.Z), f.k) };
+    if (st.strike?.swing === PICK) {
+      const q2 = basisQuat(f.Y, f.Z), qb = qSlerp(c.q, q2, f.k), R = anim.jointPosition('tool.R'), inv = (a) => [-a[0], -a[1], -a[2], a[3]];
+      const hc = qRot(inv(c.q), sub(R, c.p)), h2 = [0, qRot(inv(q2), sub(R, p))[1], 0];
+      return { p: sub(R, qRot(qb, add(scale(hc, 1 - f.k), scale(h2, f.k)))), q: qb };
+    }
     return { p: add(scale(c.p, 1 - f.k), scale(p, f.k)), Y: unit(add(scale(carryY, 1 - f.k), scale(f.Y, f.k))), Z: unit(add(scale(carryZ, 1 - f.k), scale(f.Z, f.k))) };
   };
   delete anim.goals['aim.R']; delete anim.goals['grip.L'];
@@ -305,15 +316,17 @@ export async function gearUp(scene, id, motion) {
     st.dt = dt;
     motion.carry = st.held ? 1 : 0;
     motion.busy = !!st.busy || !!motion.seated;
+    st.freeW = (st.freeW || 0) + ((st.held && HAND[st.held]?.free && !st.twoGoal && st.busy !== 'stow' && st.busy !== 'draw' && !st.slide ? 1 : 0) - (st.freeW || 0)) * (1 - Math.exp(-CARRY.free * dt));
     if (!st.slide) st.two += (st.twoGoal - st.two) * (1 - Math.exp(-(st.twoGoal ? cfgOf().two : cfgOf().untwo ?? cfgOf().two) * dt));
     if (st.strike) { const S = strikeState(); st.strikeT = S ? S.time : st.strike.curve ? st.rest ?? timesOf(cfgOf()).end : st.strikeT + dt; }
     st.lean += ((st.twoGoal && st.strike && !st.port ? st.strike.lean : 0) - st.lean) * (1 - Math.exp(-6 * dt));
     motion.spineBias = st.lean;
     motion.protract = st.held && st.strike?.protract ? st.strike.protract * smooth(st.two) : 0;
+    motion.shrug = st.held && st.strike?.shrug && !st.port ? st.strike.shrug * smooth(st.two) * (st.rise || 0) : 0;
     if (st.slide) {
       const s = st.slide; s.t = Math.min(1, s.t + dt / GRIP.blend);
       const e = smooth(s.t);
-      anim.attach(ids[s.kind], s.joint, { position: s.from.p.map((v, i) => v + (s.to.p[i] - v) * e), rotation: qSlerp(s.from.q, s.to.q, e) });
+      anim.attach(ids[s.kind], s.joint, { position: s.from.p.map((v, i) => v + (s.to.p[i] - v) * e - (i === 2 ? (s.out || 0) * Math.sin(Math.PI * e) : 0)), rotation: qSlerp(s.from.q, s.to.q, e) });
       if (s.t >= 1) st.slide = null;
     }
   }, 40);
