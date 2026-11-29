@@ -9,11 +9,11 @@ import { SEAT } from '../assets/stump.js';
 const STEPS = [5.6, 4.4, 3.2, 2.0, 0.8, -0.4, -1.6, -2.8, -4.0, -5.2];
 
 export const MAP_PIECES = {
-  mineable: [[[3.4, -1.0], 'none', 1], [[-3.6, -3.6], 'copper', 2], [[5.0, -4.6], 'copper', 4], [[-2.0, 2.0], 'none', 3]],
+  mineable: [[[3.4, -1.0], 'none', 1], [[-3.6, -3.6], 'copper', 2], [[5.0, -4.6], 'copper', 4], [[-3.0, 2.6], 'none', 3]],
   logs: [[[4.6, 4.2], 25, 3, 3.6], [[-6.4, 0.2], 75, 5, 4.0], [[6.4, -7.2], 140, 7, 3.4]],
-  choppable: [[-5.2, 6.0, 6.5], [6.0, 8.0, 7], [-7.0, -2.6, 6], [8.2, -11.2, 7.5], [8.6, -7.4, 6.8], [7.4, -1.6, 6.2], [-3.0, -6.6, 6.6], [10.0, 1.0, 7]],
-  posts: [[-1.2, 5.2, 0], [MAP.path(-6.4) + 1.4, -6.4, 200], [3.6, -8.0, 160], [-2.0, -8.0, 20]],
-  yard: { fire: [0.9, -10.0], seats: [[-0.8, -8.8, 30, 'log'], [2.7, -9.3, 110, 'stump'], [0.3, -11.9, 80, 'stump']], woodstore: [4.3, -13.6, 0] },
+  choppable: [[-1.6, 6.4, 6.5], [6.0, 8.0, 7], [-1.0, 0.4, 6], [8.2, -11.2, 7.5], [8.6, -7.4, 6.8], [7.4, -1.6, 6.2], [-3.6, -6.2, 6.6], [10.6, 2.0, 7]],
+  posts: [[-0.6, 4.4, 0], [MAP.path(-6.4) + 1.4, -6.4, 200], [3.6, -8.0, 160], [-2.0, -8.0, 20]],
+  yard: { fire: [0.9, -10.0], fireKeep: 0.7, seats: [[-0.8, -8.8, 30, 'log'], [2.7, -9.3, 110, 'stump'], [0.3, -11.9, 80, 'stump']], woodstore: [4.3, -13.6, 0] },
   cabinStage: 0,
   mouthRocks: [[-2.2, -14.2, 1.3, 61], [2.5, -14.0, 1.1, 62]],
 };
@@ -65,6 +65,9 @@ export async function map(scene, kit) {
     ['boulder', { seed: 47, size: 2.4 }, [-10.4, -5.4], 40], ['boulder', { seed: 48, size: 2.0 }, [9.0, -2.5], 10],
     ['slab', { seed: 49, length: 2.2 }, [-9.5, 0.5], 70], ['slab', { seed: 50, standing: true, length: 2.0 }, [10.2, 4.5], 20],
     ['slab', { seed: 53, length: 1.6, moss: 0.4 }, [MAP.path(-4.4) + 1.9, -4.4], 15], ['slab', { seed: 54, length: 1.4, moss: 0.3 }, [MAP.path(0.4) - 2.0, 0.4], 70],
+    ['boulder', { seed: 58, size: 1.5 }, [-8.7, -2.2], 30], ['slab', { seed: 59, length: 1.2, moss: 0.6 }, [-8.0, 5.4], 40],
+    ['fern', { seed: 1 }, [-7.7, -1.0]], ['fern', { seed: 2 }, [-8.3, 2.6]], ['fern', { seed: 1 }, [-7.2, 4.6]], ['fern', { seed: 2 }, [-7.9, -3.6]],
+    ['flowers', { seed: 9, kind: 'white' }, [-7.4, 3.4]], ['flowers', { seed: 10, kind: 'lavender' }, [-8.4, 0.9]],
     ['pebbles', { seed: 55 }, [3.6, -12.8]], ['pebbles', { seed: 56 }, [MAP.path(-1) - 1.3, -1]], ['pebbles', { seed: 57 }, [2.5, 4.8]],
   ];
   placed.push(...rimRocks.map(([asset, params, at, yaw = 0]) => ({ asset, params, at, yaw })));
@@ -85,6 +88,8 @@ export async function map(scene, kit) {
   await placeCabin(scene, { position: [cabin.at[0], g.lowest(cabin.at[0], cabin.at[1], 2) - 0.02, cabin.at[1]], stage: Number((typeof location !== 'undefined' && new URLSearchParams(location.search).get('cabin')) ?? MAP_PIECES.cabinStage) || 0, groundAt: (x, z) => g.height(x, z) });
   const Y = MAP_PIECES.yard;
   scene.add(await scene.asset('fire-pit', { seed: 2, radius: 0.5 }), { position: [Y.fire[0], g.height(Y.fire[0], Y.fire[1]) - 0.02, Y.fire[1]] });
+  scene.physics.layer('bounds');
+  scene.physics.collider({ type: 'cylinder', radius: Y.fireKeep, height: 2, name: 'walk bound', walkable: false, layer: 'bounds', mask: ['character'] }, { position: [Y.fire[0], g.height(Y.fire[0], Y.fire[1]) + 0.4, Y.fire[1]] });
   for (const [x, z, yaw, kind] of Y.seats) scene.add(await scene.asset(kind === 'log' ? 'log' : 'stump', kind === 'log' ? { seed: 77, radius: (SEAT.top + SEAT.sink) / 2, length: 1.5, warm: true } : { seed: Math.round(x * 13), radius: SEAT.radius, height: SEAT.top + SEAT.sink }), { position: [x, g.lowest(x, z, 0.3) - SEAT.sink, z], rotation: [0, yaw, 0] });
   scene.add(await scene.asset('woodstore', { stored: 14 }), { position: [Y.woodstore[0], g.lowest(Y.woodstore[0], Y.woodstore[1], 0.9) - 0.03, Y.woodstore[1]], rotation: [0, Y.woodstore[2], 0] });
   for (const [x, z, yaw] of MAP_PIECES.posts) scene.add(await scene.asset('lantern-post', { seed: Math.round(x * 10) }), { position: [x, g.lowest(x, z, 0.1) - 0.02, z], rotation: [0, yaw, 0] });
