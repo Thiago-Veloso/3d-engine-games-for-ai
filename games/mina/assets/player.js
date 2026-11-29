@@ -1,3 +1,11 @@
+export const ARM_LENGTH = 1.2;
+const ARM_BASE = { shoulder: [0.205, 1.06, -0.01], elbow: [0.29, 0.885, 0.0], wrist: [0.312, 0.73, 0.02] };
+const ELBOW_SHIFT = ARM_BASE.elbow.map((v, i) => (v - ARM_BASE.shoulder[i]) * (ARM_LENGTH - 1));
+const WRIST_SHIFT = ARM_BASE.wrist.map((v, i) => ELBOW_SHIFT[i] + (v - ARM_BASE.elbow[i]) * (ARM_LENGTH - 1));
+const atElbow = (p) => p.map((v, i) => v + ELBOW_SHIFT[i]);
+const atWrist = (p) => p.map((v, i) => v + WRIST_SHIFT[i]);
+const flipX = ([x, y, z]) => [-x, y, z];
+
 export const PLAYER_SIZE = {
   height: 1.72,
   chin: 1.25,
@@ -17,9 +25,10 @@ export const PLAYER_SIZE = {
   knee: 0.37,
   bootTop: 0.345,
   bootCuff: 0.275,
-  fist: [0.328, 0.632, 0.025],
-  elbow: [0.29, 0.885, 0.0],
-  wrist: [0.312, 0.73, 0.02],
+  shoulderJoint: ARM_BASE.shoulder,
+  fist: atWrist([0.328, 0.632, 0.025]),
+  elbow: atElbow(ARM_BASE.elbow),
+  wrist: atWrist(ARM_BASE.wrist),
   hip: [0.105, 0.64, 0],
   ankle: [0.195, 0.1, 0],
   toeOut: 28,
@@ -78,8 +87,8 @@ const RAW_JOINTS = [
   ...side('L', 1),
   ...side('R', -1),
   { name: 'helmet', parent: 'head', at: headPoint([0, 1.6, -0.01]) },
-  { name: 'tool.R', parent: 'hand.R', at: [-0.322, 0.632, 0.045] },
-  { name: 'hold.L', parent: 'hand.L', at: [0.322, 0.632, 0.045] },
+  { name: 'tool.R', parent: 'hand.R', at: flipX(atWrist([0.322, 0.632, 0.045])) },
+  { name: 'hold.L', parent: 'hand.L', at: atWrist([0.322, 0.632, 0.045]) },
   { name: 'hair.top', parent: 'head', at: headPoint([-0.02, 1.665, -0.01]), tail: headPoint([0.17, 1.69, 0.01]) },
   { name: 'hair.front', parent: 'head', at: headPoint([0.0, 1.6, 0.145]), tail: headPoint([0.075, 1.56, 0.168]) },
   { name: 'hair.L', parent: 'head', at: headPoint([0.15, 1.565, 0.035]), tail: headPoint([0.225, 1.52, 0.055]) },
@@ -160,9 +169,9 @@ function side(s, k) {
   const S = PLAYER_SIZE, x = (v) => [v[0] * k, v[1], v[2]];
   return [
     { name: `shoulder.${s}`, parent: 'chest', at: x([0.07, 1.07, -0.01]) },
-    { name: `upperarm.${s}`, parent: `shoulder.${s}`, at: x([0.205, 1.06, -0.01]) },
+    { name: `upperarm.${s}`, parent: `shoulder.${s}`, at: x(S.shoulderJoint) },
     { name: `forearm.${s}`, parent: `upperarm.${s}`, at: x(S.elbow) },
-    { name: `hand.${s}`, parent: `forearm.${s}`, at: x(S.wrist), tail: x([0.325, 0.56, 0.03]) },
+    { name: `hand.${s}`, parent: `forearm.${s}`, at: x(S.wrist), tail: x(atWrist([0.325, 0.56, 0.03])) },
     { name: `thigh.${s}`, parent: 'hips', at: x(S.hip) },
     { name: `shin.${s}`, parent: `thigh.${s}`, at: x([0.13, S.knee, 0.0]) },
     { name: `foot.${s}`, parent: `shin.${s}`, at: x(S.ankle) },
@@ -170,18 +179,23 @@ function side(s, k) {
   ];
 }
 
+const ARM_PARTS = ['sleeves', 'cuffs', 'arms', 'fists'];
+const ARM_BONES = ['upperarm', 'forearm', 'hand'].flatMap((n) => [`${n}.L`, `${n}.R`]);
+
 const ATTACH = ['root', 'helmet', 'back', 'belt', 'tool.R', 'hold.L', 'hair.top', 'hair.front', 'hair.L', 'hair.R', 'beard.tip', 'scarf.1', 'scarf.2', 'satchel'];
 
 export const PLAYER_POSES = {
   rest: {},
   swing: { 'upperarm.R': [-150, 0, 10], 'forearm.R': [-30, 0, 0], 'upperarm.L': [-120, 0, -10], 'forearm.L': [-40, 0, 0], spine: [-10, 0, 0], chest: [-8, 0, 0], head: [10, 0, 0], 'hair.top': [0, 0, 25], 'hair.front': [20, 0, 0], 'hair.L': [0, 0, -25], 'hair.R': [0, 0, 25], 'beard.tip': [20, 0, 0], 'scarf.1': [-25, 0, 10], 'scarf.2': [-30, 0, 0], satchel: [0, 0, 30] },
+  overhead: { 'upperarm.L': [-168, 0, -18], 'upperarm.R': [-168, 0, 18], 'forearm.L': [-10, 0, -35], 'forearm.R': [-10, 0, 35] },
+  forward: { 'upperarm.L': [-90, 0, -8], 'upperarm.R': [-90, 0, 8], 'forearm.L': [-20, 0, 0], 'forearm.R': [-20, 0, 0] },
   raise: { 'upperarm.L': [0, 0, 150], 'upperarm.R': [0, 0, -150], 'forearm.L': [0, 0, 20], 'forearm.R': [0, 0, -20] },
   stride: { 'thigh.L': [-38, 0, 0], 'shin.L': [20, 0, 0], 'thigh.R': [30, 0, 0], 'shin.R': [45, 0, 0], 'foot.R': [-20, 0, 0], 'upperarm.L': [35, 0, 0], 'upperarm.R': [-35, 0, 0], 'forearm.R': [-30, 0, 0] },
   crouch: { hips: [0, 0, 0], 'thigh.L': [-80, 0, -8], 'shin.L': [95, 0, 0], 'foot.L': [-15, 0, 0], 'thigh.R': [-80, 0, 8], 'shin.R': [95, 0, 0], 'foot.R': [-15, 0, 0], spine: [20, 0, 0], 'upperarm.L': [-60, 0, 10], 'upperarm.R': [-60, 0, -10], 'forearm.L': [-50, 0, 0], 'forearm.R': [-50, 0, 0], drop: 0.27 },
 };
 
 const FACETS = {
-  head: 76, hair: 50, brows: 14, eyes: 18, shirt: 16, jacket: 36, scarf: 26, sash: 8,
+  head: 76, hair: 50, brows: 14, eyes: 18, shirt: 16, jacket: 36, sleeves: 22, scarf: 26, sash: 8,
   trousers: 34, boots: 40, cuffs: 12, arms: 16, fists: 70, satchel: 8,
 };
 
@@ -206,6 +220,7 @@ const PAINT = {
   trousers: () => PLAYER_PALETTE.trousers,
   shirt: () => PLAYER_PALETTE.shirt,
   jacket: () => PLAYER_PALETTE.jacket,
+  sleeves: () => PLAYER_PALETTE.jacket,
   scarf: () => PLAYER_PALETTE.scarf,
   sash: () => PLAYER_PALETTE.sash,
   cuffs: () => PLAYER_PALETTE.cuff,
@@ -230,6 +245,7 @@ export async function build({ seed = 3, helmet = 0, look = 'color', facets = tru
     ['brows', forms.brows, FACETS.brows, true],
     ['shirt', forms.shirt, FACETS.shirt, true],
     ['jacket', forms.jacket, FACETS.jacket, true],
+    ['sleeves', forms.sleeves, FACETS.sleeves, true],
     ['scarf', forms.scarf, FACETS.scarf, false],
     ['sash', forms.sash, FACETS.sash, true],
     ['trousers', forms.trousers, FACETS.trousers, true],
@@ -240,17 +256,23 @@ export async function build({ seed = 3, helmet = 0, look = 'color', facets = tru
     ['satchel', forms.satchel, FACETS.satchel, false],
   ];
   const meshes = await Promise.all(list.map(([n, s, f, m]) => cut(n, s, f, m)));
+  const isArm = list.map(([n]) => ARM_PARTS.includes(n));
   meshes.splice(3, 0, features(kit, C, forms.face));
   for (const m of meshes.slice(0, 4)) m.deform(headPoint);
   for (const m of meshes) m.deform(fitPoint);
   const skeleton = kit.skeleton(PLAYER_JOINTS);
   const satchel = kit.bindJoint(meshes.pop(), skeleton, 'satchel');
-  const [main, belt] = await Promise.all([
-    kit.skinWeights(kit.Mesh.merge(...meshes), skeleton, { voxel: 0.007, exclude: ATTACH }),
+  const armMeshes = meshes.filter((m, i) => isArm[i - (i > 3 ? 1 : 0)] && i !== 3), torsoMeshes = meshes.filter((m) => !armMeshes.includes(m));
+  const [main, arms, belt] = await Promise.all([
+    kit.skinWeights(kit.Mesh.merge(...torsoMeshes, ...armMeshes), skeleton, { voxel: 0.007, exclude: [...ATTACH, ...ARM_BONES] }),
+    kit.skinWeights(kit.Mesh.merge(...armMeshes), skeleton, { voxel: 0.007, only: ARM_BONES }),
     kit.skinWeights(strap(kit, C).named('strap').deform(fitPoint), skeleton, { voxel: 0.007, only: ['hips', 'spine', 'chest'] }),
   ]);
+  const torsoCount = torsoMeshes.reduce((n, m) => n + m.vertexCount, 0);
+  for (let v = 0; v < arms.vertexCount; v++) main.setAttribute(torsoCount + v, 'joints', Array.from({ length: 4 }, (_, k) => arms.x.joints[v * 4 + k])).setAttribute(torsoCount + v, 'weights', Array.from({ length: 4 }, (_, k) => arms.x.weights[v * 4 + k]));
   const body = kit.Mesh.merge(soleWeights(springWeights(main, skeleton), skeleton), belt, satchel);
   if (look === 'grey') body.paintFaces(() => '#b8b4ac');
+  else if (look === 'weights') paintWeights(body, skeleton);
   else if (jitter) body.jitterColors({ amount: jitter, hue: 0.004, saturation: 0.02, seed });
   const parts = [{ name: 'body', mesh: body, material: { name: 'player', color: '#ffffff', roughness: 0.85, lod: false } }];
   if (helmet) for (const p of await helmetParts(kit, sdf, C, helmet, facets)) { p.mesh.deform(headPoint).deform(fitPoint); parts.push(p); }
@@ -261,6 +283,21 @@ export async function build({ seed = 3, helmet = 0, look = 'color', facets = tru
   }
   if (pose !== 'rest') { for (const p of parts) posePart(p, skeleton, PLAYER_POSES[pose] || {}); return { parts: parts.map(({ joint, ...p }) => p) }; }
   return { parts, skeleton };
+}
+
+const WEIGHT_COLORS = { chest: '#3a6fd8', spine: '#2a3f8a', neck: '#7fb0ff', shoulder: '#f2d43a', upperarm: '#e0402a', forearm: '#3fae4a', hand: '#a050d0', hips: '#e08a2a', thigh: '#2ab8b0', shin: '#d02a8a' };
+
+function paintWeights(m, skel) {
+  const names = skel.names, hex = (h) => [1, 3, 5].map((o) => parseInt(h.slice(o, o + 2), 16) / 255);
+  const colorOf = (n) => hex(WEIGHT_COLORS[n.split('.')[0]] || '#9a968e');
+  m.paintFaces((c, n, t) => {
+    const out = [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+      const v = m.idx[t * 3 + k];
+      for (let s = 0; s < 4; s++) { const w = m.x.weights[v * 4 + s]; if (!w) continue; const col = colorOf(names[m.x.joints[v * 4 + s]]); for (let i = 0; i < 3; i++) out[i] += col[i] * w / 3; }
+    }
+    return '#' + out.map((x) => Math.round(Math.min(1, x) * 255).toString(16).padStart(2, '0')).join('');
+  });
 }
 
 function shapes(sdf, C, helmet) {
@@ -312,8 +349,9 @@ function shapes(sdf, C, helmet) {
   const shirt = torso.intersect(sdf.plane([0, -1, 0], -S.hem)).color(C.shirt);
   const sash = sdf.ellipsoid(0.198, 0.09, 0.135).move(0, 0.722, 0.004).intersect(sdf.plane([0, -1, 0], -0.69)).intersect(sdf.plane([0, 1, 0], 0.755)).color(C.sash);
 
-  const sleeve = sdf.roundCone([0.215, 1.065, -0.01], [0.29, 0.905, 0.0], 0.078, 0.066).mirror('x');
-  const shell = torso.round(0.02).union(sleeve, 0.03);
+  const sleeve = sdf.roundCone([0.215, 1.065, -0.01], atElbow([0.29, 0.905, 0.0]), 0.078, 0.066).mirror('x');
+  const shell = torso.round(0.02);
+  const sleeves = sleeve.intersect(sdf.plane([0, 1, 0], 1.16)).color(C.jacket);
   const b = 0.16, a = 0.045, n = Math.hypot(1, b);
   const opening = sdf.plane([1 / n, b / n, 0], (a + 1.12 * b) / n).intersect(sdf.plane([-1 / n, b / n, 0], (a + 1.12 * b) / n)).intersect(sdf.plane([0, 0, -1], -0.03));
   const lapel = sdf.roundCone([0.05, 1.11, 0.112], [0.088, 0.9, 0.158], 0.018, 0.012).mirror('x');
@@ -345,10 +383,10 @@ function shapes(sdf, C, helmet) {
   const heelBlock = place(sdf.box(0.108, 0.036, 0.075, { radius: 0.006 }).move(0, 0.018, -0.045));
   const boots = shaft.union(instep, 0.04).union(toe, 0.03).union(heel, 0.03).union(cuff, 0.008).union(sole, 0.006).union(heelBlock, 0.004).mirror('x').color(C.boot);
 
-  const cuffs = sdf.roundCone([0.282, 0.915, 0.0], [0.292, 0.855, 0.005], 0.064, 0.062).mirror('x').color(C.cuff);
+  const cuffs = sdf.roundCone(atElbow([0.282, 0.915, 0.0]), atElbow([0.292, 0.855, 0.005]), 0.064, 0.062).mirror('x').color(C.cuff);
   const [wx, wy, wz] = S.wrist;
-  const arms = sdf.roundCone([0.287, 0.875, 0.0], [wx, wy, wz], 0.05, 0.034)
-    .union(sdf.ellipsoid(0.05, 0.05, 0.048).move(0.292, 0.835, 0.006), 0.03).mirror('x').color(C.skin);
+  const arms = sdf.roundCone(atElbow([0.287, 0.875, 0.0]), [wx, wy, wz], 0.05, 0.034)
+    .union(sdf.ellipsoid(0.05, 0.05, 0.048).move(...atElbow([0.292, 0.835, 0.006])), 0.03).mirror('x').color(C.skin);
   const [fx, fy, fz] = S.fist;
   const core = sdf.box(0.1, 0.12, 0.11, { radius: 0.046 }).rotate(0, 0, -5).move(fx + 0.006, fy + 0.008, fz - 0.004);
   const fingers = [0, 1, 2, 3].map((i) => { const x = fx - 0.036 + i * 0.025; return sdf.capsule([x, fy + 0.04, fz + 0.04], [x, fy - 0.03, fz + 0.046 - i * 0.002], 0.0135); });
@@ -360,7 +398,7 @@ function shapes(sdf, C, helmet) {
   const satchel = sdf.box(0.075, 0.11, 0.125, { radius: 0.015 }).rotate(0, 0, 6).move(0.245, 0.665, 0.035).color(C.satchel)
     .union(sdf.box(0.08, 0.05, 0.13, { radius: 0.01 }).rotate(0, 0, 6).move(0.25, 0.7, 0.035).color('#6e432e'), 0.002);
 
-  return { face: face_, head, hair, brows: brow.mirror('x'), shirt, jacket, scarf, sash, trousers, boots, cuffs, arms, fists, satchel };
+  return { face: face_, head, hair, brows: brow.mirror('x'), shirt, jacket, sleeves, scarf, sash, trousers, boots, cuffs, arms, fists, satchel };
 }
 
 function features(kit, C, { eyeZ, eyeTilt, lipZ }) {
