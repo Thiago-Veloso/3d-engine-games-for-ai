@@ -160,7 +160,7 @@ function springWeights(m, skel) {
 
 export const GEAR_JOINTS = [
   { name: 'back', parent: 'chest', at: [0, 1.0, -0.15], tail: [0, 0.76, -0.19] },
-  { name: 'belt', parent: 'hips', at: [0.18, 0.68, -0.09], tail: [0.25, 0.414, -0.471] },
+  { name: 'belt', parent: 'hips', at: [0.18, 0.68, -0.09], tail: [0.273, 0.422, -0.339] },
 ];
 
 export const PLAYER_JOINTS = [...RAW_JOINTS.map((j) => ({ ...j, at: fitPoint(j.at), ...(j.tail ? { tail: fitPoint(j.tail) } : {}) })), ...GEAR_JOINTS];

@@ -121,8 +121,8 @@ const spec = {
     const { g } = parts(ctx), st = g.state;
     const grip = (kind) => () => (st.two > 0.95 ? ['tool.R', 'hold.L'] : [M.actions.HAND[kind].joint]);
     return [
-      { name: 'axe', entity: g.ids.axe, handle: [[0, -0.09, 0], [0, 0.45, 0]], head: [0, 0.5, 0.1], edge: [0, 0, 1], hands: ['hand.R', 'hand.L'], grip: grip('axe'), held: () => st.held === 'axe' && !st.slide },
-      { name: 'pickaxe', entity: g.ids.pickaxe, handle: [[0, -0.09, 0], [0, 0.5, 0]], head: [0, 0.588, 0.258], edge: [0, 0.139, 0.99], hands: ['hand.R', 'hand.L'], grip: grip('pickaxe'), held: () => st.held === 'pickaxe' && !st.slide },
+      { name: 'axe', entity: g.ids.axe, handle: [[0, -0.09, 0], [0, 0.32, 0]], head: [0, 0.36, 0.11], edge: [0, 0, 1], hands: ['hand.R', 'hand.L'], grip: grip('axe'), held: () => st.held === 'axe' && !st.slide },
+      { name: 'pickaxe', entity: g.ids.pickaxe, handle: [[0, -0.09, 0], [0, 0.35, 0]], head: [0, 0.428, 0.258], edge: [0, 0.139, 0.99], hands: ['hand.R', 'hand.L'], grip: grip('pickaxe'), held: () => st.held === 'pickaxe' && !st.slide },
       { name: 'sword', entity: g.ids.sword, hands: [], held: () => false },
     ];
   },

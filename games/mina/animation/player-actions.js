@@ -40,9 +40,9 @@ export function basisQuat(y, z) {
 }
 
 export const STOW = {
-  axe: { joint: 'back', position: [0.246, 0.271, 0.12], down: [-0.611, -0.782, -0.119], face: [0, 0, -1] },
-  pickaxe: { joint: 'back', position: [-0.275, 0.28, 0.028], down: [0.581, -0.8, -0.148], face: [0.809, 0.588, 0], out: 0.05 },
-  sword: { joint: 'belt', position: [0, 0, 0], down: [0.149, -0.565, -0.811], face: [1, 0, 0] },
+  axe: { joint: 'back', position: [0.189, 0.12, 0.027], down: [-0.718, -0.694, 0.05], face: [0, 0, -1] },
+  pickaxe: { joint: 'back', position: [-0.197, 0.081, 0.052], down: [0.654, -0.727, -0.21], face: [0.743, 0.669, 0.0], out: 0.05 },
+  sword: { joint: 'belt', position: [0, 0, 0], down: [0.252, -0.696, -0.672], face: [1, 0, 0] },
 };
 
 export const GRIP = { blend: 0.12, end: -0.05, minSpread: 0.1, maxSpread: 0.42, aimIn: 0.3, hold: 0.2, aimOut: 0.35, wide: 0.34, close: 0.09, slide: 0.24, settle: 0.45 };
@@ -53,7 +53,7 @@ export const SWING = { clip: 'swing', as: 'axeSwing', speed: 1.15, after: 0.03, 
 
 export const PICK = { clip: 'pick', as: 'pickSwing', speed: 1, after: 0.04, hold: 0.07, back: 0.3, enter: 0.2, ready: 18, readyCock: 8, topCock: 85, two: 9, settle: 8, extend: 0.3, aimIn: 0.25, edge: 0.258, tip: 0.028, lift: 0.03, fade: 0.5, untwo: 4 };
 
-export const TOOL_HEAD = { axe: 0.5, pickaxe: 0.56 };
+export const TOOL_HEAD = { axe: 0.36, pickaxe: 0.4 };
 
 export const CARRY = { up: [0, 0.99, 0.1], face: [0, 0, 1], along: 0.12, free: 5 };
 
@@ -62,8 +62,8 @@ export const HAND = { axe: { joint: 'hold.L', draw: 'draw.m', stow: 'stow.m', al
 export const STRIKE = {
   chop: { clip: 'axeSwing', curve: true, plane: [0.3, 0.95, 0], top: 112, lean: -14, aim: [0, -0.35, 1], width: 0.2, height: 0.85, reach: 0.72, near: 0.22, far: 0.26, wide: 0.21, close: 0.11, ahead: 0.05, drop: 0.08, side: 10 },
   trim: { clip: 'axeSwing', curve: true, plane: [0.4, 0.92, 0], top: 108, lean: -14, aim: [0, -0.5, 1], width: 0.2, height: 0.9, reach: 0.8, near: 0.22, far: 0.26, wide: 0.21, close: 0.11, ahead: 0.05, drop: 0.08 },
-  mine: { clip: 'pickSwing', curve: true, swing: PICK, plane: [0.87, 0.5, 0], top: 75, lean: 0, aim: [0, -0.6, 0.8], width: 0.2, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.9, near: 0.18, far: 0.3, wide: 0.16, close: 0.15, ahead: 0, drop: 0, shift: 0.14, level: true, shrug: 10, arm: [0.34, 0.38], poles: [0.8, -0.3, -0.5], polesL: [0.2, -1, 0.3] },
-  mineHigh: { clip: 'pickSwing', curve: true, swing: PICK, plane: [0.87, 0.5, 0], top: 75, lean: -4, aim: [0, -0.3, 1], width: 0.22, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.9, near: 0.18, far: 0.3, wide: 0.16, close: 0.15, ahead: 0, drop: 0, shift: 0.14, level: true, shrug: 10, arm: [0.34, 0.38], poles: [0.8, -0.3, -0.5], polesL: [0.2, -1, 0.3] },
+  mine: { clip: 'pickSwing', curve: true, swing: PICK, plane: [0.87, 0.5, 0], top: 75, lean: 0, aim: [0, -0.6, 0.8], width: 0.2, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.76, near: 0.18, far: 0.3, wide: 0.16, close: 0.15, ahead: 0, drop: 0, shift: 0.14, level: true, shrug: 10, arm: [0.34, 0.38], poles: [0.8, -0.3, -0.5], polesL: [0.2, -1, 0.3] },
+  mineHigh: { clip: 'pickSwing', curve: true, swing: PICK, plane: [0.87, 0.5, 0], top: 75, lean: -4, aim: [0, -0.3, 1], width: 0.22, height: 0.85, highest: 1.08, flat: 0.88, slope: 0.6, inset: 0.04, rise: 0.6, reach: 0.76, near: 0.18, far: 0.3, wide: 0.16, close: 0.15, ahead: 0, drop: 0, shift: 0.14, level: true, shrug: 10, arm: [0.34, 0.38], poles: [0.8, -0.3, -0.5], polesL: [0.2, -1, 0.3] },
 };
 
 export const strikeOf = (kind, style = kind === 'axe' ? 'side' : 'down') => STRIKE[style === 'side' ? 'chop' : style === 'trim' ? 'trim' : style === 'high' ? 'mineHigh' : 'mine'];
