@@ -1,0 +1,87 @@
+{
+ "flag": "black 98.8%, crushed 100.0%",
+ "line": "black 98.8%, crushed 100.0% | display mean 0.00, clipped 0%, crushed 100.0%, black 98.8% | scene n/a | cast n/a | regions .00 .00 .00/.00 .00 .00/.00 .00 .00",
+ "flags": [
+  "black 98.8%",
+  "crushed 100.0%"
+ ],
+ "display": {
+  "size": [
+   1280,
+   720
+  ],
+  "mean": 0,
+  "linear": 0,
+  "p1": 0,
+  "p50": 0,
+  "p99": 0,
+  "clipped": 0,
+  "crushed": 99.97,
+  "black": 98.78,
+  "regions": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "histogram": {
+   "of": "luma 0..1",
+   "bins": [
+    921600,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  "cast": null,
+  "gpu": true
+ },
+ "scene": null,
+ "thresholds": {
+  "clip": 250,
+  "crush": 6,
+  "neutral": 0.15,
+  "maxClipped": 2,
+  "maxCrushed": 5,
+  "maxBlack": 50,
+  "maxCast": 0.025,
+  "minNeutral": 1,
+  "maxNaN": 0
+ },
+ "cpuMs": 1.7,
+ "ms": 73.6,
+ "readMs": 43.5
+}

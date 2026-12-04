@@ -1,0 +1,16 @@
+{
+  "game": "mina",
+  "asset": "grass-clump",
+  "module": "games/mina/assets/grass-clump.js",
+  "export": "build",
+  "status": "approved",
+  "statusHistory": [
+    {
+      "status": "approved",
+      "date": "2026-11-26T19:31:17.856Z",
+      "author": "person"
+    }
+  ],
+  "comments": [],
+  "updated": "2026-11-26T19:31:17.856Z"
+}

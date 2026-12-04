@@ -2,3 +2,6 @@ out/
 node_modules/
 .DS_Store
 games/*/tasks/*/deliverables/*.png
+.claude/worktrees/
+# over GitHub 100 MB limit
+games/mina/tasks/013-player-character/deliverables/person-bug-flicker.mov

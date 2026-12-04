@@ -13,7 +13,7 @@ export async function runDiagnosis(e) {
     ['base', () => {}],
     ['GPU timers on', () => { r.timing = true; }],
     ['no MSAA', () => { r.q.msaa = 1; r.size = [0, 0]; }],
-    ['half resolution', () => { r.q.pixelDensity = (r.q.pixelDensity || 1) * 0.5; r.size = [0, 0]; }],
+    ['half resolution', () => { r.q.pixelDensity = Math.min(r.q.pixelDensity || 1, window.devicePixelRatio || 1) * 0.5; r.size = [0, 0]; }],
     ['no post (bloom)', () => { r.skip = new Set(['bloom']); }],
     ['empty scene', () => { r.skip = new Set(all); }],
     ['empty + no MSAA', () => { r.skip = new Set(all); r.q.msaa = 1; r.size = [0, 0]; }],

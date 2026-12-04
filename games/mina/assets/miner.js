@@ -6,7 +6,7 @@ export const MINER_PALETTE = {
   shirt: '#ead6a8', shirtLight: '#dcc493',
   vest: '#c8442e', vestDark: '#a5372a',
   scarf: '#e8711f', scarfDark: '#c95c17',
-  trousers: '#6d7c4b', belt: '#4a3020', buckle: '#d6aa50',
+  trousers: '#6a7347', belt: '#4a3020', buckle: '#d6aa50',
   boot: '#94603a', bootCuff: '#ad774b', sole: '#3a2a20',
   strap: '#7d5236', satchel: '#966339', satchelFlap: '#7d4f2d', holster: '#563520', holsterRim: '#a8743f',
   helmet: '#e2a83a', helmetDark: '#c08a2c', lamp: '#3a3632', bezel: '#b08840',
@@ -19,6 +19,8 @@ const UPPER = 0.25;
 const FORE = 0.22;
 const HIP_X = 0.11;
 const ARM_STRETCH = 1.08;
+const HEAD_SCALE = 1.1;
+const headPoint = ([x, y, z]) => [x * HEAD_SCALE, JAW + (y - JAW) * HEAD_SCALE, z * HEAD_SCALE];
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -126,8 +128,8 @@ async function form(kit, shape, triangles, voxel = 0.012) {
 function skeleton(kit) {
   const J = [{ name: 'root', at: [0, 0, 0] }, { name: 'hips', parent: 'root', at: [0, 0.8, 0] },
     { name: 'spine', parent: 'hips', at: [0, 0.93, 0] }, { name: 'chest', parent: 'spine', at: [0, 1.06, 0] },
-    { name: 'neck', parent: 'chest', at: [0, 1.18, -0.01] }, { name: 'head', parent: 'neck', at: [0, JAW, -0.01], tail: [0, 1.6, -0.01] },
-    { name: 'helmet', parent: 'head', at: [0, 1.5, 0] },
+    { name: 'neck', parent: 'chest', at: [0, 1.18, -0.01] }, { name: 'head', parent: 'neck', at: [0, JAW, -0.01], tail: headPoint([0, 1.6, -0.01]) },
+    { name: 'helmet', parent: 'head', at: headPoint([0, 1.5, 0]) },
     { name: 'back', parent: 'chest', at: [0, 1.0, -0.2] },
     { name: 'belt', parent: 'hips', at: [-0.21, 0.83, 0.03] }];
   for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
@@ -282,16 +284,19 @@ async function head(kit, P, { capped, seed }) {
       locks.push(sdf.roundCone(from, [x + r.range(-0.015, 0.015), y + r.range(-0.01, 0.02), z + 0.02], 0.05, r.range(0.016, 0.024)));
     }
     locks.push(sdf.roundCone([0.02, 1.6, 0.13], [0.12, 1.555, 0.175], 0.034, 0.014));
+    for (const [x, y, z] of [[0.1, 1.4, -0.175], [-0.08, 1.38, -0.18], [0.0, 1.33, -0.17], [0.16, 1.46, -0.13], [-0.16, 1.45, -0.13], [0.06, 1.5, -0.2], [-0.05, 1.52, -0.2]]) {
+      locks.push(sdf.roundCone([x * 0.5, 1.58, -0.1], [x + r.range(-0.015, 0.015), y, z], 0.045, r.range(0.016, 0.022)));
+    }
     hair = hair.union(...locks, 0.022);
   }
-  parts.push([await form(kit, hair, capped ? 240 : 380, 0.022), P.hair, 0.2]);
+  parts.push([await form(kit, hair, capped ? 240 : 420, 0.022), P.hair, 0.26]);
   const at = (x, y) => project(skin, [x, y, 0], [x, y, 1]);
   for (const s of [1, -1]) {
-    const e = at(s * 0.066, 1.428);
-    const eye = sdf.ellipsoid(0.026, 0.035, 0.012).move(...sub(e.p, mul(e.n, 0.003)));
+    const e = at(s * 0.068, 1.428);
+    const eye = sdf.ellipsoid(0.036, 0.046, 0.013).move(...sub(e.p, mul(e.n, 0.004)));
     parts.push([await form(kit, eye, 40, 0.009), P.eye]);
-    parts.push([await form(kit, sdf.sphere(0.0085).move(...add(add(e.p, mul(e.n, 0.006)), [s * 0.01, 0.014, 0])), 16, 0.003), P.eyeGlint]);
-    const b0 = at(s * 0.03, 1.478), b1 = at(s * 0.105, 1.479);
+    parts.push([await form(kit, sdf.sphere(0.011).move(...add(add(e.p, mul(e.n, 0.007)), [s * 0.013, 0.018, 0])), 16, 0.003), P.eyeGlint]);
+    const b0 = at(s * 0.03, 1.492), b1 = at(s * 0.11, 1.493);
     parts.push([await form(kit, sdf.roundCone(add(b0.p, mul(b0.n, 0.004)), add(b1.p, mul(b1.n, 0.002)), 0.017, 0.012), 40, 0.005), P.brow]);
   }
   const m = project(parts[1][0], [0, 1.305, 0], [0, 1.305, 1]);
@@ -336,13 +341,13 @@ export async function build({ seed = 1, helmet: helmetLevel = 'off', bag: bagSiz
   if (bagSize > 0) (await satchel(kit, P, 1 + (bagSize - 1) * 0.3)).forEach(([m, hex], i) => put(m, hex, 'hips', 180 + i));
   (await legs(kit, P)).forEach(([m, hex, only], i) => put(m, hex, only, 300 + i));
   for (const s of [1, -1]) (await arm(kit, P, s)).forEach(([m, hex, only], i) => put(m, hex, only, 400 + i + (s > 0 ? 0 : 50)));
-  (await head(kit, P, { capped: wearHelmet, seed })).forEach(([m, hex, vary], i) => put(m, hex, 'head', 700 + i, vary ?? 0.08));
+  (await head(kit, P, { capped: wearHelmet, seed })).forEach(([m, hex, vary], i) => put(m.deform(headPoint), hex, 'head', 700 + i, vary ?? 0.08));
   const parts = [{ name: 'miner', mesh: kit.Mesh.merge(...body).named('miner'), material: { name: 'miner', color: '#ffffff', roughness: 0.85, specular: 0.3 } }];
   if (wearHelmet) {
     const h = await helmet(kit, P);
-    const shell = kit.Mesh.merge(...h.parts.map(([m, hex], i) => paint(m, hex, seed * 31 + 800 + i, 0.06))).named('helmet');
+    const shell = kit.Mesh.merge(...h.parts.map(([m, hex], i) => paint(m.deform(headPoint), hex, seed * 31 + 800 + i, 0.06))).named('helmet');
     parts.push({ name: 'helmet', mesh: kit.bindJoint(shell, skel, 'helmet'), material: { name: 'miner helmet', color: '#ffffff', roughness: 0.42, specular: 0.5 } });
-    const lens = paint(h.lens, '#fff3d6', 1, 0).named('lamp lens');
+    const lens = paint(h.lens.deform(headPoint), '#fff3d6', 1, 0).named('lamp lens');
     parts.push({ name: 'lamp lens', mesh: kit.bindJoint(lens, skel, 'helmet'), material: { name: 'miner lamp lens', color: '#fff3d6', roughness: 0.2, emissive: '#ffd48a', emissiveStrength: lamp } });
   }
   return { parts, skeleton: skel };

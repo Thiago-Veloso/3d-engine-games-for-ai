@@ -1,0 +1,337 @@
+{
+ "entity": 266,
+ "name": "player",
+ "clip": null,
+ "seconds": 6,
+ "fps": 60,
+ "frames": [
+  0,
+  0.433,
+  0.85,
+  1.283,
+  1.717,
+  2.15,
+  2.567,
+  3,
+  3.433,
+  3.85,
+  4.283,
+  4.717,
+  5.15,
+  5.567
+ ],
+ "tracked": [
+  "head",
+  "hand.L",
+  "hand.R",
+  "foot.L",
+  "foot.R",
+  "toe.L",
+  "toe.R"
+ ],
+ "follow": true,
+ "travelM": 9.5,
+ "feet": {
+  "toe.L": {
+   "source": "detected",
+   "contacts": 1,
+   "slideMaxCm": 0,
+   "slideMeanCm": 0,
+   "list": [
+    {
+     "from": 3.817,
+     "to": 3.817,
+     "slideCm": 0,
+     "endCm": 0
+    }
+   ]
+  },
+  "toe.R": {
+   "source": "detected",
+   "contacts": 1,
+   "slideMaxCm": 0,
+   "slideMeanCm": 0,
+   "list": [
+    {
+     "from": 3.983,
+     "to": 3.983,
+     "slideCm": 0,
+     "endCm": 0
+    }
+   ]
+  }
+ },
+ "pops": [
+  {
+   "joint": "head",
+   "time": 3.883,
+   "speed": 21.03,
+   "neighbours": 2.33
+  },
+  {
+   "joint": "head",
+   "time": 4.317,
+   "speed": 5.51,
+   "neighbours": 1.16
+  },
+  {
+   "joint": "head",
+   "time": 5.25,
+   "speed": 5.61,
+   "neighbours": 0.43
+  },
+  {
+   "joint": "hand.L",
+   "time": 3.883,
+   "speed": 20.7,
+   "neighbours": 2.15
+  },
+  {
+   "joint": "hand.L",
+   "time": 4.317,
+   "speed": 5.77,
+   "neighbours": 1.06
+  },
+  {
+   "joint": "hand.L",
+   "time": 5.25,
+   "speed": 5.61,
+   "neighbours": 0.43
+  },
+  {
+   "joint": "hand.R",
+   "time": 3.883,
+   "speed": 21.16,
+   "neighbours": 3.14
+  },
+  {
+   "joint": "hand.R",
+   "time": 4.317,
+   "speed": 5.76,
+   "neighbours": 1.99
+  },
+  {
+   "joint": "hand.R",
+   "time": 5.25,
+   "speed": 5.61,
+   "neighbours": 0.43
+  },
+  {
+   "joint": "foot.L",
+   "time": 0.55,
+   "speed": 2.08,
+   "neighbours": 0.79
+  },
+  {
+   "joint": "foot.L",
+   "time": 1.4,
+   "speed": 3.48,
+   "neighbours": 1.23
+  },
+  {
+   "joint": "foot.L",
+   "time": 2.333,
+   "speed": 3.72,
+   "neighbours": 1.41
+  },
+  {
+   "joint": "foot.L",
+   "time": 3.217,
+   "speed": 2.08,
+   "neighbours": 0.68
+  },
+  {
+   "joint": "foot.L",
+   "time": 3.533,
+   "speed": 2.43,
+   "neighbours": 0.84
+  },
+  {
+   "joint": "foot.L",
+   "time": 3.883,
+   "speed": 30.9,
+   "neighbours": 6.49
+  },
+  {
+   "joint": "foot.L",
+   "time": 3.933,
+   "speed": 3.06,
+   "neighbours": 0.69
+  },
+  {
+   "joint": "foot.L",
+   "time": 4.317,
+   "speed": 6.24,
+   "neighbours": 2.25
+  },
+  {
+   "joint": "foot.L",
+   "time": 5.25,
+   "speed": 7.92,
+   "neighbours": 0.93
+  },
+  {
+   "joint": "foot.R",
+   "time": 0.783,
+   "speed": 2.68,
+   "neighbours": 0.78
+  },
+  {
+   "joint": "foot.R",
+   "time": 3.733,
+   "speed": 2.99,
+   "neighbours": 0.82
+  },
+  {
+   "joint": "foot.R",
+   "time": 3.883,
+   "speed": 20.46,
+   "neighbours": 1.31
+  },
+  {
+   "joint": "foot.R",
+   "time": 4.133,
+   "speed": 3.89,
+   "neighbours": 1.15
+  },
+  {
+   "joint": "foot.R",
+   "time": 5.25,
+   "speed": 0.51,
+   "neighbours": 0.05
+  },
+  {
+   "joint": "toe.L",
+   "time": 0.55,
+   "speed": 2.28,
+   "neighbours": 0.77
+  },
+  {
+   "joint": "toe.L",
+   "time": 1.4,
+   "speed": 3.76,
+   "neighbours": 1.24
+  },
+  {
+   "joint": "toe.L",
+   "time": 1.867,
+   "speed": 2.97,
+   "neighbours": 1.13
+  },
+  {
+   "joint": "toe.L",
+   "time": 2.333,
+   "speed": 3.89,
+   "neighbours": 1.41
+  },
+  {
+   "joint": "toe.L",
+   "time": 3.217,
+   "speed": 2.93,
+   "neighbours": 0.66
+  },
+  {
+   "joint": "toe.L",
+   "time": 3.533,
+   "speed": 3.3,
+   "neighbours": 0.76
+  },
+  {
+   "joint": "toe.L",
+   "time": 3.883,
+   "speed": 27.6,
+   "neighbours": 7
+  },
+  {
+   "joint": "toe.L",
+   "time": 3.933,
+   "speed": 3.54,
+   "neighbours": 0.69
+  },
+  {
+   "joint": "toe.L",
+   "time": 4.317,
+   "speed": 8.41,
+   "neighbours": 0.51
+  },
+  {
+   "joint": "toe.L",
+   "time": 5.25,
+   "speed": 9.65,
+   "neighbours": 0.21
+  },
+  {
+   "joint": "toe.R",
+   "time": 0.783,
+   "speed": 3.05,
+   "neighbours": 0.76
+  },
+  {
+   "joint": "toe.R",
+   "time": 1.183,
+   "speed": 3.39,
+   "neighbours": 1.31
+  },
+  {
+   "joint": "toe.R",
+   "time": 3.35,
+   "speed": 3.18,
+   "neighbours": 0.74
+  },
+  {
+   "joint": "toe.R",
+   "time": 3.733,
+   "speed": 3.52,
+   "neighbours": 0.8
+  },
+  {
+   "joint": "toe.R",
+   "time": 3.883,
+   "speed": 15.01,
+   "neighbours": 1.31
+  },
+  {
+   "joint": "toe.R",
+   "time": 4.133,
+   "speed": 3.48,
+   "neighbours": 0.73
+  }
+ ],
+ "popCount": 39,
+ "consistency": {
+  "fps": [
+   30,
+   144
+  ],
+  "samples": 37,
+  "maxCm": 58.74,
+  "meanCm": 4.01,
+  "worst": {
+   "joint": "hand.R",
+   "time": 4
+  },
+  "byJointCm": {
+   "head": 2.91,
+   "hand.L": 5.88,
+   "hand.R": 58.74,
+   "foot.L": 0.88,
+   "foot.R": 0,
+   "toe.L": 0.2,
+   "toe.R": 0
+  }
+ },
+ "peakSpeed": {
+  "head": 21.03,
+  "hand.L": 20.7,
+  "hand.R": 21.16,
+  "foot.L": 30.9,
+  "foot.R": 20.46,
+  "toe.L": 27.6,
+  "toe.R": 15.01
+ },
+ "views": [
+  "side",
+  "front",
+  "top"
+ ]
+}

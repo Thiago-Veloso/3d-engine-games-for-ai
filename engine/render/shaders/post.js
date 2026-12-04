@@ -11,14 +11,22 @@ struct P { texel: vec4f };
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> p: P;
+fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   let t = p.texel.xy;
-  var c = textureSample(src, samp, in.uv) * 0.5;
-  c += textureSample(src, samp, in.uv + vec2f(-t.x, -t.y)) * 0.125;
-  c += textureSample(src, samp, in.uv + vec2f(t.x, -t.y)) * 0.125;
-  c += textureSample(src, samp, in.uv + vec2f(-t.x, t.y)) * 0.125;
-  c += textureSample(src, samp, in.uv + vec2f(t.x, t.y)) * 0.125;
+  let s0 = textureSample(src, samp, in.uv);
+  let s1 = textureSample(src, samp, in.uv + vec2f(-t.x, -t.y));
+  let s2 = textureSample(src, samp, in.uv + vec2f(t.x, -t.y));
+  let s3 = textureSample(src, samp, in.uv + vec2f(-t.x, t.y));
+  let s4 = textureSample(src, samp, in.uv + vec2f(t.x, t.y));
+  var c = s0 * 0.5 + (s1 + s2 + s3 + s4) * 0.125;
   if (p.texel.w > 0.5) {
+    let w0 = 0.5 / (1.0 + luma(s0.rgb));
+    let w1 = 0.125 / (1.0 + luma(s1.rgb));
+    let w2 = 0.125 / (1.0 + luma(s2.rgb));
+    let w3 = 0.125 / (1.0 + luma(s3.rgb));
+    let w4 = 0.125 / (1.0 + luma(s4.rgb));
+    c = (s0 * w0 + s1 * w1 + s2 * w2 + s3 * w3 + s4 * w4) / (w0 + w1 + w2 + w3 + w4);
     let l = max(c.r, max(c.g, c.b));
     c = c * max(l - p.texel.z, 0.0) / max(l, 1e-4);
     c = min(c, vec4f(100.0));

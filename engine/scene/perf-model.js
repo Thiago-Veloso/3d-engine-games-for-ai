@@ -118,9 +118,9 @@ export function choose(pred, B, { minQuality = 'low', maxQuality = 'ultra', rayT
   let level = levels[levels.length - 1], total = pred.levels[level].total;
   const values = {}, drops = [];
   for (const L of levels) if (pred.levels[L].total <= B) { level = L; total = pred.levels[L].total; break; }
-  if (total > B) for (const [key, g] of [['volumetrics', 'volumetric'], ['ao', 'ao']]) {
+  if (total > B) for (const [key, gs] of [['volumetrics', ['volumetric']], ['ao', ['ao']], ['gi', ['gi', 'giGather']]]) {
     if (!extrasOn[key] || total <= B) continue;
-    const ms = pred.levels[level].groups[g] || 0;
+    const ms = gs.reduce((t, g) => t + (pred.levels[level].groups[g] || 0), 0);
     if (ms > 0.2) { values[key] = false; total -= ms; drops.push(key); }
   }
   const rt = [];

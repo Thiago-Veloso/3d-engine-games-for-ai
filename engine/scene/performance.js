@@ -17,11 +17,11 @@ export const RT_SETTINGS = RT_EFFECTS.map((x) => x[0]);
 const RT_VALUE = { trace: 3, gi: 2, reflect: 1.5, surface: 1 };
 const RT_GROUP_OF = Object.fromEntries(RT_EFFECTS.map((x) => [x[1], x[3]]));
 const DROP_GROUPS = [...Object.keys(RT_GROUPS).map((g) => ({ id: 'rt:' + g, keys: RT_EFFECTS.filter((x) => x[3] === g).map((x) => x[0]), passes: RT_GROUPS[g], value: RT_VALUE[g] })),
-  { id: 'volumetrics', keys: ['volumetrics'], passes: ['volumetric'] }, { id: 'reflections', keys: ['reflections'], passes: [] }, { id: 'ao', keys: ['ao'], passes: ['ao'] }, { id: 'contactShadows', keys: ['contactShadows'], passes: [] }];
+  { id: 'volumetrics', keys: ['volumetrics'], passes: ['volumetric'] }, { id: 'gi', keys: ['gi'], passes: ['giTrace', 'giBlend', 'giGather'] }, { id: 'reflections', keys: ['reflections'], passes: [] }, { id: 'ao', keys: ['ao'], passes: ['ao'] }, { id: 'contactShadows', keys: ['contactShadows'], passes: [] }];
+const TUNE_VERSION = 2;
 const median = (a) => { if (!a.length) return null; const s = Array.from(a).sort((x, y) => x - y); return s[s.length >> 1]; };
 const pct = (s, q) => (s.length ? +s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(2) : null);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const round2 = (x) => Math.round(x * 100) / 100;
 
 class Emitter {
   on(event, fn) { const m = this.handlers || (this.handlers = new Map()); if (!m.has(event)) m.set(event, new Set()); m.get(event).add(fn); return () => this.off(event, fn); }
@@ -56,7 +56,7 @@ export class Settings extends Emitter {
 
   dynamicResolution() {
     const level = this.r.pendingQuality || this.r.qualityName, max = Math.min(1, (QUALITY[level].pixelDensity ?? 1) / (window.devicePixelRatio || 1));
-    const perf = this.e.perf, min = Math.max(0.1, max * (perf?.opts.minResolution ?? 0.5));
+    const perf = this.e.perf, min = Math.max(0.1, max * (perf?.opts.minResolution ?? 0.75));
     return { frameMs: perf ? perf.budget : 16.7, min: +min.toFixed(3), max: +max.toFixed(3) };
   }
 
@@ -213,7 +213,7 @@ export class Performance extends Emitter {
   constructor(engine) {
     super();
     this.e = engine;
-    this.opts = { target: 60, auto: false, watch: false, cap: false, pacing: 'even', headroom: 0.2, rayTracing: true, minQuality: 'low', maxQuality: 'ultra', minResolution: 0.5, hitchMs: null, force: false };
+    this.opts = { target: 60, auto: false, watch: false, cap: false, pacing: 'even', headroom: 0.2, rayTracing: true, minQuality: 'low', maxQuality: 'ultra', minResolution: 0.75, hitchMs: null, force: false };
     this.state = 'idle';
     this.ring = new Float32Array(600); this.ringN = 0; this.frames = 0;
     this.hitches = []; this.hitchCount = 0;
@@ -249,7 +249,7 @@ export class Performance extends Emitter {
   start() {
     if (!this.opts.auto || this.tuning) return this.tuning || null;
     const rec = this.settings.read();
-    if (!this.opts.force && rec?.tune && rec.tune.target === this.opts.target && rec.tune.fingerprint === this.fingerprint() && rec.tune.game === this.e.gameName) {
+    if (!this.opts.force && rec?.tune && rec.tune.v === TUNE_VERSION && rec.tune.target === this.opts.target && rec.tune.fingerprint === this.fingerprint() && rec.tune.game === this.e.gameName) {
       this.result = rec.tune; this.scores = rec.tune.scores; this.predicted = rec.tune.predicted; this.state = 'restored';
       if (rec.values) this.settings.set(rec.values, { source: 'restore', save: false });
       this.refineUntil = performance.now() + 5000;
@@ -277,10 +277,10 @@ export class Performance extends Emitter {
     this.state = 'tuning'; this.emit('tuning', { target: O.target, budgetMs: +B.toFixed(2) });
     const model = await import('./perf-model.js');
     const apply = (pred, why) => {
-      const extrasOn = { volumetrics: S.get('volumetrics') && !!r.volume, ao: S.get('ao') };
+      const extrasOn = { volumetrics: S.get('volumetrics') && !!r.volume, ao: S.get('ao'), gi: S.get('gi') };
       const pick = model.choose(pred, B, { minQuality: O.minQuality, maxQuality: O.maxQuality, rayTracing: O.rayTracing === false ? false : Array.isArray(O.rayTracing) ? O.rayTracing.map((x) => RT_GROUP_OF[x]).filter(Boolean) : true, extrasOn });
       const rtOn = new Set(pick.rt.flatMap((g) => RT_EFFECTS.filter((x) => x[3] === g).map((x) => x[0])));
-      S.set({ quality: pick.level, ...pick.values, ...Object.fromEntries(RT_SETTINGS.map((k) => [k, rtOn.has(k)])), resolution: 'dynamic' }, { source: 'tune', save: false });
+      S.set({ quality: pick.level, ...pick.values, ...Object.fromEntries(RT_SETTINGS.map((k) => [k, rtOn.has(k)])), resolution: pick.total > B && O.minResolution < 1 ? 'dynamic' : 'auto' }, { source: 'tune', save: false });
       this.decisions.push({ why, atMs: Math.round(performance.now() - t0), level: pick.level, rt: pick.rt, drops: pick.drops, predictedMs: pick.total, sceneFactor: pred.sceneFactor });
       return pick;
     };
@@ -291,7 +291,7 @@ export class Performance extends Emitter {
       const t1 = performance.now();
       this.predicted = model.predict(r, model.referenceScene(r, r.pendingQuality || r.qualityName, this.scores), this.scores);
       const first = apply(this.predicted, 'hardware scores x reference costs');
-      this.result = { target: O.target, game: e.gameName, budgetMs: +B.toFixed(2), predictedMs: first.total, pick: first, scores: this.scores, predicted: this.predicted, decisions: this.decisions,
+      this.result = { v: TUNE_VERSION, target: O.target, game: e.gameName, budgetMs: +B.toFixed(2), predictedMs: first.total, pick: first, scores: this.scores, predicted: this.predicted, decisions: this.decisions,
         fingerprint: this.fingerprint(), decidedMs: Math.round(t1 - t0), at: Date.now() };
       this.state = 'refining'; this.refineUntil = performance.now() + 8000; this.skipUntil = this.frames + 10; r.dynWindow = 12;
       this.emit('tuned', this.result);
@@ -398,7 +398,6 @@ export class Performance extends Emitter {
     this.gpuSeen = r.gpuSamples?.length || 0; if (this.gpuSeen > 200) { r.gpuSamples = []; this.gpuSeen = 0; }
     const mean = w.iv.reduce((a, b) => a + b, 0) / w.iv.length, cpuMed = median(w.cpu);
     w.iv.length = 0; w.cpu.length = 0;
-    if (this.baseScale === undefined) this.baseScale = r.resScale;
     const R = r.features.resolution, dynamic = R?.mode === 'frameMs', atMin = !dynamic || (r.dynScale || 1) <= R.min + 0.011, atMax = !dynamic || (r.dynScale || 1) >= R.max - 0.011;
     const rtOn = RT_SETTINGS.some((k) => this.settings.get(k)), scaleLow = dynamic && (r.dynScale || 1) < R.max * 0.75;
     const over = ((mean > B * 1.1 || cpuMed > B * 0.95) && atMin) || (rtOn && scaleLow && (this.state === 'refining' || this.opts.watch)), under = !over && atMax && (gpu != null ? Math.max(gpu, cpuMed) < B * 0.7 : true);
@@ -414,15 +413,14 @@ export class Performance extends Emitter {
     const S = this.settings, r = this.e.renderer, now = performance.now();
     if (this.lastUp && now - this.lastUp.at < 15000) { this.locked.add(this.lastUp.id); this.upWait = Math.min(120, this.upWait * 2); }
     this.lastUp = null;
-    const floor = Math.max(0.25, (this.baseScale || r.resScale) * this.opts.minResolution);
     let to = null;
     const rtGroups = DROP_GROUPS.filter((g) => g.id.startsWith('rt:'));
-    if (r.features.resolution?.mode !== 'frameMs' && r.resScale > floor + 0.005) to = { resolution: round2(Math.max(floor, r.resScale * 0.9)) };
-    else if (this.dropOrder(r.stats.passes, rtGroups).length) to = Object.fromEntries(RT_SETTINGS.filter((k) => S.get(k)).map((k) => [k, false]));
+    if (this.dropOrder(r.stats.passes, rtGroups).length) to = Object.fromEntries(RT_SETTINGS.filter((k) => S.get(k)).map((k) => [k, false]));
     else {
-      const g = this.dropOrder(r.stats.passes, DROP_GROUPS)[0];
+      const g = this.dropOrder(r.stats.passes, DROP_GROUPS)[0], q = LEVELS.indexOf(S.get('quality'));
       if (g) to = Object.fromEntries(g.keys.filter((k) => S.get(k)).map((k) => [k, false]));
-      else { const q = LEVELS.indexOf(S.get('quality')); if (q > LEVELS.indexOf(this.opts.minQuality)) to = { quality: LEVELS[q - 1] }; }
+      else if (q > LEVELS.indexOf(this.opts.minQuality)) to = { quality: LEVELS[q - 1] };
+      else if (r.features.resolution?.mode !== 'frameMs' && this.opts.minResolution < 1) to = { resolution: 'dynamic' };
     }
     if (!to) return null;
     const step = { id: JSON.stringify(to), from: Object.fromEntries(Object.keys(to).map((k) => [k, S.get(k)])), to };
